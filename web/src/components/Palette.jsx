@@ -260,6 +260,9 @@ function isNamed(item, words) {
   return words.length > 0 && words.every((w) => name.includes(w.toLowerCase()));
 }
 
+// The whole name of a command, its "…" or not.
+const isWholeName = (query, label) => label.toLowerCase().replace(/…$/, '') === query.toLowerCase().replace(/(…|\.{3})$/, '');
+
 function PaletteInner({ initial, panel = false, onDone }) {
   const [text, setText] = useState(initial);
   const [picked, setPicked] = useState(null); // the row chosen with the keys or the mouse, until you type on
@@ -284,9 +287,12 @@ function PaletteInner({ initial, panel = false, onDone }) {
   const isCommand = trimmed.startsWith('>');
   const query = isCommand ? trimmed.slice(1).trim() : trimmed;
   const words = query.split(/\s+/).filter(Boolean);
+  const commandsNow = () => (panel ? panelCommands(getState()) : buildCommands({ ...getState(), remote }));
+  // a command's whole name is that command, however many words it has: it comes first and nothing is routed
+  const exact = !isCommand && !!query && commandsNow().some((c) => isWholeName(query, c.label));
   // "who needs me?", "what was done today?", "open the last chat about X": answered here, never routed
-  const question = useMemo(() => (isCommand ? null : parseQuestion(query, { history: searchOn })), [isCommand, query, searchOn]);
-  const routeEligible = !isCommand && !question && (words.length >= 3 || query.length >= 24);
+  const question = useMemo(() => (isCommand || exact ? null : parseQuestion(query, { history: searchOn })), [isCommand, exact, query, searchOn]);
+  const routeEligible = !isCommand && !exact && !question && (words.length >= 3 || query.length >= 24);
   const routeKey = `${spaceId}|${query}`;
   // Whatever is typed searches chat names and conversations ("the last chat about X" too, newest first); the last
   // word counts as a prefix until a space follows it.
@@ -429,11 +435,10 @@ function PaletteInner({ initial, panel = false, onDone }) {
       out.push({ title: 'Send to', loading: route.status === 'loading', items });
     }
 
-    const allCommands = () => (panel ? panelCommands(st) : buildCommands({ ...st, remote }));
     const spaceItems = (list) => list.map((sp) => ({ type: 'space', space: sp, key: `s:${sp.id}` }));
 
     if (isCommand) {
-      const cmds = allCommands()
+      const cmds = commandsNow()
         .map((c) => ({ c, s: query ? fuzzyScore(query, c.label) : 0 }))
         .filter((x) => x.s >= 0)
         .sort((a, b) => b.s - a.s)
@@ -502,15 +507,15 @@ function PaletteInner({ initial, panel = false, onDone }) {
       .sort((a, b) => b.s - a.s);
     if (sps.length && !routeEligible) out.push({ title: 'Spaces', items: spaceItems(sps.slice(0, 3).map(({ sp }) => sp)) });
 
-    const cmds = allCommands()
+    const cmds = commandsNow()
       .map((c) => ({ c, s: fuzzyScore(query, c.label) }))
       .filter((x) => x.s >= 0)
-      .sort((a, b) => b.s - a.s)
+      .sort((a, b) => isWholeName(query, b.c.label) - isWholeName(query, a.c.label) || b.s - a.s)
       .slice(0, routeEligible ? 2 : 4)
       .map(({ c }) => ({ type: 'command', cmd: c, key: `c:${c.id}` }));
-    if (cmds.length) out.push({ title: 'Commands', items: cmds });
+    if (cmds.length) out[exact ? 'unshift' : 'push']({ title: 'Commands', items: cmds });
     return out;
-  }, [agents, spaces, showOther, route, routeEligible, isCommand, query, question, spaceId, remote, panel, found, searchKey, searchOn, held]);
+  }, [agents, spaces, showOther, route, routeEligible, isCommand, exact, query, question, spaceId, remote, panel, found, searchKey, searchOn, held]);
 
   const flat = useMemo(() => sections.flatMap((s) => s.items), [sections]);
   if (first.current.query !== query) first.current = { query, item: flat.find((item) => !item.said) };

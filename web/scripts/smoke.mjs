@@ -1366,6 +1366,39 @@ try {
     } finally { await p.close(); }
   });
 
+  await check('palette (features=sessionSearch): the whole name of a command is that command, in any case and with spaces around it: first, selected, run by Enter, nothing routed; a word more and it is a request again', async () => {
+    const p = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    p.setDefaultTimeout(5000);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&features=sessionSearch`);
+      await p.click('.row-agent:has-text("atlas-main")');
+      await p.click('.row-agent:has-text("ledger-perf")');
+      await p.waitForFunction(() => document.querySelectorAll('.tab').length === 2);
+      const routed = () => p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.path === '/api/route').map((r) => r.body.text));
+      const top = () => p.evaluate(() => ({ row: document.querySelector('.pal-item').innerText.split('\n')[0], selected: document.querySelector('.pal-item').classList.contains('sel'), send: document.querySelectorAll('.pal-item.route, .pal-item.route-pending').length }));
+      await p.keyboard.press('Meta+k');
+      await p.waitForFunction(() => document.activeElement?.matches('.pal-input'));
+      for (const name of ['Switch to Mobile Layout', 'Spaces: New Space', 'projects: new project in northwind…', '  close ALL tabs ']) {
+        await p.keyboard.press('Meta+a');
+        await p.keyboard.insertText(name);
+        for (const wait of [0, 900]) { // at once, and after the search and the router would have answered
+          await p.waitForTimeout(wait);
+          const t = await top();
+          expect(t.row.replace('…', '').toLowerCase() === name.trim().replace('…', '').toLowerCase() && t.selected && !t.send, `"${name}" after ${wait} ms: ${JSON.stringify(t)}`);
+        }
+      }
+      expect(!(await routed()).length, `routed: ${await routed()}`);
+      await p.keyboard.press('Enter');
+      await p.waitForFunction(() => !document.querySelector('.tab'));
+      // more than the name is a request, as before
+      await p.keyboard.press('Meta+k');
+      await p.waitForFunction(() => document.activeElement?.matches('.pal-input'));
+      await p.keyboard.insertText('close all tabs now');
+      await p.waitForFunction(() => (globalThis.__orbitFixtureRequests || []).some((r) => r.path === '/api/route' && r.body.text === 'close all tabs now'));
+      expect(await p.evaluate(() => document.querySelector('.pal-section-title').textContent.startsWith('Send to')), 'a request does not start with Send to');
+    } finally { await p.close(); }
+  });
+
   // The proactive layer (on hold: features=proactive): one orb, its panel with the level slider, the moment card in its
   // chat (Yes / Later / No).
   const proactivePage = async (q = '', opts = { viewport: { width: 1440, height: 900 } }) => {
