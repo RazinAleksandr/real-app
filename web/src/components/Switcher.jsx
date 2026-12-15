@@ -13,6 +13,7 @@ import { peekSession } from '../terminals.js';
 import { store, projectTitle, sortChats, splitOlder, matchChat, relTime, cx, STATUS_LABEL } from '../lib.js';
 import { StatusDot, Marked, useNow } from './common.jsx';
 import { NavBar, LargeTitle, useScrolled } from './MobileBars.jsx';
+import { useFocusReturn } from '../focus.js';
 
 const RECENT_KEY = 'recentChats';
 const RECENT_SHOWN = 8;
@@ -135,6 +136,7 @@ export function Switcher({ tab = false }) {
   const input = useRef(null);
   const scroll = useRef(null);
   const scrolled = useScrolled(scroll);
+  useFocusReturn(input, !!sw?.focus); // opened to type in it (⌘K): back to the message being written
   const text = q.trim();
   useEffect(() => {
     if (!sw || !text || !searchOn) return undefined;

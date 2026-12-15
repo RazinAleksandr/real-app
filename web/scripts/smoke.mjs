@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { spaceRows } from '../src/lib.js';
+import { chatMenu, closeEngines, command, keepsKeyboard, press } from './windows.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.SMOKE_PORT) || 47811; // SMOKE_PORT: when another checkout runs its smoke at the same time
@@ -603,6 +604,10 @@ try {
       await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
       await m.waitForSelector('.m-row');
       await change(m, other);
+      // On the phone toasts drop from the top, clear of the tab bar and the message field, and under the bar's buttons.
+      const box = await m.locator('.toast:has-text("Northwind: Claude account is now Other Org")').boundingBox({ timeout: 4000 });
+      const bar = await m.locator('.m-top').first().boundingBox();
+      expect(box && box.y < 140 && (!bar || box.y >= bar.y + bar.height - 1), `the phone toast at ${box?.y}, the bar to ${bar && bar.y + bar.height}`);
       await m.locator('.toast:has-text("Northwind: Claude account is now Other Org") button:has-text("Sign in to")').click({ timeout: 4000 });
       await m.waitForSelector('.sign-in h3:has-text("Sign in to Claude for Northwind")');
     } finally {
@@ -875,6 +880,78 @@ try {
     }
   });
 
+  await check('Sample world: Open in VS Code on a chat says it is open there, with no error', async () => {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&demo=simple`);
+      await p.locator('.row-agent:has-text("write-tests")').first().click({ button: 'right' });
+      await p.click('.cm-item:has-text("Open in VS Code")');
+      await p.locator('.toast', { hasText: /write-tests is open in VS Code|failed/ }).first().waitFor();
+      const toasts = (await p.locator('.toast').allInnerTexts()).join(' | ');
+      expect(/write-tests is open in VS Code/.test(toasts) && !/failed|No fixture/.test(toasts), `toasts: ${toasts}`);
+    } finally { await p.close(); }
+  });
+
+  await check('Sample world: a new chat without a first message starts with an empty terminal', async () => {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    try {
+      for (const world of ['&demo=simple', '']) {
+        await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1${world}`);
+        await p.click(`.ab-space[data-space="${world ? 'side' : 'research'}"]`);
+        await p.locator('.row-agent').first().click();
+        await p.keyboard.press('Meta+n');
+        await p.waitForSelector('.new-form textarea');
+        await p.click('.new-form textarea');
+        await p.keyboard.press('Meta+Enter');
+        await p.waitForSelector('.new-form', { state: 'detached' });
+        const made = await p.evaluate(() => globalThis.__orbitFixtureRequests.filter((r) => r.method === 'POST' && r.path === '/api/agents').pop());
+        expect(made && !made.body.prompt, `create body: ${JSON.stringify(made?.body)}`);
+        await p.waitForFunction(() => /Welcome to Claude Code[\s\S]*bypass permissions/.test(document.querySelector('.group .xterm-rows')?.textContent || ''));
+        const text = await p.locator('.group .xterm-rows').first().innerText();
+        expect(!/\bnull\b/.test(text), `the terminal${world || ' (fixtures)'} shows: ${text.split('\n').find((l) => /null/.test(l))}`);
+      }
+    } finally { await p.close(); }
+  });
+
+  await check('Sample world: replies in the terminal (Claude Code, Codex) and in the Chat view have no "(fixtures)" in them', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const m = await ctx.newPage();
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    try {
+      // the Chat view first: its chat finishes 9 s after the message, while the terminals are checked
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await m.click('.m-row:has(.m-space-badge):has-text("Research")');
+      await m.click('.m-row:has-text("voice-wakeword")');
+      await m.click('.m-seg-btn:has-text("Chat")');
+      await m.waitForSelector('.c-chat .c-user');
+      await m.evaluate(() => window.__orbitFixtureType('voice-wakeword', 'And the docs?'));
+      await m.locator('.c-list', { hasText: 'Got it. In a live session Claude would now work on this.' }).waitFor();
+
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      for (const [space, name, agent] of [['northwind', 'atlas-main', 'Claude Code'], ['personal', 'brewfile-cleanup', 'Codex']]) {
+        if (space !== 'northwind') await p.click(`.ab-space[data-space="${space}"]`); // open at the start; a click would fold it
+        await p.locator(`.row-agent:has-text("${name}")`).first().click();
+        await p.waitForSelector(`.tab.active:has-text("${name}")`);
+        const screen = () => p.locator('.group .xterm-rows').first().innerText().then((t) => t.replace(/\s+/g, ' '));
+        const shows = async (text) => {
+          for (let i = 0; i < 60 && !(await screen()).includes(text); i++) await wait(100);
+          expect((await screen()).includes(text), `${name}'s terminal has no "${text}": ${(await screen()).slice(-300)}`);
+        };
+        await shows(agent === 'Codex' ? 'Ask Codex to do anything' : 'bypass permissions on'); // connected: it takes keys
+        await p.click('.group .xterm-screen');
+        await p.keyboard.type('hello');
+        await p.keyboard.press('Enter');
+        await shows(`Got it. In a live session ${agent} would`);
+        expect(!(await screen()).includes('(fixtures)'), `${name}'s terminal: ${(await screen()).match(/.{0,20}\(fixtures\).{0,40}/)?.[0]}`);
+      }
+      await m.locator('.c-list', { hasText: 'Done. In a live session' }).waitFor({ timeout: 12000 });
+      expect(!/\(fixtures\)/.test(await m.locator('.c-list').innerText()), 'the Chat view has "(fixtures)"');
+    } finally {
+      await p.close();
+      await ctx.close();
+    }
+  });
+
   await check('Branch… on the phone and in a narrow window: the chat\'s menu has it', async () => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     const m = await ctx.newPage();
@@ -1121,7 +1198,8 @@ try {
     } finally { await p.close(); }
   });
 
-  await check('proactive (on hold): with the flag off, no Proactive items in the Space and project menus', async () => {
+  await check('proactive (on hold): with the flag off, no orb and no Proactive items in the Space and project menus', async () => {
+    expect((await page.locator('.orb-btn').count()) === 0, 'an orb without the feature');
     await page.click('.space-menu-btn');
     await page.waitForSelector('.cm-item:has-text("New Chat")');
     expect((await page.locator('.cm-item:has-text("Proactive")').count()) === 0, 'the Space menu offers Proactive');
@@ -1130,42 +1208,6 @@ try {
     await page.waitForSelector('.cm-item:has-text("Copy Path")');
     expect((await page.locator('.cm-item:has-text("Proactive")').count()) === 0, 'the project menu offers Proactive');
     await page.keyboard.press('Escape');
-  });
-
-  await check('proactive (features=proactive): Off / Light / Medium for a Space and a project; a suggestion opens the New chat form with its draft', async () => {
-    const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-    p.setDefaultTimeout(5000);
-    try {
-      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&features=proactive`);
-      await p.waitForSelector('.activity-bar');
-      if (!(await p.locator('.ab-space.selected[data-space="northwind"]').count())) await p.click('.ab-space[data-space="northwind"]');
-      await p.waitForSelector('.space-view .pane-title:has-text("Northwind")');
-      await p.click('.space-menu-btn');
-      await p.waitForSelector('.cm-item:has-text("Proactive: Medium")');
-      const items = await p.locator('.cm-item:has-text("Proactive")').allInnerTexts();
-      expect(items.length === 3 && /Off\s*✓/.test(items[0]), `Space items: ${items.join(' | ')}`);
-      await p.click('.cm-item:has-text("Proactive: Medium")');
-      const put = await p.evaluate(() => (window.__orbitFixtureRequests || []).filter((r) => r.method === 'PUT' && r.path === '/api/proactive/level').pop()?.body);
-      expect(put && put.spaceId === 'northwind' && put.level === 'medium' && !put.projectId, `PUT ${JSON.stringify(put)}`);
-      await p.waitForTimeout(400); // the fixture answers after 160 ms
-      await p.click('.row-project:has-text("atlas")', { button: 'right' });
-      await p.waitForSelector('.cm-item:has-text("Copy Path")');
-      await p.waitForSelector('.cm-item:has-text("Proactive: Medium")');
-      { const t = await p.locator('.cm-item:has-text("Proactive")').allInnerTexts(); expect(/Medium\s*✓ Space/.test(t.join('|')), `the project does not say it follows its Space: ${t.join(' | ').replace(/\n/g, ' ')}`); }
-      await p.click('.cm-item:has-text("Proactive: Off")');
-      await p.waitForTimeout(400);
-      await p.click('.row-project:has-text("atlas")', { button: 'right' });
-      await p.waitForSelector('.cm-item:has-text("Proactive: Off")');
-      expect(/Off\s*✓$/.test((await p.locator('.cm-item:has-text("Proactive: Off")').innerText()).trim()), 'the project\'s own Off is not checked');
-      await p.keyboard.press('Escape');
-      await p.evaluate(() => window.orbitApp.openSuggestion('sug-idea-1'));
-      await p.waitForSelector('.new-form .nf-prompt');
-      const prompt = await p.locator('.new-form .nf-prompt').inputValue();
-      expect(prompt.startsWith('Measure the cold start of atlas'), `prompt: ${prompt}`);
-      expect(!(await p.evaluate(() => (window.__orbitFixtureRequests || []).some((r) => r.method === 'POST' && r.path === '/api/agents'))), 'a chat was created before the user confirmed');
-    } finally {
-      await p.close();
-    }
   });
 
   await check('palette search (features=sessionSearch): typed words find chats by name and conversation, with the matched passage in bold; Enter opens, Cmd+Enter opens to the side', async () => {
@@ -1196,6 +1238,361 @@ try {
       await p.keyboard.press('Meta+Enter');
       await p.waitForFunction(() => document.querySelectorAll('.group').length === 2);
       await p.waitForSelector('.group:nth-of-type(2) .tab.active:has-text("write-tests")');
+    } finally { await p.close(); }
+  });
+
+  // The proactive layer (on hold: features=proactive): one orb, its panel with the level slider, the moment card in its
+  // chat (Yes / Later / No).
+  const proactivePage = async (q = '', opts = { viewport: { width: 1440, height: 900 } }) => {
+    const p = await browser.newPage(opts);
+    p.setDefaultTimeout(5000);
+    await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&features=proactive${q}`);
+    await p.waitForSelector(opts.isMobile ? '.app' : '.activity-bar');
+    return p;
+  };
+  const fixtureReq = (p, method, path) => p.evaluate(([m, pa]) => (window.__orbitFixtureRequests || []).filter((r) => r.method === m && r.path === pa), [method, path]);
+
+  await check('proactive: one orb in the title bar with the count; its panel has the Spaces, the level slider and the moments', async () => {
+    const p = await proactivePage();
+    try {
+      await p.waitForSelector('.titlebar-right .orb-btn.has .orb-count');
+      expect((await p.locator('.titlebar-right .orb-btn').count()) === 1, 'not one orb');
+      expect((await p.locator('.orb-count').innerText()) === '4', `count: ${await p.locator('.orb-count').innerText()}`);
+      await p.click('.orb-btn');
+      await p.waitForSelector('.pv-panel .pv-slider');
+      const chips = await p.locator('.pv-space').allInnerTexts();
+      expect(chips.length === 3 && /Northwind\s*High/.test(chips[0]) && /Research\s*Light/.test(chips[1]) && /Personal\s*Off/.test(chips[2]), `Spaces: ${chips.join(' | ')}`);
+      expect((await p.locator('.pv-slider').getAttribute('aria-valuetext')) === 'High', 'Northwind is not at High');
+      expect(/ideas/.test(await p.locator('.pv-level-text').innerText()), 'High does not say it brings ideas');
+      expect((await p.locator('.pv-section:has-text("Now") .moment').count()) === 4, 'not 4 moments under Now');
+      expect((await p.locator('.pv-section:has-text("Later") .moment-row').count()) === 1, 'the snoozed moment is not under Later');
+      expect((await p.locator('.pv-section:has-text("Earlier") .moment-row .rating').count()) === 1, 'the answered moment has no rating');
+      // the keyboard moves the level: ← from High is Medium, for the Space shown
+      await p.focus('.pv-slider');
+      await p.keyboard.press('ArrowLeft');
+      await p.waitForFunction(() => document.querySelector('.pv-slider')?.getAttribute('aria-valuetext') === 'Medium');
+      const put = (await fixtureReq(p, 'PUT', '/api/proactive/level')).pop()?.body;
+      expect(put && put.spaceId === 'northwind' && put.level === 'medium' && !put.projectId, `PUT ${JSON.stringify(put)}`);
+      expect(/next step/i.test(await p.locator('.pv-level-text').innerText()), 'Medium does not say what it does');
+      // turned down, the Space's idea leaves (Medium has no ideas): 3 under Now and on the orb
+      await p.waitForFunction(() => document.querySelector('.orb-count')?.textContent === '3');
+      expect((await p.locator('.pv-section:has-text("Now") .moment').count()) === 3 && !(await p.locator('.pv-panel .moment.kind-idea').count()), 'the idea stayed at Medium');
+      // another Space's chip shows its own level; a click on Off's stop turns it off
+      await p.click('.pv-space:has-text("Research")');
+      expect((await p.locator('.pv-slider').getAttribute('aria-valuetext')) === 'Light', 'Research is not at Light');
+      await p.click('.pv-stop[aria-label="Off"]');
+      await p.waitForSelector('.pv-space:has-text("Research") .pv-space-level:not(.on)');
+      // quiet hours: a menu of ranges
+      await p.click('.pv-quiet');
+      await p.click('.cm-item:has-text("No Quiet Hours")');
+      await p.waitForSelector('.pv-quiet:has-text("No quiet hours")');
+      expect((await fixtureReq(p, 'PUT', '/api/proactive/quiet')).pop()?.body?.quiet === null, 'quiet hours not cleared');
+      // a Space that is off shows its own empty state, not the other Spaces' moments
+      await p.click('.pv-space:has-text("Personal")');
+      await p.waitForSelector('.pv-empty:has-text("nothing is sent without your Yes")');
+      expect(!(await p.locator('.pv-panel .moment').count()), 'another Space’s moments under Personal');
+      // Home turns Northwind off: its moments leave the panel and the orb; End puts it back at High
+      await p.click('.pv-space:has-text("Northwind")');
+      await p.focus('.pv-slider');
+      await p.keyboard.press('Home');
+      await p.waitForSelector('.pv-empty:has-text("nothing is sent without your Yes")');
+      await p.waitForSelector('.titlebar-right .orb-btn:not(.has)');
+      expect(!(await p.locator('.orb-count').count()), 'the orb still counts the moments of a Space that is off');
+      await p.keyboard.press('End');
+      await p.waitForFunction(() => document.querySelector('.pv-slider')?.getAttribute('aria-valuetext') === 'High');
+      // a toast while the panel is open stands to its left, over neither the panel nor its list
+      await p.click('.pv-head .icon-btn[title^="Look now"]');
+      await p.waitForSelector('.toast:has-text("Nothing new")', { timeout: 6000 });
+      const [toastRight, panelLeft] = await p.evaluate(() => [document.querySelector('.toast').getBoundingClientRect().right, document.querySelector('.pv-panel').getBoundingClientRect().left]);
+      expect(toastRight <= panelLeft, `the toast (right ${toastRight}) covers the panel (left ${panelLeft})`);
+      await p.focus('.pv-slider');
+      await p.keyboard.press('Escape');
+      await p.waitForSelector('.pv-panel', { state: 'detached' });
+      expect(await p.evaluate(() => document.activeElement?.classList.contains('orb-btn')), 'Esc does not give the focus back to the orb');
+    } finally { await p.close(); }
+  });
+
+  await check('proactive: the moment shows in its chat; Yes sends its message, then a line asks how useful it was', async () => {
+    const p = await proactivePage();
+    try {
+      await p.click('.row-agent:has-text("ledger-flaky-tests")');
+      await p.waitForSelector('.agent-view .chat-moment .moment-chat:has-text("Left unfinished")');
+      expect((await p.locator('.row-agent:has-text("ledger-flaky-tests") .moment-mark').count()) === 1, 'no mark on the chat row');
+      await p.waitForFunction(() => (window.__orbitFixtureRequests || []).some((r) => r.path === '/api/proactive/moments/mo-unfinished-ledger-flaky-tests/seen'));
+      // the card hides to a pill and comes back
+      await p.click('.chat-moment .moment-hide');
+      await p.click('.chat-moment-pill');
+      expect(!(await p.evaluate(() => (window.__orbitFixtureRequests || []).some((r) => /\/(send|input)$/.test(r.path)))), 'something was sent before Yes');
+      await p.click('.chat-moment .moment-yes:has-text("Yes, send")');
+      await p.waitForSelector('.toast:has-text("Sent to ledger-flaky-tests")');
+      await p.waitForSelector('.chat-moment', { state: 'detached' });
+      expect((await fixtureReq(p, 'POST', '/api/proactive/moments/mo-unfinished-ledger-flaky-tests/yes')).length === 1, 'no Yes request');
+      await p.waitForSelector('.chat-rate .rating-n');
+      await p.click('.chat-rate .rating-n:has-text("4")');
+      await p.waitForSelector('.chat-rate', { state: 'detached' });
+      const fb = (await fixtureReq(p, 'POST', '/api/proactive/moments/mo-unfinished-ledger-flaky-tests/feedback')).pop()?.body;
+      expect(fb?.rating === 4, `feedback ${JSON.stringify(fb)}`);
+      expect((await p.locator('.orb-count').innerText()) === '3', 'the orb did not count down');
+    } finally { await p.close(); }
+  });
+
+  await check('proactive: in a low window the card stays clear of the chat\'s input at the bottom, and scrolls', async () => {
+    const p = await proactivePage();
+    try {
+      await p.click('.row-agent:has-text("ledger-flaky-tests")');
+      await p.waitForSelector('.agent-view .chat-moment .moment-chat');
+      await p.setViewportSize({ width: 1000, height: 360 });
+      await p.waitForTimeout(300);
+      const [card, view] = await p.evaluate(() => [document.querySelector('.chat-moment').getBoundingClientRect().bottom, document.querySelector('.agent-view').getBoundingClientRect().bottom]);
+      expect(card <= view - 140, `card bottom ${card}, chat bottom ${view}`);
+      expect(await p.evaluate(() => { const c = document.querySelector('.moment-chat'); return c.scrollHeight > c.clientHeight && getComputedStyle(c).overflowY === 'auto'; }), 'the card is cut instead of scrolling');
+    } finally { await p.close(); }
+  });
+
+  await check('proactive: a moment that waits on the user only types its draft; Later and No take their reasons', async () => {
+    const p = await proactivePage();
+    try {
+      await p.click('.row-agent:has-text("atlas-ui-polish")');
+      await p.waitForSelector('.chat-moment:has-text("Waiting on you")');
+      expect((await p.locator('.chat-moment .moment-yes').innerText()).trim() === 'Yes, type it', 'an owed moment offers to send');
+      expect((await p.locator('.chat-moment .moment-edit').count()) === 0, 'Edit first on a draft');
+      // Later → In 1 Hour
+      await p.click('.chat-moment .moment-later');
+      await p.click('.cm-item:has-text("In 1 Hour")');
+      await p.waitForSelector('.toast:has-text("Later")');
+      const later = (await fixtureReq(p, 'POST', '/api/proactive/moments/mo-owed-atlas-ui-polish/later')).pop()?.body;
+      expect(later && Math.abs(later.until - Date.now() - 3600e3) < 60e3, `later ${JSON.stringify(later)}`);
+      // No → No More "Idea" Here, from the orb; the panel says what is muted and takes it back
+      await p.click('.orb-btn');
+      const idea = p.locator('.pv-panel .moment.kind-idea');
+      await idea.locator('.moment-no').click();
+      await p.click('.cm-item:has-text("No More")');
+      await p.waitForSelector('.pv-muted .pv-chip:has-text("Idea")');
+      expect((await fixtureReq(p, 'POST', '/api/proactive/moments/mo-idea-atlas/no')).pop()?.body?.reason === 'mute', 'not muted');
+      await p.click('.pv-muted .pv-chip');
+      await p.waitForSelector('.pv-muted', { state: 'detached' });
+      expect((await fixtureReq(p, 'POST', '/api/proactive/unmute')).pop()?.body?.kind === 'idea', 'not unmuted');
+    } finally { await p.close(); }
+  });
+
+  await check('proactive: Yes on an idea opens the New chat form with its first message, and nothing starts by itself', async () => {
+    const p = await proactivePage();
+    try {
+      await p.click('.orb-btn');
+      await p.locator('.pv-panel .moment.kind-idea .moment-yes').click();
+      await p.waitForSelector('.new-form .nf-prompt');
+      const prompt = await p.locator('.new-form .nf-prompt').inputValue();
+      expect(prompt.startsWith('Measure the cold start of atlas'), `prompt: ${prompt}`);
+      expect(!(await fixtureReq(p, 'POST', '/api/agents')).length, 'a chat was created before the user confirmed');
+      expect(!(await p.locator('.pv-panel').count()), 'the panel stays open over the form');
+      // Cancel: no chat, and the idea still waits
+      await p.click('.new-form .btn:has-text("Cancel")');
+      await p.waitForSelector('.new-form', { state: 'detached' });
+      expect((await p.locator('.orb-count').innerText()) === '4', 'the idea was taken without a chat');
+      // Create: the idea is taken, with the new chat as where its rating is asked
+      await p.click('.orb-btn');
+      await p.locator('.pv-panel .moment.kind-idea .moment-yes').click();
+      await p.click('.nf-agent [data-agent="codex"]'); // Northwind's Codex is signed in, its Claude is not
+      await p.click('.new-form .btn.primary');
+      await p.waitForFunction(() => document.querySelector('.orb-count')?.textContent === '3');
+      const taken = (await fixtureReq(p, 'POST', '/api/proactive/moments/mo-idea-atlas/yes')).pop()?.body;
+      const made = (await fixtureReq(p, 'POST', '/api/agents')).length;
+      expect(made === 1 && typeof taken?.started === 'string', `Yes after Create: ${JSON.stringify(taken)}, chats made ${made}`);
+      // a notification's link (the app's openSuggestion) opens the moment's chat
+      await p.evaluate(() => window.orbitApp.openSuggestion('mo-next_step-atlas-context-window'));
+      await p.waitForSelector('.tab.active:has-text("atlas-context-window")');
+      await p.waitForSelector('.chat-moment:has-text("Next step")');
+      // a project follows its Space or has its own level
+      await p.click('.row-project:has-text("atlas")', { button: 'right' });
+      await p.click('.cm-item:has-text("Proactive: High (Space)")');
+      await p.waitForSelector('.quick-pick .pal-item:has-text("Like the Space (High)")');
+      await p.click('.quick-pick .pal-item:has-text("Light")');
+      const put = (await fixtureReq(p, 'PUT', '/api/proactive/level')).pop()?.body;
+      expect(put && put.spaceId === 'northwind' && put.projectId && put.level === 'light', `PUT ${JSON.stringify(put)}`);
+    } finally { await p.close(); }
+  });
+
+  await check('proactive: no orb when the server has no proactive layer; a grey orb when every Space is off', async () => {
+    const p = await proactivePage('&proactive=none');
+    try {
+      await p.waitForSelector('.titlebar-right .help-btn');
+      await p.waitForTimeout(300);
+      expect((await p.locator('.orb-btn').count()) === 0, 'an orb without the feature');
+    } finally { await p.close(); }
+    const q = await proactivePage('&proactive=off');
+    try {
+      await q.waitForSelector('.orb-btn .orb-off');
+      await q.click('.orb-btn');
+      await q.waitForSelector('.pv-empty:has-text("nothing is sent without your Yes")');
+    } finally { await q.close(); }
+  });
+
+  await check('proactive on the phone: the orb on the home screen opens a sheet; the card sits above the chat', async () => {
+    const p = await proactivePage('', { ...devices['iPhone 15 Pro'] });
+    try {
+      await p.waitForSelector('.m-orb.has .orb-count');
+      await p.click('.m-orb');
+      await p.waitForSelector('.pv-panel.pv-sheet .pv-slider');
+      await p.click('.pv-backdrop', { position: { x: 20, y: 20 } });
+      await p.waitForSelector('.pv-sheet', { state: 'detached' });
+    } finally { await p.close(); }
+    const q = await proactivePage('&suggestion=mo-unfinished-ledger-flaky-tests', { ...devices['iPhone 15 Pro'] });
+    try {
+      await q.waitForSelector('.chat-moment.mobile .moment-mobile:has-text("Finish the CI-only sort test fix")');
+      await q.click('.chat-moment.mobile .moment-yes');
+      await q.waitForSelector('.chat-moment.mobile', { state: 'detached' });
+      expect((await fixtureReq(q, 'POST', '/api/proactive/moments/mo-unfinished-ledger-flaky-tests/yes')).length === 1, 'no Yes from the phone');
+    } finally { await q.close(); }
+  });
+
+  await check('palette closed without a choice: the keyboard goes back to where it was (Filter chats, a note, the chat), and what is typed next lands there', async () => {
+    const p = await browser.newPage();
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.activity-bar');
+      const filter = '.sidebar input[placeholder="Filter chats"]';
+      const note = '.jn-sheet .jn-text';
+      const opened = () => p.waitForFunction(() => document.activeElement?.matches('.pal-input'));
+      const closed = () => p.waitForSelector('.pal-input', { state: 'detached' });
+      const at = () => p.evaluate(() => document.activeElement?.className || document.activeElement?.tagName);
+      const ways = {
+        Esc: () => p.keyboard.press('Escape'),
+        '⌘K again': () => p.keyboard.press('Meta+k'),
+        'a click outside': () => p.mouse.click(5, 400),
+        'a command': async () => {
+          await p.keyboard.type('>reload chats');
+          await p.waitForSelector('.pal-item.sel:has-text("Reload Chats")');
+          await p.keyboard.press('Enter');
+        },
+      };
+      // each way out, from the middle of a word: the next letter goes between the ones around the caret
+      const typeThrough = async (field, where) => {
+        for (const [way, leave] of Object.entries(ways)) {
+          await p.click(field);
+          await p.keyboard.press('Meta+a');
+          await p.keyboard.type('atls');
+          await p.keyboard.press('ArrowLeft');
+          await p.keyboard.press('Meta+k');
+          await opened();
+          await leave();
+          await p.keyboard.type('a');
+          await closed();
+          expect((await p.locator(field).inputValue()) === 'atlas', `${where}, ${way}: "${await p.locator(field).inputValue()}", the keyboard is in ${await at()}`);
+        }
+      };
+      await typeThrough(filter, 'Filter chats, no chat open');
+      await p.keyboard.press('Meta+a');
+      await p.keyboard.press('Backspace');
+      // with a chat open: its terminal does not take the keyboard from the field
+      await p.click('.row-agent:has-text("atlas-evals")');
+      await p.waitForFunction(() => document.activeElement?.matches('.xterm-helper-textarea'));
+      await typeThrough(filter, 'Filter chats, a chat open');
+      await p.keyboard.press('Meta+a');
+      await p.keyboard.press('Backspace');
+      await p.keyboard.press('Meta+KeyJ');
+      await p.click('.journal-panel button[aria-label="New Note"]');
+      await p.waitForSelector(note);
+      await typeThrough(note, 'a note');
+      // the title bar's button opens it without taking the keyboard
+      await p.click(filter);
+      await p.click('.command-center');
+      await opened();
+      await p.keyboard.press('Escape');
+      await closed();
+      expect(await p.locator(filter).evaluate((el) => el === document.activeElement), `opened from the title bar: the keyboard is in ${await at()}`);
+      // from the chat, back to the chat; a field that is gone by then leaves it to the chat
+      await p.locator('.xterm-helper-textarea').focus();
+      await p.keyboard.press('Meta+k');
+      await opened();
+      await p.keyboard.press('Escape');
+      await closed();
+      expect((await at()).includes('xterm-helper-textarea'), `from the chat: the keyboard is in ${await at()}`);
+      await p.click(filter);
+      await p.keyboard.press('Meta+k');
+      await opened();
+      await p.keyboard.type('>toggle sidebar');
+      await p.waitForSelector('.pal-item.sel:has-text("Toggle Sidebar")');
+      await p.keyboard.press('Enter');
+      await p.waitForSelector(filter, { state: 'detached' });
+      await p.waitForFunction(() => document.activeElement?.matches('.xterm-helper-textarea'));
+    } finally { await p.close(); }
+  });
+
+  await check('New Space, Rename Space, New Project, Open a Space Beside and New Chat, closed without a choice: the keyboard goes back to the field it was in', async () => {
+    const p = await browser.newPage();
+    p.setDefaultTimeout(5000);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.activity-bar');
+      await p.click('.row-agent:has-text("atlas-evals")');
+      await p.waitForFunction(() => document.activeElement?.matches('.xterm-helper-textarea'));
+      await p.keyboard.press('Meta+KeyJ');
+      await p.click('.journal-panel button[aria-label="New Note"]');
+      const fields = { 'a note': '.jn-sheet .jn-text', 'Filter chats': '.sidebar input[placeholder="Filter chats"]' };
+      const command = (words, label) => async () => {
+        await p.keyboard.press('Meta+k');
+        await p.waitForFunction(() => document.activeElement?.matches('.pal-input'));
+        await p.keyboard.type(`>${words}`);
+        await p.waitForSelector(`.pal-item.sel:has-text("${label}")`);
+        await p.keyboard.press('Enter');
+      };
+      const outside = () => p.mouse.click(5, 400);
+      const windows = [
+        ['New Space…', command('new space', 'New Space…'), '.ns-dialog', outside],
+        ['Rename Space…', command('rename northwind', 'Rename Northwind…'), '.ns-dialog', outside],
+        ['New Project…', command('new project', 'New Project in Northwind…'), '.new-project'],
+        ['Open a Space Beside…', command('space beside', 'Open a Space Beside…'), '.quick-pick', outside],
+        ['New Chat', command('new chat', 'New Chat in Current Project'), '.new-form'],
+        ['New Chat by ⌘N', () => p.keyboard.press('Meta+n'), '.new-form', () => p.click('.new-form-actions .btn:has-text("Cancel")')],
+      ];
+      const bad = [];
+      for (const [where, field] of Object.entries(fields)) {
+        for (const [what, open, box, other] of windows) {
+          for (const [way, leave] of [['Esc', () => p.keyboard.press('Escape')], ...(other ? [['the other way out', other]] : [])]) {
+            await p.click(field);
+            await p.keyboard.press('Meta+a');
+            await p.keyboard.press('Backspace');
+            await p.keyboard.type('atls');
+            await p.keyboard.press('ArrowLeft');
+            await open();
+            await p.waitForFunction((b) => document.activeElement?.closest(b), box).catch(() => { throw new Error(`${where}, ${what}: the window did not take the keyboard`); });
+            await leave();
+            await p.waitForSelector(box, { state: 'detached' });
+            await p.keyboard.type('a');
+            const got = await p.locator(field).inputValue();
+            if (got !== 'atlas') bad.push(`${where}, ${what}, ${way}: "${got}"`);
+          }
+        }
+      }
+      expect(!bad.length, bad.join('; '));
+      // New Project left for another field: that field keeps the keyboard
+      await p.click(fields['Filter chats']);
+      await p.keyboard.press('Meta+a');
+      await p.keyboard.press('Backspace');
+      await p.click(fields['a note']);
+      await windows[2][1]();
+      await p.waitForFunction(() => document.activeElement?.closest('.new-project'));
+      await p.click(fields['Filter chats']);
+      await p.waitForSelector('.new-project', { state: 'detached' });
+      expect(await p.locator(fields['Filter chats']).evaluate((el) => el === document.activeElement), 'leaving New Project for Filter chats moved the keyboard elsewhere');
+    } finally { await p.close(); }
+  });
+
+  await check('New Project and New Chat with a filter that matches nothing: the field shows and takes the keyboard, the filter stays', async () => {
+    const p = await browser.newPage();
+    p.setDefaultTimeout(5000);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      const filter = p.locator('.sidebar input[placeholder="Filter chats"]');
+      for (const [open, box] of [[command('new project', 'New Project in Northwind…'), '.new-project'], [(x) => x.keyboard.press('Meta+n'), '.new-form']]) {
+        await filter.fill('zzzz');
+        await p.waitForSelector('.row-agent', { state: 'detached' });
+        await open(p);
+        await p.waitForFunction((b) => document.activeElement?.closest(b), box).catch(() => { throw new Error(`${box} did not take the keyboard`); });
+        await p.keyboard.press('Escape');
+        await p.waitForSelector(box, { state: 'detached' });
+        expect((await filter.inputValue()) === 'zzzz' && !(await p.locator('.row-agent').count()), `${box} changed the filter: "${await filter.inputValue()}"`);
+      }
     } finally { await p.close(); }
   });
 
@@ -1689,6 +2086,7 @@ try {
     expect(/Fabrikam.*Claude Code.*max/.test(cards[0]) && /5-hour window 62% used/.test(cards[0]) && /84% used · near the limit/.test(cards[0])
       && /Opus this week/.test(cards[0]) && /\$41\.37/.test(cards[0]) && /\$287/.test(cards[0]), `default: ${cards[0]}`);
     expect(/Signed out\. Sign in to see its limits/.test(outCard), `signed out: ${outCard}`);
+    expect(cards.some((c) => /Antigravity.*Gemini Models.*27% used/.test(c) && !c.includes('tokens')), 'Google quota without invented token totals');
     expect(/Codex.*plus/.test(codexCard) && /1\.9M/.test(codexCard) && /As of the last Codex turn, 25m ago/.test(codexCard), `codex: ${codexCard}`);
     expect(!/\b60 min\b/.test(cards.join(' ')), 'a reset time says 60 min');
     // one account signed in from two config folders (Personal and Research): one card, each folder's part under it
@@ -2357,7 +2755,7 @@ try {
       await check('app: registers window.orbitApp and posts ready after boot', async () => {
         await a.waitForFunction(() => window.__posted.some((m) => m.type === 'ready'));
         const api = await a.evaluate(() => Object.keys(window.orbitApp || {}).sort().join(','));
-        expect(api === 'dropFiles,folderPicked,openAgent,openMap,openNote,openPalette,openSettings,openShareLink,openSuggestion,selectSpace,spaceEvent,spaceWindowAdded,updateState,zoomChanged', `orbitApp: ${api}`);
+        expect(api === 'dropFiles,folderPicked,openAgent,openMap,openNote,openPalette,openSettings,openShareLink,openSuggestion,saveAll,selectSpace,spaceEvent,spaceWindowAdded,updateState,zoomChanged', `orbitApp: ${api}`);
       });
 
       await check('app: Spaces switch in place (no Space windows)', async () => {
@@ -2444,7 +2842,7 @@ try {
         await a.waitForFunction(() => document.querySelector('.group .xterm-rows')?.textContent.includes('check the eval diff first'), null, { timeout: 6000 });
         await wait(500);
         const t = await a.evaluate(() => document.querySelector('.group .xterm-rows').textContent);
-        expect(!t.includes('(fixtures) Got it'), 'the draft was submitted');
+        expect(!t.includes('Got it. In a live session'), 'the draft was submitted');
       });
 
       await check('app: orbitApp.selectSpace, openMap and openPalette', async () => {
@@ -2787,6 +3185,61 @@ try {
       await ctx.close();
     }
   });
+
+  await check('Add Computer and Connect iPhone, opened over a chat: what is typed goes to the dialog, not to the chat; Esc or a click outside closes it and gives the keyboard back', async () => {
+    const p = await browser.newPage();
+    p.setDefaultTimeout(5000);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&machines=1`);
+      await p.click('.row-agent:has-text("atlas-evals")');
+      const inChat = () => p.waitForFunction(() => document.activeElement?.matches('.xterm-helper-textarea'));
+      const at = () => p.evaluate(() => `${document.activeElement?.tagName}.${document.activeElement?.className}`);
+      await inChat();
+      // The way back goes through the palette, which keeps the place since "Palette: Esc gives the keyboard back" (#146);
+      // a branch without it only has to keep the keys out of the chat.
+      await p.click('.sidebar input[placeholder="Filter chats"]');
+      await p.keyboard.press('Meta+k');
+      await p.waitForFunction(() => document.activeElement?.matches('.pal-input'));
+      await p.keyboard.press('Escape');
+      await p.waitForSelector('.pal-input', { state: 'detached' });
+      await wait(80);
+      const goesBack = await p.evaluate(() => !!document.activeElement?.closest('.sidebar'));
+      // what reaches the chat's terminal
+      await p.evaluate(() => {
+        window.__typedInChat = '';
+        document.querySelector('.xterm-helper-textarea').addEventListener('keydown', (e) => (window.__typedInChat += `${e.key} `), true);
+      });
+      for (const [words, label, box] of [['add computer', 'Add Computer…', '.cs-dialog'], ['connect iphone', 'Connect iPhone…', '.ph-dialog']]) {
+        for (const [way, leave] of [['Esc', () => p.keyboard.press('Escape')], ['a click outside', () => p.mouse.click(5, 400)]]) {
+          await p.locator('.xterm-helper-textarea').focus();
+          await p.keyboard.press('Meta+k');
+          await p.waitForFunction(() => document.activeElement?.matches('.pal-input'));
+          await p.keyboard.type(`>${words}`);
+          await p.waitForSelector(`.pal-item.sel:has-text("${label}")`);
+          await p.evaluate(() => (window.__typedInChat = ''));
+          await p.keyboard.press('Enter');
+          await p.waitForSelector(box);
+          await wait(80); // the palette gives the chat its keyboard back a moment after it closes
+          await p.keyboard.type('gpu');
+          expect(await p.evaluate((b) => !!document.activeElement?.closest(b), box), `${label}: the keyboard is in ${await at()}`);
+          if (box === '.cs-dialog') expect((await p.locator('#cs-host').inputValue()) === 'gpu', `typed into the host field: "${await p.locator('#cs-host').inputValue()}"`);
+          await leave();
+          await p.waitForSelector(box, { state: 'detached' });
+          const typed = await p.evaluate(() => window.__typedInChat);
+          expect(typed === '', `${label}, ${way}: the chat got "${typed}"`);
+          if (goesBack) await inChat().catch(async () => { throw new Error(`${label}, ${way}: the keyboard did not go back to the chat: ${await at()}`); });
+        }
+      }
+    } finally { await p.close(); }
+  });
+
+  for (const [name, box] of [['Add Computer', '.cs-dialog'], ['Connect iPhone', '.ph-dialog']]) {
+    await check(`${name} from "+": the window takes the keyboard, Tab and Shift+Tab stay in it, Esc gives it back (WebKit, Chromium)`, () =>
+      keepsKeyboard(`http://127.0.0.1:${PORT}/?fixtures=1&machines=1`, async (p) => {
+        await p.click('.ab-add');
+        await p.click(`.cm-item:has-text("${name}…")`);
+      }, box));
+  }
 
   await check('Connect iPhone…: from + and Settings → Computers; it turns the relay on by itself and shows the QR and the paired phones; on a server page too', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, colorScheme: 'light' });
@@ -3518,6 +3971,59 @@ try {
     } finally { await p.close(); }
   });
 
+  await check('Antigravity opens an empty terminal and remembers the agent in this Space', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const p = await ctx.newPage();
+    watch(p);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.home');
+      const google = p.locator('.space-meta .acct-chip[data-agent="antigravity"]');
+      expect((await google.innerText()).includes('dev@personal.example') && (await google.getAttribute('title')).includes('Google'), 'Google account in the Space header');
+      await google.click();
+      await p.waitForSelector('.acct-agents [data-agent="antigravity"][aria-selected="true"]');
+      const dialog = p.locator('.acct-dialog');
+      expect((await dialog.innerText()).includes('All Spaces') && (await dialog.innerText()).includes('dev@personal.example') && !await dialog.locator('.acct-new').count(), 'one shared Google account');
+      await dialog.locator('[data-agent="codex"]').click();
+      await dialog.locator('.acct-new').waitFor();
+      await p.keyboard.press('Escape');
+      await p.keyboard.press('Meta+n');
+      await p.click('.nf-agent [data-agent="antigravity"]');
+      await p.waitForSelector('.nf-account:has-text("Google · dev@personal.example")');
+      await p.click('.new-form .btn.primary');
+      await p.waitForSelector('.row-agent .chat-agent.antigravity');
+      await p.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('Google Antigravity'));
+      const creates = await p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter(r => r.path === '/api/agents' && r.method === 'POST'));
+      expect(creates.length === 1 && creates[0].body.agentKind === 'antigravity' && !creates[0].body.prompt, 'one empty Google terminal');
+      await p.click('.row-agent:has(.chat-agent.antigravity)', { button: 'right' });
+      await p.waitForSelector('.cm-item:has-text("Copy Resume Command")');
+      expect(!await p.locator('.cm-item:has-text("Open in VS Code"), .cm-item:has-text("Branch…")').count(), 'no unsupported actions');
+      await p.keyboard.press('Escape');
+      await p.keyboard.press('Meta+n');
+      await p.waitForSelector('.nf-agent [data-agent="antigravity"][aria-checked="true"]');
+    } finally { await ctx.close(); }
+  });
+
+  await check('Antigravity signs in with Google and refreshes the header without changing Claude', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+    const p = await ctx.newPage();
+    watch(p);
+    try {
+      await p.addInitScript(() => { globalThis.__orbitFixtureGoogleSignedOut = true; });
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      const chip = '.space-meta .acct-chip[data-agent="antigravity"]';
+      await p.click(chip + '.signed-out');
+      await p.waitForSelector('.sign-in:has-text("agy login")');
+      expect(!await p.locator('.sign-in input').count(), 'Google uses browser login');
+      await p.click('.sign-in .si-start');
+      await p.waitForSelector('.sign-in', { state: 'detached', timeout: 8000 });
+      await p.waitForSelector(chip + ':has-text("dev@personal.example")');
+      await p.waitForSelector('.space-meta .acct-chip[data-agent="claude"].signed-out');
+      const logins = await p.evaluate(() => globalThis.__orbitFixtureRequests.filter(r => r.method === 'POST' && r.path.endsWith('/login')));
+      expect(logins.length === 1 && logins[0].path === '/api/accounts/antigravity/login', 'Google login stays on the shared account');
+    } finally { await ctx.close(); }
+  });
+
   await check('Codex: a second account per Space, sign-in, a Codex chat from the new chat form', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
     const p = await ctx.newPage();
@@ -3841,6 +4347,11 @@ try {
       expect((await heads()).join('|') === 'Atlas|General', `project heads: ${await heads()}`);
       const atlas = await rows();
       expect(atlas.includes('Eval drop: rerun first') && atlas.includes('Design review sketch') && !atlas.some((t) => t.includes('Vocoder')), `Atlas: ${atlas}`);
+      // The iPhone AJournal's look: the large title with how many notes, round buttons, each group's notes on a card.
+      expect((await p.locator('.journal-panel .jn-pane-name').innerText()) === 'AJournal' && /\d+ notes?$/.test(await p.locator('.journal-panel .jn-pane-sub').innerText()), 'no large title with the count');
+      expect((await p.locator('.journal-panel .jn-head .m-round').count()) === 3, 'not three round buttons (Search, New Note, Close)');
+      const carded = await p.locator('.journal-panel .jn-proj-group').evaluateAll((l) => l.every((g) => g.querySelector(':scope > .m-card .jn-note-row')));
+      expect(carded, 'a group whose notes are not on a card');
       expect((await p.locator('.journal-panel .jn-group.due').count()) === 0, 'Reminders shown for another project');
       expect((await p.locator(`${entry('Eval drop')} .jn-remind-tag:not(.due)`).count()) === 1, 'the coming reminder on its row');
       expect((await p.locator(`${entry('Design review sketch')} .jn-nr-thumb`).count()) === 1, 'the picture as a thumbnail');
@@ -3853,20 +4364,21 @@ try {
       const layout = () => p.locator('.journal-panel .jn-scroll').evaluate((el) => [...el.querySelectorAll('.jn-space-name, .jn-proj-name')].map((x) => (x.matches('.jn-space-name') ? `[${x.textContent}]` : x.textContent)).join(' '));
       const allOrder = await layout();
       expect(allOrder === '[Northwind] Atlas General [Research] voice-agents General [Personal] home-lab General [Unsorted]', `All: ${allOrder}`);
-      // Each group stands apart: its head a band of its own (not the pane's colour), its notes inside a line, a gap
-      // before the next Space.
+      // Each group stands apart, as the iPhone's sections: its head stays on top while its notes scroll, its notes on a
+      // card of their own (rounded, not the pane's colour), a gap before the next Space, a Space's head bigger than a
+      // project's.
       const look = await p.locator('.journal-panel .jn-proj-group').evaluateAll((gs) => gs.slice(0, 2).map((g) => {
         const head = g.querySelector('.jn-proj-head');
-        const notes = g.querySelector('.jn-group-notes');
+        const card = g.querySelector(':scope > .m-card');
+        const pane = getComputedStyle(document.querySelector('.journal-panel')).backgroundColor;
         return {
-          band: getComputedStyle(head).backgroundColor !== getComputedStyle(document.querySelector('.journal-panel')).backgroundColor,
           sticky: getComputedStyle(head).position === 'sticky',
-          line: !!notes && parseFloat(getComputedStyle(notes).borderLeftWidth) >= 1 && notes.querySelectorAll('.jn-note-row').length > 0,
+          card: !!card && getComputedStyle(card).backgroundColor !== pane && parseFloat(getComputedStyle(card).borderTopLeftRadius) >= 12 && card.querySelectorAll('.jn-note-row').length > 0,
         };
       }));
       const spaceGap = await p.locator('.journal-panel .jn-space-group').nth(1).evaluate((g) => parseFloat(getComputedStyle(g).marginTop));
-      const spaceBand = await p.locator('.journal-panel .jn-space-head').first().evaluate((h) => getComputedStyle(h).backgroundColor !== getComputedStyle(h.closest('.jn-space-group').querySelector('.jn-proj-group .jn-proj-head')).backgroundColor);
-      expect(look.every((x) => x.band && x.sticky && x.line) && spaceGap >= 12 && spaceBand, `groups: ${JSON.stringify({ look, spaceGap, spaceBand })}`);
+      const bigger = await p.locator('.journal-panel .jn-space-head').first().evaluate((h) => parseFloat(getComputedStyle(h.querySelector('.jn-space-name')).fontSize) > parseFloat(getComputedStyle(h.closest('.jn-space-group').querySelector('.jn-proj-name')).fontSize));
+      expect(look.every((x) => x.sticky && x.card) && spaceGap >= 12 && bigger, `groups: ${JSON.stringify({ look, spaceGap, bigger })}`);
       // Another chat in focus, in another Space: the same order.
       await p.keyboard.press('Meta+k');
       await p.keyboard.type('voice-latency');
@@ -3928,6 +4440,10 @@ try {
       await p.click('.journal-panel button[aria-label="New Note"]');
       await p.waitForFunction(() => document.activeElement?.matches('.jn-sheet .jn-text'));
       expect((await p.locator('.jn-sheet .jn-place-btn').getAttribute('aria-label')) === 'Place: Northwind, Atlas', 'a new note is in the list\'s project');
+      // The iPhone's note: the date and round buttons on top (Done in the tint), Attach, the mic and the place at the foot.
+      for (const sel of ['.jn-ed-head.in-pane .jn-m-date', '.jn-ed-head.in-pane [aria-label="Remind Me"]', '.jn-ed-head.in-pane .jn-m-done', '.jn-m-foot.in-pane [aria-label="Attach"]', '.jn-m-foot.in-pane [aria-label="Record Voice"]', '.jn-m-foot.in-pane .jn-place-btn']) {
+        expect((await p.locator(`.jn-sheet ${sel}`).count()) === 1, `the note has no ${sel}`);
+      }
       await p.click('.jn-sheet .jn-place-btn');
       await p.waitForSelector(`${menu} [data-place="project:atlas"].on`);
       await p.keyboard.press('Escape');
@@ -3991,6 +4507,18 @@ try {
       await p.waitForFunction((n) => (globalThis.__orbitFakePastes || []).filter((x) => /note\.md $/.test(x.text)).length > n, before);
       const all3 = await handoffs();
       expect(all3.length === 3 && new Set(all3).size === 1, `handoffs: ${all3}`);
+      // Its toast stays clear of the note's Add to bar (beside the pane, not over it).
+      await p.waitForSelector('.toast:has-text("attached to atlas-evals")');
+      const clear = await p.evaluate(() => {
+        const a = document.querySelector('.toast').getBoundingClientRect(), b = document.querySelector('.jn-sheet .jn-add-bar').getBoundingClientRect();
+        return a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom;
+      });
+      expect(clear, 'the toast covers Add to atlas-evals');
+      // Again, while it is still in the message: not attached twice; the toast says it is there.
+      const once = await pasted();
+      await p.click('.jn-sheet .jn-add-main');
+      await p.waitForSelector('.toast:has-text("Already in the message to atlas-evals")');
+      expect((await pasted()) === once, 'the note was attached twice');
       await p.waitForSelector('.jn-sheet .jn-title-input');
       expect((await p.locator('.jn-sheet .jn-remind-chip').count()) === 1, 'its reminder as a chip');
       // A selection in the note attaches on its own (an excerpt).
@@ -4008,7 +4536,7 @@ try {
       await p.click(`${menu} .jn-menu-back`);
       await p.click(`${menu} [data-place="space:research"]`);
       await p.click(`${menu} [data-place="project:proposals"]`);
-      await p.click('.jn-sheet button[aria-label="Back"]');
+      await p.click('.jn-sheet .jn-back');
       await p.waitForSelector('.jn-sheet', { state: 'detached' });
       const moved = (await reqs('PATCH', '^/api/notes/')).pop();
       expect(moved?.body.spaceId === 'research' && moved.body.projectId === 'proposals', `moved: ${JSON.stringify(moved?.body)}`);
@@ -4677,6 +5205,35 @@ try {
     }
   });
 
+  await check('narrow window: Go to Chat closed without a choice gives the keyboard back to the message being written', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 700, height: 820 } });
+    const m = await ctx.newPage();
+    m.setDefaultTimeout(5000);
+    try {
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await m.click('.m-row-name:has-text("atlas-evals")');
+      await m.waitForSelector('.m-top .m-back');
+      const chatView = m.locator('.m-seg-btn:has-text("Chat")'); // where a chat opens in Terminal
+      if (await chatView.count()) await chatView.click();
+      const box = '.c-chat .c-text';
+      for (const [way, leave] of [['Esc', () => m.keyboard.press('Escape')], ['⌘K again', () => m.keyboard.press('Meta+k')], ['Cancel', () => m.click('.m-switcher-cancel')]]) {
+        await m.click(box);
+        await m.keyboard.press('Meta+a');
+        await m.keyboard.type('atls');
+        await m.keyboard.press('ArrowLeft');
+        await m.keyboard.press('Meta+k');
+        await m.waitForFunction(() => document.activeElement?.matches('.m-switcher .m-search input'));
+        await m.keyboard.type('ledger');
+        await leave();
+        await m.waitForSelector('.m-switcher', { state: 'detached' });
+        await m.keyboard.type('a');
+        expect((await m.locator(box).inputValue()) === 'atlas', `${way}: "${await m.locator(box).inputValue()}"`);
+      }
+    } finally {
+      await ctx.close();
+    }
+  });
+
   await check('chat composer (narrow window and phone): one line and no scroll bar when empty, grows to 6 lines, then scrolls', async () => {
     for (const opts of [{ viewport: { width: 600, height: 820 } }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }]) {
       const ctx = await browser.newContext({ ...opts, colorScheme: 'dark' });
@@ -4782,6 +5339,18 @@ try {
       // Tap: the note full screen; an edit is saved with Done.
       await m.click(entry('Calibrate the plant-monitor'));
       await m.waitForSelector('.jn-sheet[aria-label="Note"]');
+      // Its menus (Remind Me, More) open over the full-screen note, where a tap reaches them.
+      const onTop = () => m.evaluate(() => {
+        const r = document.querySelector('.context-menu').getBoundingClientRect();
+        return !!document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('.context-menu');
+      });
+      for (const b of ['Remind Me', 'More']) {
+        await m.click(`.jn-sheet button[aria-label="${b}"]`);
+        await m.waitForSelector('.context-menu');
+        expect(await onTop(), `the ${b} menu is under the note`);
+        await m.keyboard.press('Escape');
+        await m.waitForSelector('.context-menu', { state: 'detached' });
+      }
       await m.locator('.jn-sheet .jn-text').press('End');
       await m.keyboard.type(' today');
       await m.click('.jn-sheet .jn-back');
@@ -6002,7 +6571,7 @@ try {
       expect(Math.abs(hour.body.remindAt - Date.now() - 3600e3) < 60e3, `In 1 Hour: ${hour.body.remindAt}`);
       await p.click('.jn-sheet .jn-remind-chip-x');
       await p.waitForSelector('.jn-sheet .jn-remind-chip', { state: 'detached' });
-      await p.click('.jn-sheet button[aria-label="Back"]');
+      await p.click('.jn-sheet .jn-back');
 
       // A reminder that comes: a toast (Open, Done); the note is in Needs you again.
       await p.click('.journal-panel .jn-entry:has-text("Eval drop")', { button: 'right' });
@@ -6011,9 +6580,13 @@ try {
       await p.click('.context-menu .cm-item:has-text("In 1 Hour")');
       await p.waitForFunction((n) => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'PATCH').length > n, patches);
       const due = (await reqs('PATCH', '^/api/notes/')).pop().body.remindAt;
-      await p.clock.fastForward(due - (await p.evaluate(() => Date.now())) + 200); // just past it: the toast is still up
+      // Up to a second before it (the pages' 30 s clocks tick), then just past it, between ticks: the list moves the note
+      // into Reminders at once, with the toast and the Inbox, not at the next tick.
+      await p.clock.fastForward(due - (await p.evaluate(() => Date.now())) - 1000);
+      await p.clock.fastForward(1200);
       await p.waitForSelector('.toast:has-text("Reminder: Eval drop: rerun first")', { timeout: 4000 });
       await p.waitForSelector('.inbox-item.inbox-reminder:has-text("Eval drop")');
+      await p.waitForSelector('.journal-panel .jn-group.due .jn-entry:has-text("Eval drop")', { timeout: 1500 });
       await p.click('.toast:has-text("Reminder: Eval drop") button:has-text("Done")');
       await p.waitForSelector('.inbox-item.inbox-reminder', { state: 'detached' });
 
@@ -6119,7 +6692,276 @@ try {
     } finally { await m.close(); }
   });
 
-  await check('Voice in a note: the mic records in the note (Cancel discards; Done saves and transcribes it, Stop stops); a recording with several ideas offers to split them in the note: a headline edited, one unchecked, Split makes the new note with its part of the audio, which opens its original; Keep One Note fills a blank note; a suggested project file attaches', async () => {
+  await check('Notes in a chat\'s message stay chips when the terminal reflows (the sidebar hidden and shown, the window resized), never raw paths', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const p = await ctx.newPage();
+    watch(p);
+    p.setDefaultTimeout(6000);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&features=journalActions`); // Add to and Remind Me are on hold in deploy
+      await p.waitForSelector('.home');
+      await p.keyboard.press('Meta+KeyK');
+      await p.keyboard.type('atlas-evals');
+      await p.waitForSelector('.palette .pal-item');
+      await p.keyboard.press('Enter');
+      await p.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('Welcome to Claude Code'));
+      await p.keyboard.press('Meta+KeyJ');
+      await p.click('.journal-panel .jn-seg-btn:has-text("All")');
+      for (const t of ['Eval drop', 'Atlas launch retro']) {
+        await p.hover(`.journal-panel .jn-entry:has-text("${t}")`);
+        await p.click(`.journal-panel .jn-entry:has-text("${t}") .jn-row-add`);
+        await p.waitForFunction((t) => (globalThis.__orbitFakePastes || []).filter((x) => /note\.md $/.test(x.text)).length >= t, t === 'Eval drop' ? 1 : 2);
+      }
+      // After the reflow has settled (the chat redraws its screen a moment after a resize), the chips are there.
+      const chipped = async () => (await p.waitForTimeout(700), p.waitForFunction(() => {
+        const refs = ((document.querySelector('.xterm-rows')?.textContent || '').match(/@~\/\.config\/orbit\/journal\/[\w-]+\/note\.md/g) || []).length;
+        const chips = [...document.querySelectorAll('.term-chip')].filter((el) => el.getBoundingClientRect().width > 0 && el.querySelector('.term-chip-in:not(.tail)')).length;
+        return refs === 2 && chips === 2;
+      }, null, { timeout: 1500 }));
+      await chipped();
+      for (const width of [1100, 1270, 1440]) {
+        await p.keyboard.press('Meta+KeyB');
+        await chipped();
+        await p.setViewportSize({ width, height: 900 });
+        await chipped();
+      }
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('Remind Me after midnight: at 1:13 AM on a Tuesday, Tomorrow is this morning at 9 (not Wednesday) and Tonight is not offered', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1370, height: 900 } });
+    const p = await ctx.newPage();
+    watch(p);
+    p.setDefaultTimeout(5000);
+    try {
+      await p.clock.install({ time: new Date(2026, 11, 15, 1, 13) });
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&features=journalActions`); // Add to and Remind Me are on hold in deploy
+      await p.waitForSelector('.home');
+      await p.keyboard.press('Meta+KeyJ');
+      await p.click('.journal-panel .jn-seg-btn:has-text("All")');
+      await p.click('.journal-panel .jn-entry:has-text("Quarterly planning")');
+      await p.click('.jn-sheet button[aria-label="Remind Me"]');
+      const items = await p.locator('.context-menu .cm-item').allTextContents();
+      const tomorrow = items.find((t) => t.startsWith('Tomorrow'));
+      expect(tomorrow && /9:00/.test(tomorrow) && !/Wed/.test(tomorrow), `Tomorrow: ${tomorrow}`);
+      expect(!items.some((t) => t.startsWith('Tonight')), `menu: ${items}`);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('AJournal from the keyboard: ⌘J takes the keyboard to the first note; Enter opens it with the keyboard in it; Esc closes it back to its row; ⌘J closes the pane and gives the keyboard back', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1370, height: 900 } });
+    const p = await ctx.newPage();
+    watch(p);
+    p.setDefaultTimeout(5000);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.home');
+      await p.locator('.sidebar input[placeholder^="Filter"]').focus();
+      await p.keyboard.press('Meta+KeyJ');
+      await p.waitForFunction(() => document.activeElement?.matches('.journal-panel .jn-entry'));
+      const id = await p.evaluate(() => document.activeElement.dataset.note);
+      // ↓ and ↑ go from note to note.
+      await p.keyboard.press('ArrowDown');
+      const second = await p.evaluate(() => document.activeElement?.dataset.note);
+      expect(second && second !== id && (await p.evaluate(() => document.activeElement.matches('.journal-panel .jn-entry'))), `↓ went to ${second}`);
+      await p.keyboard.press('ArrowUp');
+      expect((await p.evaluate(() => document.activeElement?.dataset.note)) === id, '↑ did not come back to the first note');
+      await p.keyboard.press('Enter');
+      await p.waitForSelector('.jn-sheet[aria-label="Note"]');
+      await p.waitForFunction(() => document.activeElement?.closest('.jn-sheet'));
+      // Esc closes the More menu and gives the keyboard back to the note, so the next Esc closes the note.
+      await p.click('.jn-sheet button[aria-label="More"]');
+      await p.waitForFunction(() => document.activeElement?.closest('.context-menu'));
+      await p.keyboard.press('Escape');
+      await p.waitForSelector('.context-menu', { state: 'detached' });
+      expect(await p.evaluate(() => !!document.activeElement?.closest('.jn-editor')), 'Esc in the More menu did not give the keyboard back to the note');
+      await p.keyboard.press('Escape');
+      await p.waitForSelector('.jn-sheet', { state: 'detached' });
+      await p.waitForFunction((id) => document.activeElement?.dataset.note === id, id);
+      await p.keyboard.press('Meta+KeyJ');
+      await p.waitForSelector('.journal-panel', { state: 'detached' });
+      await p.waitForFunction(() => document.activeElement?.matches('.sidebar input[placeholder^="Filter"]'));
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('AJournal: a note being written survives a reload, a closed window or Quit (kept on this device as it is typed, saved at the next start); so does an edit not saved yet', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1370, height: 900 } });
+    const p = await ctx.newPage();
+    watch(p);
+    p.setDefaultTimeout(6000);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.home');
+      await p.keyboard.press('Meta+KeyJ');
+      await p.click('.journal-panel button[aria-label="New Note"]');
+      await p.waitForFunction(() => document.activeElement?.matches('.jn-sheet .jn-text'));
+      await p.keyboard.type('Order the spare vocoder board before Friday');
+      await p.waitForTimeout(400);
+      await p.reload();
+      await p.waitForSelector('.toast:has-text("The note you were writing was saved")');
+      await p.waitForSelector('.journal-panel .jn-seg'); // the pane stays open after a reload
+      await p.click('.journal-panel .jn-seg-btn:has-text("All")');
+      await p.waitForSelector('.journal-panel .jn-entry:has-text("Order the spare vocoder board")');
+      // An edit not saved yet: kept the same way, saved into the note.
+      await p.click('.journal-panel .jn-entry:has-text("Quarterly planning")');
+      await p.locator('.jn-sheet .jn-text').evaluate((el) => (el.focus(), el.setSelectionRange(el.value.length, el.value.length)));
+      await p.keyboard.type(' Also book the room.');
+      await p.waitForTimeout(400);
+      await p.reload();
+      await p.waitForSelector('.toast:has-text("Your changes to a note were saved")');
+      const kept = await p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'PATCH' && /^\/api\/notes\//.test(r.path)).map((r) => r.body.text));
+      expect(kept.some((t) => t?.endsWith('Also book the room.')), `the edit: ${JSON.stringify(kept)}`);
+      expect(!(await p.evaluate(() => localStorage.getItem('orbit.noteDraft'))), 'the draft stayed after it was saved');
+      // A copy of words the server has already (saved as they were typed; the page went before the answer came back):
+      // dropped at the next start without a word.
+      await p.reload();
+      await p.waitForSelector('.journal-panel .jn-seg');
+      await p.click('.journal-panel .jn-seg-btn:has-text("All")');
+      const row = p.locator('.journal-panel .jn-entry:has-text("Quarterly planning")').first();
+      const noteId = await row.getAttribute('data-note');
+      await row.click();
+      const words = { title: await p.locator('.jn-sheet .jn-title-input').inputValue(), text: await p.locator('.jn-sheet .jn-text').inputValue() };
+      await p.click('.jn-sheet .jn-back');
+      await p.waitForSelector('.jn-sheet', { state: 'detached' });
+      await p.evaluate((d) => localStorage.setItem('orbit.noteDraft', JSON.stringify(d)), { id: noteId, fresh: false, ...words, place: null, source: null, remindAt: null });
+      await p.reload();
+      await p.waitForSelector('.journal-panel .jn-seg');
+      await p.waitForFunction(() => !localStorage.getItem('orbit.noteDraft'));
+      await p.waitForTimeout(600);
+      expect(!(await p.locator('.toast:has-text("were saved"), .toast:has-text("was saved")').count()), 'a toast about words the server had');
+      const sentAgain = await p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'PATCH' && /^\/api\/notes\//.test(r.path)).length);
+      expect(!sentAgain, 'the words the server had were sent again');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('AJournal: what is typed in a note reaches the server as you write (a pause, and every 2 s while it goes on) and at once when the page hides, since Quit in Real.app tells the page nothing; one note, placed by its whole words when done; Discard drops a note already saved', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1370, height: 900 } });
+    const p = await ctx.newPage();
+    watch(p);
+    p.setDefaultTimeout(6000);
+    const reqs = (method, re) => p.evaluate(({ method, re }) => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === method && new RegExp(re).test(r.path)), { method, re });
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.home');
+      await p.keyboard.press('Meta+KeyJ');
+      await p.click('.journal-panel .jn-seg-btn:has-text("All")');
+      await p.click('.journal-panel button[aria-label="New Note"]');
+      await p.click('.jn-sheet .jn-place-btn');
+      await p.click('.jn-sheet .jn-menu .jn-menu-back');
+      await p.click('.jn-sheet .jn-menu [data-place="auto"]');
+      await p.waitForSelector('.jn-sheet .jn-place-btn[aria-label="Place: Auto"]');
+      await p.click('.jn-sheet .jn-text');
+      await p.keyboard.type('Call the venue about the projector');
+      await p.waitForTimeout(1100);
+      let made = await reqs('POST', '^/api/notes$');
+      expect(made.length === 1 && made[0].body.text === 'Call the venue about the projector' && made[0].body.writing === true && !made[0].body.spaceId, `saved as typed: ${JSON.stringify(made)}`);
+      expect(await p.locator('.jn-sheet .jn-text').isVisible(), 'the note closed');
+      const id = await p.locator('.journal-panel .jn-entry:has-text("Call the venue")').first().getAttribute('data-note');
+      expect(!!id, 'the saved note is not in the list');
+      await p.keyboard.type(' and the mics');
+      await p.waitForTimeout(1100);
+      let patched = await reqs('PATCH', `^/api/notes/${id}$`);
+      expect(patched.at(-1)?.body.text === 'Call the venue about the projector and the mics', `the next words: ${JSON.stringify(patched.map((r) => r.body.text))}`);
+      expect((await reqs('POST', '^/api/notes$')).length === 1, 'a second note was made');
+      // Typing that does not pause is saved too, every 2 s.
+      const before = patched.length;
+      await p.keyboard.type(' at noon, then confirm the room booking', { delay: 120 });
+      patched = await reqs('PATCH', `^/api/notes/${id}$`);
+      expect(patched.slice(before).some((r) => r.body.text.includes(' at noon') && !r.body.text.endsWith('room booking')), `nothing saved while typing went on: ${JSON.stringify(patched.slice(before).map((r) => r.body.text))}`);
+      // The page hides (the window closes, Quit): what was typed goes at once, before the pause.
+      await p.keyboard.type(' tomorrow');
+      await p.evaluate(() => {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await p.waitForTimeout(150);
+      patched = await reqs('PATCH', `^/api/notes/${id}$`);
+      expect(patched.at(-1)?.body.text.endsWith('room booking tomorrow'), `not saved as the page hid: ${patched.at(-1)?.body.text}`);
+      await p.evaluate(() => delete document.visibilityState);
+      // Done: placed by its whole words (Auto), the draft gone.
+      await p.waitForTimeout(700);
+      await p.click('.jn-sheet .jn-back');
+      await p.waitForSelector('.jn-sheet', { state: 'detached' });
+      expect((await reqs('POST', `^/api/notes/${id}/place$`)).length === 1, 'Done did not place it by its words');
+      expect((await reqs('POST', '^/api/notes$')).length === 1, 'Done made another note');
+      expect(!(await p.evaluate(() => localStorage.getItem('orbit.noteDraft'))), 'the draft stayed after Done');
+      // Discard Note on a note whose words were saved already: it is gone.
+      await p.click('.journal-panel button[aria-label="New Note"]');
+      await p.waitForFunction(() => document.activeElement?.matches('.jn-sheet .jn-text'));
+      await p.keyboard.type('A thought to drop');
+      await p.waitForTimeout(1100);
+      made = await reqs('POST', '^/api/notes$');
+      expect(made.length === 2, `the second note was not saved as typed: ${made.length}`);
+      await p.click('.jn-sheet button[aria-label="More"]');
+      await p.click('.context-menu .cm-item:has-text("Discard Note")');
+      await p.waitForSelector('.jn-sheet', { state: 'detached' });
+      await p.waitForFunction(() => (globalThis.__orbitFixtureRequests || []).some((r) => r.method === 'DELETE' && /^\/api\/notes\/[^/]+$/.test(r.path)));
+      await p.waitForSelector('.journal-panel .jn-entry:has-text("A thought to drop")', { state: 'detached' });
+      // A server that does not answer, and typing that never pauses: the words are kept on this device at least every
+      // second, for the next start to save.
+      await p.evaluate(() => (globalThis.__orbitFixtureSilent = true));
+      await p.click('.journal-panel button[aria-label="New Note"]');
+      await p.waitForFunction(() => document.activeElement?.matches('.jn-sheet .jn-text'));
+      // typed in the page, a letter every 60 ms for 3 s (Playwright's own typing can pause longer under load)
+      await p.evaluate(() => new Promise((done) => {
+        const el = document.querySelector('.jn-sheet .jn-text');
+        const set = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value').set;
+        const words = 'Nobody answers while this is typed without a pause';
+        let i = 0;
+        const tick = setInterval(() => {
+          set.call(el, words.slice(0, ++i));
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          if (i === words.length) (clearInterval(tick), done());
+        }, 60);
+      }));
+      const copy = await p.evaluate(() => JSON.parse(localStorage.getItem('orbit.noteDraft') || 'null'));
+      expect(copy?.text?.startsWith('Nobody answers'), `no copy on this device: ${JSON.stringify(copy)}`);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+
+  await check('AJournal: Real quits (⌘Q gives the page no pagehide): orbitApp.saveAll saves the note being written, then answers', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1370, height: 900 } });
+    const p = await ctx.newPage();
+    watch(p);
+    p.setDefaultTimeout(6000);
+    const saves = () => p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => (r.method === 'POST' && r.path === '/api/notes') || (r.method === 'PATCH' && /^\/api\/notes\/[^/]+$/.test(r.path))).map((r) => r.body.text));
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.home');
+      await p.keyboard.press('Meta+KeyJ');
+      await p.click('.journal-panel button[aria-label="New Note"]');
+      await p.waitForFunction(() => document.activeElement?.matches('.jn-sheet .jn-text'));
+      // Nothing written yet: nothing to save, and the answer comes at once.
+      let answer = await p.evaluate(() => window.orbitApp.saveAll());
+      expect(answer?.saved === 1 && answer.failed === 0 && !(await saves()).length, `empty note: ${JSON.stringify(answer)}`);
+      // Quit right after typing, before the pause that saves it: the words are on the server when the answer comes.
+      await p.keyboard.type('Ask the lab for the A100 slot');
+      answer = await p.evaluate(() => window.orbitApp.saveAll());
+      let sent = await saves();
+      expect(answer?.saved === 1 && answer.failed === 0 && sent.at(-1) === 'Ask the lab for the A100 slot', `new note: ${JSON.stringify({ answer, sent })}`);
+      expect(!(await p.evaluate(() => localStorage.getItem('orbit.noteDraft'))), 'a copy stayed on this device after the quit save');
+      // A note the server does not answer for: the app gives up after 2 s and the copy on this device stays for the next start.
+      await p.keyboard.type(' on Tuesday');
+      await p.evaluate(() => (globalThis.__orbitFixtureSilent = true));
+      answer = await p.evaluate(() => Promise.race([window.orbitApp.saveAll(), new Promise((r) => setTimeout(() => r('waited 2 s'), 2000))]));
+      const copy = await p.evaluate(() => JSON.parse(localStorage.getItem('orbit.noteDraft') || 'null'));
+      expect(answer === 'waited 2 s' && copy?.text === 'Ask the lab for the A100 slot on Tuesday', `silent server: ${JSON.stringify({ answer, copy })}`);
+    } finally {
+      await ctx.close();
+    }
+  });
+  await check('Voice in a note: the mic records in the note (Cancel discards; Done saves and transcribes it, Stop stops); a recording with several ideas offers to split them in the note: a headline edited, one unchecked, Split makes the new note with its part of the audio, which opens its original; Keep One Note fills a blank note; a suggested project file attaches; the files asked for show what the voice understood (found, pick one, not found) and one tap fixes each', async () => {
     const micBrowser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
     try {
       const p = await micBrowser.newPage({ permissions: ['microphone'], viewport: { width: 1370, height: 900 } });
@@ -6130,6 +6972,8 @@ try {
       await p.keyboard.press('Meta+KeyJ');
       await p.waitForSelector('.journal-panel .jn-seg');
       expect((await p.locator('.journal-panel').getByText('Record ideas').count()) === 0, 'a Record button outside notes');
+      // A note whose recording asked for files Real could not settle says so in the list (amber: it needs you).
+      await p.waitForSelector('.journal-panel .jn-entry:has-text("Call with the lab") .jn-nr-mark.needs');
       // The mic in a new note: Cancel discards the take (nothing saved); Done saves the note with it.
       await p.click('.journal-panel button[aria-label="New Note"]');
       await p.click('.jn-sheet button[aria-label="Record Voice"]');
@@ -6160,13 +7004,17 @@ try {
       await p.waitForSelector('.jn-sheet .jn-file.suggested:has-text("latency-report.pdf")');
       await p.click('.jn-sheet .jn-file.suggested');
       await p.waitForSelector('.jn-sheet .jn-file:not(.suggested):has-text("latency-report.pdf")');
-      await p.click('.jn-sheet button[aria-label="Back"]');
+      await p.click('.jn-sheet .jn-back');
       await p.waitForSelector('.jn-sheet', { state: 'detached' });
       expect((await p.locator('.journal-panel .jn-entry').count()) === before, 'Keep One Note made more notes');
 
       // The fixture's recording with three ideas: a headline edited, one unchecked, Split into 2 Notes.
       await p.click('.journal-panel .jn-entry:has-text("3 ideas")');
       await p.waitForSelector('.jn-sheet .jn-split');
+      // What the voice understood, before the split: the second idea's files, found (grey) or not (amber).
+      const chips = p.locator('.jn-sheet .jn-split-list li').nth(1).locator('.jn-asked-chip');
+      expect((await chips.count()) === 3 && (await p.locator('.jn-sheet .jn-split-list li').nth(1).locator('.jn-asked-chip.choose, .jn-asked-chip.missing').count()) === 2,
+        `idea chips: ${await chips.allInnerTexts()}`);
       const titles = p.locator('.jn-sheet .jn-split-title');
       await titles.nth(1).click();
       await p.keyboard.press('Meta+A');
@@ -6177,14 +7025,544 @@ try {
       await p.waitForFunction(() => document.querySelector('.jn-sheet .jn-title-input')?.value === 'Rerun the multi-tool evals');
       const split = (await reqs('POST', '/voice$')).pop();
       expect(split.body.entries.length === 2 && split.body.entries[1].title === 'Book the A100 for Tuesday', `split: ${JSON.stringify(split.body)}`);
-      await p.click('.jn-sheet button[aria-label="Back"]');
+      // The new note keeps when its idea was said (the recording, 25 minutes ago), not when it was split.
+      const minuteOf = async () => {
+        const m = (await p.locator('.jn-sheet .jn-ed-date, .jn-sheet .jn-m-date').first().innerText()).match(/(\d+):(\d+)\s*(AM|PM)/);
+        return m ? ((+m[1] % 12) + (m[3] === 'PM' ? 12 : 0)) * 60 + +m[2] : NaN;
+      };
+      const recorded = await minuteOf();
+      await p.click('.jn-sheet .jn-back');
       const child = p.locator('.journal-panel .jn-entry:has-text("Book the A100 for Tuesday")');
       await child.waitFor();
       await child.click();
       await p.waitForSelector('.jn-sheet .jn-rec-line:has-text("Part of a longer recording")');
+      const said = await minuteOf();
+      const apart = Math.abs(said - recorded) % 1440;
+      expect(Math.min(apart, 1440 - apart) <= 1, `the idea was said at minute ${said}, the recording at ${recorded}`);
+      // In the new note: the screenshot attached (the newest), gpu-schedule.pdf found twice (pick one), the CSV not found.
+      const askedRow = (said) => p.locator(`.jn-sheet .jn-asked-row[aria-label^="${said}:"]`);
+      await p.waitForSelector('.jn-sheet .jn-asked');
+      expect((await askedRow('screenshot').getAttribute('class')).includes('attached') && (await askedRow('gpu-schedule.pdf').getAttribute('class')).includes('choose') &&
+        (await askedRow('vocoder-results.csv').getAttribute('class')).includes('missing') && (await p.locator('.jn-sheet .jn-att-img').count()) === 1, 'the requests in the note');
+      // Pick: one of the two files found attaches.
+      await askedRow('gpu-schedule.pdf').locator('.jn-asked-btn:has-text("Pick")').click();
+      await p.click('.context-menu .cm-item:has-text("gpu-schedule.pdf") >> nth=0');
+      await p.waitForSelector('.jn-sheet .jn-asked-row.attached[aria-label^="gpu-schedule.pdf:"]');
+      // Another screenshot swaps in (the first leaves the note).
+      const shotWhen = askedRow('screenshot').locator('.jn-asked-where');
+      const shotBefore = await shotWhen.innerText();
+      expect(/\d:\d\d (AM|PM) · Desktop/.test(shotBefore) && (await shotWhen.evaluate((el) => el.scrollWidth <= el.clientWidth)), `the screenshot's time in its row: ${shotBefore}`);
+      await askedRow('screenshot').locator('.jn-asked-btn:has-text("2 more")').click();
+      // Each says its time, so that two of one day are told apart.
+      const shots = (await p.locator('.context-menu .cm-item').allInnerTexts()).filter((t) => t.includes('Screenshot'));
+      expect(shots.length === 3 && shots.every((t) => /\d:\d\d (AM|PM)/.test(t)), `the screenshots offered: ${JSON.stringify(shots)}`);
+      await p.locator('.context-menu .cm-item').nth(1).click();
+      await p.waitForFunction((was) => document.querySelector('.jn-sheet .jn-asked-row[aria-label^="screenshot:"] .jn-asked-where')?.textContent !== was, shotBefore);
+      expect((await p.locator('.jn-sheet .jn-att-img').count()) === 1, 'the old screenshot stayed');
+      // Choose File… answers the one not found with a file the user picks.
+      const chooser = p.waitForEvent('filechooser');
+      await askedRow('vocoder-results.csv').locator('.jn-asked-btn:has-text("Choose File")').click();
+      await (await chooser).setFiles({ name: 'results.csv', mimeType: 'text/csv', buffer: Buffer.from('a,b\n1,2\n') });
+      await p.waitForSelector('.jn-sheet .jn-asked-row.attached[aria-label^="vocoder-results.csv:"] .jn-asked-where:text-is("Added by you")');
+      const fixed = (await reqs('POST', '/file-requests/')).map((r) => r.body);
+      expect(fixed.length === 3 && Number.isInteger(fixed[0].pick) && fixed[1].pick === 1 && fixed[2].attachment === 'results.csv', `answers: ${JSON.stringify(fixed)}`);
+      // × answers "none": the screenshot leaves the note and the row goes.
+      await askedRow('screenshot').hover();
+      await askedRow('screenshot').locator('.jn-x').click();
+      await askedRow('screenshot').waitFor({ state: 'detached' });
+      expect((await p.locator('.jn-sheet .jn-att-img').count()) === 0, 'the dismissed screenshot stayed');
       await p.click('.jn-sheet .jn-rec-line .jn-link:has-text("Open It")');
       await p.waitForFunction(() => document.querySelector('.jn-sheet .jn-title-input')?.value === 'Rerun the multi-tool evals');
     } finally { await micBrowser.close(); }
+  });
+
+  // ---------------------------------------------------------------- the Wall (Wall.jsx)
+  // Many chats side by side, each its live terminal: fill, layout, drag, resize, zoom, keys, focus, persistence.
+  const wallPage = async (opts = {}) => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark', ...opts });
+    const p = await ctx.newPage();
+    p.setDefaultTimeout(6000);
+    watch(p);
+    await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+    await p.waitForSelector('.activity-bar');
+    const mac = await p.evaluate(() => /Mac/.test(navigator.platform));
+    const mod = mac ? 'Meta' : 'Control';
+    return { ctx, p, mod };
+  };
+  const tile = (name) => `.wall-tile[data-chat="${name}"]`;
+  const tileNames = (p) => p.locator('.wall-tile').evaluateAll((l) => l.filter((t) => t.style.display !== 'none').map((t) => t.dataset.chat));
+  const focusedTile = (p) => p.locator('.wall-tile.focused').getAttribute('data-chat');
+  const fill = async (p, preset) => {
+    await p.click('.wall-bar button:has-text("Fill")');
+    await p.click(`.context-menu .cm-item:has-text("${preset}")`);
+    // every terminal connected and drawn (keys typed before that are dropped, as on a server)
+    await p.waitForFunction(() => {
+      const rows = [...document.querySelectorAll('.wall-tile .xterm-rows')];
+      return rows.length && rows.every((r) => r.innerText.trim().length > 20) && !document.querySelector('.wall-tile .term-status');
+    });
+    await p.evaluate(() => document.querySelectorAll('.toast .toast-close').forEach((b) => b.click()));
+  };
+
+  await check('Wall: ⌘E opens it empty with the quick fills; Running fills 12 tiles in reading order, each with status, name and Space/project; waiting ones are amber and counted on the tab', async () => {
+    const { ctx, p, mod } = await wallPage();
+    try {
+      await p.keyboard.press(`${mod}+KeyE`);
+      await p.waitForSelector('.tab.active:has-text("Wall")');
+      await p.waitForSelector('.wall-empty .wall-preset:has-text("Everything That Needs Me")');
+      const presets = await p.locator('.wall-preset .wall-preset-label').allInnerTexts();
+      expect(presets.join('|') === 'Everything That Needs Me|Working in Northwind|Running in Northwind|Chats Open as Tabs', `presets: ${presets}`);
+      await p.click('.wall-preset:has-text("Running in Northwind")');
+      await p.waitForFunction(() => document.querySelectorAll('.wall-tile .xterm-rows').length === 12);
+      const names = await tileNames(p);
+      expect(names.length === 12 && names[0] === 'atlas-evals' && names[1] === 'aiops-mcp-tools', `needs-input first: ${names}`);
+      // 12 tiles in a 1100 px wide Wall: 3 columns, 4 rows; the status is on each tile
+      const cols = await p.locator('.wall-grid').evaluate((g) => getComputedStyle(g).gridTemplateColumns.split(' ').length);
+      expect(cols === 3, `columns: ${cols}`);
+      expect((await p.locator(`${tile('atlas-evals')}.st-needs_input .wall-flag:has-text("Needs input")`).count()) === 1, 'the waiting tile is not flagged');
+      expect((await p.locator(`${tile('atlas-main')}.st-working .wall-head .dot-working`).count()) === 1, 'a working tile lost its status');
+      const border = await p.locator(tile('aiops-mcp-tools')).evaluate((el) => getComputedStyle(el).borderTopColor);
+      const amber = await p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--status-needs').trim());
+      expect(border.replace(/\s/g, '') === `rgb(${parseInt(amber.slice(1, 3), 16)},${parseInt(amber.slice(3, 5), 16)},${parseInt(amber.slice(5, 7), 16)})`, `needs-input frame ${border} vs ${amber}`);
+      await p.waitForSelector('.tab:has-text("Wall") .tab-badge.warn:text-is("2")');
+      // a tile of another Space's chat says where it is from; on its own Space the name is enough
+      expect((await p.locator(`${tile('atlas-main')} .wall-name`).innerText()) === 'atlas-main', 'the name is missing');
+      // more than 12: the Wall says so and adds none
+      await p.click('.wall-bar button:has-text("Fill")');
+      expect(await p.locator('.context-menu .cm-item:has-text("Running in Northwind")').innerText().then((t) => t.includes('14')), 'the fill counts 14 running chats');
+      await p.keyboard.press('Escape');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('Wall: keys go to the focused tile only; a click, ⌘2 and ⌥⌘→ move the focus; ⇧⌘I goes to the chat waiting longest, then the next', async () => {
+    const { ctx, p, mod } = await wallPage();
+    try {
+      await p.click('.ab-wall');
+      await fill(p, 'Working in Northwind');
+      const names = await tileNames(p);
+      // what each fixture terminal got: the line typed so far, which Ctrl+U reports and clears
+      const typed = async (text) => {
+        await p.keyboard.type(text);
+        await p.keyboard.press('Control+KeyU');
+        await p.waitForFunction(() => (globalThis.__orbitFakeKills || []).length);
+        return p.evaluate(() => globalThis.__orbitFakeKills.splice(0).map((k) => `${k.agent}:${k.text}`).join());
+      };
+      await p.click(`${tile(names[2])} .xterm-screen`);
+      expect((await focusedTile(p)) === names[2], 'a click did not focus the tile');
+      let got = await typed('onlyhere');
+      expect(got === `${names[2]}:onlyhere`, `typing went to ${got}`);
+      await p.keyboard.press(`${mod}+Digit2`);
+      expect((await focusedTile(p)) === names[1], `⌘2 focused ${await focusedTile(p)}`);
+      await p.waitForFunction((n) => document.activeElement?.closest('.wall-tile')?.dataset.chat === n, names[1]);
+      got = await typed('second');
+      expect(got === `${names[1]}:second`, `after ⌘2 typing went to ${got}`);
+      await p.keyboard.press(`${mod}+Alt+ArrowRight`);
+      expect((await focusedTile(p)) === names[2], `⌥⌘→ focused ${await focusedTile(p)}`);
+      // the tab's number keys belong to the tiles here; the tile numbers show while ⌘ is held
+      await p.keyboard.down(mod);
+      await p.waitForSelector(`${tile(names[0])} .wall-index:visible`);
+      expect((await p.locator('.tab-index:visible').count()) === 0, 'the tabs show numbers too, but ⌘1 goes to a tile here');
+      await p.keyboard.up(mod);
+      // ⇧⌘I: the waiting tiles, longest waiting first (atlas-evals has waited 6 min, aiops-mcp-tools 18 min)
+      await p.keyboard.press(`${mod}+Shift+KeyI`);
+      expect((await focusedTile(p)) === 'aiops-mcp-tools', `⇧⌘I first went to ${await focusedTile(p)}`);
+      await p.keyboard.press(`${mod}+Shift+KeyI`);
+      expect((await focusedTile(p)) === 'atlas-evals', `⇧⌘I then went to ${await focusedTile(p)}`);
+      await p.keyboard.press(`${mod}+Shift+KeyI`);
+      expect((await focusedTile(p)) === 'aiops-mcp-tools', `⇧⌘I came round to ${await focusedTile(p)}`);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('Wall: of two tiles that wait for an answer, the one with the keys is framed differently, in dark and light', async () => {
+    for (const colorScheme of ['dark', 'light']) {
+      const { ctx, p } = await wallPage({ colorScheme });
+      try {
+        await p.click('.ab-wall');
+        await fill(p, 'Working in Northwind');
+        const look = (name) => p.locator(tile(name)).evaluate((el) => {
+          const s = getComputedStyle(el);
+          return { frame: `${s.borderTopColor} ${s.boxShadow}`, head: getComputedStyle(el.querySelector('.wall-head')).backgroundColor };
+        });
+        for (const [on, off] of [['atlas-evals', 'aiops-mcp-tools'], ['aiops-mcp-tools', 'atlas-evals']]) {
+          await p.click(`${tile(on)} .xterm-screen`);
+          await p.waitForSelector(`${tile(on)}.focused.st-needs_input`);
+          const [a, b] = [await look(on), await look(off)];
+          expect(a.frame !== b.frame, `${colorScheme}: both waiting tiles are framed ${a.frame}`);
+          expect(a.head !== b.head, `${colorScheme}: both waiting tiles have the title bar ${a.head}`);
+          expect((await p.locator(`${tile(on)} .wall-flag:has-text("Needs input")`).count()) === 1, 'the focused tile does not say it waits');
+        }
+      } finally {
+        await ctx.close();
+      }
+    }
+  });
+
+  await check('Wall: the framed tile has the keys after its menus, a click on its title bar, ⌘ with its own number, the bar, a swap; a tile in Chat view gets them in its message field', async () => {
+    const { ctx, p, mod } = await wallPage();
+    try {
+      await p.click('.ab-wall');
+      await fill(p, 'Working in Northwind');
+      const names = await tileNames(p);
+      const me = names[3];
+      const head = `${tile(me)} .wall-name`;
+      // the Wall hands the keys over a moment after the action, later on a busy machine: wait for them, not for a time
+      const keysIn = (name, field, how) => p.waitForFunction(([n, f]) => {
+        const a = document.activeElement;
+        return a?.matches(f) && a.closest('.wall-tile')?.dataset.chat === n;
+      }, [name, field], { timeout: 5000 }).catch(async () => {
+        throw new Error(`${how}: the keys are in ${await p.evaluate(() => `${document.activeElement?.className} of ${document.activeElement?.closest('.wall-tile')?.dataset.chat || 'no tile'}`)}`);
+      });
+      // what is typed next lands in the framed tile's terminal, and in no other
+      const lands = async (how, name = me) => {
+        await keysIn(name, '.xterm-helper-textarea', how);
+        expect((await focusedTile(p)) === name, `${how}: the frame is on ${await focusedTile(p)}`);
+        await p.evaluate(() => (globalThis.__orbitFakeKills = []));
+        await p.keyboard.type('keys');
+        await p.keyboard.press('Control+KeyU');
+        await p.waitForTimeout(60);
+        const got = await p.evaluate(() => (globalThis.__orbitFakeKills || []).map((k) => `${k.agent}:${k.text}`).join());
+        expect(got === `${name}:keys`, `${how}: the keys went to ${got || 'nowhere'}`);
+      };
+      await p.click(`${tile(me)} .xterm-screen`);
+      await lands('a click in the terminal');
+      await p.click(`${tile(me)} .icon-btn[title="More"]`);
+      await p.waitForSelector('.context-menu');
+      await p.keyboard.press('Escape');
+      await lands('its … menu, then Esc');
+      await p.click(head, { button: 'right' });
+      await p.waitForSelector('.context-menu');
+      await p.keyboard.press('Escape');
+      await lands('its title bar\'s menu, then Esc');
+      await p.click(head);
+      await lands('a click on its title bar');
+      await p.click('.wall-bar button:has-text("Fill")');
+      await p.waitForSelector('.context-menu');
+      await p.keyboard.press('Escape');
+      await lands('Fill, then Esc');
+      await p.click('.wall-cols button:text-is("2")');
+      await lands('Columns 2');
+      await p.keyboard.press(`${mod}+KeyK`);
+      await p.waitForSelector('.palette .pal-input');
+      await p.keyboard.press('Escape');
+      await lands('⌘K, then Esc');
+      // the keys are in the sidebar's filter: ⌘4 takes them back though tile 4 has the frame already
+      await p.click('.sidebar input[placeholder="Filter chats"]');
+      await p.keyboard.press(`${mod}+Digit4`);
+      await lands('⌘4 from the filter');
+      // ... and a click there keeps them there
+      await p.click('.sidebar input[placeholder="Filter chats"]');
+      await p.waitForTimeout(60);
+      expect(await p.evaluate(() => document.activeElement?.placeholder === 'Filter chats'), 'the Wall took the keys from the filter');
+      await p.dragAndDrop(head, `${tile(names[1])} .wall-name`);
+      await lands('a swap');
+      // a tile in Chat view: ⌘1 puts the keys in its message field, none reach the terminal that had them
+      await p.click(`${tile(names[0])} .icon-btn[title="More"]`, { force: true });
+      await p.click('.context-menu .cm-item:has-text("Show Chat View")');
+      await p.waitForSelector(`${tile(names[0])} .c-text`);
+      await p.click(`${tile(me)} .xterm-screen`);
+      await p.evaluate(() => (globalThis.__orbitFakeKills = []));
+      await p.keyboard.press(`${mod}+Digit1`);
+      await keysIn(names[0], '.c-text', 'Chat view, ⌘1');
+      await p.keyboard.type('to the chat');
+      const field = await p.inputValue(`${tile(names[0])} .c-text`);
+      await p.keyboard.press('Control+KeyU');
+      await p.waitForTimeout(60);
+      const stray = await p.evaluate(() => (globalThis.__orbitFakeKills || []).map((k) => `${k.agent}:${k.text}`).join());
+      expect(field === 'to the chat' && !stray, `Chat view: its field has ${JSON.stringify(field)}, terminals got ${stray || 'nothing'}`);
+      // its messages can still be selected with the mouse, from another tile too
+      await p.click(`${tile(me)} .xterm-screen`);
+      const words = await p.locator(`${tile(names[0])} .c-md p`).last().boundingBox();
+      await p.mouse.move(words.x + 5, words.y + 8);
+      await p.mouse.down();
+      await p.waitForTimeout(60);
+      await p.mouse.move(words.x + 120, words.y + 8, { steps: 4 });
+      await p.mouse.up();
+      await p.waitForTimeout(60);
+      const selected = await p.evaluate(() => window.getSelection().toString());
+      expect(selected.length > 5, `selected ${JSON.stringify(selected)} in the Chat view`);
+      // ... also when the page is busy as the mouse goes down, so the keys are handed over only after it is up again
+      await p.evaluate(() => document.addEventListener('mousedown', () => { const end = performance.now() + 250; while (performance.now() < end); }, true));
+      for (let i = 0; i < 3; i++) {
+        await p.click(`${tile(me)} .xterm-screen`);
+        await p.waitForTimeout(60);
+        await p.mouse.dblclick(words.x + 20, words.y + 8);
+        await p.waitForTimeout(300);
+        const word = await p.evaluate(() => window.getSelection().toString());
+        expect(word.trim().length > 2, `busy page: a double-click selected ${JSON.stringify(word)}`);
+      }
+      // the keyboard's choice goes over selected text: ⌘ and the tile's number
+      await p.keyboard.press(`${mod}+Digit1`);
+      await keysIn(names[0], '.c-text', '⌘1 while text was selected');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('Wall: zoomed, every one of 12 chats is in view as a chip, in a small window too', async () => {
+    const { ctx, p, mod } = await wallPage();
+    try {
+      await p.click('.ab-wall');
+      await fill(p, 'Running in Northwind');
+      await p.keyboard.press(`${mod}+Shift+Enter`);
+      await p.waitForSelector('.wall-tile.zoomed');
+      for (const width of [1440, 1100]) {
+        await p.setViewportSize({ width, height: 900 });
+        await p.waitForTimeout(150);
+        const r = await p.evaluate(() => {
+          const bar = document.querySelector('.wall-chips').getBoundingClientRect();
+          const chips = [...document.querySelectorAll('.wall-chip')].map((c) => c.getBoundingClientRect());
+          return { all: chips.length, seen: chips.filter((c) => c.left >= bar.left - 1 && c.right <= bar.right + 1 && c.top >= bar.top - 1 && c.bottom <= bar.bottom + 1).length };
+        });
+        expect(r.all === 12 && r.seen === 12, `${width} px: ${r.seen} of ${r.all} chips are in view`);
+        expect(await p.locator('.wall-unzoom').isVisible(), `${width} px: no All Tiles`);
+      }
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('Wall: in a low tile the Chat view still shows messages above its message field; a 13th chat is refused once, and a fill of an empty Wall has Undo', async () => {
+    const { ctx, p } = await wallPage();
+    try {
+      await p.click('.ab-wall');
+      await p.click('.wall-preset:has-text("Running in Northwind")');
+      await p.waitForFunction(() => document.querySelectorAll('.wall-tile').length === 12);
+      await p.waitForSelector('.toast:has-text("Wall: Running in Northwind") button:has-text("Undo")');
+      await p.locator(`${tile('atlas-evals')} .wall-name`).click();
+      await p.click(`${tile('atlas-evals')} .icon-btn[title="More"]`);
+      await p.click('.context-menu .cm-item:has-text("Chat")');
+      await p.waitForSelector(`${tile('atlas-evals')} .c-chat .c-list > *`);
+      const room = await p.locator(`${tile('atlas-evals')} .wall-body`).evaluate((b) => ({ body: b.clientHeight, list: b.querySelector('.c-list').clientHeight }));
+      expect(room.list >= 70, `messages have ${room.list} px of the tile's ${room.body}`);
+      for (let i = 0; i < 3; i++) {
+        await p.click('.row-agent:has-text("chat-panel-scroll")', { button: 'right' });
+        await p.click('.context-menu .cm-item:has-text("Add to Wall")');
+      }
+      expect((await p.locator('.toast:has-text("The Wall shows up to 12 chats")').count()) === 1, 'the same refusal is stacked');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('Wall: ⇧⌘⏎ zooms the focused tile (its terminal grows, the others keep running as chips), ⌘3 walks the zoom to tile 3, ⇧⌘⏎ is back to the grid', async () => {
+    const { ctx, p, mod } = await wallPage();
+    try {
+      await p.click('.ab-wall');
+      await fill(p, 'Working in Northwind');
+      const names = await tileNames(p);
+      await p.click(`${tile(names[1])} .xterm-screen`);
+      const small = await p.locator(tile(names[1])).boundingBox();
+      await p.evaluate(() => (globalThis.__orbitFakeResizes = []));
+      await p.keyboard.press(`${mod}+Shift+Enter`);
+      await p.waitForSelector(`${tile(names[1])}.zoomed`);
+      expect((await tileNames(p)).join() === names[1], `zoomed shows ${await tileNames(p)}`);
+      const big = await p.locator(tile(names[1])).boundingBox();
+      expect(big.width > small.width * 2 && big.height > small.height * 1.8, `zoomed ${JSON.stringify(big)} vs ${JSON.stringify(small)}`);
+      await p.waitForFunction((n) => (globalThis.__orbitFakeResizes || []).some((r) => r.agent === n && r.cols > 100), names[1]);
+      const chips = await p.locator('.wall-chip .wall-chip-name').allInnerTexts();
+      expect(chips.join() === names.join(), `chips: ${chips}`);
+      expect((await p.locator('.wall-chip.warn').count()) === 2, 'the waiting chats are not amber among the chips');
+      await p.keyboard.press(`${mod}+Digit3`);
+      await p.waitForSelector(`${tile(names[2])}.zoomed`);
+      expect((await tileNames(p)).join() === names[2], 'the zoom did not follow ⌘3');
+      await p.click(`.wall-chip:has-text("${names[0]}")`);
+      await p.waitForSelector(`${tile(names[0])}.zoomed`);
+      await p.keyboard.press(`${mod}+Shift+Enter`);
+      await p.waitForFunction((n) => document.querySelectorAll('.wall-tile:not([style*="none"])').length === n, names.length);
+      expect((await p.locator('.wall-tile.zoomed').count()) === 0, 'still zoomed');
+      // double-click on a title bar zooms too
+      await p.dblclick(`${tile(names[3])} .wall-name`);
+      await p.waitForSelector(`${tile(names[3])}.zoomed`);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('Wall: a title bar dragged onto another tile swaps them; a sidebar chat dropped on a tile goes before it; a column gap drags to resize and a double-click evens it', async () => {
+    const { ctx, p } = await wallPage();
+    try {
+      await p.click('.ab-wall');
+      await fill(p, 'Working in Northwind');
+      const names = await tileNames(p);
+      await p.dragAndDrop(`${tile(names[0])} .wall-name`, `${tile(names[2])} .xterm-screen`);
+      const swapped = await tileNames(p);
+      expect(swapped[0] === names[2] && swapped[2] === names[0], `after the swap: ${swapped}`);
+      await p.dragAndDrop('.row-agent:has-text("weekly-notes")', `${tile(swapped[1])} .xterm-screen`);
+      await p.waitForSelector(tile('weekly-notes'));
+      const added = await tileNames(p);
+      expect(added[1] === 'weekly-notes' && added[2] === swapped[1], `the dropped chat: ${added}`);
+      await p.dragAndDrop('.row-agent:has-text("slack-digest")', '.ab-wall');
+      await p.waitForSelector(tile('slack-digest'));
+      expect((await tileNames(p)).at(-1) === 'slack-digest', 'a chat dropped on the Wall button is not last');
+      // resize: the first column gap, 120 px to the right
+      const cols = () => p.locator('.wall-grid').evaluate((g) => getComputedStyle(g).gridTemplateColumns.split(' ').map(parseFloat));
+      const before = await cols();
+      const sash = await p.locator('.wall-sash.x').first().boundingBox();
+      await p.mouse.move(sash.x + 3, sash.y + 40);
+      await p.mouse.down();
+      await p.mouse.move(sash.x + 63, sash.y + 40, { steps: 4 });
+      await p.mouse.move(sash.x + 123, sash.y + 40, { steps: 4 });
+      await p.mouse.up();
+      await p.waitForTimeout(100);
+      const after = await cols();
+      expect(Math.abs(after[0] - before[0] - 120) < 8 && Math.abs(after[1] - before[1] + 120) < 8, `columns ${before} → ${after}`);
+      await p.dblclick('.wall-sash.x >> nth=0');
+      await p.waitForTimeout(100);
+      const even = await cols();
+      expect(Math.abs(even[0] - even[1]) < 2, `double-click left ${even}`);
+      // a row gap too
+      const rows = () => p.locator('.wall-grid').evaluate((g) => getComputedStyle(g).gridTemplateRows.split(' ').map(parseFloat));
+      const r0 = await rows();
+      const ysash = await p.locator('.wall-sash.y').first().boundingBox();
+      await p.mouse.move(ysash.x + 200, ysash.y + 3);
+      await p.mouse.down();
+      await p.mouse.move(ysash.x + 200, ysash.y + 63, { steps: 5 });
+      await p.mouse.up();
+      await p.waitForTimeout(100);
+      const r1 = await rows();
+      expect(r1[0] - r0[0] > 50, `rows ${r0} → ${r1}`);
+      // columns by hand: 2
+      await p.click('.wall-cols button:text-is("2")');
+      expect((await cols()).length === 2, 'Columns 2');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('Wall: kept per Space across a reload (chats, columns, sizes, zoom); another Space has its own; a saved layout opens on it; Clear has Undo', async () => {
+    const { ctx, p, mod } = await wallPage();
+    try {
+      await p.click('.ab-wall');
+      await fill(p, 'Working in Northwind');
+      const names = await tileNames(p);
+      await p.click('.wall-cols button:text-is("2")');
+      await p.click(`${tile(names[1])} .xterm-screen`);
+      await p.keyboard.press(`${mod}+Shift+Enter`);
+      await p.waitForSelector(`${tile(names[1])}.zoomed`);
+      await p.reload();
+      await p.waitForSelector(`${tile(names[1])}.zoomed`);
+      await p.click('.wall-unzoom');
+      expect((await tileNames(p)).join() === names.join(), 'the chats changed after a reload');
+      expect((await p.locator('.wall-cols button.on').innerText()) === '2', 'the columns were not kept');
+      expect((await focusedTile(p)) === names[1], 'the focus was not kept');
+      // Save Layout As…
+      await p.click('.wall-bar button:has-text("Layouts")');
+      await p.click('.context-menu .cm-item:has-text("Save Layout As…")');
+      await p.fill('.wall-name-input', 'Morning');
+      await p.keyboard.press('Enter');
+      await p.waitForSelector('.toast:has-text("Layout Morning saved")');
+      // Research: its own Wall, empty; the saved layout opens there
+      await p.click('.ab-space[data-space="research"]');
+      await p.keyboard.press(`${mod}+KeyE`);
+      await p.waitForSelector('.wall-empty .wall-layouts button:has-text("Morning")');
+      await p.click('.wall-empty .wall-layouts button:has-text("Morning")');
+      await p.waitForFunction((n) => document.querySelectorAll('.wall-tile').length === n, names.length);
+      expect((await p.locator(`${tile(names[0])} .wall-where`).innerText()).includes('Northwind'), 'a Northwind chat on Research\'s Wall does not say its Space');
+      await p.click('.wall-bar .icon-btn[title^="Clear the Wall"]');
+      await p.waitForSelector('.wall-empty');
+      await p.click('.toast button:has-text("Undo")');
+      await p.waitForFunction((n) => document.querySelectorAll('.wall-tile').length === n, names.length);
+      // back on Northwind its Wall is as it was
+      await p.click('.ab-space[data-space="northwind"]');
+      await p.waitForSelector('.tab.active:has-text("Wall")');
+      expect((await tileNames(p)).join() === names.join(), 'Northwind\'s Wall changed');
+      // Delete the layout
+      await p.click('.wall-bar button:has-text("Layouts")');
+      await p.click('.context-menu .cm-item:has-text("Delete a Layout…")');
+      await p.click('.quick-pick .qp-item:has-text("Morning")');
+      await p.click('.wall-bar button:has-text("Layouts")');
+      expect((await p.locator('.context-menu .cm-item:has-text("Morning")').count()) === 0, 'the layout was not deleted');
+      await p.keyboard.press('Escape');
+      await p.click('.toast:has-text("Layout Morning deleted") button:has-text("Undo")');
+      await p.click('.wall-bar button:has-text("Layouts")');
+      await p.waitForSelector('.context-menu .cm-item:has-text("Morning")');
+      await p.keyboard.press('Escape');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('Wall: Add to Wall from a chat\'s menu and ⌥⏎ in ⌘K; a tile in Chat view shows its messages; the same chat in a tab beside shows its terminal there and the tile offers Show Here', async () => {
+    const { ctx, p, mod } = await wallPage();
+    try {
+      await p.waitForSelector('.row-agent:has-text("ledger-perf")');
+      await p.waitForTimeout(400); // the chat list settles after the first refresh; a right-click on a moving row misses
+      await p.click('.row-agent:has-text("ledger-perf")', { button: 'right' });
+      await p.click('.context-menu .cm-item:has-text("Add to Wall")');
+      await p.waitForSelector(`${tile('ledger-perf')} .xterm-rows`);
+      await p.keyboard.press(`${mod}+KeyK`);
+      await p.keyboard.type('atlas-main');
+      await p.waitForSelector('.palette .pal-item.sel:has-text("atlas-main")');
+      await p.keyboard.press('Alt+Enter');
+      await p.waitForSelector(`${tile('atlas-main')} .xterm-rows`);
+      expect((await tileNames(p)).join() === 'ledger-perf,atlas-main', `tiles: ${await tileNames(p)}`);
+      expect((await focusedTile(p)) === 'atlas-main', 'the added chat has no focus');
+      // its menu says Show on Wall now
+      await p.click('.row-agent:has-text("ledger-perf")', { button: 'right' });
+      expect((await p.locator('.context-menu .cm-item:has-text("Show on Wall")').count()) === 1, 'no Show on Wall');
+      await p.keyboard.press('Escape');
+      // Chat view
+      await p.locator(`${tile('atlas-main')} .wall-name`).hover();
+      await p.click(`${tile('atlas-main')} .wall-view button:has-text("Chat")`);
+      await p.waitForSelector(`${tile('atlas-main')} .c-chat`);
+      await p.click(`${tile('atlas-main')} .wall-view button:has-text("Terminal")`);
+      await p.waitForSelector(`${tile('atlas-main')} .xterm-rows`);
+      // the same chat as a tab beside the Wall: one terminal; the tile says where it is and takes it back
+      await p.click('.row-agent:has-text("ledger-perf")', { button: 'right' });
+      await p.click('.context-menu .cm-item:has-text("Open to the Side")');
+      await p.waitForSelector('.group.split .tab.active:has-text("ledger-perf")');
+      await p.waitForSelector(`${tile('ledger-perf')} .term-elsewhere`);
+      expect((await p.locator('.xterm-screen').count()) >= 2, 'no terminal in the tab');
+      await p.click(`${tile('ledger-perf')} .term-elsewhere button:has-text("Show Here")`);
+      await p.waitForSelector(`${tile('ledger-perf')} .xterm-rows`);
+      await p.waitForSelector('.group-body .tab-pane .term-elsewhere');
+      // closing the tab: the tile keeps its terminal, connected
+      await p.click('.tab:has-text("ledger-perf") .tab-close');
+      await p.waitForSelector('.tab:has-text("ledger-perf")', { state: 'detached' });
+      await p.waitForSelector(`${tile('ledger-perf')} .xterm-rows`);
+      expect((await p.locator(`${tile('ledger-perf')} .term-elsewhere`).count()) === 0, 'the tile still says its terminal is elsewhere');
+      expect((await p.locator(`${tile('ledger-perf')} .term-overlay`).count()) === 0, 'the tile lost its connection with the tab');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('Wall: a chat on the Wall in front raises no toast when it finishes, only its tile\'s Finished mark, which goes once it has the focus; behind the Map it does toast', async () => {
+    const { ctx, p } = await wallPage();
+    try {
+      await p.click('.ab-wall');
+      await fill(p, 'Working in Northwind');
+      await p.evaluate(() => globalThis.__orbitFixtureFinish('atlas-main'));
+      await p.waitForSelector(`${tile('atlas-main')} .wall-flag.done:has-text("Finished")`);
+      await p.waitForTimeout(400);
+      expect((await p.locator('.toast:has-text("atlas-main finished")').count()) === 0, 'a toast for a chat on screen');
+      await p.click(`${tile('atlas-main')} .xterm-screen`);
+      await p.waitForSelector(`${tile('atlas-main')} .wall-flag.done`, { state: 'detached' });
+      await p.click('.ab-map');
+      await p.waitForSelector('.tab.active:has-text("Map")');
+      await p.evaluate(() => globalThis.__orbitFixtureFinish('query-helper'));
+      await p.waitForSelector('.toast:has-text("query-helper finished")');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('Wall: a small window shows fewer columns and scrolls; the narrow (phone) layout has no Wall', async () => {
+    const { ctx, p } = await wallPage({ viewport: { width: 1000, height: 640 } });
+    try {
+      await p.click('.ab-wall');
+      await fill(p, 'Running in Northwind');
+      const g = await p.locator('.wall-grid').evaluate((el) => ({ cols: getComputedStyle(el).gridTemplateColumns.split(' ').length, scroll: el.scrollHeight > el.clientHeight + 10 }));
+      expect(g.cols === 2 && g.scroll, `small window: ${JSON.stringify(g)}`);
+      await p.setViewportSize({ width: 390, height: 800 });
+      await p.waitForSelector('.app.mobile');
+      expect((await p.locator('.wall, .ab-wall').count()) === 0, 'a Wall in the narrow layout');
+    } finally {
+      await ctx.close();
+    }
   });
 
   // ---------------------------------------------------------------- Board: a whiteboard tab
@@ -6309,7 +7687,240 @@ try {
       await ctx.close();
     }
   }
+  // Board: what is drawn just before a reload (⌘R) or a closed window is kept, though saves wait for a pause in the edits.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
+    const b = await ctx.newPage();
+    b.on('pageerror', (e) => errors.push(e.message));
+    try {
+      const open = async () => {
+        await b.waitForSelector('.activity-bar');
+        await b.click('.ab-space[data-space="research"]');
+        await b.click('.ab-board');
+        await b.waitForSelector('.board-canvas .board-ink g[data-id]');
+      };
+      const ids = () => b.evaluate(() => [...document.querySelectorAll('.board-ink g[data-id]')].map((g) => g.dataset.id));
+      const three = async () => {
+        const ui = await b.locator('.board-ui').boundingBox();
+        const before = new Set(await ids());
+        await b.mouse.click(ui.x + 900, ui.y + 600); // the canvas takes the keys
+        for (const x of [150, 330, 510]) {
+          await b.keyboard.press('KeyR');
+          await b.mouse.click(ui.x + x, ui.y + 620);
+        }
+        return (await ids()).filter((id) => !before.has(id));
+      };
+      await b.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await open();
+      await check('Board: three shapes, then ⌘R at once: the board comes back with them', async () => {
+        const added = await three();
+        expect(added.length === 3, `drawn: ${added.length} of 3`);
+        await b.reload();
+        await open();
+        const now = new Set(await ids());
+        expect(added.every((id) => now.has(id)), `after the reload ${added.filter((id) => now.has(id)).length} of 3 shapes are there`);
+      });
+      await check('Board: leaving the page (pagehide) saves the drawing at once, not after the pause', async () => {
+        await b.waitForTimeout(1000); // the save of the restored drawing is done
+        const added = await three();
+        await b.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+        await b.waitForTimeout(150);
+        const saved = await b.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'PATCH' && /^\/api\/boards\/[^/]+$/.test(r.path) && r.body?.scene).pop()?.body.scene.elements.map((e) => e.id) || []);
+        expect(added.length === 3 && added.every((id) => saved.includes(id)), `saved at once: ${added.filter((id) => saved.includes(id)).length} of 3`);
+      });
+      await check('Board: Real quits (⌘Q gives the page no pagehide): orbitApp.saveAll saves the last change, then answers', async () => {
+        await b.evaluate(() => window.dispatchEvent(new Event('pageshow')));
+        await b.waitForTimeout(400);
+        const added = await three();
+        const answer = await b.evaluate(() => (window.orbitApp?.saveAll ? window.orbitApp.saveAll() : 'no saveAll'));
+        const saved = await b.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'PATCH' && /^\/api\/boards\/[^/]+$/.test(r.path) && r.body?.scene).pop()?.body.scene.elements.map((e) => e.id) || []);
+        expect(answer?.saved >= 1 && answer.failed === 0, `answer: ${JSON.stringify(answer)}`);
+        expect(added.length === 3 && added.every((id) => saved.includes(id)), `saved before the answer: ${added.filter((id) => saved.includes(id)).length} of 3`);
+      });
+    } finally {
+      await ctx.close();
+    }
+  }
+  // Board with a big picture (a 7 MB screenshot): it goes to the server once; the saves after it carry only the
+  // elements; the copy kept on leaving the page fits in localStorage; nothing goes out then that a reload would cut.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
+    const b = await ctx.newPage();
+    b.on('pageerror', (e) => errors.push(e.message));
+    try {
+      await b.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await b.waitForSelector('.activity-bar');
+      await b.click('.ab-space[data-space="research"]');
+      await b.click('.ab-board');
+      await b.waitForSelector('.board-canvas .board-ink g[data-id]');
+      const boardReqs = () => b.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.path.startsWith('/api/boards/')));
+      await check('Board: a pasted 7 MB picture goes to the server once (POST …/files); the saves after it carry only the elements', async () => {
+        const size = await b.evaluate(async () => {
+          const side = 1500;
+          const c = Object.assign(document.createElement('canvas'), { width: side, height: side });
+          const g = c.getContext('2d');
+          const d = g.createImageData(side, side);
+          for (let i = 0; i < d.data.length; i += 4) {
+            d.data[i] = Math.random() * 255;
+            d.data[i + 1] = Math.random() * 255;
+            d.data[i + 2] = Math.random() * 255;
+            d.data[i + 3] = 255;
+          }
+          g.putImageData(d, 0, 0);
+          const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+          const dt = new DataTransfer();
+          dt.items.add(new File([blob], 'screenshot.png', { type: 'image/png' }));
+          const keys = document.querySelector('.board-keys');
+          keys.focus();
+          keys.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+          return blob.size;
+        });
+        await b.waitForSelector('.board-ink g[data-id] image', { timeout: 10000 });
+        await b.waitForTimeout(1500); // the save after the paste
+        const reqs = await boardReqs();
+        const uploads = reqs.filter((r) => r.method === 'POST' && r.path.endsWith('/files'));
+        const patches = reqs.filter((r) => r.method === 'PATCH' && r.body?.scene);
+        const heavy = patches.filter((r) => JSON.stringify(r.body).length > 100000);
+        expect(size > 4e6, `the picture is only ${size} bytes`);
+        expect(uploads.length === 1 && Object.values(uploads[0].body.files || {}).some((f) => f.dataURL?.length > 4e6), `uploads: ${uploads.length}`);
+        expect(patches.length >= 1 && heavy.length === 0, `${heavy.length} of ${patches.length} saves carry the picture (${heavy.map((r) => JSON.stringify(r.body).length).join(', ')} chars)`);
+      });
+      let sentOnLeave = null;
+      await check('Board: leaving the page with that picture: the copy kept in localStorage has the new shapes (it fits: no picture in it)', async () => {
+        const ui = await b.locator('.board-ui').boundingBox();
+        const before = new Set(await b.evaluate(() => [...document.querySelectorAll('.board-ink g[data-id]')].map((g) => g.dataset.id)));
+        await b.mouse.click(ui.x + 1000, ui.y + 650);
+        for (const y of [80, 160, 240]) {
+          await b.keyboard.press('KeyR');
+          await b.mouse.click(ui.x + 1000, ui.y + y);
+        }
+        const added = (await b.evaluate(() => [...document.querySelectorAll('.board-ink g[data-id]')].map((g) => g.dataset.id))).filter((id) => !before.has(id));
+        const n = (await boardReqs()).length;
+        // the copy as it is the moment the page goes (it is dropped once the save arrives)
+        const draft = await b.evaluate(() => {
+          window.dispatchEvent(new Event('pagehide'));
+          const k = Object.keys(localStorage).find((x) => x.startsWith('orbit.boardDraft.'));
+          return k ? JSON.parse(localStorage.getItem(k)) : null;
+        });
+        await b.waitForTimeout(150);
+        sentOnLeave = (await boardReqs()).slice(n);
+        const kept = draft?.scene?.elements?.map((e) => e.id) || [];
+        expect(added.length === 3 && added.every((id) => kept.includes(id)), `the copy has ${added.filter((id) => kept.includes(id)).length} of ${added.length} new shapes (${draft ? 'a copy' : 'no copy'})`);
+        expect(JSON.stringify(draft).length < 100000, `the copy is ${JSON.stringify(draft).length} chars`);
+      });
+      await check('Board: on pagehide nothing goes out that the reload would cut (WebKit: "access control checks"): the save goes with keepalive', async () => {
+        const sent = sentOnLeave || [];
+        expect(sent.length >= 1 && sent.every((r) => r.keepalive === true), `sent on pagehide: ${sent.map((r) => `${r.method} ${r.path} keepalive=${r.keepalive} ${JSON.stringify(r.body).length} chars`).join('; ') || 'nothing'}`);
+      });
+    } finally {
+      await ctx.close();
+    }
+  }
+  // Every window over the page keeps the keyboard, whatever Tab would do in the engine (Real.app's is WebKit). Last: it
+  // takes a minute or two, and the chats of the shared page change by themselves meanwhile.
+  {
+    const help = (p) => press(p, '.titlebar .help-btn');
+    const toChat = async (p) => {
+      const seg = p.locator('.m-seg-btn:has-text("Chat")'); // where a chat opens in Terminal
+      if (await seg.count()) await seg.click();
+    };
+    const back = async (p, to) => { // a chat's Back goes to its Space first, or right to Home
+      for (let i = 0; i < 2 && !(await p.locator(to).count()); i++) {
+        await p.click('.m-top .m-back[aria-label="Back"]');
+        await p.waitForSelector(`${to}, .m-project-row`);
+      }
+    };
+    const windows = [
+      ['New Space', command('new space', 'New Space…'), '.ns-dialog'],
+      ['New Space from "+"', async (p) => {
+        await p.click('.ab-add'); // by the mouse: it leaves the keyboard where it is
+        const item = p.locator('.cm-item:has-text("New Space…")'); // where "+" opens a menu
+        if (await item.count()) await item.click();
+      }, '.ns-dialog'],
+      ['Rename Space', command('rename northwind', 'Rename Northwind…'), '.ns-dialog'],
+      ['Remove Space (a question)', command('remove northwind', 'Remove Northwind…'), '[role="alertdialog"]'],
+      ['Trust This Folder', async (p) => {
+        await p.click('.ab-space[data-space="personal"]');
+        await p.keyboard.press('Meta+n');
+        await p.locator('.new-form select').first().selectOption('blog');
+        await press(p, '.new-form .btn.primary');
+      }, '[role="alertdialog"]', { back: '.new-form' }],
+      ['Open a Space Beside', command('space beside', 'Open a Space Beside…'), '.quick-pick'],
+      ['the palette', (p) => p.keyboard.press('Meta+k'), '.palette', { keys: false }],
+      ['Accounts', async (p) => {
+        await press(p, '.space-menu-btn');
+        await press(p, '.cm-item:has-text("Accounts…")');
+      }, '.acct-dialog'],
+      ['Add Account (sign-in)', command('add account', 'Add'), '.sign-in'],
+      ['Rename Chat', chatMenu('Rename…'), '.modal[aria-labelledby="rename-title"]'],
+      ['Branch Chat', chatMenu('Branch…'), '.modal[aria-labelledby="rename-title"]'],
+      ['the guide', help, '.guide-modal'],
+      ['the demo', async (p) => {
+        await help(p);
+        await press(p, '.guide-modal .guide-demo');
+      }, '.demo-player', { back: '.guide-modal' }],
+      ["What's New", async (p) => {
+        await p.evaluate(() => window.orbitApp.updateState({ current: '0.3.0', canInstall: true, announce: false, phase: 'available', version: '9.9.0',
+          notesUrl: 'https://github.example/r/v9.9.0', notes: '### New\n\n- **Home.** The Spaces as cards.' }));
+        await p.waitForSelector('.toast');
+        await press(p, '.toast .btn:has-text("What\'s new")');
+      }, '.whats-new'],
+      ['a note\'s picture', async (p) => {
+        await p.keyboard.press('Meta+KeyJ');
+        await p.click('.journal-panel button[aria-label="New Note"]');
+        const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+        await p.locator('.jn-sheet input[type="file"]').first().setInputFiles({ name: 'plan.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+        await p.waitForSelector('.jn-att-img-open');
+        await press(p, '.jn-att-img-open');
+      }, '.jn-viewer', { back: '.jn-sheet' }],
+      ['narrow window: Go to Chat', (p) => p.keyboard.press('Meta+k'), '.m-switcher', { narrow: true, keys: false }], // ⌘K closes it
+      ['narrow window: New Space', async (p) => {
+        await back(p, '.m-new-space');
+        await p.click('.m-new-space');
+      }, '.m-create', { narrow: true }],
+      ['narrow window: New Chat', async (p) => {
+        await back(p, '.m-project-row, .m-compose');
+        if (await p.locator('.m-compose').count()) return p.click('.m-compose');
+        await p.click('.m-project-row:has-text("design-system")'); // no chats: folded until tapped
+        await p.click('.m-new-chat-row');
+      }, '.m-new-chat', { narrow: true }],
+      ['narrow window: a note', async (p) => {
+        await back(p, '.m-journal-btn');
+        await p.click('.m-journal-btn');
+        await p.locator('.m-journal button[aria-label="New Note"]').first().click();
+      }, '.jn-sheet', { narrow: true }],
+      ['narrow window: a chat\'s Notes', async (p) => {
+        await toChat(p);
+        await p.click('.c-notes');
+      }, '.jn-picker', { narrow: true }],
+      ['narrow window: a Markdown file', async (p) => {
+        await toChat(p);
+        await p.click('.c-md a.file-link:text-is("README.md")');
+        await p.waitForSelector('.fv-md');
+      }, '.fv', { narrow: true }],
+      ['narrow window: an HTML file', async (p) => {
+        await toChat(p);
+        await p.click('.c-md a.file-link:text-is("View report")');
+        await p.frameLocator('.fv iframe').locator('h1').waitFor();
+      }, '.fv', { narrow: true }],
+    ];
+    // Share from Here… and the question about unsaved files after Close: where the build has them.
+    const p = await browser.newPage();
+    await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+    await p.locator('.row-agent').first().click({ button: 'right' });
+    if (await p.locator('.cm-item:has-text("Share from Here…")').count()) windows.push(['Share Chat', chatMenu('Share from Here…'), '.share-chat', { ring: false }]); // its own Tab (ShareChat.jsx) shows none in WebKit
+    await p.keyboard.press('Escape');
+    const close = (x) => press(x, '.sw-close');
+    await close(p);
+    if (await p.waitForSelector('.need-dialog', { timeout: 1500 }).catch(() => null)) windows.push(['Close with unsaved files', close, '.need-dialog']);
+    await p.close();
+    for (const [name, open, box, o] of windows) {
+      await check(`${name}: the window takes the keyboard, Tab and Shift+Tab stay in it, Esc gives it back (WebKit, Chromium)`, () => keepsKeyboard(`http://127.0.0.1:${PORT}/?fixtures=1`, open, box, o));
+    }
+  }
+
 } finally {
+  await closeEngines();
   await browser.close();
   await new Promise((r) => server.httpServer.close(r));
 }

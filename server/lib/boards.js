@@ -44,6 +44,21 @@ function cleanScene(scene) {
   return { type: 'excalidraw', version: 2, source: 'real', elements, appState, files };
 }
 
+// The pictures of a board live in its scene (`files`, as in Excalidraw) but travel apart: the page sends each one once
+// (POST …/files), and its saves carry only the elements. A save keeps the pictures its elements use, adds any it
+// brings (an older page, an imported file), and names the ones it uses that the server lacks (`missingFiles`), so the
+// page sends them again. A picture nothing uses goes after FILE_GRACE: an undo soon after a delete still finds it, and
+// a save that left the page before the picture's element did not drop it on the way.
+const FILE_GRACE = 10 * 60 * 1000;
+const usedFiles = (elements) => new Set(elements.filter((e) => !e.isDeleted && e.type === 'image' && e.fileId).map((e) => e.fileId));
+function withFiles(scene, had, now = Date.now()) {
+  const used = usedFiles(scene.elements);
+  const all = { ...had, ...scene.files };
+  const files = Object.fromEntries(Object.entries(all).filter(([id, f]) => used.has(id) || now - (Number(f.created) || 0) < FILE_GRACE));
+  return { scene: { ...scene, files }, missing: [...used].filter((id) => !files[id]) };
+}
+const goodFile = (f) => f && typeof f === 'object' && typeof f.dataURL === 'string' && f.dataURL.startsWith('data:') && typeof f.mimeType === 'string';
+
 // ---- the words on a board, for agents ----------------------------------------------------------------------------
 
 const live = (els) => els.filter((e) => !e.isDeleted);
@@ -212,16 +227,17 @@ export class Boards extends EventEmitter {
     return v;
   }
 
-  // title, place and/or the drawing. The page sends the whole scene after each change; rev counts the saves, so a
-  // window can tell its own save from another device's.
+  // title, place and/or the drawing. The page sends the elements after each change (the pictures go once, by
+  // addFiles); rev counts the saves, so a window can tell its own save from another device's.
   update(id, patch = {}) {
     const b = this.require(id);
     const next = { ...b };
     if (typeof patch.title === 'string') next.title = this.title(patch.title);
     if ('spaceId' in patch) Object.assign(next, this.place(patch));
     let scene = null;
+    let missing = [];
     if (patch.scene) {
-      scene = cleanScene(patch.scene);
+      ({ scene, missing } = withFiles(cleanScene(patch.scene), this.scene(b.id).files || {}));
       next.count = live(scene.elements).length;
     }
     next.updatedAt = Date.now();
@@ -229,7 +245,19 @@ export class Boards extends EventEmitter {
     this.write(next, scene);
     const v = this.view(next);
     this.emit('board', { ...v, by: patch.by || null, sceneChanged: !!scene });
-    return v;
+    return missing.length ? { ...v, missingFiles: missing } : v;
+  }
+
+  // Pictures for the drawing, `{fileId: {mimeType, dataURL, created}}`, each sent once by the page. Not a change of
+  // the drawing (its elements come with the next save): rev stays and no event goes out.
+  addFiles(id, files) {
+    const b = this.require(id);
+    if (!files || typeof files !== 'object' || Array.isArray(files)) throw new HttpError(400, { error: 'bad_files', message: 'Pictures come as { files: { <id>: { mimeType, dataURL } } }.' });
+    const fresh = Object.fromEntries(Object.entries(files).filter(([, f]) => goodFile(f)).map(([fid, f]) => [fid, { ...f, id: fid, created: Number(f.created) || Date.now() }]));
+    const scene = this.scene(b.id);
+    scene.files = { ...(scene.files || {}), ...fresh };
+    writeJsonAtomic(this.files(b.id).scenePath, scene);
+    return { ok: true, files: Object.keys(fresh) };
   }
 
   remove(id) {

@@ -75,6 +75,7 @@ public struct Agent: Codable, Identifiable, Sendable, Hashable {
   public var title: String { name?.isEmpty == false ? name! : (short ?? String(id.prefix(8))) }
   public var lastActiveDate: Date? { lastActive.map { Date(timeIntervalSince1970: $0 / 1000) } }
   public var isCodex: Bool { agentKind == "codex" }
+  public var isAntigravity: Bool { agentKind == "antigravity" }
 }
 
 public struct Project: Codable, Identifiable, Sendable, Hashable {
@@ -107,7 +108,7 @@ public struct Space: Codable, Identifiable, Sendable, Hashable {
   public let projects: [Project]?
   /// "Other": the chats outside every Space folder
   public let virtual: Bool?
-  /// The Space's accounts per agent: Codex is offered for a new chat when it has one.
+  /// Login state on the computer that runs the chats.
   public let accounts: Accounts?
   /// A Space a Mac hub passes on from another machine (as `Agent.machine`).
   public let machine: String?
@@ -118,16 +119,20 @@ public struct Space: Codable, Identifiable, Sendable, Hashable {
   }
 
   public struct Accounts: Codable, Sendable, Hashable {
+    public let claude: Account?
     public let codex: Account?
+    public let antigravity: Account?
   }
 
   public struct Account: Codable, Sendable, Hashable {
-    /// not_installed · logged_out · …; nil: ready
+    public let email: String?
+    public let loggedIn: Bool?
     public let problem: String?
   }
 
   /// Codex can start a chat here: an account, and the CLI installed.
   public var offersCodex: Bool { accounts?.codex.map { $0.problem != "not_installed" } ?? false }
+  public var offersAntigravity: Bool { accounts?.antigravity.map { $0.problem != "not_installed" } ?? false }
 
   public var isOther: Bool { id == "other" || virtual == true }
 }

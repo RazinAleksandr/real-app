@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import { api, RELAY_MODE } from '../api.js';
 import {
@@ -9,17 +9,24 @@ import {
   openNewSpace, openRenameSpace, openNewProject, removeSpace, openAddAccount, featureOn,
   openConnectServer,
   openConnectPhone,
+  focusedSpaceId, activeTabKey, wallOf, wallPresets, fillWall, openWall, addToWall, loadWallLayout, toggleWallZoom, clearWall, nextNeedsInput,
 } from '../state.js';
 import { queueInput, peekSession, jumpToAgent } from '../terminals.js';
 import { post, panelHooks, enterSpace, closeSpace, saveSpace, isBusyOp } from '../app.js';
-import { bestScore, fuzzyScore, relTime, cx, MOD, CLOSE_ALL_KBD, isMac, shortPath, runsInOf, hasWindows, windowsSummary } from '../lib.js';
+import { bestScore, fuzzyScore, relTime, cx, MOD, CLOSE_ALL_KBD, WALL_KBD, isMac, shortPath, runsInOf, hasWindows, windowsSummary } from '../lib.js';
 import { StatusDot, Spinner, Marked } from './common.jsx';
 import { parseQuestion, answerQuestion } from '../questions.js';
 import { Dialog } from './Overlays.jsx';
 import { notePaletteShown } from '../tour.js';
 
+let opener = null; // where the keyboard was when the palette opened
+
 export default function Palette() {
   const palette = useApp((s) => s.palette);
+  const open = !!palette;
+  useLayoutEffect(() => {
+    if (open) opener = document.activeElement; // before the palette's input takes the focus
+  }, [open]);
   if (!palette) return null;
   return <PaletteInner key={palette.nonce} initial={palette.text || ''} />;
 }
@@ -114,12 +121,18 @@ function panelCommands(s) {
     ]);
 }
 
-function close({ refocus = true } = {}) {
+// refocus: the keyboard goes back to where it was, at once, so the next key lands there (a command that opens a field
+// takes it from there). When that was nowhere, or the command removed it: to the active chat's terminal.
+export function close({ refocus = true } = {}) {
   closePalette();
-  if (refocus) {
-    const a = activeAgent();
-    if (a) setTimeout(() => peekSession(a.id)?.focus(), 0);
-  }
+  if (!refocus) return;
+  if (opener?.isConnected) opener.focus({ preventScroll: true });
+  const a = activeAgent();
+  if (!a) return;
+  setTimeout(() => {
+    const at = document.activeElement;
+    if (!at || at === document.body) peekSession(a.id)?.focus();
+  }, 0);
 }
 
 async function jump(agent, text) {
@@ -191,6 +204,24 @@ function buildCommands(s) {
   }
   if (beside) cmds.push({ id: 'space-one', label: 'Spaces: Show One Space', run: () => { const st = getState(); closeSpaceSide(1 - st.activeGroup); } });
   if (sp) cmds.push({ id: 'map-space', label: `Map: Zoom to ${sp.title}`, run: () => openMapAt(sp.id) });
+  // The Wall of the focused screen's Space (Wall.jsx): open it, fill it, a saved layout, zoom.
+  const wallSpace = focusedSpaceId(s);
+  if (wallSpace && !s.isMobile) {
+    cmds.push(
+      { id: 'wall', label: 'Open Wall', kbd: WALL_KBD.open, run: () => openWall() },
+      { id: 'next-needs', label: 'Go to the Next Chat That Needs Input', kbd: WALL_KBD.next, run: nextNeedsInput },
+      ...wallPresets(wallSpace, s)
+        .filter((p) => p.ids.length)
+        .map((p) => ({ id: `wall-${p.id}`, label: `Wall: ${p.label} (${p.ids.length})`, run: () => fillWall(wallSpace, p.id) })),
+      ...s.wallLayouts.map((l) => ({ id: `wall-layout-${l.name}`, label: `Wall: Open Layout ${l.name}`, run: () => loadWallLayout(wallSpace, l.name) })),
+    );
+    if (activeTabKey(s) === 'wall' && wallOf(wallSpace, s).tiles.length) {
+      cmds.push(
+        { id: 'wall-zoom', label: 'Wall: Zoom the Focused Chat', kbd: WALL_KBD.zoom, run: () => toggleWallZoom(wallSpace) },
+        { id: 'wall-clear', label: 'Wall: Clear', run: () => clearWall(wallSpace) },
+      );
+    }
+  }
   if (sp && !sp.virtual && sp.root) {
     cmds.push(
       { id: 'new-project', label: `Projects: New Project in ${sp.title}…`, run: () => openNewProject(sp.id) },
@@ -213,7 +244,7 @@ function buildCommands(s) {
     { id: 'theme-s', label: 'Theme: Follow System', run: () => setTheme('system') },
     { id: 'settings', label: 'Open Settings', kbd: `${MOD},`, run: () => openSettings() },
     { id: 'usage', label: 'Open Usage (Limits and Cost)', run: () => openUsage() },
-    { id: 'add-account', label: 'Add Account… (Claude or Codex)', run: () => openAddAccount('claude') },
+    { id: 'add-account', label: 'Add Account… (Claude, Codex or Antigravity)', run: () => openAddAccount('claude') },
     { id: 'refresh', label: 'Reload Chats', run: () => refresh().catch((e) => errorToast(e)) },
   );
   return cmds;
@@ -556,7 +587,8 @@ function PaletteInner({ initial, panel = false, onDone }) {
       case 'agent':
         if (!agentById(item.agent.id)) rememberHistoryAgent(item.agent); // an older chat, outside the chat list
         close({ refocus: false });
-        openAgent(item.agent.id, { side: how === 'send' });
+        if (how === 'wall') addToWall([item.agent.id]);
+        else openAgent(item.agent.id, { side: how === 'send' });
         return;
       case 'project':
         close();
@@ -570,7 +602,7 @@ function PaletteInner({ initial, panel = false, onDone }) {
         selectSpace(item.space.id);
         return;
       case 'command':
-        close({ refocus: !['new-agent', 'new-orch'].includes(item.cmd.id) });
+        close();
         item.cmd.run(st);
         return;
       default:
@@ -603,7 +635,7 @@ function PaletteInner({ initial, panel = false, onDone }) {
       setSel((selIndex - 1 + flat.length) % Math.max(1, flat.length));
     } else if (e.key === 'Enter' && !e.isComposing) {
       e.preventDefault();
-      activate(flat[selIndex], mod ? 'send' : 'jump');
+      activate(flat[selIndex], e.altKey && !panel && flat[selIndex]?.type === 'agent' ? 'wall' : mod ? 'send' : 'jump');
     } else if (e.key === 'Tab') {
       e.preventDefault();
     }
@@ -685,6 +717,11 @@ function PaletteInner({ initial, panel = false, onDone }) {
                 <kbd>{MOD.replace('+', '')}⏎</kbd> open to the side
               </span>
             )}
+            {!panel && (
+              <span>
+                <kbd>{WALL_KBD.add}</kbd> add to Wall
+              </span>
+            )}
           </>
         ) : sel0 && sel0.type === 'space' && panel ? (
           <span>
@@ -707,7 +744,14 @@ function PaletteInner({ initial, panel = false, onDone }) {
   );
   if (panel) return card;
   return (
-    <div className="palette-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
+    <div
+      className="palette-backdrop"
+      onMouseDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        e.preventDefault(); // the click itself would take the focus away again
+        close();
+      }}
+    >
       {card}
     </div>
   );

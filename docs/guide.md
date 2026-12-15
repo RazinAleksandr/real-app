@@ -10,7 +10,7 @@ Everything the app does, screen by screen. For a short tour, see the [README](..
 - [⌘K: send a request to the right chat](#k-send-a-request-to-the-right-chat)
 - [Spaces: enter and close](#spaces-enter-and-close)
 - [Lay out your folders](#lay-out-your-folders): repositories, worktrees, project instructions
-- [An account per Space](#an-account-per-space)
+- [Agent accounts](#agent-accounts)
 - [VS Code](#vs-code)
 - [Phone (Remote)](#phone-remote): Real for iPhone, the phone's browser
 - [Keyboard shortcuts](#keyboard-shortcuts)
@@ -68,6 +68,28 @@ A solid arrow points from a chat to its branch when both are on the Map. Hover o
 the link. In the branch's card, click the name next to **Branched from** to open the original chat.
 Dashed arrows show work one chat delegated to another.
 
+## Wall: many chats at once
+
+The Wall (⌘E; Ctrl+Shift+E in Real for Windows; or the button under the Map) shows up to 12 chats side by side, each with its live terminal. Use it to
+watch a batch of agents and answer the ones that wait.
+
+- **Add chats**: Fill › Everything That Needs Me, Working in <Space>, Running in <Space> or Chats Open as Tabs; Add
+  Chat…; *Add to Wall* in a chat's menu; ⌥⏎ on a chat in ⌘K; or drag a chat from the sidebar onto the Wall (onto a
+  tile puts it before that tile).
+- **Arrange**: chats go in reading order and the columns fit the window (Columns: Auto, 1–4). Drag the gaps between
+  tiles to resize them (double-click makes them equal again), drag a tile's title bar onto another tile to swap them.
+  Tiles never move on their own.
+- **Drive**: click a tile, or ⌘1–⌘9, or ⌥⌘ with an arrow, to give it the keys. Its frame is white (dark in
+  the light theme). ⇧⌘I goes to the chat that has waited longest, then the next. ⇧⌘⏎ (or a double-click on the title bar) zooms the tile to the whole Wall and back; while
+  zoomed, the bar keeps every chat as a chip, amber when it waits. Terminal | Chat switches a tile to the chat view.
+- A tile that waits for you is framed amber with *Needs input*; *Finished* marks a chat that ended a turn since you
+  last looked at it. The tab shows how many need input.
+- Each Space has its own Wall and keeps it. Layouts › Save Layout As… keeps the set under a name for any Space.
+  A− / A+ sets the text size of the Wall's terminals. The trash button clears the Wall (Undo); the chats keep running.
+- A chat opened as a tab too shows its terminal in one place at a time; the other place has **Show Here**.
+
+The Wall is for a wide window. On the phone, the chat screen's **Next** goes to the next chat that needs you.
+
 ## Sidebar and chats
 
 - **Left bar**: Spaces (AC, SP, PE in the demo), map, inbox, remote, settings.
@@ -109,8 +131,17 @@ Dashed arrows show work one chat delegated to another.
   [Lay out your folders](#lay-out-your-folders)). The name is optional: left empty, the agent names the chat
   (Claude Code and Codex from your first message), and you can rename it later. Leave the first prompt empty to start
   writing in the chat.
-  Choosing Codex opens its regular terminal in a new Real tab, ready for your first message. A signed-out Claude account keeps a draft until you send; in a narrow window, Create asks you to sign in first and then opens the chat. The choice is remembered per Space. With no Space yet, ⌘N
+  Codex and Antigravity open their regular terminals in a new Real tab, ready for your first message. A signed-out Claude account keeps a draft until you send. In a narrow window, Create asks you to sign in first and then opens the chat. The choice is remembered per Space. With no Space yet, ⌘N
   opens New Space.
+- **Google Antigravity** uses the [Antigravity CLI](https://antigravity.google/docs/cli/) on the computer running Real.
+  Install `agy`, press **⌘N**, select **Antigravity**, choose a project and press **Create**. You can leave both
+  name and prompt blank. The Space header and New Chat show the Google account. Click **Sign in** to open Google
+  in your browser. Finish any first-run setup and folder trust in the terminal. **Accounts → Antigravity** shows
+  the one Google login shared across Spaces on this computer. **Usage** shows the quota used and reset time for
+  each model group the CLI reports. On iPhone, choose Antigravity in New Chat and use Terminal for setup prompts.
+  The dot stays blue while a command, background task or subagent runs. After your first message you can stop and
+  resume the conversation, or use **Copy Resume Command** to open it from a terminal. Real lists the Antigravity
+  conversations you started here. Closing a tab leaves the terminal running. Stopping an empty session discards it.
 - **A screen per Space**: each Space keeps its own tabs and split. Switching Spaces switches the screen, framed in
   the Space's colour with its name at the start of the tabs; a chat of another Space (from the Inbox, the Map, ⌥Space
   or a notification) opens on its Space's screen. A mark under a Space in the left bar means its screen has tabs.
@@ -143,7 +174,8 @@ Dashed arrows show work one chat delegated to another.
 Type a few words to find a chat: its name, or anything you or the agent wrote in it, in older chats too. Each
 chat shows its Space and project and the line that matched, with your words in bold. Enter opens it; ⌘Enter opens it
 to the side. Words match in Russian and English with their endings (*приложения* finds *приложение*), and many
-technical words in either alphabet (*скриншот* finds *screenshot*). The first search after installing reads your
+technical words in either alphabet, in any form (*скриншот* finds *screenshot*, *деплой* finds *deployed*, *логи*
+finds *logs*). The first search after installing reads your
 history once ("Indexing older chats…"); after that results come as you type.
 
 Type a request of three words or more, and the router also suggests the chat that already has the context, above
@@ -160,6 +192,9 @@ The palette also answers questions in English and Russian.
 - Chat search is on hold and off by default: `"features": {"sessionSearch": true}` in `~/.config/orbit/config.json`
   turns it on (then restart Real). While it is off, ⌘K finds chats by their names, and *the last chat about …* looks
   only at names, projects and last messages.
+
+Esc (or ⌘K again) closes it, and you go on typing where you were: in a note, in *Filter chats* or in the chat. Other
+windows do the same; while one is open, Tab and ⇧Tab move between its fields and buttons.
 
 The same palette opens over any app with ⌥Space.
 
@@ -254,9 +289,11 @@ Its repository and all its copies (the clone, worktrees) live in that folder, or
   link the file once yourself: `ln -s api-main/AGENTS.md ~/work/acme/api/AGENTS.md`. Codex reads it at start; it
   points to one branch's copy, and it breaks if that copy goes.
 
-## An account per Space
+## Agent accounts
 
-Space header → account chip, or "…" → *Claude account…*.
+Click the agent’s name in the Space header or choose **… → Accounts…**. Each installed agent has a tab.
+Claude Code and Codex support separate accounts for each Space. Antigravity uses the Google account on the
+computer running Real. **Sign in** opens the selected agent’s browser sign-in.
 
 - Every Space can use its own Claude account: a separate `CLAUDE_CONFIG_DIR` made by `ctx account <space> --new`.
   Signing in or out in one Space does not touch the others.
@@ -268,7 +305,7 @@ Space header → account chip, or "…" → *Claude account…*.
 - Two accounts of one organization are shown by their email, so you can tell them apart. One email in two
   organizations of the same name adds the start of the organization id.
 - Every account Real knows is in the list, also one no Space uses yet (added with **Add Account…** on the Usage page).
-- Sign in from the chip: the server runs `claude auth login` with that account and the browser opens.
+- The server uses `claude auth login`, `codex login` or `agy login` for the agent you selected.
 - To use another login in a Space that already has its own account, open the account dialog and press
   **Sign In Again…**: the new login replaces the old one in that account. (A Space on the shared default account
   gets **+ Separate account for this Space** instead.)
@@ -333,18 +370,22 @@ can keep working the old way. The Contexts extension (0.1.4+) remembers it acros
 
 Notes about your work: words, pictures, voice recordings and files, each in a Space and one of its projects (or its
 General). A note belongs to the project, not to one chat: every chat of the project can use it. ⌘J or the book icon in
-the activity bar opens AJournal on the right, beside the chat.
+the activity bar opens AJournal on the right, beside the chat, with the keyboard in it: ↑ ↓ go from note to note, Enter
+opens one, Esc closes it, ⌘J again goes back to where you were.
 
 - **The list** opens on the notes of the chat in focus: its project's and its Space's General. Above the list, three
   segments: the chat's project, its Space, **All**. Notes whose reminder has come are first, under **Reminders**; the
   rest are grouped, always in the same order whichever chat you are in: in **All** by Space (in the order of the
-  activity bar, each with its colour and a count), then by project inside it (by name, General last). A project's
-  notes sit inside a line of the Space's colour. The chevron folds a Space or a project (Real remembers it); click a
+  activity bar, each with its colour and a count), then by project inside it (by name, General last). It looks like
+  AJournal on the iPhone: a large title, round buttons, and each project's notes on a card. The chevron folds a Space or a project (Real remembers it); click a
   name to see only that Space or project (**‹ All** goes back). Each note is its title with when you wrote it, and one line of its words. 🔍
   searches every note, including quotes and what recordings said. On the phone the name above the list is a menu: All
   Notes, each Space and its projects, Unsorted.
 - **New note**: the pencil. Write a title and the text; Back (‹), Esc or ⌘↵ keeps it, like Notes. **More → Discard
   Note** throws a new one away.
+- **Nothing you write is lost**: a note is saved as you type, so a reload, a closed window or quitting Real does not
+  lose it. A new note set to Auto finds its place when you finish it, from all its words. If Real could not reach its
+  server, the note waits on this device and the next start saves it and tells you (**Open** shows it).
 - **Where it goes**: the button at the top of a note, e.g. *Northwind › Atlas* or *✧ Auto*. It opens a menu: Auto (Real
   picks the Space and project) and the Spaces; a Space opens its projects, with Auto, General first and *‹ Spaces* to
   go back. ↓ opens it, ← → move between levels, Esc closes it. Auto uses Claude haiku on your default account, like
@@ -361,9 +402,14 @@ the activity bar opens AJournal on the right, beside the chat.
   becomes its own note with its part of the audio (**Open It** goes back to the whole recording). **Keep One Note**
   leaves it whole. A note that had only the recording takes the first idea itself, or all of them with Keep One Note;
   with one idea it is filled in at once.
-- Saying "attach invoice.pdf" in a recording attaches that file from the note's project to the idea you said it in.
-  When several files have that name, or a file is only mentioned, it shows as a dashed **+ name** chip: click it to
-  attach it.
+- **Files by voice**: say "attach invoice.txt and the screenshot from my desktop" in a recording. Real looks for the
+  name in the note's project, then on your Desktop, in Downloads and in Documents, and takes the newest screenshot you
+  took before the recording ended.
+  Under the recording, **Asked for in the recording** shows what it understood: a file it found (grey, with where it
+  came from; **2 more** swaps in another one it found), **Pick** when two files have that name, **Choose File…** when
+  it found nothing (both amber), and × when you don't want it. A list row shows an amber paperclip until you have
+  answered. When you split a recording, each idea shows its files before you do. A file that is only mentioned shows
+  as a dashed **+ name** chip: click it to attach it.
 - For transcription, Real first streams the recording to Codex Voice using your signed-in Codex CLI. If voice is
   unavailable, Real checks for a Codex model that accepts recorded clips. If both Codex paths are unavailable, when the
   Real server has an **OPENAI_API_KEY**, Real sends the clips to OpenAI's file transcription API. Local Whisper handles
@@ -371,7 +417,7 @@ the activity bar opens AJournal on the right, beside the chat.
   on the Mac. Install the Whisper CLI and a multilingual model on the Mac for the fallback. Codex or Claude Code then
   reads the transcript to find the ideas. Project filename matching happens on the Mac.
 - **Remind Me** (the clock in a note, or a note's menu): In 1 Hour, Tonight, Tomorrow, Next Week, or Pick a Date &
-  Time…. The note shows the time as a chip (× removes it). When it comes, the note is in **Needs you**, in the Inbox,
+  Time…. After midnight and before 5 AM, Tomorrow means this morning. The note shows the time as a chip (× removes it). When it comes, the note is in **Needs you**, in the Inbox,
   on Home and on the phone, and first in AJournal; the Mac and the phone show a notification. **Done** takes it out;
   **Later** picks another time. A notification's **Remind Me in 1 Hour** and **Done** do the same; a click opens the
   note. Reminders live on the Mac with the note, so every window and the phone see the same ones.
@@ -383,7 +429,8 @@ the activity bar opens AJournal on the right, beside the chat.
   chat they came from (**Open Chat**). Add a title or your own words, a reminder if you like, and close it to keep it.
 - **Add to <chat>**: with a chat open, the blue button at the foot of a note (or the button on a note's row when you
   point at it, or its menu) puts the note into that chat's message as an attachment. You can also drag a note from the
-  list into the chat. Nothing is sent: add your words and press Enter. The note then says where it went (**Open
+  list into the chat. Nothing is sent: add your words and press Enter. A note already in the message is not added
+  twice. The note then says where it went (**Open
   Chat**). **Add to Another Chat…** (the ▾ by the button, or the menu) picks another chat: the ones of the note's
   project come first, then **New Chat in <project>…**. On the iPhone a note opened from a chat has **Add to This Chat**
   first in its menu.
@@ -392,8 +439,9 @@ the activity bar opens AJournal on the right, beside the chat.
   title; Claude Code reads the file as you send (`@~/…/note.md`), Codex reads it at its path. The note's pictures go in
   as pictures (`[Image #1]`); its recordings and files are listed in the file.
 - **Part of a note**: select words in a note and click **Add to …** over them (or right-click, *Add Selection to …*).
-  Only those words go in, as a file of their own that says which note they come from. Agents can also read notes
-  themselves: `orbit notes`.
+  Only those words go in, as a file of their own that says which note they come from. Agents can also read and write
+  notes themselves (`orbit notes`, `orbit note "…" --attach file`), so any chat can do journal work for you: "put the
+  invoice files from project X in a note", "collect this week's notes on real-app".
 - Files from Finder dropped on the list start a new note with them, or go into the note under the pointer.
 - On the phone: the AJournal tab lists your notes under a large title, a card for each day; the filter button picks a
   Space or a project, the pencil writes a note, a tap opens one full screen (Remind Me, More and Done at the top;
@@ -436,27 +484,45 @@ the picture to a chat or keep it as a note.
 - Agents use boards too: `orbit board "Voice latency"` prints its words, arrows and the path of its picture;
   `orbit sticky "Voice latency" "Try int8" --to "TTS vocoder"` adds a sticky note joined to the box that says
   *TTS vocoder*. An open board shows it at once.
+- A board saves itself as you draw, also when you reload the page, close the window or quit Real right after a change.
 - Boards live in `~/.config/orbit/boards`, one folder per board: `board.excalidraw` (opens in excalidraw.com),
   `board.png` and `board.md`. The board is on the Mac's window for now, not on the phone.
 
-## Proactive (on hold)
+## Proactive
 
-Real can watch the chats of a Space or a project in the background and tap you on the shoulder when something is worth
-coming back to: a chat that has waited for your answer, work an agent left unchecked, the obvious next step, an idea
-for a project. It is off by default while on hold: `"features": {"proactive": true}` in
-`~/.config/orbit/config.json` on the Mac turns it on (restart Real).
+Real can look at the chats of a Space in the background and point out work worth coming back to: a chat that waits for
+your answer, work an agent left broken or half-done, the next step after finished work, an idea for new work. Each one
+is a **moment**, and it shows in the chat it is about. Nothing is sent until you say Yes.
 
-- Turn it on where you want it: right-click a Space or a project and choose **Proactive: Light** or **Proactive:
-  Medium** (**Off** turns it off). A project without a level of its own follows its Space (the menu says *✓ Space*).
-  Light shows at most 2 suggestions a day, only a chat waiting for you or unfinished work. Medium shows up to 3, also
-  next steps and ideas.
-- A suggestion is a notification. Click it: the chat opens with a draft typed in, or, for an idea, the New chat form
-  opens in its project with the draft. Nothing is sent until you send it.
-- It stays quiet from 22:00 to 9:00, while the chat is working, and when your account has used more than 80 % of its
-  5-hour window. What you ignore or close it suggests less of.
-- It uses Claude haiku with the Space's account (Codex when that is signed out), about $0.002 a look, at most one look
-  every 20 minutes per Space. It only reads.
-- Why it suggested something or kept quiet: `~/.config/orbit/brain/log.jsonl`.
+It is off by default while on hold: `"features": {"proactive": true}` in `~/.config/orbit/config.json` on the Mac
+turns it on (restart Real).
+
+- **The orb** at the top right of the window (on the phone, at the top of the home screen) is the one place to look.
+  Grey ring: off. Quiet: nothing waits. Turning: Real is looking. Bright with a number: moments wait for you. Grey
+  sphere: quiet hours. Click it for its panel.
+- **The level**: in the panel, pick a Space (the number on its chip is what waits there; the panel shows that Space's
+  moments) and move the slider, or use the arrow keys, Home and End. **Off** looks at nothing. **Light**: only what is stuck
+  (a question you owe, broken work), up to 2 a day, no notifications. **Medium**: also the next step after finished
+  work, up to 4 a day, a notification only when a chat waits for your answer. **High**: also ideas for new work and a
+  look every morning, up to 8 a day, notifications for all but ideas. A project follows its Space; right-click it and
+  choose **Proactive: …** to give it its own level.
+- **A moment** shows as a card over its chat (and a small orb on the chat's row). It says what and why, shows the
+  message it would send, and **Why this?** quotes what it found in the chat.
+  - **Yes, send** sends the message to the chat as yours. **Edit first** types it into the chat for you to change.
+  - **Yes, type it** (a question you owe, or a chat that waits on its own question) only types it: you finish and send.
+  - **Yes, new chat…** (an idea) opens the New chat form in its project with the first message; you start it. Cancel
+    keeps the idea for later.
+  - **Later**: in an hour, this evening or tomorrow morning. **No**: already done, not useful, or no more like this in
+    the Space (the panel lists those; click one to take it back).
+  - After a Yes, the chat asks how useful it was, 0 to 5, with a comment if you like. Real reads it.
+- A moment goes away by itself after 3 days, when you carry on in that chat, or when you turn its Space down or off. The
+  panel keeps **Later** (never back inside quiet hours) and **Earlier** (answered, with their rating).
+- **Quiet hours** (22:00–9:00 unless you change them at the bottom of the panel): no looks and no moments; what comes
+  up waits for the morning. It also waits while the chat works and when your account has used more than 80 % of its
+  5-hour window.
+- It uses Claude haiku with the Space's account (Codex when that is signed out), about $0.002–0.004 a look, at most one
+  look every 20 minutes per Space and a few a day (the panel shows today's looks and their cost). It only reads.
+- Why it proposed something or kept quiet: `~/.config/orbit/brain/log.jsonl`.
 
 ## Phone (Remote)
 
@@ -488,9 +554,9 @@ for a project. It is off by default while on hold: `"features": {"proactive": tr
   or **Skip** leaves a **Get started** list over the tab bar ("N of 3", the next step's button, **Show Me**); its
   title folds it, × closes it. **About Real** (in the computer menu) has **Take the Tour** and **Show Checklist**. An
   iPhone paired before this version never starts it on its own.
-- **New chat**: the pencil at the top of Spaces, a Space or a project opens New chat, as on the Mac: the first
-  message (optional for Claude Code and Codex: without one, the chat opens and waits for you), a name (optional: left empty, the agent names it), Claude
-  Code or Codex (when the Space has a Codex account), the Space, the project and where it runs (a copy of the
+- Tap the pencil at the top of Spaces, a Space or a project to open **New Chat**. The first message and name
+  are optional. Pick Claude Code, Codex or Antigravity when available. The agent picker shows the sign-in
+  status on your computer. Choose the Space, the project and where the chat runs (a copy of the
   project's repository, the main one first; the project's folder; or the Space folder). **Start** starts it on the Mac and opens it. **Branch…** in a chat's **…** menu starts a new chat
   with its conversation so far, as on the Mac.
 - **A Space**: **Now** on top lists its chats that wait for you, then the ones that work, each with its project; when
@@ -619,6 +685,9 @@ for a project. It is off by default while on hold: `"features": {"proactive": tr
 | ⌘K | send a request to the right chat |
 | ⌘N | new chat |
 | ⌘G | map |
+| ⌘E | Wall: many chats at once |
+| ⇧⌘I | the next chat that needs input |
+| ⌘1–⌘9, ⌥⌘ arrows, ⇧⌘⏎ | on the Wall: focus a tile, move the focus, zoom |
 | ⌘I | inbox: needs input or finished |
 | ⌘J | AJournal |
 | ⇧⌘J | configure a Journal entry from the selected terminal text (on hold: `features.journalActions`) |
@@ -636,13 +705,14 @@ about the folder it runs in, `orbit board` reads a board.
 
 ## Usage: limits and cost per account
 
-The gauge in the left bar (or *Open Usage* in ⌘K) shows every account: its 5-hour window and its week, how much of
-each is used and when it resets, and what the chats used today and in the last 7 days.
+Click the gauge in the left bar or choose *Open Usage* in ⌘K to see the limits and reset times each agent reports.
 
 - Claude Code accounts: the limits come from Claude Code itself (the same data as `/usage`). The cost is an estimate:
   the tokens in the transcripts at API prices, from Claude Code's own price table. On a plan you pay the plan.
 - Codex accounts: the limits as of the last Codex turn, and tokens instead of dollars.
-- Every account has a card, also one that no Space uses. Its folder is in `~/.claude-accounts` (Claude) or
+- Antigravity shows the share of Google quota used for each model group and when it resets. All Spaces share
+  this quota. The CLI does not provide daily token totals.
+- Every account has a card, including ones no Space uses. Separate account folders live in `~/.claude-accounts` (Claude) or
   `~/.codex-accounts` (Codex). Hidden and `*.lock` folders there are not accounts.
 - `/login` typed in a chat signs in that chat's account folder (its Space's), not a new one: every chat of the Spaces
   on that account switches with it. To add another login use **Add Account…**. When a folder's login changes outside
@@ -651,8 +721,9 @@ each is used and when it resets, and what the chats used today and in the last 7
 - One card per account: two Spaces with their own login to the same account (same email and organization) share one
   card, since they share one plan. The limits show once, the totals add up, and a table under it shows each config
   folder's part. The same email in another organization or team is another account with a card of its own.
-- **Add Account…** (top right; also in Settings → General and in ⌘K) signs in another account without touching the
-  others. Pick Claude Code or Codex, press Start and sign in in the browser. If your login is in several organizations
+- **Add Account…** is available at the top right, in Settings → General and in ⌘K. Choose Antigravity to check or
+  sign in to the shared Google account. To add a separate account, pick Claude Code or Codex, press Start and
+  sign in in the browser. If your login is in several organizations
   or teams, add an account for each one and choose the organization on the sign-in page. A sign-in you cancel leaves
   nothing behind. To use the new account in a Space, pick it in the Space's account dialog.
 - A chat counts for the account that runs it, else for its Space's account. The page refreshes every minute while it is

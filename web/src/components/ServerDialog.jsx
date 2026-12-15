@@ -6,6 +6,7 @@ import Icon from '../icons.jsx';
 import { useApp, closeConnectServer, sshHosts, connectServer, addMachine } from '../state.js';
 import { cx } from '../lib.js';
 import { Spinner } from './common.jsx';
+import { useFocusReturn } from '../focus.js';
 
 export function ServerDialog() {
   const d = useApp((s) => s.serverDialog);
@@ -22,6 +23,10 @@ function ServerDialogInner() {
   const [link, setLink] = useState('');
   const typedRef = useRef(null);
   const linkRef = useRef(null);
+  const dialogRef = useRef(null);
+  useFocusReturn(dialogRef);
+  // at once, not when the hosts are read: until then what is typed would go to the chat under the dialog
+  useEffect(() => typedRef.current?.focus(), []);
 
   useEffect(() => {
     let live = true;
@@ -42,9 +47,6 @@ function ServerDialogInner() {
   useEffect(() => {
     if (pasting) linkRef.current?.focus();
   }, [pasting]);
-  useEffect(() => {
-    if (hosts && !hosts.length) typedRef.current?.focus();
-  }, [hosts]);
 
   const connect = async (host) => {
     if (busy || !host.trim()) return;
@@ -70,8 +72,8 @@ function ServerDialogInner() {
   };
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && closeConnectServer()}>
-      <div className="modal ns-dialog cs-dialog" role="dialog" aria-labelledby="cs-title">
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && (e.preventDefault(), closeConnectServer())}>
+      <div ref={dialogRef} className="modal ns-dialog cs-dialog" role="dialog" aria-labelledby="cs-title">
         <h3 id="cs-title">Add Computer</h3>
         <p className="muted">
           Real on another computer: its Spaces and chats show here, and New Space can make Spaces there. Real signs in

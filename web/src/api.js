@@ -65,10 +65,15 @@ export class ApiError extends Error {
   }
 }
 
-export async function request(method, path, body) {
+// keepalive: the request outlives the page (a reload, a closed window); browsers take at most 64 KB that way, so a
+// bigger body goes as usual (the board keeps a copy of it for the next load).
+export const KEEPALIVE_MAX = 60000;
+export async function request(method, path, body, { keepalive = false } = {}) {
+  const data = body !== undefined ? JSON.stringify(body) : undefined;
+  keepalive = keepalive && (data?.length || 0) < KEEPALIVE_MAX;
   if (fixtures) {
     try {
-      return await fixtureRequest(method, path, body);
+      return await fixtureRequest(method, path, body, { keepalive });
     } catch (e) {
       if (e instanceof FixtureHttpError) throw new ApiError(e.status, e.body);
       throw e;
@@ -80,22 +85,22 @@ export async function request(method, path, body) {
   let res;
   try {
     res = RELAY_MODE
-      ? await relayFetch(method, path, body !== undefined ? { ct: 'application/json', body: JSON.stringify(body) } : {})
-      : await fetch(path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
+      ? await relayFetch(method, path, data !== undefined ? { ct: 'application/json', body: data } : {})
+      : await fetch(path, { method, headers, body: data, keepalive });
   } catch (e) {
     throw new ApiError(0, null, `Network error: ${e.message}`);
   }
   const text = await res.text();
-  let data = null;
+  let out = null;
   if (text) {
     try {
-      data = JSON.parse(text);
+      out = JSON.parse(text);
     } catch {
-      data = { message: text.slice(0, 300) };
+      out = { message: text.slice(0, 300) };
     }
   }
-  if (!res.ok) throw new ApiError(res.status, data, `${res.status} ${res.statusText}`);
-  return data;
+  if (!res.ok) throw new ApiError(res.status, out, `${res.status} ${res.statusText}`);
+  return out;
 }
 
 // A file for a chat's terminal that the page cannot hand over by path (a pasted image, a file dropped in a
@@ -195,10 +200,14 @@ export async function fileBlob(path, machine) {
 
 export const api = {
   health: () => request('GET', '/api/health'),
-  // The proactive brain (on hold: features.proactive)
+  // The proactive layer: levels, quiet hours, moments and the answers to them (server lib/brain.js)
   proactive: () => request('GET', '/api/proactive'),
   setProactiveLevel: (spaceId, projectId, level) => request('PUT', '/api/proactive/level', { spaceId, projectId, level }),
-  openSuggestion: (id) => request('POST', `/api/proactive/suggestions/${encodeURIComponent(id)}/open`),
+  setProactiveQuiet: (quiet) => request('PUT', '/api/proactive/quiet', { quiet }),
+  unmuteProactive: (spaceId, kind) => request('POST', '/api/proactive/unmute', { spaceId, kind }),
+  proactiveLook: (spaceId) => request('POST', '/api/proactive/run', { spaceId }),
+  // answer: 'yes' ({edit}), 'later' ({until}), 'no' ({reason, comment}), 'seen', 'closed', 'feedback' ({rating, comment})
+  momentAnswer: (id, answer, body = {}) => request('POST', `/api/proactive/moments/${encodeURIComponent(id)}/${answer}`, body),
   // Paths in a chat → the ones that are files: { links: [{ text, path, line, col, space, code }] }
   filePaths: (agentId, paths, bases = []) => request('POST', `/api/agents/${encodeURIComponent(agentId)}/paths`, { paths, bases }),
   openFileInVscode: ({ path, line, col }) => request('POST', '/api/files/vscode', { path, line, col }),
@@ -206,7 +215,9 @@ export const api = {
   boards: () => request('GET', '/api/boards'),
   board: (id) => request('GET', `/api/boards/${encodeURIComponent(id)}`),
   createBoard: (body) => request('POST', '/api/boards', body),
-  updateBoard: (id, patch) => request('PATCH', `/api/boards/${encodeURIComponent(id)}`, patch),
+  updateBoard: (id, patch, opts) => request('PATCH', `/api/boards/${encodeURIComponent(id)}`, patch, opts),
+  // a board's pictures, each sent once: its saves carry only the elements
+  addBoardFiles: (id, files) => request('POST', `/api/boards/${encodeURIComponent(id)}/files`, { files }),
   deleteBoard: (id) => request('DELETE', `/api/boards/${encodeURIComponent(id)}`),
   // Journal: notes in Space → project → chat (server lib/journal.js)
   notes: (params = {}) => {
@@ -222,8 +233,10 @@ export const api = {
   voiceTopics: (id, body) => request('POST', '/api/notes/' + encodeURIComponent(id) + '/voice', body),
   stopVoice: (id, name) => request('DELETE', '/api/notes/' + encodeURIComponent(id) + '/voice?name=' + encodeURIComponent(name)),
   attachSuggested: (id, path) => request('POST', '/api/notes/' + encodeURIComponent(id) + '/suggested-files', { path }),
-  createNote: (body) => request('POST', '/api/notes', body),
-  updateNote: (id, patch) => request('PATCH', `/api/notes/${encodeURIComponent(id)}`, patch),
+  // A file asked for in a recording: { pick } another one found, { attachment } one the user added, { dismiss } none.
+  answerFileRequest: (id, rid, body) => request('POST', '/api/notes/' + encodeURIComponent(id) + '/file-requests/' + encodeURIComponent(rid), body),
+  createNote: (body, opts) => request('POST', '/api/notes', body, opts),
+  updateNote: (id, patch, opts) => request('PATCH', `/api/notes/${encodeURIComponent(id)}`, patch, opts),
   deleteNote: (id) => request('DELETE', `/api/notes/${encodeURIComponent(id)}`),
   placeNote: (id, context) => request('POST', `/api/notes/${encodeURIComponent(id)}/place`, { context }),
   // The note, or with text a part of it, as a file to attach to a chat's message → { noteId, path, chatPath, excerpt }

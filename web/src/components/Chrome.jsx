@@ -3,6 +3,7 @@ import { useApp, counts, openPalette, showSidebarView, activeAgent, inboxItems, 
 import { MOD, cx, STATUS_LABEL, hostCaps } from '../lib.js';
 import { StatusDot } from './common.jsx';
 import { HelpButton } from './Guide.jsx';
+import { OrbButton } from './Proactive.jsx';
 
 export function TitleBar() {
   const space = useApp((s) => s.spaces.find((sp) => sp.id === s.selectedSpaceId) || null);
@@ -14,12 +15,14 @@ export function TitleBar() {
           <img className="brand-mark" src={`${import.meta.env.BASE_URL}icon.svg`} alt="" />Real
         </button>
       </div>
-      <button type="button" className="command-center" onClick={() => openPalette()} title={`Command palette (${MOD}K)`}>
+      {/* a press keeps the keyboard where it is, so the palette can give it back */}
+      <button type="button" className="command-center" onMouseDown={(e) => e.preventDefault()} onClick={() => openPalette()} title={`Command palette (${MOD}K)`}>
         <Icon name="search" size={13} />
         <span className="cc-text">{agent ? `${agent.name} — ${space?.title || ''}` : space ? space.title : 'Real'}</span>
         <span className="cc-kbd">{MOD}K</span>
       </button>
       <div className="titlebar-right">
+        <OrbButton />
         <HelpButton />
       </div>
     </header>

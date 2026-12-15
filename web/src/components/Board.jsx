@@ -9,14 +9,14 @@ import {
   useApp, getState, boardOnScreen, openBoard, createBoard, renameBoard, moveBoard, deleteBoard, saveBoardScene, toast, errorToast,
   openContextMenu, openQuickPick, visibleSpaces, saveNote, agentById, openAgent, toggleJournal,
 } from '../state.js';
-import { api, uploadFile, uploadBoardImage, fileUrl, BOARD_CLIENT } from '../api.js';
+import { api, uploadFile, uploadBoardImage, fileUrl, BOARD_CLIENT, KEEPALIVE_MAX } from '../api.js';
 import { peekSession, jumpToAgent } from '../terminals.js';
-import { isApp, post } from '../app.js';
+import { isApp, post, onBeforeQuit } from '../app.js';
 import {
   STROKES, FILLS, STICKY, FONT_SIZES, SHAPES, LINEAR, LINE_HEIGHT, newElement, bump, bounds, unionBounds, hits, reroute, setLinearPoints,
   bindTarget, bindEnd, fitText, layoutLabel, relabel, labelOf, isSticky, fontCss, newId, outline,
 } from '../board.js';
-import { cx, isMac, projectTitle } from '../lib.js';
+import { cx, isMac, projectTitle, store } from '../lib.js';
 import { Spinner } from './common.jsx';
 
 const TOOLS = [
@@ -189,13 +189,18 @@ async function pasteIntoChat(a, text, paths) {
 function BoardEditor({ board, initial, spaceId }) {
   const spaces = useApp((s) => s.spaces);
   const dark = useApp((s) => s.resolvedTheme === 'dark');
+  // what this page drew just before it was left (a reload, a closed window) and the server never got
+  const [draft] = useState(() => takeDraft(board.id, initial.rev));
   const fixOnLoad = useRef(false); // the drawing came laid out by someone else (an agent, Excalidraw): save our layout
   const [els, setEls] = useState(() => {
-    const r = settle(initial.scene.elements);
-    fixOnLoad.current = r.moved;
+    const r = settle((draft?.scene || initial.scene).elements);
+    fixOnLoad.current = r.moved || !!draft;
     return r.list;
   });
-  const files = useRef({ ...(initial.scene.files || {}) });
+  const files = useRef({ ...(initial.scene.files || {}), ...(draft?.scene.files || {}) });
+  // the pictures the server has: each goes once (POST …/files), and the saves carry only the elements
+  const onServer = useRef(new Set(Object.keys(initial.scene.files || {})));
+  const sending = useRef(new Map()); // fileId → its upload
   const [view, setView] = useState({ x: 0, y: 0, z: 1 });
   const [tool, setTool] = useState('select');
   const [sel, setSel] = useState(() => new Set());
@@ -214,7 +219,7 @@ function BoardEditor({ board, initial, spaceId }) {
   live.current = { els, view, sel, tool, editing };
   const space = useRef(false); // Space held: the view moves
   const pointer = useRef(null); // the last pointer position, in scene units (paste goes there)
-  const save = useRef({ timer: null, imageTimer: null, rev: initial.rev, dirty: false, imageDirty: false, loaded: false });
+  const save = useRef({ timer: null, imageTimer: null, rev: initial.rev, dirty: false, inflight: false, saving: null, leaving: false, imageDirty: false, loaded: false, redraw: !!draft });
 
   // ---- view ----
   const toScene = useCallback((cx_, cy_) => {
@@ -274,19 +279,82 @@ function BoardEditor({ board, initial, spaceId }) {
     const keep = Object.fromEntries(Object.entries(files.current).filter(([k]) => used.has(k)));
     return { type: 'excalidraw', version: 2, source: 'real', elements: list, appState: { viewBackgroundColor: '#ffffff' }, files: keep };
   };
-  const flush = useCallback(async () => {
+  // The pictures the elements use that the server has not got: sent now, once each (an upload under way is awaited).
+  const sendFiles = useCallback((ids) => {
+    const fresh = ids.filter((fid) => files.current[fid] && !onServer.current.has(fid) && !sending.current.has(fid));
+    const up = fresh.length
+      ? api.addBoardFiles(board.id, Object.fromEntries(fresh.map((fid) => [fid, files.current[fid]]))).then(
+          () => fresh.forEach((fid) => onServer.current.add(fid)),
+          () => {}, // tried again when a save names it missing
+        ).finally(() => fresh.forEach((fid) => sending.current.delete(fid)))
+      : null;
+    if (up) fresh.forEach((fid) => sending.current.set(fid, up));
+    return Promise.all([...new Set(ids.map((fid) => sending.current.get(fid)).filter(Boolean))]);
+  }, [board.id]);
+  const unsentFiles = () => Object.fromEntries(Object.entries(sceneOf().files).filter(([fid]) => !onServer.current.has(fid)));
+  // What a save sends: the elements (the pictures go apart).
+  const saveSceneOf = () => {
+    const { files: _pictures, ...rest } = sceneOf();
+    return rest;
+  };
+  const flush = useCallback((opts) => {
     const st = save.current;
     clearTimeout(st.timer);
-    if (!st.dirty) return;
+    if (!st.dirty) return st.saving || Promise.resolve();
     st.dirty = false;
-    try {
-      const b = await saveBoardScene(board.id, sceneOf());
-      if (b) st.rev = b.rev;
-    } catch (e) {
-      st.dirty = true;
-      errorToast(e, 'Could not save the board');
-    }
-  }, [board.id]);
+    st.inflight = true;
+    const run = (async () => {
+      try {
+        const b = await saveBoardScene(board.id, saveSceneOf(), opts);
+        if (b) st.rev = b.rev;
+        if (b?.missingFiles?.length) {
+          b.missingFiles.forEach((fid) => onServer.current.delete(fid));
+          await sendFiles(b.missingFiles);
+        }
+        if (!st.dirty) dropDraft(board.id);
+      } catch (e) {
+        st.dirty = true;
+        if (!st.leaving) errorToast(e, 'Could not save the board');
+      } finally {
+        st.inflight = false;
+        if (st.saving === run) st.saving = null;
+      }
+    })();
+    st.saving = run;
+    return run;
+  }, [board.id, sendFiles]);
+  // Leaving the page (⌘R, a closed window, another app in front) does not wait for the pause in the edits. A copy
+  // stays in this browser (the elements and any picture not on the server yet) in case the save never arrives, and
+  // the next load takes it while the server has nothing newer. The save itself goes now only when keepalive can
+  // carry it: a plain request would be cut off by the reload (WebKit reports that as an access control error), and
+  // the copy covers it.
+  useEffect(() => {
+    const send = () => {
+      const st = save.current;
+      if (!st.dirty) return;
+      if (JSON.stringify({ scene: saveSceneOf(), by: BOARD_CLIENT }).length < KEEPALIVE_MAX) flush({ keepalive: true });
+      else if (!st.leaving) flush();
+    };
+    const leave = () => {
+      const st = save.current;
+      st.leaving = true;
+      if (!st.dirty && !st.inflight) return;
+      keepDraft(board.id, st.rev, saveSceneOf(), unsentFiles());
+      send();
+    };
+    const hidden = () => document.visibilityState === 'hidden' && send();
+    const back = () => { save.current.leaving = false; }; // the page came back from the back-forward cache
+    window.addEventListener('pagehide', leave);
+    window.addEventListener('beforeunload', leave);
+    window.addEventListener('pageshow', back);
+    document.addEventListener('visibilitychange', hidden);
+    return () => {
+      window.removeEventListener('pagehide', leave);
+      window.removeEventListener('beforeunload', leave);
+      window.removeEventListener('pageshow', back);
+      document.removeEventListener('visibilitychange', hidden);
+    };
+  }, [flush, board.id]);
   const drawImage = useCallback(async () => {
     const st = save.current;
     if (!st.imageDirty || !ink.current) return;
@@ -298,6 +366,17 @@ function BoardEditor({ board, initial, spaceId }) {
       /* the picture is a convenience for agents; the drawing itself is saved */
     }
   }, [board.id]);
+  // Real quits (⌘Q): the app asks before it stops the server, as no pagehide comes (app.js onBeforeQuit). The drawing
+  // and the pictures it uses reach the server, then its picture for agents, while the app waits.
+  useEffect(() => onBeforeQuit(async () => {
+    const st = save.current;
+    if (!st.dirty && !st.inflight && !st.imageDirty) return;
+    if (st.dirty || st.inflight) keepDraft(board.id, st.rev, saveSceneOf(), unsentFiles());
+    await sendFiles(Object.keys(sceneOf().files));
+    await flush();
+    if (st.dirty) throw new Error('The board could not be saved.');
+    if (st.imageDirty) await drawImage();
+  }), [flush, drawImage, sendFiles, board.id]);
   useEffect(() => {
     const st = save.current;
     if (!st.loaded) {
@@ -341,6 +420,7 @@ function BoardEditor({ board, initial, spaceId }) {
     api.board(board.id).then((b) => {
       if (save.current.dirty) return;
       files.current = { ...files.current, ...(b.scene.files || {}) };
+      Object.keys(b.scene.files || {}).forEach((fid) => onServer.current.add(fid));
       const r = settle(b.scene.elements);
       fixOnLoad.current = r.moved;
       Object.assign(save.current, { loaded: false, redraw: true }); // not a change of ours: no save back, a new picture
@@ -485,6 +565,7 @@ function BoardEditor({ board, initial, spaceId }) {
       const img = await shrinkImage(file, 1600);
       const fileId = newId();
       files.current[fileId] = { id: fileId, mimeType: img.mime, dataURL: img.dataURL, created: Date.now() };
+      sendFiles([fileId]); // at once and apart: the saves then stay small
       const k = Math.min(1, 480 / Math.max(img.width, img.height));
       const w = img.width * k;
       const h = img.height * k;
@@ -911,6 +992,7 @@ function BoardEditor({ board, initial, spaceId }) {
     const at = pointer.current || [(-view.x + wrap.current.clientWidth / 2) / view.z, (-view.y + wrap.current.clientHeight / 2) / view.z];
     if (data && Array.isArray(data.elements) && /excalidraw/.test(data.type || '')) {
       Object.assign(files.current, data.files || {});
+      sendFiles(Object.keys(data.files || {}));
       const list = data.elements.filter((x) => x && !x.isDeleted);
       const b = unionBounds(list);
       if (b) insert(cloneEls(list, at[0] - (b.x1 + b.x2) / 2, at[1] - (b.y1 + b.y2) / 2));
@@ -1209,6 +1291,38 @@ function BoardEditor({ board, initial, spaceId }) {
       </div>
     </div>
   );
+}
+
+// A board's drawing kept in this browser when the page was left before the server had it, with the rev it was drawn
+// on. It is taken back only while the server's board is still at that rev: a newer one (the save arrived, or someone
+// else saved since) wins, and the copy goes.
+const draftKey = (id) => `boardDraft.${id}`;
+function keepDraft(id, rev, scene, unsent = {}) {
+  const key = `orbit.${draftKey(id)}`;
+  const at = Date.now();
+  try {
+    localStorage.setItem(key, JSON.stringify({ rev, scene: { ...scene, files: unsent }, at }));
+  } catch {
+    // no room for a picture that is still on its way (localStorage holds about 5 MB): the edits at least
+    try {
+      localStorage.setItem(key, JSON.stringify({ rev, scene: { ...scene, files: {} }, at }));
+    } catch {
+      /* private mode */
+    }
+  }
+}
+function dropDraft(id) {
+  try {
+    localStorage.removeItem(`orbit.${draftKey(id)}`);
+  } catch {
+    /* private mode */
+  }
+}
+function takeDraft(id, rev) {
+  const d = store.get(draftKey(id), null);
+  if (d && d.rev === rev && Array.isArray(d.scene?.elements)) return d;
+  if (d) dropDraft(id);
+  return null;
 }
 
 // A drawing from elsewhere laid out as this page draws it: labels wrapped and centred in their shapes, arrows on the

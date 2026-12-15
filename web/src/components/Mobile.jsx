@@ -8,9 +8,10 @@ import Icon from '../icons.jsx';
 import {
   useApp, setState, getState, counts, agentById, openContextMenu, visibleSpaces, toast, errorToast,
   setJournalAt, openAgent, openNewForm, openRenameSpace, branchedFrom, projectSortMenu, openMapAt, isDue, reminderNotes, openNote,
-  machineFor, machineLine,
+  machineFor, machineLine, toggleProactivePanel,
 } from '../state.js';
 import { api } from '../api.js';
+import { windowOpen } from '../focus.js';
 import { isApp } from '../app.js';
 import { pushStatus, enablePush, disablePush } from '../push.js';
 import { getSession } from '../terminals.js';
@@ -27,6 +28,7 @@ import { useStableGroups, useFlip } from './stable.js';
 import { Switcher, openSwitcher, switchTo, backFromChat, noteOpened, nextWaiting } from './Switcher.jsx';
 import { NewSpaceScreen, NewProjectField, NewChatScreen, openNewSpaceScreen } from './MobileCreate.jsx';
 import { NavBar, LargeTitle, Round, useScrolled } from './MobileBars.jsx';
+import { ChatMoment, Orb, ProactivePanel, useOrbState } from './Proactive.jsx';
 
 const MapView = lazy(() => import('./MapView.jsx'));
 
@@ -73,7 +75,7 @@ export default function Mobile() {
       if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.code === 'KeyK') {
         e.preventDefault();
         if (getState().mobile.switcher) setState({ mobile: { ...getState().mobile, switcher: null } });
-        else openSwitcher(true);
+        else if (!windowOpen()) openSwitcher(true);
       }
     };
     window.addEventListener('keydown', onKey, true);
@@ -87,7 +89,33 @@ export default function Mobile() {
       <NewSpaceScreen />
       <NewChatScreen />
       <NoteSheet />
+      <MobileProactive />
     </>
+  );
+}
+
+// The orb's panel as a sheet over the phone's screen.
+function MobileProactive() {
+  const open = useApp((s) => s.proactivePanel);
+  if (!open) return null;
+  return (
+    <>
+      <div className="pv-backdrop" onClick={() => toggleProactivePanel(false)} />
+      <ProactivePanel mobile />
+    </>
+  );
+}
+
+// The proactive layer's one entry point on the phone: the orb, with the count of moments waiting; its panel is a sheet.
+function MobileOrb() {
+  const { state, n } = useOrbState();
+  const exists = useApp((s) => s.proactive !== null);
+  if (!exists) return null;
+  return (
+    <button type="button" className={cx('m-orb', n > 0 && 'has')} aria-label={n ? `Proactive, ${n} moments` : 'Proactive'} onClick={() => toggleProactivePanel(true)}>
+      <Orb state={state} size={18} />
+      {n > 0 && <span className="orb-count">{n}</span>}
+    </button>
   );
 }
 
@@ -323,7 +351,12 @@ function MobileHome() {
         sub={sub}
         large
         scrolled={scrolled}
-        actions={newChatSpace && <Round icon="compose" label="New Chat" className="m-compose" onClick={() => openNewForm({ spaceId: newChatSpace })} />}
+        actions={
+          <>
+            <MobileOrb />
+            {newChatSpace && <Round icon="compose" label="New Chat" className="m-compose" onClick={() => openNewForm({ spaceId: newChatSpace })} />}
+          </>
+        }
       />
       <div className="m-scroll" ref={scroll}>
         <LargeTitle title="Real" sub={sub} />
@@ -964,6 +997,7 @@ function MobileAgent({ id }) {
           </button>
         )}
       </div>
+      <ChatMoment agentId={id} mobile />
       {view === 'chat' ? (
         agent ? (
           <ChatView agent={agent} chat={chat} />

@@ -15,5 +15,5 @@ const palette = new URLSearchParams(location.search).get('palette') === '1';
 createRoot(document.getElementById('root')).render(<StrictMode>{palette ? <PalettePage /> : <App />}</StrictMode>);
 initBridge({ page: palette ? 'palette' : 'main' });
 // the service worker (push notifications) belongs to the main page against a live server
-boot({ palette }).then(() => !palette && !getState().fixtures && registerServiceWorker(openAgentLink, openSuggestion, openNoteLink));
+boot({ palette }).then(() => !palette && !getState().fixtures && registerServiceWorker(openAgentLink, openNoteLink, openSuggestion));
 startPulse();

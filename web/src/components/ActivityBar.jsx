@@ -3,12 +3,13 @@ import {
   useApp, selectSpace, showSidebarView, openMapAt, openSettings, openUsage, visibleSpaces, inboxItems, reminderNotes, activeTabKey, screenTabs,
   openSpaceBeside, spacesSideBySide, openContextMenu, setSpaceDrag, assignSpace, openNewSpace, openRenameSpace, removeSpace, toggleJournal, openBoard,
   machineFor, machineLine, openConnectServer, openConnectPhone,
+  openWall, addToWall,
 } from '../state.js';
 import { RELAY_MODE } from '../api.js';
 import { useChatNoteCount } from './Journal.jsx';
 import { proactiveMenuItems } from '../menus.js';
 import { useState } from 'react';
-import { initials, cx, MOD, isMac, spaceAccent, SPACE_DND, AGENT_DND, hostCaps } from '../lib.js';
+import { initials, cx, MOD, isMac, spaceAccent, SPACE_DND, AGENT_DND, hostCaps, WALL_KBD } from '../lib.js';
 
 export default function ActivityBar() {
   const spaces = useApp((s) => s.spaces);
@@ -24,6 +25,8 @@ export default function ActivityBar() {
   const remoteOn = useApp((s) => (hostCaps.lan ? !!s.remote?.enabled : !!s.relay?.enabled));
   const mapActive = useApp((s) => activeTabKey(s) === 'map');
   const boardActive = useApp((s) => activeTabKey(s) === 'board');
+  const wallActive = useApp((s) => activeTabKey(s) === 'wall');
+  const [wallDrop, setWallDrop] = useState(false); // a chat dragged over the Wall's button: Add to Wall
   const settingsActive = useApp((s) => activeTabKey(s) === 'settings');
   const usageActive = useApp((s) => activeTabKey(s) === 'usage');
   const groups = useApp((s) => s.groups);
@@ -111,6 +114,7 @@ export default function ActivityBar() {
           type="button"
           className="ab-item ab-add"
           title={RELAY_MODE ? 'New Space: a folder you work in; its folders are its projects' : 'New Space, Add Computer (Real on another computer) or Connect iPhone'}
+          onMouseDown={(e) => e.preventDefault()} // the keyboard stays where it was: the window gives it back there
           onClick={(e) => {
             if (RELAY_MODE) return openNewSpace();
             const r = e.currentTarget.getBoundingClientRect();
@@ -141,6 +145,28 @@ export default function ActivityBar() {
         </button>
         <button type="button" className={cx('ab-item ab-board', boardActive && 'active-tab')} title="Board: sketch with boxes, arrows and sticky notes, then hand it to a chat" onClick={() => openBoard()}>
           <Icon name="board" size={22} strokeWidth={1.1} />
+        </button>
+        <button
+          type="button"
+          className={cx('ab-item ab-wall', wallActive && 'active-tab', wallDrop && 'chat-drop')}
+          title={`Wall (${WALL_KBD.open}): several chats at once, each a live terminal\nDrop a chat here to add it`}
+          onClick={() => openWall()}
+          onDragOver={(e) => {
+            if (!chatDrag(e)) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move'; // the sidebar's drag allows a move only
+            if (!wallDrop) setWallDrop(true);
+          }}
+          onDragLeave={() => setWallDrop(false)}
+          onDrop={(e) => {
+            setWallDrop(false);
+            const id = chatDrag(e) && e.dataTransfer.getData(AGENT_DND);
+            if (!id) return;
+            e.preventDefault();
+            addToWall([id]);
+          }}
+        >
+          <Icon name="wall" size={22} strokeWidth={1.1} />
         </button>
         <button
           type="button"

@@ -3,6 +3,11 @@
 export const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 export const MOD = isMac ? '⌘' : 'Ctrl+';
 export const CLOSE_ALL_KBD = isMac ? '⌥⌘W' : 'Ctrl+Alt+W';
+// The Wall's keys (App.jsx): zoom the focused tile, the next chat that needs input, move between tiles, add from ⌘K.
+// The Wall's keys. Elsewhere it opens with Ctrl+Shift+E: Ctrl+E is the end of the line in the chats' terminals.
+export const WALL_KBD = isMac
+  ? { open: '⌘E', zoom: '⇧⌘⏎', next: '⇧⌘I', move: '⌥⌘ arrows', add: '⌥⏎' }
+  : { open: 'Ctrl+Shift+E', zoom: 'Ctrl+Shift+Enter', next: 'Ctrl+Shift+I', move: 'Ctrl+Alt+arrows', add: 'Alt+Enter' };
 // A click with the modifier that means "open it" (⌘ on a Mac, Ctrl elsewhere).
 export const modClick = (e) => !!(isMac ? e?.metaKey : e?.ctrlKey || e?.metaKey);
 
@@ -441,19 +446,23 @@ export function savedAgoText(savedAt, now = Date.now()) {
 }
 
 // ---------------------------------------------------------------- Accounts (one per Space and coding agent)
-// Space.accounts = { claude, codex }, each { id, agent, configDir, label, loggedIn, email, orgName, plan, problem };
+// Space.accounts = { claude, codex, antigravity }, each { id, agent, configDir, label, loggedIn, email, orgName, plan, problem };
 // Space.account is the Claude one (older servers send only that). configDir null = the default (~/.claude, ~/.codex),
 // loggedIn null = not checked yet; label = orgName || email || dir name. GET /api/accounts adds isDefault, path
 // ("~/.claude-accounts/northwind"), authMethod and spaces. problem: 'expired' (Codex said its login no longer works),
-// 'not_installed' (no codex CLI). Servers without accounts send none: nothing shows then.
-export const AGENT_KINDS = ['claude', 'codex'];
-export const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex' };
-export const AGENT_SHORT = { claude: 'Claude', codex: 'Codex' };
-const DEFAULT_DIRS = { claude: '~/.claude', codex: '~/.codex' };
-export const agentKindOf = (a) => (a?.agentKind === 'codex' ? 'codex' : 'claude');
-export const accountKind = (acc) => (acc?.agent === 'codex' || acc?.id === 'codex' ? 'codex' : 'claude');
+// 'not_installed' (missing CLI) or 'unavailable' (the sign-in check failed).
+export const AGENT_KINDS = ['claude', 'codex', 'antigravity'];
+export const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' };
+export const AGENT_SHORT = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' };
+const DEFAULT_DIRS = { claude: '~/.claude', codex: '~/.codex', antigravity: '~/.gemini/antigravity-cli' };
+export const agentKindOf = (a) => AGENT_KINDS.includes(a?.agentKind) ? a.agentKind : 'claude';
+export function resumeCommand(a) {
+  if (a.agentKind === 'antigravity') return `agy --conversation ${a.id}`;
+  return a.agentKind === 'codex' ? `codex resume ${a.id}` : `claude --resume ${a.id}`;
+}
+export const accountKind = (acc) => AGENT_KINDS.includes(acc?.agent) ? acc.agent : AGENT_KINDS.includes(acc?.id) ? acc.id : 'claude';
 export const spaceAccount = (space, kind = 'claude') => space?.accounts?.[kind] || (kind === 'claude' ? space?.account : null) || null;
-export const isDefaultAccount = (acc) => !!acc && (acc.id === 'default' || acc.id === 'codex' || acc.isDefault === true);
+export const isDefaultAccount = (acc) => !!acc && (acc.id === 'default' || acc.id === 'codex' || acc.id === 'antigravity' || acc.isDefault === true);
 export const accountDir = (acc) => acc?.path || (acc?.configDir ? shortPath(acc.configDir) : DEFAULT_DIRS[accountKind(acc)]);
 export const accountLabel = (acc) => acc?.label || acc?.email || (isDefaultAccount(acc) ? 'Default' : acc?.id || '');
 export const isSignedOut = (acc) => !!acc && acc.loggedIn === false;
@@ -473,7 +482,8 @@ export function accountDetail(acc) {
 // Why an account cannot be used now, in a few words (null: it can, or it was not checked yet).
 export function accountProblem(acc) {
   if (!acc) return null;
-  if (acc.problem === 'not_installed') return 'Codex CLI not installed';
+  if (acc.problem === 'not_installed') return `${AGENT_SHORT[accountKind(acc)]} CLI not installed`;
+  if (acc.problem === 'unavailable') return 'Sign-in status unavailable';
   if (acc.problem === 'expired') return 'Signed out: the login expired';
   if (acc.loggedIn === false) return 'Not signed in';
   return null;
@@ -486,7 +496,8 @@ export function accountTooltip(acc) {
   if (accountProblem(acc)) lines.push(accountProblem(acc));
   else if (acc.loggedIn == null) lines.push('Sign-in not checked yet');
   else if (acc.email || acc.orgName || acc.plan) lines.push(accountWho(acc));
-  lines.push(isDefaultAccount(acc) ? `default account, ${DEFAULT_DIRS[kind]}` : `separate account, ${accountDir(acc)}`);
+  if (kind === 'antigravity') lines.push('One Google account for all Spaces on this computer');
+  else lines.push(isDefaultAccount(acc) ? `default account, ${DEFAULT_DIRS[kind]}` : `separate account, ${accountDir(acc)}`);
   return lines.join('\n');
 }
 // The agent runs on another account than its Space uses now (it started before a switch).
