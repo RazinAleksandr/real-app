@@ -337,7 +337,11 @@ WebSocket:
   from before the branch.
 - **Index**: `ORBIT_HOME/cache/chat-search.sqlite`, SQLite FTS5 through `node:sqlite` (Node 22, no native module):
   per message its stems and, for words of four letters or more, a consonant key per alphabet (`lat`, `cyr`) so a
-  loanword matches in the other alphabet (*скриншот* / *screenshot*, *деплой* / *deploy*). A transcript is read from
+  loanword matches in the other alphabet (*скриншот* / *screenshot*, *деплой* / *deployed*). The key drops the
+  endings of both languages (English plural, *-ed*, *-ing*; Russian case endings, *-ировать*, *-инг*: *тестирование* /
+  *tested*, *мониторинг* / *monitoring*) and spells English the way Russian borrows it (*-tion* / *-ция*, a final
+  *-ce* / *-с*, *dg* / *дж*: *интеграция*, *интерфейс*, *бюджет*); *ц* is a sound of its own, so *-ция* does not meet
+  every *-к*. A transcript is read from
   the byte offset where the last pass stopped, through one 1 MB buffer; a record still being written waits for its
   newline; a file that was replaced or cut is read again; one that is gone leaves the index. A record over 4 MB is
   skipped, and images are cut out of a record before it is parsed. The format version is in `user_version`: another
@@ -351,7 +355,9 @@ WebSocket:
 - **Words** (`history-text.js`): case, *ё* and accents folded; light Russian and English stemming (endings, plurals;
   a stem of five letters or more also matches longer words); words that only say "search" (*where, chat, find, где,
   чат, найди*, …) are dropped; a short list of common work words in Russian and English stands for each other
-  (*ссылка* / *link*, *файл* / *file*, *почта* / *mail*). With `prefix`, the last word may be the start of a word (of a hyphenated one, its last part: *write-te* finds
+  (*ссылка* / *link*, *файл* / *file*, *почта* / *mail*), with the words of software work a key cannot join: short
+  loanwords (*лог* / *log*, *баг*, *кэш*, *пуш*, *фича*, *ревью*) and Russian terms (*выкатить* / *deploy*, *откат* /
+  *rollback*, *окружение* / *environment*). With `prefix`, the last word may be the start of a word (of a hyphenated one, its last part: *write-te* finds
   *write-tests*).
 - **Ranking** (`history-rank.js`, the same code in the fixture world): the sum of two shares of the query, each from 0
   to 1, rarer words weighing more: what the chat is about (BM25F over the chat as one document: a word of its name
