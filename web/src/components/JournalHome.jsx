@@ -1,7 +1,8 @@
-// AJournal in the mobile layout (the pane on the computer, 320 px wide up to a narrow window; the phone's page), as the
+// AJournal's list on every client of the web UI (the pane on the computer, from 320 px wide; the phone's page), as the
 // iPhone app shows it (ios/Real/JournalHome.swift, JournalView.swift, NoteCard.swift): a home with the reminders that
 // came, every Space in a row, and each Space with notes as a card with its projects; a place opens as a page of its
-// notes, large cards by month. The open note is NoteSheet, over it; the desktop layout's pane has NotesList.
+// notes, large cards by month. The open note is NoteSheet, over it. The pane is sized for the computer: a head like the
+// other panes' with New Note and Close, the desktop's type; the phone has a large title and a round + over the list.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import { useApp, getState, setState, setJournalAt, openContextMenu, openNoteSheet, remindNote, isDue, toggleCollapsed, visibleSpaces } from '../state.js';
@@ -9,7 +10,7 @@ import { noteFileUrl } from '../api.js';
 import { cx, isMac, MOD, initials, journalInsights, notePlaces, projectTitle, relTime, sortProjects, spaceAccent } from '../lib.js';
 import { useNow } from './common.jsx';
 import { NavBar, LargeTitle, Round, useHold, useScrolled } from './MobileBars.jsx';
-import { NoteMeta, VoiceTile, chatInFocus, hereKey, hereOf, matchesNote, noteDrag, noteMenuItems, scopeMenu, scopeOf, stepRows, summaryOf, useNoteDrop, whenLabel } from './Journal.jsx';
+import { AddHover, NeedsMark, NoteMeta, VoiceTile, selectionIn, hereKey, hereOf, matchesNote, noteDrag, noteMenuItems, scopeMenu, scopeOf, stepRows, summaryOf, useNoteDrop, whenLabel } from './Journal.jsx';
 
 const ROWS = '.jh-row, .jn-entry[tabindex]'; // ↑ and ↓ go through them
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -17,6 +18,7 @@ const noteCount = (n) => plural(n, 'note');
 const keyOf = (at) => (at ? `${at.kind}/${at.id || ''}/${at.project ?? ''}` : 'home');
 const ALL = { kind: 'all' };
 const UNSORTED = { kind: 'unsorted' };
+const CHAT = { kind: 'chat' }; // the chat in focus, whichever it is
 
 // The way back: the page before, where each was scrolled to. The pane's is kept while it is closed: it opens where it was.
 const newTrail = () => ({ up: null, tops: {}, row: null, keys: false });
@@ -66,11 +68,12 @@ export function JournalHome({ onBack = null, onClose = null }) {
   const [query, setQuery] = useState('');
   const scroll = useRef(null);
   const scrolled = useScrolled(scroll);
+  const pane = !!onClose; // on the computer; else the phone's page
   const own = useRef(null);
-  const trail = onClose ? PANE : (own.current ||= newTrail());
+  const trail = pane ? PANE : (own.current ||= newTrail());
   const order = useMemo(() => spacesOrder(getState()), [sortBy, ready]);
   const s = getState();
-  const scope = scopeOf(at || (onClose ? ALL : null), s);
+  const scope = scopeOf(at || (pane ? ALL : null), s);
   const home = !at && !scope.here; // the phone: a chat (or a Space) opened AJournal, its notes come first
   const key = home ? 'home' : at ? keyOf(at) : `here/${keyOf(scope.at)}`;
   const q = query.trim();
@@ -113,31 +116,49 @@ export function JournalHome({ onBack = null, onClose = null }) {
 
   const pool = home ? notes : scope.notes;
   const found = q ? pool.filter((n) => matchesNote(n, q)) : pool;
-  const place = home || scope.at.kind === 'all' ? 'full' : scope.here || scope.at.project === '*' ? 'project' : null;
-  const card = (n) => <NoteCard key={n.id} note={n} now={now} place={place} />;
+  // each card says where it is when the page holds more than one place
+  const several = scope.at.project === '*' || (scope.here && new Set(pool.map((n) => n.projectId || '')).size > 1);
+  const place = home || scope.at.kind === 'all' ? 'full' : several ? 'project' : null;
+  const card = (n) => <NoteCard key={n.id} note={n} now={now} place={place} pane={pane} />;
   const shelves = useMemo(() => (q ? [] : shelvesOf(getState(), order)), [notes, s.spaces, order, q]);
   const shelf = !home && scope.at.kind === 'space' && scope.at.project === '*' ? shelves.find((x) => x.id === scope.at.id) : null;
   const title = home ? 'AJournal' : scope.label;
   const sub = home ? null : [scope.sub, noteCount(scope.notes.length)].filter(Boolean).join(' · ');
   const placeholder = home || scope.at.kind === 'all' ? 'Search Notes' : `Search ${scope.label}`;
+  const newNote = () => openNoteSheet({ place: scope.place });
   return (
-    <div className="jn-list-view jh" onKeyDown={onKeyDown}>
-      <NavBar
-        title={title}
-        sub={sub}
-        large
-        scrolled={scrolled}
-        onBack={back || undefined}
-        actions={
-          <>
-            {!home && onBack && <Round icon="filter" label="Which Notes" className="jn-m-scope" onClick={(e) => scopeMenu(e, scope)} />}
-            {onClose && <Round icon="close" label="Close" title={`Close${isMac ? ` (${MOD}J)` : ''}`} onClick={onClose} />}
-          </>
-        }
-      />
+    <div className={cx('jn-list-view jh', pane && 'pane')} onKeyDown={onKeyDown}>
+      {pane ? (
+        <header className={cx('jh-bar', home && 'large', scrolled && 'scrolled')}>
+          {back && (
+            <button type="button" className="icon-btn jh-bar-btn" aria-label="Back" title="Back (Esc)" onClick={back}>
+              <Icon name="back" size={16} strokeWidth={1.5} />
+            </button>
+          )}
+          <div className="jh-bar-main">
+            <h2 className="jh-bar-title" title={title}>{title}</h2>
+            {sub && <div className="jh-bar-sub">{sub}</div>}
+          </div>
+          <button type="button" className="icon-btn jh-bar-btn jh-bar-new" aria-label="New Note" title={home || scope.at.kind === 'all' ? 'New Note' : `New Note in ${scope.label}`} onClick={newNote}>
+            <Icon name="plus" size={16} strokeWidth={1.5} />
+          </button>
+          <button type="button" className="icon-btn jh-bar-btn" aria-label="Close" title={`Close${isMac ? ` (${MOD}J)` : ''}`} onClick={onClose}>
+            <Icon name="close" size={15} />
+          </button>
+        </header>
+      ) : (
+        <NavBar
+          title={title}
+          sub={sub}
+          large
+          scrolled={scrolled}
+          onBack={back || undefined}
+          actions={!home && onBack && <Round icon="filter" label="Which Notes" className="jn-m-scope" onClick={(e) => scopeMenu(e, scope)} />}
+        />
+      )}
       <div className="jn-scroll" ref={scroll} onKeyDown={(e) => stepRows(e, ROWS)}>
         <div className="jh-body">
-          <LargeTitle title={title} sub={sub} />
+          {!pane && <LargeTitle title={title} sub={sub} />}
           <label className="m-find jn-m-search">
             <Icon name="search" size={15} strokeWidth={1.5} />
             <input
@@ -168,7 +189,7 @@ export function JournalHome({ onBack = null, onClose = null }) {
               </div>
             )
           ) : home ? (
-            notes.length > 0 && <Home notes={notes} shelves={shelves} now={now} show={show} />
+            notes.length > 0 && <Home notes={notes} shelves={shelves} now={now} show={show} pane={pane} />
           ) : (
             <>
               {shelf && shelf.places.length > 1 && (
@@ -187,13 +208,24 @@ export function JournalHome({ onBack = null, onClose = null }) {
           {!q && loaded && !pool.length && (
             <div className="m-empty">
               <div className="m-empty-title">{home || scope.at.kind === 'all' ? 'No notes yet' : `No notes in ${scope.label}`}</div>
-              {home ? 'Write an idea down, add a picture or record your voice. Press + to start.' : 'Press + to write one here.'}
+              {pane
+                ? `Write one, record your voice in it, or select words in a chat and press ⇧${MOD}J.`
+                : home
+                  ? 'Write an idea down, add a picture or record your voice. Press + to start.'
+                  : 'Press + to write one here.'}
+              {pane && (
+                <div className="jh-empty-actions">
+                  <button type="button" className="btn small" onClick={newNote}>
+                    New Note
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>
       </div>
-      {!q && (
-        <button type="button" className="jh-new" aria-label="New Note" title="New Note" onClick={() => openNoteSheet({ place: scope.place })}>
+      {!q && !pane && (
+        <button type="button" className="jh-new" aria-label="New Note" title="New Note" onClick={newNote}>
           <Icon name="plus" size={26} strokeWidth={1.3} />
         </button>
       )}
@@ -206,17 +238,22 @@ const accentOf = (id) => {
   return s.spaces.some((sp) => sp.id === id) ? { '--space': spaceAccent(s.spaces, id, s.resolvedTheme) } : undefined;
 };
 
-function Home({ notes, shelves, now, show }) {
+function Home({ notes, shelves, now, show, pane }) {
   useApp((s) => s.resolvedTheme);
-  const folded = useApp((s) => s.collapsed); // shared with the desktop pane's groups
+  const folded = useApp((s) => s.collapsed); // kept on this device with the sidebar's folds
+  // The pane: the notes the chat in focus can use (its project's and its Space's General), whichever chat that is.
+  const s = getState();
+  const { agent } = pane ? hereOf(s) : {};
+  const chat = agent && scopeOf(CHAT, s);
   const due = notes.filter((n) => isDue(n, now)).sort((x, y) => x.remindAt - y.remindAt);
   const loose = notes.filter((n) => !n.spaceId);
   return (
     <>
       <Insights notes={notes} now={now} />
-      {due.length > 0 && <Reminders notes={due} now={now} />}
+      {due.length > 0 && <Reminders notes={due} now={now} pane={pane} />}
       <nav className="jh-strip" aria-label="Journals">
         <Journal at={ALL} title="All" mark={<Mark icon="journal" tint />} show={show} />
+        {chat?.here && <Journal at={CHAT} title="This Chat" hint={`${chat.label}, the project of ${agent.name}`} empty={!chat.notes.length} style={accentOf(agent.spaceId)} mark={<Mark icon="chat" space />} show={show} />}
         {shelves.map((x) => (
           <Journal key={x.id} at={{ kind: 'space', id: x.id, project: '*' }} title={x.title} empty={!x.notes.length} style={accentOf(x.id)} mark={x.sp ? <span className="m-space-badge">{initials(x.title)}</span> : <Mark icon="folder" />} show={show} />
         ))}
@@ -275,7 +312,7 @@ function Insights({ notes, now }) {
 }
 
 // The reminders that came: the circle marks one done, the row opens its note. The first few, then Show N more.
-function Reminders({ notes, now }) {
+function Reminders({ notes, now, pane }) {
   const [all, setAll] = useState(false);
   const shown = all || notes.length <= 4 ? notes : notes.slice(0, 3);
   return (
@@ -284,7 +321,7 @@ function Reminders({ notes, now }) {
         <Icon name="clock" size={13} strokeWidth={1.6} /> Reminders
       </h2>
       {shown.map((n) => (
-        <DueRow key={n.id} note={n} now={now} />
+        <DueRow key={n.id} note={n} now={now} pane={pane} />
       ))}
       {shown.length < notes.length && (
         <button type="button" className="jh-more" onClick={() => setAll(true)}>
@@ -295,11 +332,13 @@ function Reminders({ notes, now }) {
   );
 }
 
-function DueRow({ note, now }) {
+function DueRow({ note, now, pane }) {
+  const ref = useRef(null);
   const { title } = summaryOf(note);
-  const { tapped, props } = useHold(() => noteMenuItems(note));
+  const { tapped, props } = useHold(() => noteMenuItems(note), { mouse: !pane });
+  useNoteDrop(ref, note);
   return (
-    <div className="jh-due-row">
+    <div ref={ref} className="jh-due-row" data-path-drop="" {...(pane ? noteDrag(note, title) : null)}>
       <button type="button" className="jh-done" aria-label={`Mark Done: ${title}`} title="Mark Done" onClick={() => remindNote(note.id, null)} />
       <button type="button" className="jn-entry jh-row jh-due-open" data-note={note.id} onClick={() => tapped() && openNoteSheet({ id: note.id })} {...props}>
         <span className="jh-due-title">{title}</span>
@@ -308,19 +347,20 @@ function DueRow({ note, now }) {
           <PlaceName note={note} />
         </span>
       </button>
+      {pane && <AddHover note={note} />}
     </div>
   );
 }
 
-const Mark = ({ icon, tint = false }) => (
-  <span className={cx('m-space-badge jh-mark', tint && 'tint')}>
+const Mark = ({ icon, tint = false, space = false }) => (
+  <span className={cx('m-space-badge jh-mark', tint && 'tint', space && 'space')}>
     <Icon name={icon} size={21} strokeWidth={1.4} />
   </span>
 );
 
-function Journal({ at, title, mark, empty = false, style, show }) {
+function Journal({ at, title, hint = title, mark, empty = false, style, show }) {
   return (
-    <button type="button" className={cx('jh-journal', empty && 'empty')} data-at={`strip/${keyOf(at)}`} style={style} aria-label={empty ? `${title}, no notes` : title} title={title} onClick={(e) => show(at, e)}>
+    <button type="button" className={cx('jh-journal', empty && 'empty')} data-at={`strip/${keyOf(at)}`} style={style} aria-label={empty ? `${title}, no notes` : title} title={hint} onClick={(e) => show(at, e)}>
       {mark}
       <span className="jh-journal-name">{title}</span>
     </button>
@@ -347,6 +387,7 @@ function PlaceRows({ places, now, show }) {
           <span className="jh-place-name">{p.title}</span>
           {last && <span className="jh-sub">{`${relTime(last.createdAt, now)} · ${summaryOf(last).title}`}</span>}
         </span>
+        <NeedsMark notes={p.notes} />
         <span className="jh-count" aria-label={noteCount(p.notes.length)}>{p.notes.length}</span>
         <Icon name="chevronRight" size={13} strokeWidth={1.8} className="m-chev" />
       </button>
@@ -403,11 +444,12 @@ const cardWhen = (ms) => `${new Date(ms).toLocaleDateString('en-US', { month: 's
 // One note as a card: its pictures, title, words, quote and recordings; then where it is, its reminder and when it was
 // written. A click opens it; "…", a long press or a right click has its menu. place: 'full', 'project' (within one
 // Space) or null (every note here is of one place).
-function NoteCard({ note, now, place }) {
+function NoteCard({ note, now, place, pane }) {
   const ref = useRef(null);
   const near = useNear(ref);
   const shown = useApp((s) => s.mobileWide && s.noteSheet?.id === note.id); // a wide window shows it beside the list
-  const { tapped, props } = useHold(() => noteMenuItems(note));
+  // On the computer the menu is the right click's (the words selected in the card go to it), a press drags the card.
+  const { tapped, props } = useHold(() => noteMenuItems(note, selectionIn(ref.current)?.text), { mouse: !pane });
   useNoteDrop(ref, note);
   const of = (kind) => note.attachments.filter((f) => f.kind === kind);
   const [images, voices, files] = [of('image'), of('audio'), of('file')];
@@ -427,9 +469,9 @@ function NoteCard({ note, now, place }) {
       data-path-drop=""
       role="listitem"
       tabIndex={0}
-      onClick={() => tapped() && open()}
+      onClick={() => tapped() && !selectionIn(ref.current) && open()}
       onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && open()}
-      {...(chatInFocus() ? noteDrag(note, title || words) : null)}
+      {...(pane ? noteDrag(note, title || words) : null)}
       {...props}
     >
       {images.length > 0 && <Photos note={note} images={images} />}
@@ -443,12 +485,19 @@ function NoteCard({ note, now, place }) {
       <div className="jh-foot">
         {(place || note.placing) && <PlaceName note={note} inSpace={place === 'project'} />}
         <NoteMeta note={note} now={now} time={false} marks={false} />
+        <NeedsMark notes={[note]} />
+        {note.work && (
+          <span className="jn-nr-mark" title="Added to a chat">
+            <Icon name="chat" size={11} />
+          </span>
+        )}
         {files.length > 0 && (
           <span className="jh-files" aria-label={plural(files.length, 'file')}>
             <Icon name="paperclip" size={12} /> {files.length}
           </span>
         )}
         <span className="jh-when">{cardWhen(note.createdAt)}</span>
+        {pane && <AddHover note={note} />}
         <button type="button" className="jh-dots" aria-label="More" title="More" onPointerDown={(e) => e.stopPropagation()} onClick={menu}>
           <Icon name="more" size={16} />
         </button>

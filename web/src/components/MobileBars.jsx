@@ -87,8 +87,9 @@ export function LargeTitle({ title, sub }) {
   );
 }
 
-// Touch and hold (or a right click in the Mac's narrow window) opens `menu()`; the click that ends a hold does nothing.
-export function useHold(menu) {
+// Touch and hold (or a right click) opens `menu()`; the click that ends a hold does nothing. mouse: false when a press
+// of the mouse is something else there (a drag).
+export function useHold(menu, { mouse = true } = {}) {
   const hold = useRef(null); // {timer, x, y} while a press may become a long press
   const held = useRef(false); // the press opened the menu: its click is not a tap
   const cancel = () => {
@@ -103,8 +104,8 @@ export function useHold(menu) {
     },
     props: {
       onPointerDown: (e) => {
-        if (e.button !== 0) return;
         held.current = false;
+        if (e.button !== 0 || (!mouse && e.pointerType === 'mouse')) return;
         const { clientX: x, clientY: y } = e;
         hold.current = {
           x,
