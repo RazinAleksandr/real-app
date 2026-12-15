@@ -708,7 +708,15 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   Attach (Picture…, File…, Voice Recording), dropped on the note or pasted. New Note → Discard Note in More. At the
   foot (the Mac), **Add to <chat in focus>** with ▾ for Add to Another Chat…; with no chat in focus, Add to Chat….
 - **Voice** is recorded in the note: the mic (or Attach › Voice Recording) shows a bar at the foot (a blue dot, the
-  time, the level, Cancel, Done; Esc cancels, after 30 s with a question). Done saves the note with the recording, which
+  time, the level, Cancel, Done; Esc cancels, after 30 s with a question). Only Cancel and Discard Note (and deleting the
+  note from its menu) throw a recording away. When the note goes without Done (the pane closed, another note opened, the
+  layout changed as the window got narrow), the recording stops and is saved in it, and a toast says so (Open); at Quit
+  `saveAll` saves it. While it is made, its sound is also kept on the device (IndexedDB `orbit-takes`,
+  `web/src/takes.js`, a piece every 0.25 s, dropped once the note has it): after a reload, a crash or a Quit the server
+  did not answer, the next start puts it in its note (`restoreTakes`; a note of its own when that one is gone). The page
+  that records holds a Web Lock, so another window does not take it. A new note's id is chosen by the page (`id` of
+  `POST /api/notes`), so its words and its recording restored apart are one note. A save that fails keeps the recording in
+  the open note, to save again. Done saves the note with the recording, which
   is transcribed at once (Stop; Transcribe again). Its card plays it; Transcript folds out its timed passages (a click
   plays from there); Add Transcript to Note copies the words into the text. A recording with several ideas offers them
   in the card ("3 ideas in this recording": their headlines, editable, a check each, their times): Split into N Notes

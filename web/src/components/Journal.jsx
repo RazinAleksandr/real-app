@@ -8,7 +8,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import {
   useApp, getState, toggleJournal, setJournalAt, notesHere, saveNote, moveNote, deleteNote, defaultNotePlace,
-  openContextMenu, upsertNote, toast, errorToast, activeAgent, agentById, openNoteSheet, closeNoteSheet, visibleSpaces,
+  openContextMenu, upsertNote, toast, errorToast, activeAgent, agentById, openNote, openNoteSheet, closeNoteSheet, visibleSpaces,
   remindNote, isDue, journalChat, openQuickPick, openNewForm, openAgent, openJournalChat, confirmDialog, featureOn, toggleCollapsed, keepNoteDraft, discardNote,
 } from '../state.js';
 import { api, noteFileUrl, uploadNoteFile } from '../api.js';
@@ -19,6 +19,7 @@ import { peekSession, jumpToAgent } from '../terminals.js';
 import { noteItems, excerptItem, messageWith, readAttached } from '../attachments.js';
 import { NavBar, LargeTitle, Round, useScrolled } from './MobileBars.jsx';
 import { onBeforeQuit } from '../app.js';
+import { keepTake, dropTake } from '../takes.js';
 
 
 // ------------------------------------------------------------------ helpers
@@ -352,7 +353,7 @@ async function openSourceChat(note) {
 // ------------------------------------------------------------------ the note's menu
 
 // For a note in a list or the open one. part: words selected in it, attached on their own.
-export function noteMenuItems(note, part = null, { open = true } = {}) {
+export function noteMenuItems(note, part = null, { open = true, remove = () => deleteNote(note.id) } = {}) {
   const a = chatInFocus();
   const due = isDue(note);
   // On hold (features.journalActions): Add to Chat and reminders.
@@ -378,7 +379,7 @@ export function noteMenuItems(note, part = null, { open = true } = {}) {
     { label: 'Copy Text', icon: 'copy', run: () => copyText(words), disabled: !words },
     { label: 'Place Automatically', icon: 'sparkle', run: () => moveNote(note.id, 'auto'), disabled: !words || note.placing },
     { separator: true },
-    { label: 'Delete…', icon: 'trash', danger: true, run: () => deleteNote(note.id) },
+    { label: 'Delete…', icon: 'trash', danger: true, run: remove },
   ].filter(Boolean);
 }
 
@@ -386,7 +387,7 @@ export function noteMenuItems(note, part = null, { open = true } = {}) {
 
 const canRecord = () =>
   typeof window !== 'undefined' && window.isSecureContext && !!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined';
-export const RECORD_HINT = 'Recording needs a secure page: Real on this Mac, or remote access over HTTPS (Tailscale). Keyboard dictation works anywhere.';
+export const RECORD_HINT = 'Recording needs a secure page: Real on your computer, or remote access over HTTPS (Tailscale). Keyboard dictation works anywhere.';
 export const fmtTime = (s) => (Number.isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}` : '0:00');
 export const voiceRange = ({ start, end }) => `${fmtTime(start)}–${fmtTime(end)}`;
 const WORKING = ['queued', 'processing', 'publishing'];
@@ -404,12 +405,16 @@ export function recordingProgress(voice) {
 export const splitOffer = (f) => f.voice?.status === 'ready' && (f.voice.entries?.length || 0) > 1 && !f.voice.kept && f.voice.entries.some((e) => !e.saved);
 
 // Records a voice note; onDone gets a File (m4a in Safari, webm in Chrome). levels: the input's loudness, newest last.
-export function useRecorder(onDone) {
+// Only stop(true), Cancel, throws a recording away. Whoever shows the recorder calls finish() when it goes away; about():
+// the note it is for, kept with its copy on this device (takes.js) for a page that goes without a word.
+function useRecorder(onDone, about) {
   const [rec, setRec] = useState(null); // { started }
   const [, tick] = useState(0);
   const done = useRef(onDone);
   done.current = onDone;
-  const ref = useRef(null); // { mr, stream, discard, analyser, ctx }
+  const of = useRef(about);
+  of.current = about;
+  const ref = useRef(null); // { mr, stream, discard, analyser, ctx, ended, finish }
   const levels = useRef([]);
   useEffect(() => {
     if (!rec) return;
@@ -430,12 +435,6 @@ export function useRecorder(onDone) {
     cur.stream.getTracks().forEach((t) => t.stop());
     cur.ctx?.close().catch(() => {});
   };
-  useEffect(() => () => {
-    if (ref.current) {
-      ref.current.discard = true;
-      release(ref.current);
-    }
-  }, []);
   const pending = useRef(false);
   const mounted = useRef(true);
   useEffect(() => {
@@ -453,7 +452,7 @@ export function useRecorder(onDone) {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       if (!mounted.current) return stream.getTracks().forEach((t) => t.stop());
       const type = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find((t) => MediaRecorder.isTypeSupported?.(t)) || '';
-      const mr = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+      const mr = new MediaRecorder(stream, { ...(type ? { mimeType: type } : {}), audioBitsPerSecond: 64_000 }); // speech; an hour fits an attachment's 30 MB
       const chunks = [];
       const cur = { mr, stream, discard: false };
       try {
@@ -465,16 +464,23 @@ export function useRecorder(onDone) {
       } catch {
         /* no level meter: the time still runs */
       }
-      mr.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+      const mime = (mr.mimeType || type || 'audio/webm').split(';')[0];
+      const ext = mime.includes('mp4') || mime.includes('aac') ? 'm4a' : mime.includes('ogg') ? 'ogg' : 'webm';
+      const take = keepTake(`voice-${stamp()}.${ext}`, mime);
+      mr.ondataavailable = (e) => {
+        if (!e.data.size) return;
+        chunks.push(e.data);
+        take.add(e.data, of.current());
+      };
       mr.onstop = () => {
         release(cur);
         if (ref.current === cur) ref.current = null;
         setRec(null);
         levels.current = [];
-        if (cur.discard || !chunks.length) return;
-        const mime = (mr.mimeType || type || 'audio/webm').split(';')[0];
-        const ext = mime.includes('mp4') || mime.includes('aac') ? 'm4a' : mime.includes('ogg') ? 'ogg' : 'webm';
-        done.current(new File(chunks, `voice-${stamp()}.${ext}`, { type: mime }));
+        const file = cur.discard || !chunks.length ? null : take.file(chunks);
+        if (!file) take.drop();
+        if (cur.finish) cur.finish(file);
+        else if (file) done.current(file);
       };
       mr.start(250);
       ref.current = cur;
@@ -492,7 +498,16 @@ export function useRecorder(onDone) {
       if (ref.current.mr.state !== 'inactive') ref.current.mr.stop();
     }
   };
-  return { recording: !!rec, seconds: rec ? (Date.now() - rec.started) / 1000 : 0, levels: levels.current, start, stop, available: canRecord() };
+  // Ends the recording for a save that does not wait for Done → its File, null when there is none.
+  const finish = () => {
+    const cur = ref.current;
+    if (!cur) return Promise.resolve(null);
+    return (cur.ended ||= new Promise((resolve) => {
+      cur.finish = resolve;
+      if (cur.mr.state !== 'inactive') cur.mr.stop();
+    }));
+  };
+  return { recording: !!rec, seconds: rec ? (Date.now() - rec.started) / 1000 : 0, levels: levels.current, start, stop, finish, available: canRecord() };
 }
 
 // While recording, at the foot of the note: the time, the input's level, Cancel and Done (as Superwhisper's window).
@@ -1236,6 +1251,8 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
   const filesRef = useRef(files);
   filesRef.current = files;
   const closing = useRef(false); // close once the recording being stopped is saved
+  const gone = useRef(false); // the editor went away
+  const deleting = useRef(false); // Delete… from this note's menu: a recording being made goes with it
   const finished = useRef(false); // saved (or dropped) on the way out: nothing to keep on unmount
   const now = useNow(30000);
   const source = note?.source || sheet.source || null;
@@ -1269,7 +1286,10 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
     });
     if (add.length) setFiles((xs) => [...xs, ...add]);
   };
-  const rec = useRecorder((file) => save({ recording: file, close: closing.current }));
+  const rec = useRecorder((file) => save({ recording: file, close: closing.current }), () => {
+    const p = latest.current.payload();
+    return { id: p.id || p.newId || null, fresh: !note, place: p.place || null, source: p.source || null, remindAt: p.remindAt || null };
+  });
 
   useEffect(() => () => filesRef.current.forEach((f) => URL.revokeObjectURL(f.url)), []);
   // A new note: the cursor in its words. An open one takes the keyboard without a cursor (Esc closes it, Tab goes on).
@@ -1298,6 +1318,9 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
   // (base) and the place last sent. A place chosen as Auto (or Auto within a Space) is sent when the note is done: it
   // is placed by its whole words then, not by its first ones.
   const made = useRef(null);
+  // A new note's id is chosen here, so what is saved for it twice (a copy on this device, an answer that got lost) is
+  // one note. (Only a secure page can; elsewhere the server chooses.)
+  const [newId] = useState(() => globalThis.crypto?.randomUUID?.());
   const sentPlace = useRef(note ? null : undefined);
   const fixedPlace = (pl) => (pl && pl !== 'auto' && !pl.within ? pl : undefined);
   // Asked when needed, not when drawn: a save that has just landed moved the refs.
@@ -1310,7 +1333,7 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
     ? wordsDirty() || placeToSend() !== undefined || files.length > 0 || paths.length > 0 || removed.length > 0
     : !empty);
   const payload = () => ({
-    id: note?.id || made.current || undefined, title, text, place: placeToSend(), files: files.map((f) => f.file), paths: paths.map((p) => p.path), removed,
+    id: note?.id || made.current || undefined, newId: known() ? undefined : newId, title, text, place: placeToSend(), files: files.map((f) => f.file), paths: paths.map((p) => p.path), removed,
     ...(!note && source ? { source } : {}), ...(!note && remindAt ? { remindAt } : {}),
   });
   const latest = useRef(null);
@@ -1319,21 +1342,28 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
   // Saves go one after another, each with what is written when its turn comes (the first may be making the note the
   // next ones change). 'words': the title and text as they are typed (and a place picked), nothing if they are saved;
   // 'leave': everything, unless saved (the editor goes away); 'done': everything (Back, a recording, Add to).
+  // recording: goes with any of them. Its note was deleted on another device: it gets a note of its own there.
   const queue = useRef(Promise.resolve());
   const send = (mode, { keepalive = false, recording = null } = {}) => {
     const run = queue.current.then(async () => {
       const l = latest.current;
       if (mode !== 'done') {
-        if (finished.current) return null; // saved or dropped on the way out
-        if (!(mode === 'words' ? l.wordsDirty() : l.dirty())) return null;
-        if (l.note && !getState().notes.some((n) => n.id === l.note.id)) return null; // deleted meanwhile
+        if (finished.current && !recording) return null; // saved or dropped on the way out
+        if (!recording && !(mode === 'words' ? l.wordsDirty() : l.dirty())) return null;
+        if (l.note && !getState().notes.some((n) => n.id === l.note.id)) { // deleted meanwhile
+          const { spaceId, projectId } = l.note;
+          return recording && saveNote({ place: spaceId ? { spaceId, projectId } : 'auto', files: [recording] }, { quiet: true });
+        }
       }
       const p = l.payload();
       if (mode === 'words') Object.assign(p, { files: [], paths: [], removed: [], place: fixedPlace(p.place) });
       if (recording) p.files = [...p.files, recording];
       sent.current = { title: p.title, text: p.text };
-      const r = await saveNote(p, { writing: mode === 'words', keepalive });
-      if (!r) return null;
+      const r = await saveNote(p, { writing: mode === 'words' && !!(p.title.trim() || p.text.trim()), quiet: mode === 'words' || (mode === 'leave' && !!recording), keepalive });
+      if (!r) {
+        if (!l.note && getState().notes.some((n) => n.id === newId)) made.current = newId; // made, a file did not get there
+        return null;
+      }
       if (!l.note) made.current = r.id;
       base.current = { title: r.title || '', text: r.text || '' };
       if (p.place !== undefined) sentPlace.current = l.place;
@@ -1342,8 +1372,22 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
     queue.current = run.catch(() => null);
     return run;
   };
-  // Leaving without Back (the pane closed, another note opened): what you wrote is kept.
-  useEffect(() => () => void send('leave').then((r) => r && keepNoteDraft(null)), []);
+  // Leaving without Back (the pane closed, another note opened, the window made narrow): what you wrote is kept, and so
+  // is a recording being made. It stopped without Done, so it says where it is.
+  const leave = async (recording) => {
+    const r = await send('leave', { recording });
+    if (r) keepNoteDraft(null);
+    const id = r?.id || made.current;
+    if (id && !note && getState().noteSheet === sheet) openNoteSheet({ id }); // the same new note, shown again in another layout
+    if (!recording) return;
+    if (r) toast({ title: 'The recording stopped and was saved', body: r.title || r.text.slice(0, 80) || 'Its words come when it is transcribed.', timeout: 8000, actions: [{ label: 'Open', run: () => openNote(r.id) }] });
+    else toast({ kind: 'warn', title: 'The recording is not saved yet', body: 'Real did not take it. It is kept on this device and saved at the next start.', timeout: 0, actions: [{ label: 'Try Again', run: () => leave(recording) }] });
+  };
+  useEffect(() => () => {
+    gone.current = true;
+    if (deleting.current) rec.stop(true);
+    rec.finish().then(leave);
+  }, []);
   // What is typed reaches the server as you write (a pause, and at least every 2 s), and at once as the page goes or
   // hides: Quit in Real.app tells the page nothing. It is also kept on this device as you type, for a server that does
   // not answer, and saved at the next start (state.js restoreNoteDraft).
@@ -1352,7 +1396,7 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
     if (finished.current) return;
     if (!l.dirty() || l.empty) return keepNoteDraft(null);
     const p = l.payload();
-    keepNoteDraft({ id: p.id || null, fresh: !l.note, title: p.title, text: p.text, place: p.place || null, source: p.source || null, remindAt: p.remindAt || null });
+    keepNoteDraft({ id: p.id || null, newId: p.newId || null, fresh: !l.note, title: p.title, text: p.text, place: p.place || null, source: p.source || null, remindAt: p.remindAt || null });
   };
   const since = useRef(0); // when the words began to differ from the saved ones
   const copied = useRef(0); // when they began to differ from the copy on this device
@@ -1389,17 +1433,19 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
     };
   }, []);
   // Real quits (⌘Q, Quit in the menu bar or the tray): no pagehide comes, so the app asks first and waits up to 2 s,
-  // shared with the boards (app.js onBeforeQuit). The words go in one short save; it resolves once the server has them.
+  // shared with the boards (app.js onBeforeQuit). The words and a recording being made go in one short save; it resolves
+  // once the server has them. What does not make it stays on this device for the next start.
   useEffect(() => onBeforeQuit(async () => {
     keepDraft();
-    await send('words');
-    if (latest.current.wordsDirty()) throw new Error('The note could not be saved');
+    const recording = await rec.finish();
+    const r = await send('words', { recording });
+    if ((recording && !r) || latest.current.wordsDirty()) throw new Error('The note could not be saved');
     keepDraft();
   }), []);
 
   // recording: a take to add (saved with the note); close: the note is done.
   const save = async ({ close = false, recording = null } = {}) => {
-    if (busy) return null;
+    if (busy && !recording) return null;
     await queue.current; // a save of the words in flight first: it may be making the note
     const l = latest.current;
     if (!recording && !l.dirty()) {
@@ -1411,9 +1457,14 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
     setBusy(true);
     const r = await send('done', { recording });
     setBusy(false);
-    if (!r) return null;
+    closing.current = false;
+    if (!r) {
+      if (recording) addFiles([recording]); // in the note, to save again
+      return null;
+    }
     finished.current = true;
     keepNoteDraft(null);
+    if (gone.current) return r;
     if (close) onClose();
     else openNoteSheet({ id: r.id }); // the note as saved, with what the server does next (the transcript)
     return r;
@@ -1431,10 +1482,11 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
       rec.stop();
     } else save({ close: true });
   };
-  // Cancel a recording: a short one at once, a long one after asking (as Superwhisper does).
+  // Cancel a recording: a short one at once, a long one after asking (as Superwhisper does). → whether it is gone
   const cancelRecording = async () => {
-    if (rec.seconds >= 30 && !(await confirmDialog({ title: 'Discard this recording?', body: `${fmtTime(rec.seconds)} of recording will be lost.`, ok: 'Discard' }))) return;
+    if (rec.seconds >= 30 && !(await confirmDialog({ title: 'Discard this recording?', body: `${fmtTime(rec.seconds)} of recording will be lost.`, ok: 'Discard' }))) return false;
     rec.stop(true);
+    return true;
   };
   const onKey = (e) => {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.isComposing) {
@@ -1458,7 +1510,7 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
   const dropFile = (key) =>
     setFiles((xs) => {
       const f = xs.find((x) => x.key === key);
-      if (f) URL.revokeObjectURL(f.url);
+      if (f) (URL.revokeObjectURL(f.url), dropTake(f.file));
       return xs.filter((x) => x.key !== key);
     });
 
@@ -1502,7 +1554,8 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
     const [x, y] = at(e);
     const sel = ta.current && ta.current.selectionEnd > ta.current.selectionStart ? ta.current.value.slice(ta.current.selectionStart, ta.current.selectionEnd).trim() : null;
     if (!note) {
-      const discard = () => {
+      const discard = async () => {
+        if (rec.recording && !(await cancelRecording())) return;
         finished.current = true;
         keepNoteDraft(null);
         queue.current.then(() => made.current && discardNote(made.current)); // its words were saved as they were typed
@@ -1511,7 +1564,11 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
       openContextMenu(x, y, [{ label: 'Discard Note', run: discard }]);
       return;
     }
-    openContextMenu(x, y, noteMenuItems(note, sel || null, { open: false }).filter((i) => !/^(Remind Me|Change Reminder|Mark Done|Remind Me Later)/.test(i.label || '')));
+    const remove = async () => {
+      deleting.current = true;
+      deleting.current = await deleteNote(note.id);
+    };
+    openContextMenu(x, y, noteMenuItems(note, sel || null, { open: false, remove }).filter((i) => !/^(Remind Me|Change Reminder|Mark Done|Remind Me Later)/.test(i.label || '')));
   };
   const due = note && isDue(note, now);
   const spaces = getState().spaces;
