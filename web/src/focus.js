@@ -24,10 +24,10 @@ const layer = (el) => Number(getComputedStyle(el).zIndex) || 0;
 const topWindow = () => [...document.querySelectorAll(WINDOWS)].reduce((top, el) => (top && layer(top) > layer(el) ? top : el), null);
 
 // Is a window open? Then the page's shortcuts (App.jsx, Mobile.jsx) and a chat's terminal (terminals.js) wait. The
-// palette is not one here: the shortcuts work in it.
-export const windowOpen = () => {
+// palette is not one here: the shortcuts work in it. `but`: what else is not one to who asks.
+export const windowOpen = (but) => {
   const win = topWindow();
-  return !!win && !win.querySelector(':scope > .palette:not(.quick-pick)');
+  return !!win && !win.querySelector(':scope > .palette:not(.quick-pick)') && !(but && win.matches(but));
 };
 
 // Tab and Shift+Tab with a window open go around its controls, buttons too (WebKit's own Tab passes them over) and

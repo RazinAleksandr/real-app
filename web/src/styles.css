@@ -7377,6 +7377,10 @@ a.jn-file-name:hover {
   background: var(--bg-editor);
   padding-top: env(safe-area-inset-top);
 }
+/* Go to Chat opens over a note (200), its picture (300) and a file too. */
+.m-switcher:not(.m-create) {
+  z-index: 350;
+}
 .m-switcher-top {
   flex: none;
   display: flex;

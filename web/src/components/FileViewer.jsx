@@ -6,7 +6,7 @@ import { useApp, setState } from '../state.js';
 import { api, fileText, fileUrl, fileBlob, RELAY_MODE, isFixtures } from '../api.js';
 import { isApp, post } from '../app.js';
 import { openInVscode, openFileLink, isHtml } from '../filelinks.js';
-import { stepInside } from '../focus.js';
+import { stepInside, windowOpen } from '../focus.js';
 // The frame has its own opaque origin. Only the viewer’s keyboard handler gets a fresh script nonce.
 // The file supplies markup and inline styles; its scripts, form submissions and network requests are disabled.
 function htmlPreview(text) {
@@ -169,6 +169,7 @@ function Viewer({ view: request }) {
 
   useEffect(() => {
     const key = (e) => {
+      if (windowOpen('.fv-backdrop')) return; // Go to Chat is open over it
       if (e.key === 'Escape' || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'w')) {
         e.preventDefault();
         e.stopPropagation();
