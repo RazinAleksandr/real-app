@@ -103,6 +103,9 @@ The card shows the last prompt and reply with Markdown formatting.
   (Claude Code and Codex from your first message), and you can rename it later. Leave the first prompt empty to start
   writing in the chat. An agent that is not installed on the computer cannot be picked; for Claude Code the form shows
   the install command, and offers it a few seconds after the install, without a restart.
+  Real starts Claude Code without permission questions (`--dangerously-skip-permissions`): it edits files and runs
+  commands on its own. Claude Code asks you to accept that once on each computer. Until you do, the form shows the
+  command to run in a terminal: read its warning, accept it if you agree, leave Claude Code and press Create again.
   Choosing Codex opens its regular terminal in a new Real tab, ready for your first message. A signed-out Claude account keeps a draft until you send. The choice is remembered per Space. With no Space yet, ⌘N
   opens New Space.
 - **A screen per Space**: each Space keeps its own tabs and split. Switching Spaces switches the screen, framed in

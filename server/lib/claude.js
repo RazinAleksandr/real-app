@@ -5,17 +5,35 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { claudeGone } from './accounts.js';
-import { notFound } from './launch.js';
+import { IS_WINDOWS, notFound } from './launch.js';
 import { CLAUDE_BIN, CLAUDE_DIR, HOME, HttpError, claudeEnv, pidAlive, run, sleep } from './util.js';
 
 const claude = (args, { configDir = null, cwd = HOME, timeout = 20000 } = {}) =>
   run(CLAUDE_BIN, args, { cwd, timeout, env: claudeEnv(configDir) });
 
-// A start of a session: the same, or the error that says how to install Claude Code when it is not there.
+// A start of a session: the same, or the error that says what the user has to do first: install Claude Code, or accept
+// its warning.
 async function start(args, opts) {
   const r = await claude(args, { ...opts, timeout: 30000 });
   if (notFound(r) && fs.existsSync(opts.cwd)) throw claudeGone(opts.configDir);
+  const output = r.stdout + r.stderr;
+  if (!parseBackgrounded(output) && /disclaimer/i.test(output) && output.includes(SKIP_PERMISSIONS)) throw notAccepted(opts.configDir, output);
   return r;
+}
+
+// Claude Code starts without permission questions (Real's default, `claudeArgs`) only after the user has accepted its
+// warning about it, once per settings file and only in its own window. Real never accepts it for them: the error has the
+// command that shows the warning, for the account the chat runs on.
+const SKIP_PERMISSIONS = '--dangerously-skip-permissions';
+function notAccepted(configDir, output) {
+  const dir = claudeEnv(configDir, {}).CLAUDE_CONFIG_DIR;
+  const command = `${dir ? (IS_WINDOWS ? `$env:CLAUDE_CONFIG_DIR = '${dir.replace(/'/g, "''")}'; ` : `CLAUDE_CONFIG_DIR='${dir.replace(/'/g, "'\\''")}' `) : ''}claude ${SKIP_PERMISSIONS}`;
+  const where = IS_WINDOWS ? 'PowerShell' : 'a terminal';
+  return new HttpError(409, {
+    error: 'permissions_not_accepted', agent: 'claude', where, command,
+    message: `Claude Code has a warning for you to accept first. Real starts it without permission questions: it edits files and runs commands on its own. On the computer with Real, run this in ${where}, accept if you agree, then try again: ${command}`,
+    output: output.trim().slice(0, 500),
+  });
 }
 
 // `claude agents --json --all` (cwd = $HOME) for one account; entries carry `configDir`.

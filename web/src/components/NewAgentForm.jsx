@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { accountById, createFromForm, openChatDraft, closeNewForm, openAgent, errorToast, defaultRunIn, rememberRunIn, defaultRunInCopy, rememberRunInCopy, defaultAgentKind, rememberAgentKind } from '../state.js';
 import { MOD, cx, isSignedOut, rootLabel, projectFolderLabel, shortPath, spaceAccount, notInstalled, claudeInstall, AGENT_KINDS, AGENT_NAMES } from '../lib.js';
 import { Spinner } from './common.jsx';
-import { AgentMark, InstallClaude, NewChatAccount } from './Accounts.jsx';
+import { AcceptPermissions, AgentMark, InstallClaude, NewChatAccount } from './Accounts.jsx';
 
 // Inline form: optional name and first message, coding agent, project and working folder. Enter in the name field (or Mod+Enter anywhere) creates.
 export default function NewAgentForm({ form, space }) {
@@ -25,7 +25,14 @@ export default function NewAgentForm({ form, space }) {
   // The account picked for this chat, per agent; unset = the Space's.
   const [picked, setPicked] = useState({});
   const account = picked[agentKind] || spaceAccount(space, agentKind)?.id || null;
+  // Claude Code refused to start on this account until the user accepts its warning: {account, where, command}.
+  const [toAccept, setToAccept] = useState(null);
   const nameRef = useRef(null);
+  const endRef = useRef(null);
+  // What to do first appears under the fields: the form's end comes into view with it.
+  useEffect(() => {
+    if (toAccept) endRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [toAccept]);
 
   useEffect(() => {
     nameRef.current?.focus();
@@ -45,6 +52,7 @@ export default function NewAgentForm({ form, space }) {
   const submit = async () => {
     if (busy || missingCli(agentKind)) return;
     setBusy(true);
+    setToAccept(null);
     try {
       const options = {
         spaceId: space.id, projectId: projectId || null, runIn: effectiveRunIn, checkout,
@@ -59,7 +67,8 @@ export default function NewAgentForm({ form, space }) {
       closeNewForm();
       if (agent && agent.id) openAgent(agent.id);
     } catch (e) {
-      errorToast(e, 'Could not create chat');
+      if (e.code === 'permissions_not_accepted') setToAccept({ ...e.body, account });
+      else errorToast(e, 'Could not create chat');
       setBusy(false);
     }
   };
@@ -202,7 +211,8 @@ export default function NewAgentForm({ form, space }) {
         onChange={(e) => setPrompt(e.target.value)}
       />
       <NewChatAccount space={space} kind={agentKind} value={account} onChange={(id) => setPicked({ ...picked, [agentKind]: id })} />
-      <div className="new-form-actions">
+      {toAccept && !isCodex && toAccept.account === account && <AcceptPermissions where={toAccept.where} command={toAccept.command} />}
+      <div className="new-form-actions" ref={endRef}>
         <span className="muted small" title={`Enter in the name field, or ${MOD}Enter in the prompt`}>Enter to create</span>
         <button type="button" className="btn" onClick={() => closeNewForm()}>
           Cancel

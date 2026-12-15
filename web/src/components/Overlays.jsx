@@ -3,6 +3,7 @@ import Icon from '../icons.jsx';
 import { useApp, getState, renameChat, branchChat, closeContextMenu, dismissToast, resolveDialog, closeQuickPick } from '../state.js';
 import { cx, shortPath, fuzzyScore } from '../lib.js';
 import { Spinner } from './common.jsx';
+import { copy } from '../menus.js';
 import { useStarAsk, starFromCard, starLater, starNever } from '../star.js';
 
 export function ContextMenu() {
@@ -131,6 +132,13 @@ export function Toasts() {
                     {a.label}
                   </button>
                 ))}
+              </div>
+            )}
+            {t.command && (
+              <div className="toast-actions">
+                <button type="button" className="btn small" onClick={() => copy(t.command)}>
+                  Copy Command
+                </button>
               </div>
             )}
           </div>

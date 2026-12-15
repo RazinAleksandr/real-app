@@ -5209,6 +5209,13 @@ html.palette-page #root {
   line-height: 1.35;
   color: var(--fg-muted);
 }
+.install-cli.accept-cli {
+  margin: 4px 0;
+  padding: 8px;
+  border: 1px solid var(--status-needs);
+  border-radius: 4px;
+  color: var(--fg);
+}
 .modal .install-cli {
   margin: 8px 0 12px;
   font-size: 12px;
