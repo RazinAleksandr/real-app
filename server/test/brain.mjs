@@ -277,6 +277,15 @@ async function unitChecks() {
   check('moments, learning and the day are kept in ORBIT_HOME/brain', ['moments.json', 'learning.json', 'today.json'].every((f) => fs.existsSync(path.join(UNIT_HOME, 'brain', f))));
   brain.stop();
 
+  // Mutes and quiet hours outlive a restart (state.json is read back through loadState).
+  const U = await import('../lib/util.js');
+  U.saveState({ agents: {}, settings: {}, routerExamples: [], links: {}, proactive: { spaces: { acme: 'high' }, projects: {}, muted: { acme: ['idea'] }, quiet: null } });
+  const back = U.loadState().proactive;
+  U.saveState({ agents: {}, settings: {}, routerExamples: [], links: {}, proactive: { spaces: {}, projects: {} } });
+  const fresh = U.loadState().proactive;
+  check('a restart keeps the muted kinds and "no quiet hours"; no quiet hours saved means the default',
+    back.spaces.acme === 'high' && back.muted.acme[0] === 'idea' && back.quiet === null && !('quiet' in fresh) && JSON.stringify(fresh.muted) === '{}', JSON.stringify(back));
+
   // The first brain's suggestions.json comes in as moments.
   const oldHome = path.join(SANDBOX, 'old-home');
   fs.mkdirSync(path.join(oldHome, 'brain'), { recursive: true });
