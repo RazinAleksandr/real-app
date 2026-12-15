@@ -121,6 +121,7 @@ function matchesQuery(a, q, space) {
 }
 
 export default function MapView({ visible, mobile = false }) {
+  const small = useApp((s) => s.narrow) || mobile; // no room for the legend, the hints and a row of time windows
   const wrapRef = useRef(null);
   const containerRef = useRef(null);
   const overlayRef = useRef(null);
@@ -1093,7 +1094,7 @@ export default function MapView({ visible, mobile = false }) {
               {q && <span className="map-search-count">{matchCount}</span>}
             </div>
           )}
-          {mobile ? (
+          {small ? (
             <button
               type="button"
               className="map-range-menu"
@@ -1104,7 +1105,10 @@ export default function MapView({ visible, mobile = false }) {
                 openContextMenu(
                   r.right - 160,
                   r.bottom + 4,
-                  RANGES.map(([k, , t]) => ({ label: RANGE_TITLES[k], hint: t, checked: range === k, run: () => setRange(k) })),
+                  [
+                    ...RANGES.map(([k, , t]) => ({ label: RANGE_TITLES[k], hint: t, checked: range === k, run: () => setRange(k) })),
+                    ...(mobile ? [] : [{ separator: true }, { label: 'Older Chats Too', checked: showAll, run: () => updateSettings({ showAll: !showAll }) }]),
+                  ],
                 );
               }}
             >
@@ -1133,9 +1137,9 @@ export default function MapView({ visible, mobile = false }) {
         </div>
       </div>
 
-      {!mobile && <Legend />}
+      {!small && <Legend />}
 
-      {!mobile && !pickedAgent && !focus.regionId && (
+      {!small && !pickedAgent && !focus.regionId && (
         <Hints
           open={hintsOpen}
           setOpen={(v) => {

@@ -4593,6 +4593,8 @@ try {
         await m.waitForTimeout(150);
       }
       const empty = (await m.locator('.s-empty').innerText()).replace(/\s+/g, ' ');
+      const [mid, pane] = [await boxOf(m, '.s-empty p'), await boxOf(m, '.editor')];
+      expect(mid.t > pane.t + pane.h / 4 && mid.b < pane.b - pane.h / 4, `not in the middle: ${JSON.stringify([mid, pane])}`);
       expect(/^No chat is open New Chat/.test(empty) && /Find a chat/.test(empty) && !/Needs you/i.test(empty), `nothing open: ${empty}`);
       await m.click('.brand');
       await m.waitForSelector('.editor .home');
@@ -4616,6 +4618,16 @@ try {
       expect((await m.locator('.m-chip.on').innerText()).startsWith('Northwind'), `the chip on: ${await m.locator('.m-chip.on').innerText()}`);
       const rows = await m.locator('.s-list .m-chip:not(.off)').evaluateAll((l) => new Set(l.map((x) => x.offsetTop)).size);
       expect(rows <= 2, `the chips take ${rows} rows`);
+      for (const width of [320, 388, 420, 560, 700]) {
+        // two rows to the pixel at any width, and the chip that is on is one of them
+        await m.setViewportSize({ width, height: 900 });
+        await m.waitForTimeout(150);
+        if (!(await m.locator('.s-list').count())) await m.click('.s-list-btn');
+        await m.waitForTimeout(150);
+        const n = await m.locator('.s-list .m-chip:not(.off)').evaluateAll((l) => new Set(l.map((x) => x.offsetTop)).size);
+        expect(n <= 2 && (await m.locator('.s-list .m-chip.on:not(.off)').count()) === 1, `the chips at ${width} px take ${n} rows`);
+      }
+      await m.setViewportSize({ width: 1440, height: 900 });
       await m.locator('.s-list .m-space-row:has-text("Northwind")').first().click();
       await m.waitForSelector('.s-list [data-section="now"] .m-row.open .m-row-name:text-is("ledger-perf")');
       await m.click('.m-space-more');
@@ -4690,6 +4702,9 @@ try {
           await opens(keys);
         }
         expect((await m.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0, `${width}: the page moves sideways`);
+        await m.click('.ab-map');
+        const [tools, map] = [await boxOf(m, '.map-tools'), await boxOf(m, '.map-view')];
+        expect(tools.l >= map.l && tools.r <= map.r && (await m.locator('.map-tools').evaluate((x) => x.scrollWidth <= x.clientWidth + 1)), `${width}: the Map's tools are cut: ${JSON.stringify([tools, map])}`);
       }, { width });
     }
   });

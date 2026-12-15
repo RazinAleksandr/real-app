@@ -4066,7 +4066,7 @@ button.sb-item:hover {
 }
 /* nothing open */
 .s-empty {
-  flex: 1;
+  height: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -4082,6 +4082,20 @@ button.sb-item:hover {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+}
+/* the Map in a narrow window: its place on the first row, the search and the time window on the second */
+.narrow .map-tools {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.narrow .map-search-box {
+  flex: 1;
+  min-width: 0;
+}
+.narrow .map-range-menu {
+  height: 22px;
+  padding: 0 6px;
+  font-size: 12px;
 }
 /* New chat: a window in the middle */
 .simple .m-switcher {
