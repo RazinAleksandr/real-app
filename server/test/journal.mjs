@@ -162,6 +162,23 @@ async function unitChecks() {
   check('an attachment removed', without.attachments.length === 2 && !fs.existsSync(path.join(JOURNAL_DIR, a.id, 'shot-2.png')), without.attachments.length);
   let empty = null;
   try { await j.addFile(a.id, body(Buffer.alloc(0)), 'x.png'); } catch (err) { empty = err; }
+  // A file sent again: the page did not hear the answer, or was loaded again while the first was still coming in.
+  const [k1, k2] = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'];
+  const held = j.create({ text: 'files sent twice', spaceId: 'jdemo' });
+  await j.addFile(held.id, body(Buffer.from('one')), 'photo.png', k1);
+  const againOne = await j.addFile(held.id, body(Buffer.from('one')), 'photo.png', k1);
+  await Promise.all([j.addFile(held.id, body(Buffer.from('two!')), 'photo.png', k2), j.addFile(held.id, body(Buffer.from('two!')), 'photo.png', k2), j.addFile(held.id, body(Buffer.from('three')), 'photo.png')]);
+  j.importFile(held.id, src, 'finder-drop-1');
+  const onceEach = j.importFile(held.id, src, 'finder-drop-1').attachments.map((f) => `${f.name}:${f.size}`);
+  const onDisk = onceEach.every((x) => fs.statSync(path.join(JOURNAL_DIR, held.id, x.split(':')[0])).size === Number(x.split(':')[1]));
+  check('a file sent again with its key is attached once, also while the first one is coming in; files of one name at once keep their own bytes',
+    againOne.attachments.length === 1 && [...onceEach].sort().join() === 'memo.m4a:11,photo-2.png:4,photo-3.png:5,photo.png:3' && onDisk, onceEach.join());
+  let late = null;
+  const coming = j.addFile(held.id, body(Buffer.from('late')), 'late.png').catch((err) => { late = err; });
+  j.remove(held.id);
+  await coming;
+  check('a note deleted while its file comes in: 404, and neither the file nor its folder is left',
+    late?.status === 404 && !fs.existsSync(path.join(JOURNAL_DIR, held.id)) && !fs.readdirSync(path.join(JOURNAL_DIR, '.parts')).length, late?.message);
   check('an empty upload is refused, nothing left behind', empty?.status === 400 && !fs.existsSync(path.join(JOURNAL_DIR, a.id, 'x.png')), empty?.message);
 
   // Words kept from a chat: a replayed phone save keeps one note; Add to Chat offers the chat it quotes and remembers

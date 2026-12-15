@@ -5,7 +5,7 @@ import { api, ApiError, initToken, setToken, probeServer, setFixtures, connectEv
 import { loadPairing, savePairing, forgetPairing, readOffer, moveOfferToQuery, clearOfferFromAddress, offerText, isIOSSafari, startRelayClient, relayClient } from './relay.js';
 import { deviceLabel } from './push.js';
 import { noteFinishedTurn } from './star.js';
-import { dropTake, eachLeftTake } from './takes.js';
+import { dropTake, eachLeftTake, fileKey } from './takes.js';
 import { setHostCaps, store as ls, PROJECT_SORTS, runsInOf, projectTitle, stateOf, isOpenState, accountLabel, accountWho, spaceAccount, AGENT_SHORT, shortPath } from './lib.js';
 import { DEFAULTS as SETTING_DEFAULTS } from './settings.js';
 import { markStep } from './tour.js';
@@ -639,7 +639,7 @@ export async function loadNotes() {
 }
 
 // The note being written is kept on this device as it is typed, so a reload, a closed window or Quit loses nothing:
-// the next start saves it (Open shows it). Its words only; a picture not saved yet stays where it came from.
+// the next start saves it (Open shows it). Its words only; its files have copies of their own (takes.js).
 export function keepNoteDraft(draft) {
   if (draft) ls.set('noteDraft', { ...draft, at: Date.now() });
   else {
@@ -671,22 +671,23 @@ async function restoreNoteDraft() {
     actions: [{ label: 'Open', run: () => { openNote(note.id); openNoteSheet({ id: note.id }); } }],
   });
 }
-// A recording a page left without its note (a reload, a crash, Quit with no answer in time): in its note now, or in a
-// note of its own when that one is gone. The server transcribes it as any other.
+// A recording or a file a page left without its note (a reload, a crash, Quit with no answer in time): in its note now,
+// or in a note of its own when that one is gone. The server transcribes a recording as any other.
 function restoreTakes() {
   return eachLeftTake(async ({ file, about }) => {
     const there = about.id && state.notes.find((n) => n.id === about.id);
-    if (there?.attachments.some((f) => f.name === file.name)) return true; // it got there; the page went before the answer
+    if (there?.attachments.some((f) => f.key === fileKey(file) || (!about.file && f.name === file.name))) return true; // it got there; the page went before the answer
     const note = await saveNote(there
       ? { id: there.id, files: [file] }
       : { ...(about.fresh ? { newId: about.id || undefined, source: about.source, remindAt: about.remindAt || undefined } : {}), place: about.place || 'auto', files: [file] }, { quiet: true });
     if (!note) {
-      toast({ kind: 'warn', title: 'A recording is not in its note yet', body: 'Real did not take it. It stays on this device and is saved at the next start.', timeout: 12000 });
+      toast({ kind: 'warn', title: `${about.file ? file.name : 'A recording'} is not in its note yet`, body: 'Real did not take it. It stays on this device and is saved at the next start.', timeout: 12000 });
       return false;
     }
     toast({
-      title: 'The recording you were making was saved',
-      body: (note.title || note.text).slice(0, 80) || 'Its words come when it is transcribed.',
+      ...(about.file ? { key: `files:${note.id}` } : {}), // several files of one note: one message
+      title: about.file ? 'What you were adding to a note was saved' : 'The recording you were making was saved',
+      body: (note.title || note.text).slice(0, 80) || (about.file ? file.name : 'Its words come when it is transcribed.'),
       timeout: 8000,
       actions: [{ label: 'Open', run: () => openNote(note.id) }],
     });
@@ -883,21 +884,29 @@ export async function saveNote({ id, newId, title, text, place, files = [], path
       for (const name of removed) note = await api.deleteNoteFile(id, name);
     }
     upsertNote(note);
-    for (const f of files) {
-      note = await uploadNoteFile(note.id, f, f.name);
-      dropTake(f); // a recording: its note has it
-      upsertNote(note);
-    }
-    for (const p of paths) {
-      note = await api.importNoteFile(note.id, p);
-      upsertNote(note);
-    }
+    for (const file of files) note = await addNoteFile(note.id, { file });
+    for (const path of paths) note = await addNoteFile(note.id, { path });
     return note;
   } catch (e) {
     if (!quiet) errorToast(e, 'Could not save the note');
     if (note) upsertNote(note);
     return null;
   }
+}
+
+// One file into a note: a File, or a path on the Mac (key: its id, as fileKey gives a File). → the note with it; throws
+// when the server did not take it.
+export async function addNoteFile(id, { file, path, key }, signal) {
+  const note = file ? await uploadNoteFile(id, file, file.name, { key: fileKey(file), signal }) : await api.importNoteFile(id, path, key);
+  if (file) dropTake(file); // its note has it
+  upsertNote(note);
+  return note;
+}
+export async function removeNoteFile(id, name) {
+  const note = await api.deleteNoteFile(id, name).catch((e) => {
+    if (e.status !== 404) throw e; // gone already, on another device
+  });
+  if (note) upsertNote(note);
 }
 
 export async function moveNote(id, place) {
@@ -911,13 +920,16 @@ export async function moveNote(id, place) {
   }
 }
 
-// A new note dropped (Discard Note) after its words were saved as they were typed: gone without asking.
-export async function discardNote(id) {
+// A new note dropped (Discard Note, or left with nothing in it) after it was saved as it was written: gone without
+// asking. → whether it is gone
+export async function discardNote(id, { quiet = false } = {}) {
   try {
     await api.deleteNote(id);
     dropNote(id);
+    return true;
   } catch (e) {
-    errorToast(e, 'Could not discard the note');
+    if (!quiet) errorToast(e, 'Could not discard the note');
+    return false;
   }
 }
 

@@ -4,12 +4,12 @@
 // returns to Needs you) and go into a chat's message as an attachment (Add to <the chat in focus>, or another chat).
 // On the Mac it is a pane on the right (⌘J), like the others: the notes of the chat in focus (its project), its Space or
 // all of them, by project; a note opens over the list. On the phone it is a screen of its own (Mobile.jsx), by day.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import {
   useApp, getState, toggleJournal, setJournalAt, notesHere, saveNote, moveNote, deleteNote, defaultNotePlace,
   openContextMenu, upsertNote, toast, errorToast, activeAgent, agentById, openNote, openNoteSheet, closeNoteSheet, visibleSpaces,
-  remindNote, isDue, openQuickPick, openNewForm, openAgent, openJournalChat, confirmDialog, toggleCollapsed, keepNoteDraft, discardNote,
+  remindNote, isDue, openQuickPick, openNewForm, openAgent, openJournalChat, confirmDialog, toggleCollapsed, keepNoteDraft, discardNote, addNoteFile, removeNoteFile,
 } from '../state.js';
 import { api, noteFileUrl, uploadNoteFile } from '../api.js';
 import { cx, MOD, isMac, projectTitle, spaceAccent, relTime, initials } from '../lib.js';
@@ -17,7 +17,7 @@ import { Spinner, useNow } from './common.jsx';
 import { peekSession, jumpToAgent } from '../terminals.js';
 import { noteItems, excerptItem, messageWith, readAttached } from '../attachments.js';
 import { onBeforeQuit } from '../app.js';
-import { keepTake, dropTake } from '../takes.js';
+import { dropTake, fileKey, keepFile, keepTake, newKey } from '../takes.js';
 
 
 // ------------------------------------------------------------------ helpers
@@ -63,6 +63,8 @@ const IMAGE_EXT = /\.(png|jpe?g|gif|webp|heic|heif|svg|avif)$/i;
 const AUDIO_EXT = /\.(m4a|mp3|wav|aac|webm|ogg|caf)$/i;
 const kindOfPath = (p) => (IMAGE_EXT.test(p) ? 'image' : AUDIO_EXT.test(p) ? 'audio' : 'file');
 const baseName = (p) => p.split('/').pop();
+const MAX_FILE = 30 * 1024 * 1024; // server lib/uploads.js
+const FILE_RETRY = 10000; // a file the server did not take is sent again
 const stamp = () => new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-');
 function fileName(f) {
   if (f.name && f.name !== 'image.png' && f.name !== 'image.jpg') return f.name; // WebKit names clipboard images image.png
@@ -1225,10 +1227,14 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
   const base = useRef({ title: note?.title || '', text: note?.text || '' }); // the words the server has
   const sent = useRef(null);
   const [place, setPlace] = useState(note ? null : sheet.place || 'auto'); // null: the note's own place
-  const [files, setFiles] = useState([]); // new attachments [{ key, file, url, kind, name }]
-  const pathItem = (p) => ({ key: `${p}:${Math.random()}`, path: p, kind: kindOfPath(p), name: baseName(p) });
-  const [paths, setPaths] = useState(() => (sheet.paths || []).map(pathItem)); // files on the Mac dropped from Finder
-  const [removed, setRemoved] = useState([]);
+  // Files on their way into the note. Each is sent as it is added, as a board sends its pictures: a reload, a closed
+  // window or Quit loses none. { key, file | path (a file on the Mac, dropped from Finder), name, kind, url?, saving?,
+  // error?, refused? (too big: not sent again) }. Kept in refs: an upload goes on after the note is closed.
+  const added = useRef([]);
+  const removed = useRef({ names: [], keys: new Set() }); // attachments taken out: until the server has it too
+  const urls = useRef(new Map()); // key → the picture as it was added, shown on once the note has it (no blink)
+  const upload = useRef(null); // the one being sent: Discard Note cuts it short
+  const [drawn, draw] = useReducer((n) => n + 1, 0);
   const [remindAt, setRemindAt] = useState(null); // a new note's reminder, set when it is saved
   const [picking, setPicking] = useState(!!sheet.remind);
   const [busy, setBusy] = useState(false);
@@ -1238,8 +1244,6 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
   const ta = useRef(null);
   const picker = useRef(null);
   const filePicker = useRef(null);
-  const filesRef = useRef(files);
-  filesRef.current = files;
   const closing = useRef(false); // close once the recording being stopped is saved
   const gone = useRef(false); // the editor went away
   const deleting = useRef(false); // Delete… from this note's menu: a recording being made goes with it
@@ -1250,38 +1254,33 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
   const workChat = useApp((s) => (note?.work ? agentById(note.work.agentId, s)?.name || null : null));
   const theme = useApp((s) => s.resolvedTheme);
 
-  // The server changes a note too (a recording's words fill an empty one): take what changed unless you changed it.
-  useEffect(() => {
-    if (!note) return;
-    // The old values are kept apart: React may run an updater later, after base has moved on.
-    const b = base.current;
-    const nt = note.title || '';
-    const was = { ...b };
-    const echo = sent.current; // what this editor saved last, coming back: not a change (the server trims the title)
-    if (nt !== was.title) {
-      if (!echo || nt !== echo.title.trim()) setTitle((cur) => (cur === was.title ? nt : cur));
-      b.title = nt;
-    }
-    if (note.text !== was.text) {
-      if (!echo || note.text !== echo.text) setText((cur) => (cur === was.text ? note.text : cur));
-      b.text = note.text;
-    }
-  }, [note?.title, note?.text]);
-
-  const addFiles = (list) => {
-    const add = [...list].filter((f) => f && f.size > 0).map((f) => {
-      const name = fileName(f);
-      const file = f.name === name ? f : new File([f], name, { type: f.type });
-      return { key: `${name}:${Math.random()}`, file, name, kind: kindOfFile(file), url: URL.createObjectURL(file) };
-    });
-    if (add.length) setFiles((xs) => [...xs, ...add]);
+  const fileItem = (file) => {
+    const url = URL.createObjectURL(file);
+    urls.current.set(fileKey(file), url);
+    return { key: fileKey(file), file, name: file.name, kind: kindOfFile(file), url };
   };
-  const rec = useRecorder((file) => save({ recording: file, close: closing.current }), () => {
+  const add = (items) => {
+    if (!items.length) return;
+    added.current = [...added.current, ...items];
+    draw();
+    send('now');
+  };
+  const addFiles = (list) => add([...list].filter((f) => f && f.size > 0).map((f) => {
+    const name = fileName(f);
+    const item = fileItem(f.name === name ? f : new File([f], name, { type: f.type }));
+    if (f.size > MAX_FILE) return { ...item, refused: true, error: 'The file is larger than 30 MB.' };
+    keepFile(item.file, whereNow());
+    return item;
+  }));
+  const addPaths = (list) => add(list.map((path) => ({ key: newKey(), path, kind: kindOfPath(path), name: baseName(path) })));
+  // What the note is now, for a copy of a recording or a file on this device (takes.js).
+  const whereNow = () => {
     const p = latest.current.payload();
     return { id: p.id || p.newId || null, fresh: !note, place: p.place || null, source: p.source || null, remindAt: p.remindAt || null };
-  });
+  };
+  const rec = useRecorder((file) => save({ recording: file, close: closing.current }), whereNow);
 
-  useEffect(() => () => filesRef.current.forEach((f) => URL.revokeObjectURL(f.url)), []);
+  useEffect(() => () => urls.current.forEach((url) => URL.revokeObjectURL(url)), []);
   // A new note: the cursor in its words. An open one takes the keyboard without a cursor (Esc closes it, Tab goes on).
   useEffect(() => {
     if (!note) ta.current?.focus();
@@ -1296,87 +1295,219 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
   // Real.app: files dragged in from Finder arrive as paths (terminals.js dropPaths → 'orbit-paths' on this element).
   useEffect(() => {
     const el = root.current;
-    const onPaths = (e) => setPaths((xs) => [...xs, ...e.detail.map(pathItem)]);
+    const onPaths = (e) => addPaths(e.detail);
     el.addEventListener('orbit-paths', onPaths);
+    addPaths((sheet.paths || []).splice(0)); // taken once: the same sheet shown again in another layout adds none
     return () => el.removeEventListener('orbit-paths', onPaths);
   }, []);
 
-  const kept = note ? note.attachments.filter((f) => !removed.includes(f.name)) : [];
-  const empty = !title.trim() && !text.trim() && !files.length && !paths.length && !kept.length && !source;
   const hasWords = !!(title.trim() || text.trim());
   // What the server has from this editor: the note it opened, or the new note its first save made (made), the words
   // (base) and the place last sent. A place chosen as Auto (or Auto within a Space) is sent when the note is done: it
   // is placed by its whole words then, not by its first ones.
   const made = useRef(null);
+  const [madeId, setMadeId] = useState(null);
+  const setMade = (id) => {
+    made.current = id;
+    setMadeId(id);
+  };
+  const own = useApp((s) => (madeId ? s.notes.find((n) => n.id === madeId) || null : null));
+  const shown = note || own; // what the server has of it: its attachments, and what it heard in them
   // A new note's id is chosen here, so what is saved for it twice (a copy on this device, an answer that got lost) is
   // one note. (Only a secure page can; elsewhere the server chooses.)
   const [newId] = useState(() => globalThis.crypto?.randomUUID?.());
   const sentPlace = useRef(note ? null : undefined);
   const fixedPlace = (pl) => (pl && pl !== 'auto' && !pl.within ? pl : undefined);
+  // The server changes a note too (a recording's words fill an empty one): take what changed unless you changed it.
+  useEffect(() => {
+    if (!shown) return;
+    // The old values are kept apart: React may run an updater later, after base has moved on.
+    const b = base.current;
+    const nt = shown.title || '';
+    const was = { ...b };
+    const echo = sent.current; // what this editor saved last, coming back: not a change (the server trims the title)
+    if (nt !== was.title) {
+      if (!echo || nt !== echo.title.trim()) setTitle((cur) => (cur === was.title ? nt : cur));
+      b.title = nt;
+    }
+    if (shown.text !== was.text) {
+      if (!echo || shown.text !== echo.text) setText((cur) => (cur === was.text ? shown.text : cur));
+      b.text = shown.text;
+    }
+  }, [shown?.title, shown?.text]);
+
   // Asked when needed, not when drawn: a save that has just landed moved the refs.
   const known = () => !!(note || made.current);
-  const placeToSend = () => (place !== sentPlace.current ? place ?? undefined : undefined);
-  const wordsDirty = () => (known()
-    ? title.trim() !== base.current.title.trim() || text !== base.current.text || (!!fixedPlace(place) && place !== sentPlace.current)
-    : hasWords);
-  const dirty = () => (known()
-    ? wordsDirty() || placeToSend() !== undefined || files.length > 0 || paths.length > 0 || removed.length > 0
-    : !empty);
+  const stored = () => (known() ? getState().notes.find((n) => n.id === (note?.id || made.current)) || null : null);
+  const isOut = (f) => removed.current.names.includes(f.name) || (!!f.key && removed.current.keys.has(f.key));
+  const kept = () => (stored()?.attachments || []).filter((f) => !isOut(f));
+  const takenOut = () => (stored()?.attachments || []).filter(isOut);
+  const waiting = () => added.current.filter((i) => !stored()?.attachments.some((f) => f.key === i.key));
+  const toSend = () => waiting().filter((i) => !i.refused);
+  const isEmpty = () => !hasWords && !toSend().length && !kept().length && !source;
+  // A new note saved as it was written, with nothing left in it: it goes, so no empty note stays behind.
+  const hollow = () => !note && !!made.current && isEmpty();
+  // Auto places a note by its words: one made for a file, before them, is placed when they are there.
+  const unread = () => hasWords && !!place && !fixedPlace(place) && !!stored()?.placeLater;
+  const placeToSend = () => (place !== sentPlace.current || (!note && unread()) ? place ?? undefined : undefined);
+  const textDirty = () => title.trim() !== base.current.title.trim() || text !== base.current.text;
+  const wordsDirty = () => (known() ? textDirty() || (!!fixedPlace(place) && place !== sentPlace.current) : hasWords);
+  const filesDirty = () => toSend().length > 0 || takenOut().length > 0;
+  const dirty = () => (known() ? wordsDirty() || placeToSend() !== undefined || filesDirty() || hollow() : !isEmpty());
   const payload = () => ({
-    id: note?.id || made.current || undefined, newId: known() ? undefined : newId, title, text, place: placeToSend(), files: files.map((f) => f.file), paths: paths.map((p) => p.path), removed,
+    id: note?.id || made.current || undefined, newId: known() ? undefined : newId, title, text, place: placeToSend(),
     ...(!note && source ? { source } : {}), ...(!note && remindAt ? { remindAt } : {}),
   });
   const latest = useRef(null);
-  latest.current = { dirty, wordsDirty, empty, payload, note, place, recording: rec.recording };
+  latest.current = { dirty, wordsDirty, textDirty, filesDirty, isEmpty, hollow, stored, waiting, toSend, takenOut, payload, note, place, recording: rec.recording };
+
+  // The files not in the note yet, one after another, then the attachments taken out of it. retry: also those the
+  // server did not take before. → the first that did not get there ({ name, error }), else null
+  const sendFiles = async (id, retry) => {
+    const l = latest.current;
+    let failed = null;
+    for (const i of l.toSend()) {
+      if (!added.current.includes(i)) continue; // taken out, or the note dropped, meanwhile
+      if (i.error && !retry) {
+        failed ||= i;
+        continue;
+      }
+      Object.assign(i, { saving: true, error: null });
+      draw();
+      upload.current = new AbortController();
+      try {
+        await addNoteFile(id, i, upload.current.signal);
+        added.current = added.current.filter((x) => x !== i);
+      } catch (e) {
+        if (l.waiting().includes(i)) {
+          i.error = e.message;
+          i.refused = !i.recording && [400, 413].includes(e.status); // a recording stays on this device
+          if (i.refused && i.file) dropTake(i.file);
+          failed ||= i;
+        }
+      }
+      i.saving = false;
+      draw();
+    }
+    for (const f of l.takenOut()) {
+      try {
+        await removeNoteFile(id, f.name);
+        removed.current.names = removed.current.names.filter((x) => x !== f.name);
+      } catch (e) {
+        failed ||= { name: f.name, error: e.message };
+      }
+    }
+    return failed;
+  };
+  // The note goes away for good (discarded, deleted): so do its files that are not in it.
+  const dropFiles = () => {
+    added.current.forEach((i) => i.file && dropTake(i.file));
+    added.current = [];
+    upload.current?.abort();
+  };
 
   // Saves go one after another, each with what is written when its turn comes (the first may be making the note the
-  // next ones change). 'words': the title and text as they are typed (and a place picked), nothing if they are saved;
-  // 'leave': everything, unless saved (the editor goes away); 'done': everything (Back, a recording, Add to).
-  // recording: goes with any of them. Its note was deleted on another device: it gets a note of its own there.
+  // next ones change). 'now': the title and text as they are typed (and a place picked) and the files added or taken
+  // out, nothing if all that is saved; 'leave': everything, unless saved (the editor goes away); 'done': everything
+  // (Back, a recording, Add to). recording: goes with any of them. Its note was deleted on another device: it gets a
+  // note of its own there. retry: the files the server did not take go again.
   const queue = useRef(Promise.resolve());
-  const send = (mode, { keepalive = false, recording = null } = {}) => {
+  const send = (mode, { keepalive = false, recording = null, retry = mode !== 'now' } = {}) => {
     const run = queue.current.then(async () => {
       const l = latest.current;
       if (mode !== 'done') {
         if (finished.current && !recording) return null; // saved or dropped on the way out
-        if (!recording && !(mode === 'words' ? l.wordsDirty() : l.dirty())) return null;
-        if (l.note && !getState().notes.some((n) => n.id === l.note.id)) { // deleted meanwhile
+        if (!recording && !(mode === 'now' ? l.wordsDirty() || l.filesDirty() || l.hollow() : l.dirty())) return null;
+        if (l.note && !l.stored()) { // deleted meanwhile
+          dropFiles();
           const { spaceId, projectId } = l.note;
           return recording && saveNote({ place: spaceId ? { spaceId, projectId } : 'auto', files: [recording] }, { quiet: true });
         }
       }
-      const p = l.payload();
-      if (mode === 'words') Object.assign(p, { files: [], paths: [], removed: [], place: fixedPlace(p.place) });
-      if (recording) p.files = [...p.files, recording];
-      sent.current = { title: p.title, text: p.text };
-      const r = await saveNote(p, { writing: mode === 'words' && !!(p.title.trim() || p.text.trim()), quiet: mode === 'words' || (mode === 'leave' && !!recording), keepalive });
-      if (!r) {
-        if (!l.note && getState().notes.some((n) => n.id === newId)) made.current = newId; // made, a file did not get there
-        return null;
+      if (made.current && !l.stored()) { // the new note was deleted on another device: what is written since goes in anew
+        if (mode === 'leave' && !recording && !l.wordsDirty() && !l.filesDirty()) return null;
+        setMade(null);
+        base.current = { title: '', text: '' };
+        sentPlace.current = null;
       }
-      if (!l.note) made.current = r.id;
-      base.current = { title: r.title || '', text: r.text || '' };
-      if (p.place !== undefined) sentPlace.current = l.place;
-      return r;
+      if (recording && !added.current.some((i) => i.file === recording)) added.current = [...added.current, { ...fileItem(recording), recording: true }];
+      if (l.hollow()) {
+        if (!(await discardNote(made.current, { quiet: mode !== 'done' }))) return null;
+        setMade(null);
+        sentPlace.current = null;
+        base.current = { title: '', text: '' };
+        return { dropped: true };
+      }
+      const p = l.payload();
+      const words = !!(p.title.trim() || p.text.trim());
+      if (mode === 'now' && (p.id || words)) p.place = fixedPlace(p.place); // a new note without words: its place says where they will go
+      let r = l.stored();
+      if (!p.id || l.textDirty() || p.place !== undefined) {
+        sent.current = { title: p.title, text: p.text };
+        r = await saveNote(p, { writing: mode === 'now' && words, quiet: mode === 'now' || (mode === 'leave' && (!!recording || l.toSend().length > 0)), keepalive });
+        if (!r) {
+          if (!l.note && getState().notes.some((n) => n.id === newId)) setMade(newId); // made, not placed
+          l.toSend().forEach((i) => (i.error ||= 'Real did not take the note.'));
+          draw();
+          return null;
+        }
+        if (!l.note) setMade(r.id);
+        base.current = { title: r.title || '', text: r.text || '' };
+        if (p.place !== undefined) sentPlace.current = l.place;
+      }
+      const failed = r && (await sendFiles(r.id, retry));
+      if (failed && mode === 'done') errorToast(new Error(failed.error), `${failed.name} could not be saved`);
+      return failed ? null : l.stored() || r;
     });
     queue.current = run.catch(() => null);
     return run;
   };
+  // A file the server did not take (it restarts, the phone is out of reach) goes again by itself.
+  const stuck = waiting().filter((i) => i.error && !i.saving);
+  const again = stuck.some((i) => !i.refused);
+  useEffect(() => {
+    if (!again) return undefined;
+    const t = setTimeout(() => send('now', { retry: true }), FILE_RETRY);
+    return () => clearTimeout(t);
+  }, [again, drawn]);
   // Leaving without Back (the pane closed, another note opened, the window made narrow): what you wrote is kept, and so
   // is a recording being made. It stopped without Done, so it says where it is.
+  // → whether all of it is saved
   const leave = async (recording) => {
     const r = await send('leave', { recording });
     if (r) keepNoteDraft(null);
     const id = r?.id || made.current;
     if (id && !note && getState().noteSheet === sheet) openNoteSheet({ id }); // the same new note, shown again in another layout
-    if (!recording) return;
-    if (r) toast({ title: 'The recording stopped and was saved', body: r.title || r.text.slice(0, 80) || 'Its words come when it is transcribed.', timeout: 8000, actions: [{ label: 'Open', run: () => openNote(r.id) }] });
-    else toast({ kind: 'warn', title: 'The recording is not saved yet', body: 'Real did not take it. It is kept on this device and saved at the next start.', timeout: 0, actions: [{ label: 'Try Again', run: () => leave(recording) }] });
+    if (finished.current && !recording) return true; // Back, or dropped: what is not in it was said there
+    const left = latest.current.waiting();
+    const missing = recording && !r ? recording : null;
+    if (missing || left.length) {
+      const refused = left.length > 0 && left.every((i) => i.refused);
+      toast({
+        kind: 'warn',
+        title: missing ? 'The recording is not saved yet' : `${left.length === 1 ? left[0].name : `${left.length} files`} ${left.length === 1 ? 'is' : 'are'} not in the note${refused ? '' : ' yet'}`,
+        body: refused ? left[0].error : missing ? 'Real did not take it. It is kept on this device and saved at the next start.'
+          : left.every((i) => i.path) ? 'Real did not answer. What you dropped is still where it was.' : 'Real did not answer. What is missing is kept on this device and saved at the next start.',
+        timeout: 0,
+        actions: refused ? [] : [{ label: 'Try Again', run: () => leave(missing) }],
+      });
+      return false;
+    }
+    if (recording) toast({ title: 'The recording stopped and was saved', body: r.title || r.text.slice(0, 80) || 'Its words come when it is transcribed.', timeout: 8000, actions: [{ label: 'Open', run: () => openNote(r.id) }] });
+    return !latest.current.wordsDirty() || (!!note && !latest.current.stored()); // a note deleted meanwhile has nothing to save
   };
   useEffect(() => () => {
     gone.current = true;
-    if (deleting.current) rec.stop(true);
-    rec.finish().then(leave);
+    if (deleting.current) {
+      rec.stop(true);
+      dropFiles();
+    }
+    // Quit right after the note was closed waits for this save too.
+    const left = rec.finish().then(leave);
+    const off = onBeforeQuit(async () => {
+      if (!(await left) && !(await leave())) throw new Error('The note could not be saved');
+    });
+    left.then((ok) => ok && off());
   }, []);
   // What is typed reaches the server as you write (a pause, and at least every 2 s), and at once as the page goes or
   // hides: Quit in Real.app tells the page nothing. It is also kept on this device as you type, for a server that does
@@ -1384,7 +1515,7 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
   const keepDraft = () => {
     const l = latest.current;
     if (finished.current) return;
-    if (!l.dirty() || l.empty) return keepNoteDraft(null);
+    if (!l.dirty() || l.isEmpty()) return keepNoteDraft(null);
     const p = l.payload();
     keepNoteDraft({ id: p.id || null, newId: p.newId || null, fresh: !l.note, title: p.title, text: p.text, place: p.place || null, source: p.source || null, remindAt: p.remindAt || null });
   };
@@ -1400,7 +1531,7 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
     }, Math.max(0, Math.min(DRAFT_PAUSE, copied.current + DRAFT_EVERY - now)));
     const auto = setTimeout(() => {
       since.current = 0;
-      send('words').then(() => keepDraft()); // saved: the copy goes; not saved (no answer): the copy stays up to date
+      send('now').then(() => keepDraft()); // saved: the copy goes; not saved (no answer): the copy stays up to date
     }, Math.max(0, Math.min(AUTOSAVE_PAUSE, since.current + AUTOSAVE_EVERY - now)));
     return () => {
       clearTimeout(draft);
@@ -1410,7 +1541,7 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
   useEffect(() => {
     const flush = () => {
       keepDraft();
-      send('words', { keepalive: true }).then((r) => r && keepDraft());
+      send('now', { keepalive: true }).then((r) => r && keepDraft());
     };
     const hidden = () => document.visibilityState === 'hidden' && flush();
     window.addEventListener('pagehide', flush);
@@ -1423,39 +1554,38 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
     };
   }, []);
   // Real quits (⌘Q, Quit in the menu bar or the tray): no pagehide comes, so the app asks first and waits up to 2 s,
-  // shared with the boards (app.js onBeforeQuit). The words and a recording being made go in one short save; it resolves
-  // once the server has them. What does not make it stays on this device for the next start.
+  // shared with the boards (app.js onBeforeQuit). The words, a recording being made and the files still on their way are
+  // saved; it resolves once the server has them. What does not make it stays on this device for the next start.
   useEffect(() => onBeforeQuit(async () => {
     keepDraft();
     const recording = await rec.finish();
-    const r = await send('words', { recording });
-    if ((recording && !r) || latest.current.wordsDirty()) throw new Error('The note could not be saved');
+    const r = await send('now', { recording, retry: true });
+    const l = latest.current;
+    if ((recording && !r) || l.wordsDirty() || l.filesDirty() || l.waiting().length) throw new Error('The note could not be saved');
     keepDraft();
   }), []);
 
   // recording: a take to add (saved with the note); close: the note is done.
   const save = async ({ close = false, recording = null } = {}) => {
     if (busy && !recording) return null;
-    await queue.current; // a save of the words in flight first: it may be making the note
+    setBusy(true);
+    await queue.current; // a save in flight first: it may be making the note, or sending a file
     const l = latest.current;
     if (!recording && !l.dirty()) {
+      setBusy(false);
       finished.current = true;
       keepNoteDraft(null);
       if (close) onClose();
-      return note || (made.current && getState().notes.find((n) => n.id === made.current)) || null;
+      return note || l.stored();
     }
-    setBusy(true);
     const r = await send('done', { recording });
     setBusy(false);
     closing.current = false;
-    if (!r) {
-      if (recording) addFiles([recording]); // in the note, to save again
-      return null;
-    }
+    if (!r) return null; // the note stays open; a recording or a file that did not get there is in it, to save again
     finished.current = true;
     keepNoteDraft(null);
     if (gone.current) return r;
-    if (close) onClose();
+    if (close || r.dropped) onClose();
     else openNoteSheet({ id: r.id }); // the note as saved, with what the server does next (the transcript)
     return r;
   };
@@ -1497,30 +1627,39 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
     addFiles(list);
   };
   const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
-  const dropFile = (key) =>
-    setFiles((xs) => {
-      const f = xs.find((x) => x.key === key);
-      if (f) (URL.revokeObjectURL(f.url), dropTake(f.file));
-      return xs.filter((x) => x.key !== key);
-    });
+  // Take an attachment out: of the note at once, so a reload does not bring it back.
+  const takeOut = (f) => {
+    removed.current.names.push(f.name);
+    draw();
+    send('now');
+  };
+  const dropFile = (i) => {
+    removed.current.keys.add(i.key); // on its way: out of the note when it is there
+    added.current = added.current.filter((x) => x !== i);
+    if (i.file) dropTake(i.file);
+    draw();
+    send('now');
+  };
 
+  const inNote = kept();
+  const coming = waiting();
+  const way = (i) => ({ key: i.key, name: i.name, saving: i.saving, error: i.error, remove: () => dropFile(i) });
   const images = [
-    ...kept.filter((f) => f.kind === 'image').map((f) => ({ key: `k:${f.name}`, src: noteFileUrl(note, f), name: f.name, remove: () => setRemoved((r) => [...r, f.name]) })),
-    ...files.filter((f) => f.kind === 'image').map((f) => ({ key: f.key, src: f.url, name: f.name, remove: () => dropFile(f.key) })),
+    ...inNote.filter((f) => f.kind === 'image').map((f) => ({ key: f.key || `k:${f.name}`, src: urls.current.get(f.key) || noteFileUrl(shown, f), name: f.name, remove: () => takeOut(f) })),
+    ...coming.filter((i) => i.kind === 'image' && i.url).map((i) => ({ ...way(i), src: i.url })),
   ];
   const recordings = [
-    ...kept.filter((f) => f.kind === 'audio').map((f) => ({ key: `k:${f.name}`, file: f, src: noteFileUrl(note, f), remove: () => setRemoved((r) => [...r, f.name]) })),
-    ...files.filter((f) => f.kind === 'audio').map((f) => ({ key: f.key, file: { name: f.name }, src: f.url, local: true, remove: () => dropFile(f.key) })),
+    ...inNote.filter((f) => f.kind === 'audio').map((f) => ({ key: f.key || `k:${f.name}`, file: f, src: noteFileUrl(shown, f), remove: () => takeOut(f) })),
+    ...coming.filter((i) => i.kind === 'audio' && i.url).map((i) => ({ ...way(i), file: { name: i.name }, src: i.url, local: true })),
   ];
   // A file the speaker asked for is listed with its request (where it came from, what else was found).
-  const asked = new Set((note?.fileRequests || []).filter((r) => r.status === 'attached').map((r) => r.attached));
+  const asked = new Set((shown?.fileRequests || []).filter((r) => r.status === 'attached').map((r) => r.attached));
   const others = [
-    ...kept.filter((f) => f.kind === 'file' && !asked.has(f.name)).map((f) => ({ key: `k:${f.name}`, name: f.name, href: noteFileUrl(note, f), title: f.projectPath || f.name, remove: () => setRemoved((r) => [...r, f.name]) })),
-    ...files.filter((f) => f.kind === 'file').map((f) => ({ key: f.key, name: f.name, remove: () => dropFile(f.key) })),
-    ...paths.map((p) => ({ key: p.key, name: p.name, title: p.path, remove: () => setPaths((xs) => xs.filter((x) => x.key !== p.key)) })),
+    ...inNote.filter((f) => f.kind === 'file' && !asked.has(f.name)).map((f) => ({ key: f.key || `k:${f.name}`, name: f.name, href: noteFileUrl(shown, f), title: f.projectPath || f.name, remove: () => takeOut(f) })),
+    ...coming.filter((i) => i.kind === 'file' || !i.url).map((i) => ({ ...way(i), title: i.path })),
   ];
-  const suggested = note?.suggestedFiles?.paths || [];
-  const requests = (note?.fileRequests || []).filter((r) => r.status !== 'dismissed').length;
+  const suggested = shown?.suggestedFiles?.paths || [];
+  const requests = (shown?.fileRequests || []).filter((r) => r.status !== 'dismissed').length;
   const hasAttachments = images.length + recordings.length + others.length + suggested.length + requests > 0;
   const keep = (e) => e.preventDefault(); // a button press keeps the cursor where it is
 
@@ -1548,7 +1687,10 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
         if (rec.recording && !(await cancelRecording())) return;
         finished.current = true;
         keepNoteDraft(null);
-        queue.current.then(() => made.current && discardNote(made.current)); // its words were saved as they were typed
+        dropFiles();
+        const dropped = queue.current.then(() => made.current && discardNote(made.current)); // it was saved as it was written
+        const off = onBeforeQuit(() => dropped);
+        dropped.finally(off);
         onClose();
       };
       openContextMenu(x, y, [{ label: 'Discard Note', run: discard }]);
@@ -1722,10 +1864,11 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
             {images.length > 0 && (
               <div className="jn-att-images">
                 {images.map((im) => (
-                  <div key={im.key} className="jn-att-img">
+                  <div key={im.key} className={cx('jn-att-img', im.error && 'failed')}>
                     <button type="button" className="jn-att-img-open" onClick={() => openImage(im, images)} aria-label={`Open ${im.name}`}>
                       <img src={im.src} alt={im.name} draggable={false} />
                     </button>
+                    {im.saving && <Saving />}
                     <button type="button" className="jn-x" aria-label={`Remove ${im.name}`} onClick={im.remove}>
                       <Icon name="close" size={10} />
                     </button>
@@ -1736,7 +1879,7 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
             {recordings.map((r) => (
               <RecordingCard
                 key={r.key}
-                note={r.local ? null : note}
+                note={r.local ? null : shown}
                 file={r.file}
                 src={r.src}
                 text={text}
@@ -1745,12 +1888,12 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
                 onAddText={(words) => setText((t) => (t.trim() ? `${t.replace(/\s+$/, '')}\n\n${words}` : words))}
               />
             ))}
-            {requests > 0 && <FileRequests note={note} now={Date.now()} />}
+            {requests > 0 && <FileRequests note={shown} now={Date.now()} />}
             {(others.length > 0 || suggested.length > 0) && (
               <div className="jn-att-files">
                 {others.map((f) => (
-                  <span key={f.key} className="jn-file" title={f.title || f.name}>
-                    <Icon name="file" size={12} />
+                  <span key={f.key} className={cx('jn-file', f.error && 'failed')} title={f.title || f.name}>
+                    {f.saving ? <Saving /> : <Icon name="file" size={12} />}
                     {f.href ? (
                       <a className="jn-file-name" href={f.href} target="_blank" rel="noreferrer">
                         {f.name}
@@ -1769,7 +1912,7 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
                     type="button"
                     className="jn-file suggested"
                     title={`Mentioned in the recording: attach ${p} from the project`}
-                    onClick={() => api.attachSuggested(note.id, p).then(upsertNote).catch((e) => errorToast(e, 'Could not attach the file'))}
+                    onClick={() => api.attachSuggested(shown.id, p).then(upsertNote).catch((e) => errorToast(e, 'Could not attach the file'))}
                   >
                     <Icon name="plus" size={11} />
                     <span className="jn-file-name">{baseName(p)}</span>
@@ -1777,10 +1920,22 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
                 ))}
               </div>
             )}
+            {stuck.length > 0 && (
+              <div className="jn-att-stuck" role="alert">
+                <span>
+                  {stuck.length === 1 ? `${stuck[0].name} is` : `${stuck.length} files are`} not in the note{again ? ' yet' : ''}. {again ? 'Real tries again by itself.' : stuck[0].error}
+                </span>
+                {again && (
+                  <button type="button" className="jn-link" onClick={() => send('now', { retry: true })}>
+                    Try Again
+                  </button>
+                )}
+              </div>
+            )}
           </section>
         )}
       </div>
-      {!mobile && !rec.recording && !empty && <AddToChatBar onAdd={addTo} />}
+      {!mobile && !rec.recording && !isEmpty() && <AddToChatBar onAdd={addTo} />}
       {rec.recording && <RecorderBar rec={rec} onCancel={cancelRecording} onDone={() => rec.stop()} />}
       <input
         ref={picker}
@@ -1810,6 +1965,13 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
     </div>
   );
 }
+
+// A file still on its way to the server; a quick one never shows it (styles.css).
+const Saving = () => (
+  <span className="jn-saving" title="Saving in the note…">
+    <Spinner size={11} />
+  </span>
+);
 
 // The open note over the list (the whole screen on the phone).
 export function NoteSheet({ inPanel = false }) {

@@ -1,7 +1,8 @@
-// Voice recordings being made, kept on this device until their note on the server has them. The sound goes into
-// IndexedDB as it comes in, so a reload, a closed window, Quit or a crash loses at most its last moment; the next start
-// puts what is left in its note (state.js restoreTakes). The page that makes a recording holds its lock, so another
-// window of Real leaves it alone. Where a browser has neither, recording works as before, without the copy.
+// Voice recordings being made, and files being added to a note, kept on this device until their note on the server has
+// them. The sound goes into IndexedDB as it comes in, so a reload, a closed window, Quit or a crash loses at most its
+// last moment; the next start puts what is left in its note (state.js restoreTakes). The page that makes a recording
+// (or adds a file) holds its lock, so another window of Real leaves it alone. Where a browser has neither, both work as
+// before, without the copy.
 import { isFixtures } from './api.js';
 
 const lockName = (id) => `orbit-take:${id}`;
@@ -29,8 +30,17 @@ async function tx(mode, fn) {
 }
 const erase = (id) => tx('readwrite', (takes, chunks) => (takes.delete(id), chunks.delete(chunksOf(id))));
 
-const takeOf = new WeakMap(); // a finished recording (File) → its copy
-/** Its note has this file (or it was thrown away): the copy on this device goes. Files that are no recording: nothing. */
+/** An id for a file. (A page without a secure address has no randomUUID.) */
+export const newKey = () => globalThis.crypto?.randomUUID?.() || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+const keys = new WeakMap();
+/** A file's id. The server gets it with the file, so one sent again is attached once. */
+export function fileKey(file) {
+  if (!keys.has(file)) keys.set(file, newKey());
+  return keys.get(file);
+}
+
+const takeOf = new WeakMap(); // a finished recording or an added file (File) → its copy
+/** Its note has this file (or it was thrown away): the copy on this device goes. One without a copy: nothing. */
 export function dropTake(file) {
   takeOf.get(file)?.drop();
   takeOf.delete(file);
@@ -38,12 +48,11 @@ export function dropTake(file) {
 
 /** The copy of a recording that starts now. add(blob, about): its next piece, and what its note is now; file(blobs):
  *  the whole recording as a File; drop(): the copy goes. */
-export function keepTake(name, type) {
-  const id = globalThis.crypto?.randomUUID?.();
+export function keepTake(name, type, id = newKey()) {
   let unlock = () => {};
   let n = 0;
   let told = '';
-  let on = !!(id && globalThis.indexedDB && navigator.locks);
+  let on = !!(globalThis.indexedDB && navigator.locks);
   let work = !on ? Promise.resolve() : new Promise((locked, failed) => {
     navigator.locks.request(lockName(id), () => new Promise((done) => {
       unlock = done;
@@ -70,17 +79,25 @@ export function keepTake(name, type) {
     },
     file(blobs) {
       const f = new File(blobs, name, { type });
+      keys.set(f, id);
       takeOf.set(f, take);
       return f;
     },
     drop() {
-      work = work.then(() => id && n && erase(id)).catch(() => {}).then(() => unlock());
+      work = work.then(() => n && erase(id)).catch(() => {}).then(() => unlock());
     },
   };
   return take;
 }
 
-/** The recordings no open page is making: save({ file, about }) puts one in its note; true: done, its copy goes. */
+/** A file added to a note: its copy, until the note has it (dropTake). about: what its note is, as for a recording. */
+export function keepFile(file, about) {
+  const take = keepTake(file.name, file.type, fileKey(file));
+  take.add(file, { ...about, file: true });
+  takeOf.set(file, take);
+}
+
+/** The recordings and files no open page holds: save({ file, about }) puts one in its note; true: done, its copy goes. */
 export async function eachLeftTake(save) {
   if (!globalThis.indexedDB || !navigator.locks) return;
   const ids = await tx('readonly', (takes) => takes.getAllKeys()).catch(() => []);
@@ -90,6 +107,7 @@ export async function eachLeftTake(save) {
       if (!take) return; // being made in another window, or saved by it meanwhile
       const chunks = await tx('readonly', (_takes, all) => all.getAll(chunksOf(id)));
       const file = new File(chunks.map((c) => c.data), take.name, { type: take.type });
+      keys.set(file, id);
       if (!file.size || (await save({ file, about: take.about }))) await erase(id);
     }).catch(() => {});
   }

@@ -131,6 +131,57 @@ try {
     await app.pg.waitForSelector('.relay-banner', { state: 'detached', timeout: 15000 });
   });
 
+  // The whole way, with a real server and a real reload: what was added is in the note, without Back.
+  const noteFiles = async (pg, open, ready) => {
+    const found = async (text) => (await api('GET', '/api/notes')).notes.filter((n) => n.text === text);
+    const names = (n) => n.attachments.map((f) => f.kind).join();
+    const text = `The rack, front side (${ready})`;
+    await open();
+    await pg.waitForFunction(() => document.activeElement?.matches('.jn-sheet .jn-text'));
+    await pg.keyboard.type(text);
+    await pg.evaluate(async (b64) => {
+      const dt = new DataTransfer();
+      dt.items.add(new File([await (await fetch(`data:image/png;base64,${b64}`)).blob()], 'image.png', { type: 'image/png' }));
+      document.querySelector('.jn-sheet .jn-text').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    }, 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==');
+    const answer = await pg.evaluate(() => window.orbitApp.saveAll());
+    await pg.reload();
+    await pg.waitForSelector(ready);
+    const [note, twin] = await found(text);
+    expect(answer.failed === 0 && note && !twin && names(note) === 'image', `⌘V, saveAll, reload: ${JSON.stringify(answer)}, ${note ? names(note) || 'no picture' : 'no note'}${twin ? ', two notes' : ''}`);
+    // the saved note: a file attached, and no word to the page before it goes
+    await pg.waitForTimeout(500);
+    await pg.evaluate((id) => window.orbitApp.openNote(id), note.id);
+    await pg.waitForSelector('.jn-sheet .jn-att-img');
+    await pg.locator('.jn-sheet input[type="file"]').last().setInputFiles({ name: 'plan.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') });
+    await pg.waitForSelector('.jn-sheet a.jn-file-name:has-text("plan.pdf")');
+    await pg.reload();
+    await pg.waitForSelector(ready);
+    await pg.waitForTimeout(700);
+    const [again] = await found(text);
+    expect(names(again) === 'image,file', `a saved note, a file, reload: ${names(again)}`);
+  };
+  await check('a picture pasted into a new note and a file attached to a saved one are there after a reload, without Back (the computer\'s page)', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1370, height: 900 } });
+    const pg = await ctx.newPage();
+    pg.setDefaultTimeout(8000);
+    pg.on('pageerror', (e) => errors.push(e.message));
+    await pg.goto(`http://127.0.0.1:${PORT}/`);
+    await pg.waitForSelector('.app');
+    await noteFiles(pg, async () => {
+      await pg.keyboard.press('Meta+KeyJ');
+      await pg.click('.journal-panel button[aria-label="New Note"]');
+    }, '.app');
+    const [note] = (await api('GET', '/api/notes')).notes;
+    await pg.evaluate((id) => window.orbitApp.openNote(id), note.id);
+    await pg.waitForFunction(() => document.querySelector('.jn-sheet .jn-att-img img')?.naturalWidth === 1);
+    await ctx.close();
+  });
+  await check('the same on the phone, through the relay', () => noteFiles(app.pg, async () => {
+    await app.pg.locator('.m-journal-btn, [data-tab="journal"]').first().click();
+    await app.pg.locator('.m-journal button[aria-label="New Note"]').first().click();
+  }, '.app.mobile'));
+
   await check('"Use it in Safari instead": a Safari tab pairs itself with a fresh code', async () => {
     const fresh = (await api('POST', '/api/relay/pair')).pair.link;
     const { ctx, pg } = await phone(false);
