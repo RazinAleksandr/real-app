@@ -5,7 +5,7 @@ import { api, ApiError, initToken, setToken, probeServer, setFixtures, connectEv
 import { loadPairing, savePairing, forgetPairing, readOffer, moveOfferToQuery, clearOfferFromAddress, offerText, isIOSSafari, startRelayClient, relayClient } from './relay.js';
 import { deviceLabel } from './push.js';
 import { noteFinishedTurn } from './star.js';
-import { setHostCaps, store as ls, PROJECT_SORTS, runsInOf, projectTitle, stateOf, isOpenState, STATUS_ORDER, accountLabel, accountWho, spaceAccount, AGENT_SHORT, shortPath, relTime } from './lib.js';
+import { setHostCaps, store as ls, PROJECT_SORTS, runsInOf, projectTitle, stateOf, isOpenState, STATUS_ORDER, accountLabel, accountWho, spaceAccount, AGENT_SHORT, shortPath, relTime, hostCaps } from './lib.js';
 import { DEFAULTS as SETTING_DEFAULTS } from './settings.js';
 import { markStep } from './tour.js';
 
@@ -2486,6 +2486,14 @@ export async function windowAction(spaceId, action) {
   }
 }
 
+// Remote access by either way, the local network or Use from anywhere (the relay): 'on', 'off', or '?' before the
+// server has said. In the relay web app `relay` is its own connection, without `devices`. On a server the network is
+// always on (the only way in), so there it says whether the relay is.
+export function remoteAccess(s = state) {
+  const relayOn = !!s.relay?.enabled && Array.isArray(s.relay.devices);
+  if ((hostCaps.lan && s.remote?.enabled) || relayOn) return 'on';
+  return s.remote ? 'off' : '?';
+}
 export async function loadRemote() {
   try {
     setState({ remote: await api.remote() });

@@ -1,18 +1,22 @@
 import Icon from '../icons.jsx';
-import { useApp, counts, openPalette, showSidebarView, activeAgent, inboxItems, reminderNotes, openMapAt, openTab } from '../state.js';
-import { MOD, cx, STATUS_LABEL, hostCaps } from '../lib.js';
+import { useApp, counts, openPalette, showSidebarView, activeAgent, inboxItems, reminderNotes, openMapAt, openTab, remoteAccess } from '../state.js';
+import { appHost } from '../app.js';
+import { MOD, cx, STATUS_LABEL } from '../lib.js';
 import { StatusDot } from './common.jsx';
 import { HelpButton } from './Guide.jsx';
 import { OrbButton } from './Proactive.jsx';
 
+// Real for Windows has a system title bar with the icon and the name right above this one, so here the button to Home is
+// a plain icon there.
 export function TitleBar() {
   const space = useApp((s) => s.spaces.find((sp) => sp.id === s.selectedSpaceId) || null);
   const agent = useApp(activeAgent);
+  const windows = appHost() === 'windows';
   return (
     <header className="titlebar">
       <div className="titlebar-left">
-        <button type="button" className="brand" onClick={() => openTab('home')} title="Home: the start keys and the guide">
-          <img className="brand-mark" src={`${import.meta.env.BASE_URL}icon.svg`} alt="" />Real
+        <button type="button" className="brand" onClick={() => openTab('home')} title="Home: the start keys and the guide" aria-label={windows ? 'Home' : undefined}>
+          {windows ? <Icon name="home" /> : <><img className="brand-mark" src={`${import.meta.env.BASE_URL}icon.svg`} alt="" />Real</>}
         </button>
       </div>
       {/* a press keeps the keyboard where it is, so the palette can give it back */}
@@ -34,10 +38,7 @@ export function StatusBar() {
   const done = useApp((s) => s.done);
   const notes = useApp(reminderNotes); // a note whose reminder has come counts too
   const space = useApp((s) => s.spaces.find((sp) => sp.id === s.selectedSpaceId) || null);
-  // On a server remote access is always on (it is the only way in): the item shows the phone relay alone.
-  const remoteState = useApp((s) => s.remote);
-  const remote = hostCaps.lan || !remoteState ? remoteState : { ...remoteState, enabled: false };
-  const relayOn = useApp((s) => !!s.relay?.enabled && Array.isArray(s.relay.devices));
+  const remote = useApp(remoteAccess);
   const fixtures = useApp((s) => s.fixtures);
   const events = useApp((s) => s.events);
   const agent = useApp(activeAgent);
@@ -47,9 +48,9 @@ export function StatusBar() {
   return (
     <footer className={cx('statusbar', fixtures && 'fixtures')}>
       <div className="sb-left">
-        <button type="button" className={cx('sb-item', (remote?.enabled || relayOn) && 'sb-remote-on')} onClick={() => showSidebarView('remote', { toggle: false })} title="Remote access">
+        <button type="button" className={cx('sb-item', remote === 'on' && 'sb-remote-on')} onClick={() => showSidebarView('remote', { toggle: false })} title="Remote access">
           <Icon name="remote" size={13} />
-          {remote || relayOn ? (remote?.enabled || relayOn ? 'Remote on' : 'Remote off') : 'Remote ?'}
+          Remote {remote}
         </button>
         {space && (
           <button type="button" className="sb-item" onClick={() => showSidebarView('space', { toggle: false })} title="Current Space">
