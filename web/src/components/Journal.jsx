@@ -7,7 +7,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import {
-  useApp, getState, toggleJournal, setJournalAt, notesHere, saveNote, moveNote, deleteNote, defaultNotePlace,
+  useApp, getState, toggleJournal, setJournalAt, onNoteMade, notesHere, saveNote, moveNote, deleteNote, defaultNotePlace,
   openContextMenu, upsertNote, toast, errorToast, activeAgent, agentById, openNote, openNoteSheet, closeNoteSheet, visibleSpaces,
   remindNote, isDue, journalChat, openQuickPick, openNewForm, openAgent, openJournalChat, confirmDialog, featureOn, toggleCollapsed, keepNoteDraft, discardNote,
 } from '../state.js';
@@ -17,7 +17,8 @@ import { Spinner, useNow } from './common.jsx';
 import { useFocusReturn } from '../focus.js';
 import { peekSession, jumpToAgent } from '../terminals.js';
 import { noteItems, excerptItem, messageWith, readAttached } from '../attachments.js';
-import { NavBar, LargeTitle, Round, useScrolled } from './MobileBars.jsx';
+import { Round } from './MobileBars.jsx';
+import { JournalHome } from './JournalHome.jsx';
 import { onBeforeQuit } from '../app.js';
 import { keepTake, dropTake } from '../takes.js';
 
@@ -144,27 +145,18 @@ export async function addNotesToChat(notes, part = null, a = activeAgent()) {
   return true;
 }
 
-// The words selected in a note's text in the open note, or in a note of the list, with the note and where they are
-// (null when the selection is elsewhere). In the text field, "where" is the pointer that made the selection.
+// The words selected in the open note's text, with the note and where the pointer that selected them was (null when
+// nothing is selected there). A card's words are not selected: a press drags the card.
 let pointerUp = null;
-function selectionIn(root = document) {
+function selectionIn() {
   const ta = document.activeElement;
   const sheetNote = getState().noteSheet?.id;
-  if (ta?.matches?.('.jn-sheet .jn-text') && sheetNote && root.contains(ta) && ta.selectionEnd > ta.selectionStart) {
-    const text = ta.value.slice(ta.selectionStart, ta.selectionEnd).trim();
-    const note = getState().notes.find((n) => n.id === sheetNote);
-    const r = ta.getBoundingClientRect();
-    const at = pointerUp?.el === ta ? pointerUp : { x: r.left + r.width / 2, y: r.top + 4 };
-    return text && note ? { note, text, rect: { left: at.x, top: at.y - 8, width: 1 } } : null;
-  }
-  const sel = window.getSelection();
-  if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
-  const node = sel.getRangeAt(0).commonAncestorContainer;
-  const card = (node.nodeType === 1 ? node : node.parentElement)?.closest('.jn-entry[data-note]');
-  const text = sel.toString().trim();
-  if (!card || !text || !root.contains(card)) return null;
-  const note = getState().notes.find((n) => n.id === card.dataset.note);
-  return note ? { note, text, card, rect: sel.getRangeAt(0).getBoundingClientRect() } : null;
+  if (!ta?.matches?.('.jn-sheet .jn-text') || !sheetNote || ta.selectionEnd <= ta.selectionStart) return null;
+  const text = ta.value.slice(ta.selectionStart, ta.selectionEnd).trim();
+  const note = getState().notes.find((n) => n.id === sheetNote);
+  const r = ta.getBoundingClientRect();
+  const at = pointerUp?.el === ta ? pointerUp : { x: r.left + r.width / 2, y: r.top + 4 };
+  return text && note ? { note, text, rect: { left: at.x, top: at.y - 8, width: 1 } } : null;
 }
 
 // Words selected in a note: a small button over them attaches just those words to the chat in focus.
@@ -272,7 +264,7 @@ const NEW_CHAT = '\u0000new';
 // A note's drag into a chat (its terminal or its Chat view): the type carries the note's id.
 export const NOTE_DND = 'application/x-real-note';
 
-// The chat a note goes into with one click: the chat in focus in the IDE (none on the phone page).
+// The chat a note goes into with one click: the chat in focus on the computer (none on the phone page).
 export const chatInFocus = (s = getState()) => (s.isMobile ? null : activeAgent(s));
 
 // Add to <chat>: the note goes into that chat's message as an attachment (nothing is sent) and remembers where it went.
@@ -1361,10 +1353,10 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
       sent.current = { title: p.title, text: p.text };
       const r = await saveNote(p, { writing: mode === 'words' && !!(p.title.trim() || p.text.trim()), quiet: mode === 'words' || (mode === 'leave' && !!recording), keepalive });
       if (!r) {
-        if (!l.note && getState().notes.some((n) => n.id === newId)) made.current = newId; // made, a file did not get there
+        if (!l.note && getState().notes.some((n) => n.id === newId)) onNoteMade(sheet.nonce, (made.current = newId)); // made, a file did not get there
         return null;
       }
-      if (!l.note) made.current = r.id;
+      if (!l.note) onNoteMade(sheet.nonce, (made.current = r.id));
       base.current = { title: r.title || '', text: r.text || '' };
       if (p.place !== undefined) sentPlace.current = l.place;
       return r;
@@ -1598,6 +1590,11 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
       }}
     >
       <header className={cx('jn-ed-head m-top', !mobile && 'in-pane')}>
+        {!mobile && (
+          <button type="button" className="jn-m-btn jn-m-prev" aria-label="Back" title="Back (Esc): the note is kept" onClick={back}>
+            <Icon name="back" size={18} strokeWidth={1.7} />
+          </button>
+        )}
         <span className="jn-m-date">{note ? `${dayLabel(note.createdAt, now)}, ${timeOf(note.createdAt)}` : 'New Note'}</span>
         {busy && <Spinner size={11} />}
         {held && (
@@ -1845,7 +1842,7 @@ export function NoteSheet({ inPanel = false }) {
       const a = document.activeElement;
       if (a && a !== document.body && a.isConnected) return;
       const pane = document.querySelector('.journal-panel');
-      (pane?.querySelector(`.jn-entry[data-note="${CSS.escape(id)}"]`) || pane?.querySelector('.jn-entry[tabindex]'))?.focus({ preventScroll: true, focusVisible: true });
+      (pane?.querySelector(`.jn-entry[data-note="${CSS.escape(id)}"]`) || pane?.querySelector('.jn-entry[tabindex], .jh-row'))?.focus({ preventScroll: true, focusVisible: true });
     }
   }, [sheet]);
   if (!sheet || gone) return null;
@@ -1856,7 +1853,7 @@ export function NoteSheet({ inPanel = false }) {
   );
 }
 
-// The open note's main action (the IDE): Add to <the chat in focus>, its message gets the note and nothing is sent;
+// The open note's main action on the computer: Add to <the chat in focus>, its message gets the note and nothing is sent;
 // the arrow picks another chat. No chat in focus: Add to Chat… picks one.
 function AddToChatBar({ onAdd }) {
   const a = useApp((s) => chatInFocus(s));
@@ -1891,7 +1888,7 @@ function AddToChatBar({ onAdd }) {
 // ------------------------------------------------------------------ the list
 
 // Where the user is: the chat in focus (on the phone, the chat or Space AJournal was opened from).
-function hereOf(s) {
+export function hereOf(s) {
   if (s.isMobile) {
     const m = s.mobile;
     const agent = journalChat(s);
@@ -1899,18 +1896,18 @@ function hereOf(s) {
   }
   return { agent: activeAgent(s), spaceId: s.selectedSpaceId || null };
 }
-const hereKey = (s) => {
+export const hereKey = (s) => {
   const h = hereOf(s);
   return h.agent && h.agent.spaceId !== 'other' ? `${h.agent.spaceId}\u0000${h.agent.projectId || ''}` : h.spaceId || '';
 };
 
 // The notes a list shows. at (state.journalAt): null = where you are: the chat's project (its notes and its Space's
-// General, as the chat sees them), else every note; { kind: 'all' }; { kind: 'unsorted' }; { kind: 'space', id,
+// General, as the chat sees them), else every note; { kind: 'chat', id }: that for one chat (no id: the chat in focus); { kind: 'all' }; { kind: 'unsorted' }; { kind: 'space', id,
 // project } (project '*' the whole Space, null its General). place: where a new note from this list goes.
 export function scopeOf(at, s) {
   let here = false;
-  if (!at) {
-    const { agent, spaceId } = hereOf(s);
+  if (!at || at.kind === 'chat') {
+    const { agent, spaceId } = at?.id ? { agent: agentById(at.id, s) } : hereOf(s);
     if (agent && agent.spaceId !== 'other' && s.spaces.some((x) => x.id === agent.spaceId)) {
       at = { kind: 'space', id: agent.spaceId, project: agent.projectId || null };
       here = true;
@@ -1921,19 +1918,20 @@ export function scopeOf(at, s) {
   }
   if (at.kind === 'space') {
     const sp = s.spaces.find((x) => x.id === at.id);
-    if (!sp) return scopeOf({ kind: 'all' }, s);
-    const mine = s.notes.filter((n) => n.spaceId === sp.id);
+    const mine = s.notes.filter((n) => n.spaceId === at.id);
+    if (!sp && !mine.length) return scopeOf({ kind: 'all' }, s);
+    if (!sp) return { at, here, sp: null, label: at.id, notes: at.project === '*' ? mine : mine.filter((n) => (n.projectId || null) === (at.project || null)), place: 'auto' }; // its Space is gone
     if (at.project === '*' || at.project === undefined) return { at, here, sp, label: sp.title, notes: mine, place: { within: sp.id } };
     const project = at.project || null;
     const notes = here && project ? mine.filter((n) => !n.projectId || n.projectId === project) : mine.filter((n) => (n.projectId || null) === project);
     return { at, here, sp, label: project ? projectTitle(sp, project) : 'General', sub: sp.title, notes, place: { spaceId: sp.id, projectId: project } };
   }
-  if (at.kind === 'unsorted') return { at, here, sp: null, label: 'Unsorted', notes: s.notes.filter((n) => !n.spaceId && !n.placing), place: 'auto' };
+  if (at.kind === 'unsorted') return { at, here, sp: null, label: 'Unsorted', notes: s.notes.filter((n) => !n.spaceId), place: 'auto' };
   return { at: { kind: 'all' }, here, sp: null, label: 'All Notes', notes: s.notes, place: defaultNotePlace(s) };
 }
 
 // The lists to pick from, as a menu: All Notes, the chat's project, each Space and its projects with notes, Unsorted.
-function scopeMenu(e, scope) {
+export function scopeMenu(e, scope) {
   const s = getState();
   const r = e.currentTarget.getBoundingClientRect();
   const count = (list) => String(list.length);
@@ -1956,114 +1954,9 @@ function scopeMenu(e, scope) {
       items.push({ label: `${sp.title} › ${p.title}`, kbd: count(list), checked: same({ kind: 'space', id: sp.id, project: p.id }), run: () => setJournalAt({ kind: 'space', id: sp.id, project: p.id }) });
     }
   }
-  const unsorted = s.notes.filter((n) => !n.spaceId && !n.placing);
+  const unsorted = s.notes.filter((n) => !n.spaceId);
   if (unsorted.length) items.push({ separator: true }, { label: 'Unsorted', kbd: count(unsorted), checked: same({ kind: 'unsorted' }), run: () => setJournalAt({ kind: 'unsorted' }) });
   openContextMenu(r.left, r.bottom + 2, items);
-}
-
-// The segments, around the chat in focus: its project, its Space, everything. No chat: the Space you are in, everything.
-function scopeChoices(s, scope) {
-  const { agent, spaceId } = hereOf(s);
-  const inChat = agent && agent.spaceId !== 'other';
-  const hereSp = s.spaces.find((x) => x.id === (inChat ? agent.spaceId : spaceId) && x.id !== 'other') || null;
-  const is = (at) => !scope.here && JSON.stringify(at) === JSON.stringify(scope.at);
-  const main = [];
-  if (inChat && hereSp) {
-    main.push({ key: 'here', label: agent.projectId ? projectTitle(hereSp, agent.projectId) : 'General', sp: hereSp, on: scope.here, run: () => setJournalAt(null) });
-  }
-  if (hereSp) {
-    main.push({ key: 'space', label: hereSp.title, sp: hereSp, on: is({ kind: 'space', id: hereSp.id, project: '*' }), run: () => setJournalAt({ kind: 'space', id: hereSp.id, project: '*' }) });
-  }
-  // No chat in focus: where you are is every note.
-  main.push({ key: 'all', label: 'All', on: is({ kind: 'all' }) || (scope.here && !inChat), run: () => setJournalAt({ kind: 'all' }) });
-  return main;
-}
-
-// Which notes (the IDE): segments for the chat's project, its Space and everything; another Space or Unsorted (a
-// project's head, the search) shows as a line under them with the way back.
-function ScopeBar({ scope }) {
-  const s = getState();
-  const theme = s.resolvedTheme;
-  const accent = (sp) => (sp ? { '--space': spaceAccent(s.spaces, sp.id, theme) } : undefined);
-  const main = scopeChoices(s, scope);
-  const other = !main.some((c) => c.on);
-  return (
-    <div className="jn-seg-wrap">
-      <div className="jn-seg" role="tablist" aria-label="Which notes">
-        {main.map((c) => (
-          <button key={c.key} type="button" role="tab" aria-selected={c.on} className={cx('jn-seg-btn', c.on && 'on')} style={accent(c.sp)} onClick={c.run} title={c.key === 'here' ? "This chat's project" : undefined}>
-            {c.key === 'here' && <span className="jn-dot" />}
-            <span className="jn-seg-label">{c.label}</span>
-          </button>
-        ))}
-      </div>
-      {other && (
-        <div className="jn-crumb" style={accent(scope.sp)}>
-          <button type="button" className="jn-crumb-back" onClick={() => setJournalAt({ kind: 'all' })}>
-            <Icon name="back" size={11} /> All
-          </button>
-          {scope.sp && <span className="jn-dot" />}
-          <span className="jn-crumb-label">{scope.sub ? `${scope.sub} › ${scope.label}` : scope.label}</span>
-        </div>
-      )}
-    </div>
-  );
-}
-
-// The notes by place, in an order that never depends on the chat in focus: Spaces in the activity bar's order (then
-// a Space it does not show), Unsorted last; in a Space its projects by name, General last.
-function byPlace(notes, s) {
-  const order = new Map(s.spaces.map((sp, i) => [sp.id, i]));
-  const spaces = new Map();
-  for (const n of notes) {
-    const sid = n.spaceId || '';
-    if (!spaces.has(sid)) {
-      const sp = sid ? s.spaces.find((x) => x.id === sid) || null : null;
-      spaces.set(sid, { key: sid || 'unsorted', spaceId: sid || null, title: sp ? sp.title : sid || 'Unsorted', sp, notes: [], projects: new Map() });
-    }
-    const g = spaces.get(sid);
-    g.notes.push(n);
-    const pid = (sid && n.projectId) || '';
-    if (!g.projects.has(pid)) {
-      g.projects.set(pid, { key: `${sid}/${pid}`, spaceId: sid || null, projectId: pid || null, name: !sid ? 'Unsorted' : pid ? projectTitle(g.sp, pid) : 'General', notes: [] });
-    }
-    g.projects.get(pid).notes.push(n);
-  }
-  const rank = (g) => (!g.spaceId ? 2e9 : order.get(g.spaceId) ?? 1e9);
-  const byName = (x, y) => !x.projectId - !y.projectId || x.name.localeCompare(y.name, undefined, { numeric: true, sensitivity: 'base' });
-  return [...spaces.values()]
-    .sort((x, y) => rank(x) - rank(y) || x.title.localeCompare(y.title))
-    .map((g) => ({ ...g, projects: [...g.projects.values()].sort(byName) }));
-}
-
-// A group's head (a Space, or a project): a band of its own that stays on top while its notes scroll. The chevron
-// folds the group, remembered on this device as the sidebar's folds are; the name shows only that Space or project.
-function GroupHead({ space = false, name, count, folded, onFold, onOpen, title }) {
-  return (
-    <h3 className={cx('jn-proj-head', space && 'jn-space-head')}>
-      <button type="button" className="jn-proj-chev" aria-expanded={!folded} aria-label={`${folded ? 'Expand' : 'Collapse'} ${name}`} onClick={onFold}>
-        <Icon name="chevronRight" size={12} strokeWidth={2.2} className={cx('jn-fold-chev', !folded && 'open')} />
-      </button>
-      <button type="button" className="jn-proj-head-btn" title={title} onClick={onOpen}>
-        {space && <span className="jn-dot" />}
-        <span className={space ? 'jn-space-name' : 'jn-proj-name'}>{name}</span>
-      </button>
-      <span className="jn-grow" />
-      <span className="jn-group-count">{count}</span>
-    </h3>
-  );
-}
-
-// Notes by the day they were written, newest first.
-function byDay(notes, now) {
-  const out = [];
-  for (const n of notes) {
-    const key = startOfDay(n.createdAt);
-    const last = out[out.length - 1];
-    if (last && last.key === key) last.notes.push(n);
-    else out.push({ key, label: dayLabel(n.createdAt, now), notes: [n] });
-  }
-  return out;
 }
 
 // When a note was written, short: the time today, Yesterday, a weekday this week, else the date.
@@ -2083,8 +1976,8 @@ function shotWhen(ms, now) {
   return when === time ? time : `${when} ${time}`;
 }
 
-// A row's quick action (the IDE): Add to <the chat in focus>, or choose one.
-function AddHover({ note }) {
+// A card's quick action on the computer: Add to <the chat in focus>, or choose one.
+export function AddHover({ note }) {
   const a = useApp((s) => chatInFocus(s));
   if (!featureOn('journalActions')) return null; // Add to Chat is on hold in the test build
   return (
@@ -2118,8 +2011,8 @@ function PlaceText({ note }) {
 
 // What a note holds, in small grey marks: its reminder, a recording (or what Real does with it), pictures, files, a quote.
 // thumb: the row shows its first picture already, so no picture mark. marks: false when the row shows the icon marks on
-// its title line (the IDE, like a paperclip next to a mail's date), so a quote alone does not take a line of its own.
-function NoteMeta({ note, now, showPlace, time = true, thumb = false, marks = true }) {
+// a line of its own (a card's foot), so a quote alone does not take a line of its own.
+export function NoteMeta({ note, now, showPlace, time = true, thumb = false, marks = true }) {
   const audio = note.attachments.filter((f) => f.kind === 'audio');
   const working = audio.find((f) => WORKING.includes(f.voice?.status));
   const offer = audio.find(splitOffer);
@@ -2139,20 +2032,26 @@ function NoteMeta({ note, now, showPlace, time = true, thumb = false, marks = tr
   );
 }
 
+// Files a recording asked for that Real could not settle: amber, they need you.
+export function NeedsMark({ notes }) {
+  const open = notes.reduce((x, n) => x + openRequests(n).length, 0);
+  if (!open) return null;
+  return (
+    <span className="jn-nr-mark needs" title={`${open} ${open === 1 ? 'file' : 'files'} asked for in ${notes.length === 1 ? 'the recording' : 'recordings'} ${open === 1 ? 'needs' : 'need'} you: pick or add ${open === 1 ? 'it' : 'them'}`}>
+      <Icon name="paperclip" size={11} />?
+    </span>
+  );
+}
+
 // The icon marks: a recording, pictures, files, a quote, added to a chat.
 function NoteMarks({ note, thumb = false }) {
   const audio = note.attachments.filter((f) => f.kind === 'audio');
   const images = note.attachments.filter((f) => f.kind === 'image').length;
   const files = note.attachments.filter((f) => f.kind === 'file').length;
   const busy = audio.some((f) => WORKING.includes(f.voice?.status) || splitOffer(f));
-  const open = openRequests(note).length;
   return (
     <>
-      {open > 0 && (
-        <span className="jn-nr-mark needs" title={`${open} ${open === 1 ? 'file' : 'files'} asked for in the recording ${open === 1 ? 'needs' : 'need'} you: pick or add ${open === 1 ? 'it' : 'them'}`}>
-          <Icon name="paperclip" size={11} />?
-        </span>
-      )}
+      <NeedsMark notes={[note]} />
       {!busy && audio.length > 0 && (
         <span className="jn-nr-mark" title={`${audio.length} recording${audio.length === 1 ? '' : 's'}`}>
           <Icon name="mic" size={11} />
@@ -2185,273 +2084,55 @@ function NoteMarks({ note, thumb = false }) {
   );
 }
 
-// One note in a list: rows (title, a line of its words, what it holds; a picture on the right) or cards.
-function NoteItem({ note, now, showPlace, onTap = null, ide = false }) {
-  const ref = useRef(null);
-  const shown = useApp((s) => s.mobileWide && s.noteSheet?.id === note.id); // a wide mobile window shows it beside the list
-  // Real.app: files from Finder dropped on a note are added to it.
+// On the computer a note can be dragged into a chat (its terminal or its Chat view; on hold with journalActions).
+export const noteDrag = (note, title) => featureOn('journalActions') && ({
+  draggable: true,
+  onDragStart: (e) => {
+    e.dataTransfer.setData(NOTE_DND, note.id);
+    e.dataTransfer.setData('text/plain', title);
+    e.dataTransfer.effectAllowed = 'copy';
+  },
+});
+
+// Real.app: files from Finder dropped on a note are added to it.
+export function useNoteDrop(ref, note, on = true) {
   useEffect(() => {
     const el = ref.current;
-    if (!el || onTap) return;
+    if (!el || !on) return undefined;
     const onPaths = (e) => saveNote({ id: note.id, title: note.title, text: note.text, paths: e.detail });
     el.addEventListener('orbit-paths', onPaths);
     return () => el.removeEventListener('orbit-paths', onPaths);
-  }, [note.id, note.text, onTap]);
+  }, [note.id, note.text, on]);
+}
+
+// One note in the composer's Notes (phone): its title, a line of its words, what it holds, a picture on the right.
+function NoteItem({ note, now, onTap }) {
   const { title, preview } = summaryOf(note);
   const image = note.attachments.find((f) => f.kind === 'image');
-  const audio = note.attachments.find((f) => f.kind === 'audio');
-  const due = isDue(note, now);
-  const menu = (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const sel = selectionIn(ref.current);
-    openContextMenu(e.clientX, e.clientY, noteMenuItems(note, sel?.note.id === note.id ? sel.text : null));
-  };
-  const open = () => (onTap ? onTap(note) : !selectionIn(ref.current) && openNoteSheet({ id: note.id }));
-  const props = {
-    ref,
-    'data-path-drop': onTap ? undefined : '',
-    'data-note': note.id,
-    role: 'listitem',
-    tabIndex: 0,
-    onClick: open,
-    onContextMenu: onTap ? undefined : menu,
-    onKeyDown: (e) => e.key === 'Enter' && e.target === e.currentTarget && open(),
-  };
-  const thumb = image && <img className="jn-nr-thumb" src={noteFileUrl(note, image)} alt="" loading="lazy" draggable={false} />;
-  if (!ide) {
-    return (
-      <div {...props} className={cx('jn-entry jn-note-row', due && 'due', note.placing && 'placing', shown && 'open')}>
-        <div className="jn-nr-main">
-          <div className="jn-nr-title">{title}</div>
-          {preview && <div className="jn-nr-preview">{preview}</div>}
-          <NoteMeta note={note} now={now} showPlace={showPlace} />
-        </div>
-        {thumb}
-      </div>
-    );
-  }
-  // The IDE: a note can be dragged into a chat (its terminal or its Chat view), and added to the chat in focus (on hold
-  // in the test build).
-  if (featureOn('journalActions')) Object.assign(props, {
-    draggable: true,
-    onDragStart: (e) => {
-      e.dataTransfer.setData(NOTE_DND, note.id);
-      e.dataTransfer.setData('text/plain', title);
-      e.dataTransfer.effectAllowed = 'copy';
-    },
-  });
-  const when = <span className="jn-nr-when">{writtenWhen(note.createdAt, now)}</span>;
-  const cls = cx('jn-entry jn-note-row ide', due && 'due', note.placing && 'placing');
   return (
-    <div {...props} className={cls}>
+    <div className={cx('jn-entry jn-note-row', isDue(note, now) && 'due', note.placing && 'placing')} data-note={note.id} role="listitem" tabIndex={0} onClick={onTap} onKeyDown={(e) => e.key === 'Enter' && onTap()}>
       <div className="jn-nr-main">
-        <div className="jn-nr-line">
-          <span className="jn-nr-title">{title}</span>
-          <NoteMarks note={note} thumb={!!image} />
-          {when}
-        </div>
+        <div className="jn-nr-title">{title}</div>
         {preview && <div className="jn-nr-preview">{preview}</div>}
-        <NoteMeta note={note} now={now} showPlace={showPlace} time={false} marks={false} />
+        <NoteMeta note={note} now={now} />
       </div>
-      {thumb}
-      <AddHover note={note} />
+      {image && <img className="jn-nr-thumb" src={noteFileUrl(note, image)} alt="" loading="lazy" draggable={false} />}
     </div>
   );
 }
 
 // ↑ and ↓ go from note to note, as in a list of VS Code.
-function stepRows(e) {
-  if ((e.key !== 'ArrowDown' && e.key !== 'ArrowUp') || e.metaKey || e.altKey || !e.target.matches?.('.jn-entry[tabindex]')) return;
-  const rows = [...e.currentTarget.querySelectorAll('.jn-entry[tabindex]')];
+export function stepRows(e, sel = '.jn-entry[tabindex]') {
+  if ((e.key !== 'ArrowDown' && e.key !== 'ArrowUp') || e.metaKey || e.altKey || !e.target.matches?.(sel)) return;
+  const rows = [...e.currentTarget.querySelectorAll(sel)];
   const next = rows[rows.indexOf(e.target) + (e.key === 'ArrowDown' ? 1 : -1)];
   if (!next) return;
   e.preventDefault();
   next.focus({ focusVisible: true });
 }
 
-// The list: a head (AJournal, Search, New Note, Close), which notes (a menu), then the notes whose reminder has come,
-// then the rest by day. Search looks in every note. On the phone and in the narrow window it is the iPhone's AJournal:
-// a large title with how many notes, Which Notes and New Note as round buttons, the search field under the title,
-// each day on a card; Back only when a chat opened it (`onBack`).
-export function NotesList({ onClose = null, onBack = null, mobile = false }) {
-  const at = useApp((s) => s.journalAt);
-  useApp((s) => s.notes);
-  useApp((s) => s.spaces);
-  useApp(hereKey);
-  useApp((s) => featureOn('journalActions', s)); // reminders on hold: the list regroups when the features arrive
-  const theme = useApp((s) => s.resolvedTheme);
-  const loaded = useApp((s) => s.notesLoaded);
-  const folded = useApp((s) => s.collapsed); // folded project groups, as in the sidebar
-  const [searching, setSearching] = useState(false);
-  const [query, setQuery] = useState('');
-  const now = useNow(30000);
-  const scroll = useRef(null);
-  const scrolled = useScrolled(scroll);
-  const s = getState();
-  const scope = scopeOf(at, s);
-  const q = query.trim();
-  const list = q ? s.notes.filter((n) => matchesNote(n, q)) : scope.notes;
-  const due = q ? [] : list.filter((n) => isDue(n, now)).sort((x, y) => x.remindAt - y.remindAt);
-  const days = byDay(q ? list : list.filter((n) => !isDue(n, now)), now);
-  const ide = !mobile;
-  const places = new Set(list.map((n) => `${n.spaceId}|${n.projectId}`)).size;
-  const showPlace = ide ? !!q || places > 1 : !!q || !scope.sp || scope.here || scope.at.project === '*';
-  const rest = q ? list : list.filter((n) => !isDue(n, now));
-  // In the IDE, notes from more than one place are grouped: in All by Space, then project; else by project.
-  const placed = ide && !q && new Set(rest.map((n) => `${n.spaceId}|${n.projectId}`)).size > 1 ? byPlace(rest, s) : null;
-  const spaceLevel = placed && scope.at.kind === 'all';
-  // A group's notes on a card, as the iPhone's AJournal shows each day: plain which notes belong to which head.
-  const inGroup = (rows) => <div className={cx('m-card', ide && 'jn-group-notes')}>{rows}</div>;
-  const rows = (notes) => inGroup(notes.map((n) => <NoteItem key={n.id} note={n} now={now} showPlace={false} ide={ide} />));
-  const projectGroup = (g) => {
-    const key = `notes:p:${g.key}`;
-    const only = g.spaceId ? { kind: 'space', id: g.spaceId, project: g.projectId } : { kind: 'unsorted' };
-    const accent = g.spaceId ? spaceAccent(s.spaces, g.spaceId, theme) : null;
-    return (
-      <section key={g.key} className="jn-group jn-proj-group" aria-label={g.name} style={accent ? { '--space': accent } : undefined}>
-        <GroupHead name={g.name} count={g.notes.length} folded={!!folded[key]} onFold={() => toggleCollapsed(key)} onOpen={() => setJournalAt(only)} title={`Only ${g.name}`} />
-        {!folded[key] && rows(g.notes)}
-      </section>
-    );
-  };
-  // All: a Space's head (its colour, name and count), then its projects; Unsorted holds its notes directly.
-  const spaceGroup = (g) => {
-    const key = `notes:s:${g.key}`;
-    const accent = g.spaceId ? spaceAccent(s.spaces, g.spaceId, theme) : null;
-    const only = g.spaceId ? { kind: 'space', id: g.spaceId, project: '*' } : { kind: 'unsorted' };
-    return (
-      <section key={g.key} className={cx('jn-group jn-space-group', !g.spaceId && 'unsorted')} aria-label={g.title} style={accent ? { '--space': accent } : undefined}>
-        <GroupHead space name={g.title} count={g.notes.length} folded={!!folded[key]} onFold={() => toggleCollapsed(key)} onOpen={() => setJournalAt(only)} title={`Only ${g.title}`} />
-        {!folded[key] && (g.spaceId ? g.projects.map((p) => projectGroup(p)) : rows(g.notes))}
-      </section>
-    );
-  };
-  const newNote = () => openNoteSheet({ place: scope.place });
-  const search = () => {
-    setSearching((x) => !x);
-    setQuery('');
-  };
-  const countLine = `${scope.at.kind === 'all' || q ? '' : `${scope.label} · `}${list.length} note${list.length === 1 ? '' : 's'}`;
-  return (
-    <div className={cx('jn-list-view', ide && 'ide')}>
-      {mobile ? (
-        <NavBar
-          title="AJournal"
-          sub={countLine}
-          large
-          scrolled={scrolled}
-          onBack={onBack || undefined}
-          actions={
-            <>
-              <Round icon="filter" label="Which Notes" className="jn-m-scope" onClick={(e) => scopeMenu(e, scope)} />
-              <Round icon="compose" label="New Note" className="jn-m-new" onClick={newNote} />
-              {onClose && <Round icon="close" label="Close" onClick={onClose} />}
-            </>
-          }
-        />
-      ) : (
-        <header className="jn-head jn-pane-top">
-          <div className="jn-pane-title">
-            <h2 className="jn-pane-name">AJournal</h2>
-            <div className="jn-pane-sub">{countLine}</div>
-          </div>
-          <Round icon="search" label="Search Notes" className={cx('jn-pane-round', searching && 'on')} onClick={search} size={16} />
-          <Round icon="compose" label="New Note" className="jn-pane-round" onClick={newNote} size={16} />
-          {onClose && <Round icon="close" label="Close" title={`Close${isMac ? ` (${MOD}J)` : ''}`} className="jn-pane-round jn-pane-close" onClick={onClose} size={15} />}
-        </header>
-      )}
-      {mobile ? null : searching ? (
-        <div className="jn-search">
-          <Icon name="search" size={13} />
-          <input
-            autoFocus
-            value={query}
-            placeholder="Search all notes"
-            aria-label="Search all notes"
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => e.key === 'Escape' && (e.preventDefault(), e.stopPropagation(), search())}
-            enterKeyHint="search"
-          />
-          <span className="jn-scope-count">{list.length}</span>
-        </div>
-      ) : (
-        <ScopeBar scope={scope} />
-      )}
-      <div className="jn-scroll" role="list" aria-label="Notes" ref={scroll} onKeyDown={stepRows}>
-        {mobile && (
-          <>
-            <LargeTitle title="AJournal" sub={countLine} />
-            <label className="m-find jn-m-search">
-              <Icon name="search" size={15} strokeWidth={1.5} />
-              <input
-                value={query}
-                placeholder="Search"
-                aria-label="Search all notes"
-                onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={(e) => e.key === 'Escape' && query && (e.preventDefault(), e.stopPropagation(), setQuery(''))}
-                autoCapitalize="off"
-                autoComplete="off"
-                autoCorrect="off"
-                spellCheck={false}
-                enterKeyHint="search"
-              />
-              {query && (
-                <button type="button" className="m-find-clear" aria-label="Clear" onClick={() => setQuery('')}>
-                  <Icon name="x" size={11} strokeWidth={2} />
-                </button>
-              )}
-            </label>
-          </>
-        )}
-        {due.length > 0 && (
-          <section className="jn-group due" aria-label="Reminders">
-            <h3 className="jn-group-head">
-              Reminders <span className="jn-group-count">{due.length}</span>
-            </h3>
-            {inGroup(
-              due.map((n) => <NoteItem key={n.id} note={n} now={now} showPlace={showPlace} ide={ide} />),
-            )}
-          </section>
-        )}
-        {placed
-          ? spaceLevel
-            ? placed.map((g) => spaceGroup(g))
-            : placed.flatMap((g) => g.projects).map((g) => projectGroup(g))
-          : days.map((g) => (
-              <section key={g.key} className="jn-group" aria-label={g.label}>
-                <h3 className="jn-group-head">{g.label}</h3>
-                {inGroup(g.notes.map((n) => <NoteItem key={n.id} note={n} now={now} showPlace={showPlace} ide={ide} />))}
-              </section>
-            ))}
-        {!list.length && loaded && (
-          <div className="jn-empty">
-            {q ? (
-              <div>No notes match.</div>
-            ) : (
-              <>
-                <div className="jn-empty-title">No notes {scope.at.kind === 'all' ? 'yet' : `in ${scope.label}`}</div>
-                <div>Write one, record your voice in it, or select words in a chat and press ⇧{MOD}J.</div>
-                <div className="jn-empty-actions">
-                  <button type="button" className="btn small" onClick={newNote}>
-                    New Note
-                  </button>
-                  {scope.at.kind !== 'all' && s.notes.length > 0 && (
-                    <button type="button" className="btn small" onClick={() => setJournalAt({ kind: 'all' })}>
-                      All Notes
-                    </button>
-                  )}
-                </div>
-              </>
-            )}
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
-// The Mac's pane: the list, the open note over it.
+// The computer's pane: AJournal's home and its pages (JournalHome.jsx), the open note over them. The note keeps its
+// place in the tree when the layout changes, so what is typed or recorded goes on.
 export function JournalPanel() {
   const ref = useRef(null);
   // A note dragged from the list into a chat (its terminal or its Chat view): Add to that chat.
@@ -2484,7 +2165,7 @@ export function JournalPanel() {
         toggleJournal(false);
       }}
     >
-      <NotesList onClose={() => toggleJournal(false)} />
+      <JournalHome onClose={() => toggleJournal(false)} />
       <NoteSheet inPanel />
       <SelectionAttach />
     </aside>

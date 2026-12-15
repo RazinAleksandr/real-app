@@ -5,7 +5,7 @@ import { useEffect } from 'react';
 import Icon from '../icons.jsx';
 import {
   useApp, agentById, listBeside, listShown, setListWidth, showListOver, toggleSidebar, showSidebarView, activateTab, closeTab, closeOtherTabs,
-  openContextMenu, toggleJournal, setChatMode, openAgent, activeTabKey, getState, setState, realSpaces, newAgentHere, openPalette,
+  openContextMenu, toggleJournal, toggleChatNotes, setChatMode, openAgent, activeTabKey, getState, setState, realSpaces, newAgentHere, openPalette,
 } from '../state.js';
 import { cx, MOD, isMac, STATUS_LABEL, projectTitle } from '../lib.js';
 import { agentMenuItems } from '../menus.js';
@@ -105,11 +105,11 @@ export function SimpleBar({ gi, group }) {
   const historyAgents = useApp((s) => s.historyAgents);
   const narrow = useApp((s) => s.narrow);
   const listOn = useApp((s) => listShown(s));
-  const journalOpen = useApp((s) => s.journalOpen);
   const mode = useApp((s) => s.chatMode);
   const key = group.active || '';
   const info = tabInfo(key, agents, historyAgents, spaceId);
   const agent = info.agent;
+  const notesOpen = useApp((s) => s.journalOpen && (!agent || (s.journalAt?.kind === 'chat' && s.journalAt.id === agent.id)));
   const space = useApp((s) => (agent ? s.spaces.find((sp) => sp.id === agent.spaceId) : null));
   const next = useApp((s) => (agent ? nextWaiting(s.agents, agent.id) : null));
   const sub = agent ? [STATUS_LABEL[agent.status], space?.title, agent.projectId && projectTitle(space, agent.projectId)].filter(Boolean).join(' · ') : '';
@@ -158,7 +158,7 @@ export function SimpleBar({ gi, group }) {
           ))}
         </div>
       )}
-      <button type="button" className="s-btn s-journal-btn" aria-label="AJournal" aria-pressed={journalOpen} title={`Notes of this chat's project${isMac ? ` (${MOD}J)` : ''}`} onClick={() => toggleJournal()}>
+      <button type="button" className="s-btn s-journal-btn" aria-label="AJournal" aria-pressed={notesOpen} title={agent ? 'Notes this chat can use' : `AJournal${isMac ? ` (${MOD}J)` : ''}`} onClick={() => (agent ? toggleChatNotes(agent.id) : toggleJournal())}>
         <Icon name="journal" size={16} />
       </button>
       {agent && (

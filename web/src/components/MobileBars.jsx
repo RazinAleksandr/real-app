@@ -1,8 +1,9 @@
-// The phone page's bars (Mobile.jsx, and AJournal's list in Journal.jsx), as the iPhone app draws them: a bar
+// The phone page's bars (Mobile.jsx, and AJournal's in JournalHome.jsx), as the iPhone app draws them: a bar
 // with a round Back, the title and round buttons, over a large title that shrinks into the bar as the list scrolls.
 import { useEffect, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import { cx } from '../lib.js';
+import { openContextMenu } from '../state.js';
 
 // The large title shrinks into the bar once the list scrolls under it.
 export function useScrolled(ref) {
@@ -75,4 +76,50 @@ export function LargeTitle({ title, sub }) {
       {sub && <div className="m-large-sub">{sub}</div>}
     </div>
   );
+}
+
+// Touch and hold (or a right click) opens `menu()`; the click that ends a hold does nothing. mouse: false when a press
+// of the mouse is something else there (a drag).
+export function useHold(menu, { mouse = true } = {}) {
+  const hold = useRef(null); // {timer, x, y} while a press may become a long press
+  const held = useRef(false); // the press opened the menu: its click is not a tap
+  const cancel = () => {
+    clearTimeout(hold.current?.timer);
+    hold.current = null;
+  };
+  return {
+    tapped: () => {
+      if (!held.current) return true;
+      held.current = false;
+      return false;
+    },
+    props: {
+      onPointerDown: (e) => {
+        held.current = false;
+        if (e.button !== 0 || (!mouse && e.pointerType === 'mouse')) return;
+        const { clientX: x, clientY: y } = e;
+        hold.current = {
+          x,
+          y,
+          timer: setTimeout(() => {
+            held.current = true;
+            hold.current = null;
+            openContextMenu(x, y, menu());
+          }, 450),
+        };
+      },
+      onPointerMove: (e) => hold.current && Math.hypot(e.clientX - hold.current.x, e.clientY - hold.current.y) > 8 && cancel(),
+      onPointerUp: cancel,
+      onPointerLeave: cancel,
+      onPointerCancel: cancel,
+      // no mouse click after a long press on a touch screen
+      onTouchEnd: (e) => held.current && e.preventDefault(),
+      onContextMenu: (e) => {
+        e.preventDefault();
+        cancel();
+        if (held.current) return; // the long press already opened it (Android sends both)
+        openContextMenu(e.clientX, e.clientY, menu());
+      },
+    },
+  };
 }

@@ -7,7 +7,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 're
 import Icon from '../icons.jsx';
 import {
   useApp, setState, getState, counts, agentById, openContextMenu, visibleSpaces, toast, errorToast,
-  setJournalAt, openNoteSheet, openAgent, openNewForm, openRenameSpace, branchedFrom, projectSortMenu, openMapAt, isDue, reminderNotes, openNote,
+  setJournalAt, openAgent, openNewForm, openRenameSpace, branchedFrom, projectSortMenu, openMapAt, isDue, reminderNotes, openNote,
   mobileChatId, setChatMode, activeTabKey, closeNewProject, noteOpened,
   machineFor, machineLine, toggleProactivePanel,
 } from '../state.js';
@@ -24,18 +24,20 @@ import { agentMenuItems, spaceMenuItems, openNewSpaceMenu, copy } from '../menus
 import { StatusDot, useNow, Spinner } from './common.jsx';
 import { AgentView } from './Editor.jsx';
 import { ChatView, useChat, viaLabel, KEYS, readDraft, saveDraft } from './Chat.jsx';
-import { NotesList, NoteSheet, noteMenuItems, placeParts, summaryOf, whenLabel } from './Journal.jsx';
+import { NoteSheet, noteMenuItems, placeParts, summaryOf, whenLabel } from './Journal.jsx';
 import { useStableGroups, useFlip } from './stable.js';
 import { SpaceWindows, WindowRows } from './Sidebar.jsx';
 import { dragAgent, endDrag, useChatDrop } from './drag.js';
 import { Switcher, openSwitcher, switchTo, backFromChat, nextWaiting } from './Switcher.jsx';
 import { NewSpaceScreen, NewProjectField, NewChatScreen, openNewSpaceScreen } from './MobileCreate.jsx';
-import { NavBar, LargeTitle, Round, useScrolled } from './MobileBars.jsx';
+import { NavBar, LargeTitle, Round, useHold, useScrolled } from './MobileBars.jsx';
+import { JournalHome } from './JournalHome.jsx';
 import { ChatMoment, Orb, ProactivePanel, useOrbState } from './Proactive.jsx';
 
 const MapView = lazy(() => import('./MapView.jsx'));
 
 const go = (mobile) => setState({ mobile: { ...getState().mobile, ...mobile } });
+const holds = () => ({ mouse: !getState().simple }); // useHold: on a computer a press of the mouse drags the row
 const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 // The tabs: each screen belongs to one. Spaces holds its way in (a Space, a project, a chat), kept while another tab
@@ -51,7 +53,10 @@ function goTab(tab) {
   const from = tabOf(m.screen);
   if (tab === from) {
     if (tab === 'spaces') go({ screen: 'home', spaceId: null, projectId: null });
-    if (tab === 'journal') setJournalAt(null);
+    if (tab === 'journal') {
+      setJournalAt(null);
+      go({ journalFrom: 'home' });
+    }
     if (tab === 'search') go({ searchFocus: Date.now() });
     return;
   }
@@ -60,6 +65,7 @@ function goTab(tab) {
     const at = spacesAt || { screen: 'home' };
     go({ screen: at.screen, spaceId: at.spaceId || null, projectId: at.projectId ?? null, agentId: at.agentId || null, spacesAt: null });
   } else {
+    if (tab === 'journal' && getState().journalAt?.kind === 'chat') setJournalAt(null); // left so by the notes beside a chat
     go({ screen: tab, spacesAt, journalFrom: tab === 'journal' ? 'home' : m.journalFrom, searchFocus: tab === 'search' ? Date.now() : null });
   }
 }
@@ -185,55 +191,9 @@ function MobileJournal() {
   const back = m.journalFrom === 'agent' && m.agentId ? () => go({ screen: 'agent' }) : null;
   return (
     <div className="m-screen m-journal">
-      <NotesList mobile onBack={back} />
+      <JournalHome onBack={back} />
     </div>
   );
-}
-
-// Touch and hold (or a right click in the Mac's narrow window) opens `menu()`; the click that ends a hold does nothing.
-function useHold(menu) {
-  const hold = useRef(null); // {timer, x, y} while a press may become a long press
-  const held = useRef(false); // the press opened the menu: its click is not a tap
-  const cancel = () => {
-    clearTimeout(hold.current?.timer);
-    hold.current = null;
-  };
-  return {
-    tapped: () => {
-      if (!held.current) return true;
-      held.current = false;
-      return false;
-    },
-    props: {
-      onPointerDown: (e) => {
-        held.current = false;
-        if (e.button !== 0 || (e.pointerType === 'mouse' && getState().simple)) return; // a mouse drags the row, and has a right button
-
-        const { clientX: x, clientY: y } = e;
-        hold.current = {
-          x,
-          y,
-          timer: setTimeout(() => {
-            held.current = true;
-            hold.current = null;
-            openContextMenu(x, y, menu());
-          }, 450),
-        };
-      },
-      onPointerMove: (e) => hold.current && Math.hypot(e.clientX - hold.current.x, e.clientY - hold.current.y) > 8 && cancel(),
-      onPointerUp: cancel,
-      onPointerLeave: cancel,
-      onPointerCancel: cancel,
-      // no mouse click after a long press on a touch screen
-      onTouchEnd: (e) => held.current && e.preventDefault(),
-      onContextMenu: (e) => {
-        e.preventDefault();
-        cancel();
-        if (held.current) return; // the long press already opened it (Android sends both)
-        openContextMenu(e.clientX, e.clientY, menu());
-      },
-    },
-  };
 }
 
 // A Space's place on a row: its colour, then "Space › project" (only the project when one Space's chip is on).
@@ -253,7 +213,7 @@ function Place({ space, projectId, inSpace }) {
 // With one Space's chip on (`inSpace`) the row names only the project, like the chats there.
 function ReminderRow({ note, now, spaces, inSpace }) {
   const place = placeParts(note, spaces);
-  const { tapped, props } = useHold(() => noteMenuItems(note));
+  const { tapped, props } = useHold(() => noteMenuItems(note), holds());
   return (
     <button type="button" className="m-row m-row-home m-reminder" data-note={note.id} onClick={() => tapped() && openNote(note.id)} {...props}>
       <span className="m-reminder-mark">
@@ -284,7 +244,7 @@ function AgentRow({ a, now, place, inSpace, spaces }) {
   const finished = useApp((s) => !!s.done[a.id]); // it finished while you were away, until you open it
   const open = useApp((s) => openChatId(s) === a.id);
   const drags = useApp((s) => s.simple && !s.touch);
-  const { tapped, props } = useHold(() => agentMenuItems(a));
+  const { tapped, props } = useHold(() => agentMenuItems(a), holds());
   return (
     <button
       type="button"
@@ -913,6 +873,7 @@ function ProjectRow({ space, pid, title, items, now, canChat }) {
       path && { separator: true },
       path && { label: 'Copy Path', run: () => copy(path, 'Path copied') },
     ].filter(Boolean),
+    holds(),
   );
   return (
     <div className={cx('m-project-head', over && 'chat-drop')} {...drop} data-empty={items.length ? undefined : ''} data-project={pid ?? ''} data-flip={`project:${pid ?? ''}`}>

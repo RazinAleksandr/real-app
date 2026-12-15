@@ -666,33 +666,39 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   chat row opens the chat; the selected Space's card is framed in its colour) and New Space…. The guide stands beside
   the cards in a wide editor and under them in a narrow one. Before the first Space it is the welcome: the mark, the
   start keys and the guide.
-- **AJournal** (`web/src/components/Journal.jsx`; ⌘J or the activity bar's book; the phone's book button): a pane at
-  the right of the editor, like the Inbox. Opened, it takes the keyboard (the open note, else the first note: Enter
-  opens it with the keyboard in it, Esc closes it back to its row); closed, the keyboard goes back where it was. Toasts
-  stand beside the pane, never over its Add to; on the phone they drop from the top, clear of the tab bar and the
-  message field. It speaks the iPhone AJournal's language (`ios/Real/JournalView.swift`, and the narrow window), sized
-  for the pane: the grouped background, cards, the iPhone's type. Its parts: its head (the large title AJournal with
-  how many notes under it; Search, New Note and Close as round glass buttons, the first two in the tint), **which
-  notes** as iOS segments
-  (the focused chat's project with its Space's General, which it opens on; its Space; All; with no chat in focus, the
-  selected Space and All), then the notes whose reminder came (**Reminders**, amber), then the rest in groups whose
-  order never depends on the chat in focus: in All by Space (the activity bar's order, Unsorted last; a Space's head
-  is its colour, name and count), then in each Space by project (name order, General last); in a Space or the chat's
-  project, by project the same way. The groups are the iPhone's sections: a Space's head is bold, with its colour's
-  dot; a project's head is the smaller grey one under it; each head stays on top while its notes scroll (a project's
-  under its Space's); a group's notes sit on a card (radius 16, separators from the text), and Reminders' head is
-  amber. An open note is the iPhone's too: the date and round Remind Me, More and Done (in the tint) on top, the title
-  large, Attach, the mic and the place capsule at the foot, Add to above them. The chevron folds a Space or a project (only the chevron),
-  kept on this device with the sidebar's folds (`collapsed`, keys `notes:s:<space>` and `notes:p:<space>/<project>`);
-  all open at first. A head's name shows only that Space or project: a line under the segments names it, with ‹ All
-  to go back. One project, or a search: by day. A row is the title (or first line) with when it was written on the
-  right (the time today, then Yesterday, the weekday, the date) and, before it, small marks for what the note holds (a
-  quote, a recording, pictures (none when the row shows a thumbnail), files); then one line of text; then, only when
-  there is one, a line with the reminder, "3 ideas" when a recording waits to be split, and the place when the list
-  holds notes from more than one place or is a search. Search looks in every note (its words, quote and transcripts).
-  A row's menu: Open, Add to <chat in focus>, Add to Another Chat… (Add to Chat… with no chat in focus), Mark Done /
-  Remind Me…, Copy Text, Place Automatically (both read a note's quote too), Delete… (last, in red). On the phone the list is the AJournal screen, opened on
-  the Space it was opened from, with the menu "which notes" and the place on each row.
+- **AJournal** (`web/src/components/JournalHome.jsx`, the note and the pane in `Journal.jsx`; ⌘J or the activity bar's
+  book; the phone's AJournal tab): one screen on every client, the iPhone's (`ios/Real/JournalHome.swift`,
+  `NoteCard.swift`). On the computer it is a pane at the right of the editor, like the Inbox, from 320 px wide, the same
+  in the desktop and the mobile layout. Opened, it takes the keyboard (the open note, else the first row); closed, the
+  keyboard goes back where it was. It opens on the home the first time and then where it was closed, with the page, its
+  scroll and the open note (until a reload). Toasts stand beside the pane, never over its Add to; on the phone they drop
+  from the top, clear of the tab bar and the message field.
+  - **The home**, from the top: the search (every note); Insights in one line (weeks in a row with a note, this year's
+    notes and days; `lib.js` `journalInsights`, RealKit `JournalHome.insights`); the reminders that came on an amber card
+    (the circle marks one done; from five on, three and Show N more); a row of journals: All, on the computer This Chat,
+    every Space with its mark (dimmed without notes), Unsorted; then a card for each Space with notes: its head in its
+    colour (how many notes and projects; the chevron folds it, kept on this device with the sidebar's folds,
+    `collapsed`, key `notes:s:<space>`) and a row for each project: its last picture or what its notes are, its name,
+    when and what the last note is, an amber mark when a recording asked for files Real could not settle, how many.
+    Unsorted is the last card. The order never follows the notes or the chat in focus: Spaces as in the activity bar,
+    projects as the Spaces list orders them (the ↑↓ menu, `projectSort.phone`), taken when AJournal opens, then the ones
+    it does not have, by name, General last (`lib.js` `notePlaces`, RealKit `JournalHome.places`).
+  - **A page**: a row opens its place (a Space: its projects first) with its notes as large cards by month: pictures,
+    title, up to six lines, the quote, recordings to play, then the project (when the page holds more than one), the
+    reminder, "3 ideas" when a recording waits to be split, the marks (files a recording asked for, added to a chat,
+    files), when it was written and "…". A page's search looks in its notes. Back goes to the page before, scrolled as it
+    was left. This Chat is what the chat in focus can use, its project's notes and its Space's General, and follows the
+    focus; `toggleChatNotes(id)` opens it for one chat.
+  - **The pane is sized for the computer**: a head of one line as the other panes' (Back, the title with how many notes
+    under it, New Note in the place shown, Close; 28 px buttons), 13 px names, 28 px marks. Under the pointer, or with
+    the keyboard in it, a card or a reminder has Add to <chat in focus>; it drags into a chat. A right click or "…" has
+    the note's menu: Open, Add to <chat in focus>, Add to Another Chat… (Add to Chat… with no chat in focus), Mark Done /
+    Remind Me…, Copy Text, Place Automatically (both read a note's quote too), Delete… (last, in red). A card's words are
+    not selected, a press drags it; in the open note selected words have their own Add to.
+  - **The phone's page** has a large title that shrinks into the bar, and a round + over the list (away during a search;
+    the list's end clears it); a long press opens the menu. A chat's book button opens its project's notes, with Back to
+    the chat and Which Notes.
+  - Keys: Tab and ↑ ↓ go through the rows, Enter opens, Esc clears the search, then goes Back, then closes the pane.
 - **A note** opens over the list (full screen on the phone): ‹ Back (Esc, ⌘↵: it is kept, like Notes). What is being
   written reaches the server as it is typed (0.6 s after typing stops, at least every 2 s while it goes on, and at once
   on `pagehide` or when the page hides, with `keepalive`; when Real quits, which tells the page nothing, the app's
@@ -1078,7 +1084,7 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
       `(hover: none) and (pointer: coarse)`). In **Chat** the message stays; what needs keys is answered by a button that
       goes to the Terminal. Text is at most 760 px wide.
     - *AJournal* is the desktop's pane on the right, beside a chat or the Map; in a narrow window it covers the window and
-      × closes it.
+      × closes it. The chat bar's AJournal button opens the notes that chat can use (`toggleChatNotes`); again closes it.
     - *Nothing open*: at the start, and as the layout comes on, the chat you had last in the Space on screen opens
       (`openLastChat`; not in a narrow window, which starts with the list). After the last one is closed the middle says
       "No chat is open" with **New Chat** (⌘N) and **Find a chat** (⌘K). The Real button opens the Home page.
