@@ -3669,17 +3669,41 @@ button.sb-item:hover {
 
 .layout-switch {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  margin-left: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+.ls-side {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  opacity: 0.6;
+  transition: opacity 0.15s;
+}
+.layout-switch:not(.on) .ls-desktop,
+.layout-switch.on .ls-phone {
+  color: var(--fg);
+  opacity: 1;
+}
+.layout-switch:not([aria-disabled]) .ls-side:hover {
+  opacity: 1;
+}
+.ls-track {
   width: 28px;
   height: 16px;
-  margin-left: 6px;
   padding: 2px;
-  border: 0;
   border-radius: 8px;
   background: var(--border-strong);
-  cursor: pointer;
   transition: background 0.15s;
 }
-.layout-switch-knob {
+.ls-knob {
   display: block;
   width: 12px;
   height: 12px;
@@ -3687,15 +3711,17 @@ button.sb-item:hover {
   background: #fff;
   transition: transform 0.15s;
 }
-.layout-switch.on {
+.layout-switch.on .ls-track {
   background: var(--accent);
 }
-.layout-switch.on .layout-switch-knob {
+.layout-switch.on .ls-knob {
   transform: translateX(12px);
 }
 .layout-switch[aria-disabled] {
-  opacity: 0.5;
   cursor: default;
+}
+.layout-switch[aria-disabled] .ls-track {
+  opacity: 0.5;
 }
 .titlebar-left {
   display: flex;

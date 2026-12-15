@@ -29,11 +29,17 @@ export function TitleBar() {
   );
 }
 
-// The mobile layout, on and off, always in this place. A press leaves the keyboard where it is: a switch in the middle of
-// typing goes on in the same terminal.
+// The mobile layout, on and off, always in this place: a computer on its left, a phone on its right, the one in use
+// brighter. A click on a picture chooses that one, anywhere else it switches. A press leaves the keyboard where it is: a
+// switch in the middle of typing goes on in the same terminal.
 function LayoutSwitch() {
   const on = useApp((s) => s.simple);
   const narrow = useApp((s) => s.narrow);
+  const press = (e) => {
+    const side = e.target.closest('.ls-side');
+    if (narrow || (side && side.classList.contains('ls-phone') === on)) return;
+    switchLayout();
+  };
   return (
     <button
       type="button"
@@ -44,9 +50,11 @@ function LayoutSwitch() {
       className={cx('layout-switch', on && 'on')}
       title={narrow ? 'Mobile layout: this window is too narrow for the desktop one. Make it wider to switch.' : on ? 'Mobile layout is on. Click for the desktop layout.' : 'Mobile layout: the same Real, simpler'}
       onMouseDown={(e) => e.preventDefault()}
-      onClick={() => !narrow && switchLayout()}
+      onClick={press}
     >
-      <span className="layout-switch-knob" />
+      <span className="ls-side ls-desktop"><Icon name="desktop" size={14} /></span>
+      <span className="ls-track"><span className="ls-knob" /></span>
+      <span className="ls-side ls-phone"><Icon name="phone" size={14} /></span>
     </button>
   );
 }

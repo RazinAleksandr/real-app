@@ -194,6 +194,12 @@ const P = {
       <path d="M8 11v2.5M5.25 13.5h5.5" />
     </>
   ),
+  phone: (
+    <>
+      <rect x="4.25" y="1.5" width="7.5" height="13" rx="1.8" />
+      <path d="M7 12.25h2" />
+    </>
+  ),
   sidebar: (
     <>
       <rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2.2" />
