@@ -4288,7 +4288,7 @@ try {
     await m.keyboard.press('Meta+k');
     await m.waitForFunction(() => document.activeElement?.matches('.palette .pal-input, .m-switcher input'));
   };
-  const command = async (m, words) => {
+  const layoutCommand = async (m, words) => {
     await paletteOpen(m);
     await m.keyboard.type(words);
     await m.waitForTimeout(250);
@@ -4314,14 +4314,14 @@ try {
       expect(!(await m.locator('.app.mobile').count()), 'This device did not bring the desktop layout back');
       await m.reload();
       await m.waitForSelector('.sidebar');
-      await command(m, '>mobile layout');
+      await layoutCommand(m, '>mobile layout');
       await m.waitForSelector('.app.mobile.wide');
       await m.setViewportSize({ width: 600, height: 834 });
       await m.waitForSelector('.app.mobile:not(.wide) .m-screen');
       expect(!(await m.locator('.m-to-desktop').count()), 'a narrow window offers the desktop layout');
       await m.setViewportSize({ width: 1194, height: 834 });
       await m.waitForSelector('.app.mobile.wide');
-      await command(m, 'switch to desktop');
+      await layoutCommand(m, 'switch to desktop');
       await m.waitForSelector('.sidebar');
       await m.setViewportSize({ width: 600, height: 834 }); // the desktop layout chosen: a narrow window is mobile all the same
       await m.waitForSelector('.app.mobile:not(.wide)');
@@ -4418,9 +4418,9 @@ try {
         expect((await shown()) === 'aiops-mcp-tools' && (await m.inputValue('.m-text')) === 'half a message', `at ${width}: ${await shown()}, "${await m.inputValue('.m-text')}"`);
         expect((await row()) === line, `the terminal at ${width} starts with "${await row()}", was "${line}"`);
       }
-      await command(m, 'switch to desktop');
+      await layoutCommand(m, 'switch to desktop');
       await m.waitForSelector('.tab.active:has-text("aiops-mcp-tools")');
-      await command(m, '>mobile');
+      await layoutCommand(m, '>mobile');
       await m.waitForSelector('.m-detail .m-title-text:text-is("aiops-mcp-tools")');
       expect((await m.inputValue('.m-text')) === 'half a message', 'the message under the terminal is gone after the desktop layout');
       // the Chat view, long enough to scroll
@@ -4448,9 +4448,9 @@ try {
         await size(width);
         expect((await first()) === at && (await m.inputValue('.c-text')) === 'not sent yet', `the chat at ${width} starts with "${await first()}" (was "${at}"), the message: "${await m.inputValue('.c-text')}"`);
       }
-      await command(m, 'switch to desktop');
+      await layoutCommand(m, 'switch to desktop');
       await m.waitForSelector('.tab.active:has-text("dash-gpu-usage")');
-      await command(m, '>mobile');
+      await layoutCommand(m, '>mobile');
       await m.waitForSelector('.m-detail .c-assistant');
       await m.waitForTimeout(500);
       expect((await first()) === at && (await m.inputValue('.c-text')) === 'not sent yet', `after the desktop layout the chat starts with "${await first()}" (was "${at}"), the message: "${await m.inputValue('.c-text')}"`);
@@ -4485,7 +4485,7 @@ try {
       expect(!(await m.locator('.m-list-toggle').count()), 'a narrow window has the Hide List button');
       await m.setViewportSize({ width: 1194, height: 834 });
       await m.waitForSelector('.m-frame.wide');
-      await command(m, 'switch to desktop');
+      await layoutCommand(m, 'switch to desktop');
       await m.waitForSelector('.sidebar');
       expect(!(await m.locator('.m-list-toggle').count()), 'the desktop has the Hide List button');
     });
