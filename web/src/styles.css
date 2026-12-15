@@ -3837,7 +3837,7 @@ button.sb-item:hover {
   background: var(--bg-sidebar);
 }
 .s-list .m-home .m-row {
-  scroll-margin-top: 76px;
+  scroll-margin: 76px 0 12px;
 }
 .s-list .m-chip.off {
   position: absolute; /* keeps its width, so what fits is known without showing it */
