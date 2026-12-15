@@ -3827,11 +3827,17 @@ button.sb-item:hover {
   padding: 4px 0 16px;
 }
 .s-list .m-chips {
-  position: relative;
+  position: sticky; /* the filter stays in reach as the list scrolls */
+  top: -4px;
+  z-index: 2;
   flex-wrap: wrap;
-  padding: 4px 16px 4px;
+  padding: 4px 16px 6px;
   gap: 6px;
   overflow: hidden;
+  background: var(--bg-sidebar);
+}
+.s-list .m-home .m-row {
+  scroll-margin-top: 76px;
 }
 .s-list .m-chip.off {
   position: absolute; /* keeps its width, so what fits is known without showing it */
@@ -3902,6 +3908,21 @@ button.sb-item:hover {
 .s-list .m-row {
   gap: 10px;
   padding: 7px 8px;
+}
+.s-list .m-project-row {
+  gap: 10px;
+  min-height: 48px;
+  padding: 5px 8px;
+}
+.s-list .m-project-icon {
+  width: 18px;
+  height: 18px;
+}
+.s-list .m-project-add {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  color: var(--fg-muted);
 }
 .s-list .m-row .dot {
   width: 8px;
