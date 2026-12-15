@@ -17,6 +17,7 @@ import { Spinner, useNow } from './common.jsx';
 import { peekSession, jumpToAgent } from '../terminals.js';
 import { noteItems, excerptItem, messageWith, readAttached } from '../attachments.js';
 import { NavBar, LargeTitle, Round, useScrolled } from './MobileBars.jsx';
+import { onBeforeQuit } from '../app.js';
 
 
 // ------------------------------------------------------------------ helpers
@@ -1381,6 +1382,14 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
       document.removeEventListener('visibilitychange', hidden);
     };
   }, []);
+  // Real quits (⌘Q, Quit in the menu bar or the tray): no pagehide comes, so the app asks first and waits up to 2 s,
+  // shared with the boards (app.js onBeforeQuit). The words go in one short save; it resolves once the server has them.
+  useEffect(() => onBeforeQuit(async () => {
+    keepDraft();
+    await send('words');
+    if (latest.current.wordsDirty()) throw new Error('The note could not be saved');
+    keepDraft();
+  }), []);
 
   // recording: a take to add (saved with the note); close: the note is done.
   const save = async ({ close = false, recording = null } = {}) => {
