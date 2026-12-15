@@ -1,7 +1,7 @@
 import Icon from '../icons.jsx';
 import {
   useApp, selectSpace, showSidebarView, openMapAt, openSettings, openUsage, visibleSpaces, inboxItems, activeTabKey, screenTabs,
-  openSpaceBeside, spacesSideBySide, openContextMenu, setSpaceDrag, assignSpace, openNewSpace, openRenameSpace, removeSpace, toggleJournal,
+  openSpaceBeside, spacesSideBySide, openContextMenu, setSpaceDrag, assignSpace, openNewSpace, openRenameSpace, removeSpace, toggleJournal, remoteAccess,
 } from '../state.js';
 import { useChatNoteCount } from './Journal.jsx';
 import { useState } from 'react';
@@ -16,7 +16,7 @@ export default function ActivityBar() {
   const selected = useApp((s) => s.selectedSpaceId);
   const view = useApp((s) => s.sidebarView);
   const visible = useApp((s) => s.sidebarVisible);
-  const remoteOn = useApp((s) => !!s.remote?.enabled);
+  const remote = useApp(remoteAccess);
   const mapActive = useApp((s) => activeTabKey(s) === 'map');
   const settingsActive = useApp((s) => activeTabKey(s) === 'settings');
   const usageActive = useApp((s) => activeTabKey(s) === 'usage');
@@ -130,11 +130,11 @@ export default function ActivityBar() {
         <button
           type="button"
           className={cx('ab-item', visible && view === 'remote' && 'active')}
-          title={`Remote access: ${remoteOn ? 'on' : 'off'}`}
+          title={`Remote access: ${remote}`}
           onClick={() => showSidebarView('remote')}
         >
           <Icon name="remote" size={22} strokeWidth={1.1} />
-          {remoteOn && <span className="ab-on" />}
+          {remote === 'on' && <span className="ab-on" />}
         </button>
         <button type="button" className={cx('ab-item ab-usage', usageActive && 'active-tab')} title="Usage: limits and cost per account" onClick={openUsage}>
           <Icon name="gauge" size={22} strokeWidth={1.1} />

@@ -1,5 +1,5 @@
 import Icon from '../icons.jsx';
-import { useApp, counts, openPalette, showSidebarView, activeAgent, inboxItems, openMapAt, openTab } from '../state.js';
+import { useApp, counts, openPalette, showSidebarView, activeAgent, inboxItems, openMapAt, openTab, remoteAccess } from '../state.js';
 import { MOD, cx, STATUS_LABEL } from '../lib.js';
 import { StatusDot } from './common.jsx';
 import { HelpButton } from './Guide.jsx';
@@ -31,8 +31,7 @@ export function StatusBar() {
   const done = useApp((s) => s.done);
   const notes = useApp((s) => s.notes); // a note whose reminder has come counts too
   const space = useApp((s) => s.spaces.find((sp) => sp.id === s.selectedSpaceId) || null);
-  const remote = useApp((s) => s.remote);
-  const relayOn = useApp((s) => !!s.relay?.enabled && Array.isArray(s.relay.devices));
+  const remote = useApp(remoteAccess);
   const fixtures = useApp((s) => s.fixtures);
   const events = useApp((s) => s.events);
   const agent = useApp(activeAgent);
@@ -42,9 +41,9 @@ export function StatusBar() {
   return (
     <footer className={cx('statusbar', fixtures && 'fixtures')}>
       <div className="sb-left">
-        <button type="button" className={cx('sb-item', (remote?.enabled || relayOn) && 'sb-remote-on')} onClick={() => showSidebarView('remote', { toggle: false })} title="Remote access">
+        <button type="button" className={cx('sb-item', remote === 'on' && 'sb-remote-on')} onClick={() => showSidebarView('remote', { toggle: false })} title="Remote access">
           <Icon name="remote" size={13} />
-          {remote || relayOn ? (remote?.enabled || relayOn ? 'Remote on' : 'Remote off') : 'Remote ?'}
+          Remote {remote}
         </button>
         {space && (
           <button type="button" className="sb-item" onClick={() => showSidebarView('space', { toggle: false })} title="Current Space">

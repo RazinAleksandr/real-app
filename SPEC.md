@@ -603,7 +603,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
 - **Inbox**: agents with `needs_input` or just `done`, and notes whose reminder came (a clock, the tag "reminder", the
   note's place and when), sorted by time; click to jump (a note opens in AJournal). A toast appears on each `notify`
   event and each `reminder` (Open, Done). Home's **Needs you** and the phone's have the same reminders.
-- **Status bar**: "N open · N working · N need input", remote on/off, current Space, Map.
+- **Status bar**: "N open · N working · N need input", remote on/off, current Space, Map. Remote is on when the local
+  network or Use from anywhere (the relay) is; the activity bar's Remote icon says the same in its tooltip and dot.
 - **Space header**: "Windows: … · saved 12s ago" from `savedAt` (nothing when the field is missing).
 - **Orbit.app**: one native window; Spaces switch in place (an earlier per-Space window mode was removed at the user's request).
 - **Keys**: Cmd+K palette · Cmd+1..9 tabs · Cmd+W close tab · Cmd+N new chat in the current project · Cmd+G map · Cmd+I inbox.

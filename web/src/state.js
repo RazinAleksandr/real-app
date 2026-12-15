@@ -1773,6 +1773,13 @@ export async function windowAction(spaceId, action) {
   }
 }
 
+// Remote access by either way, the local network or Use from anywhere (the relay): 'on', 'off', or '?' before the
+// server has said. In the relay web app `relay` is its own connection, without `devices`.
+export function remoteAccess(s = state) {
+  const relayOn = !!s.relay?.enabled && Array.isArray(s.relay.devices);
+  if (s.remote?.enabled || relayOn) return 'on';
+  return s.remote ? 'off' : '?';
+}
 export async function loadRemote() {
   try {
     setState({ remote: await api.remote() });
