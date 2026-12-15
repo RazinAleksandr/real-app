@@ -6,10 +6,10 @@ import {
   setJournalAt, openAgent, toggleCollapsed, openNewForm, openRenameSpace, branchedFrom, projectSortMenu, isDue, openNote,
 } from '../state.js';
 import { api } from '../api.js';
-import { isApp } from '../app.js';
+import { isApp, canTryDemo, tryDemo } from '../app.js';
 import { pushStatus, enablePush, disablePush } from '../push.js';
 import { getSession } from '../terminals.js';
-import { relTime, STATUS_LABEL, cx, shortPath, initials, runsInOf, rootLabel, projectTitle, sortChats, splitOlder, sortProjects, liveGroup, store } from '../lib.js';
+import { relTime, STATUS_LABEL, cx, shortPath, initials, runsInOf, rootLabel, projectTitle, sortChats, splitOlder, sortProjects, liveGroup, store, IN_DEMO } from '../lib.js';
 import { agentMenuItems } from '../menus.js';
 import { StatusDot, useNow, Spinner } from './common.jsx';
 import { AgentView } from './Editor.jsx';
@@ -245,7 +245,7 @@ function MobileHome() {
     <div className="m-screen">
       <TopBar
         title="Real"
-        sub={`${c.working} working · ${c.needs_input} need input${fixtures ? ' · fixtures' : ''}`}
+        sub={`${c.working} working · ${c.needs_input} need input${fixtures && !IN_DEMO ? ' · fixtures' : ''}`}
         left={
           <button type="button" className="m-back" aria-label="Go to Chat" onClick={() => openSwitcher(true)}>
             <Icon name="search" size={18} />
@@ -261,6 +261,11 @@ function MobileHome() {
         }
       />
       <div className="m-scroll" ref={scroll}>
+        {!shownSpaces.length && canTryDemo() && (
+          <button type="button" className="m-more m-add" onClick={tryDemo}>
+            Try the Demo
+          </button>
+        )}
         {shownSpaces.length > 1 && (
           <div className="m-chips" role="tablist" aria-label="Space">
             {[{ id: null, title: 'All' }, ...shownSpaces].map((sp) => {

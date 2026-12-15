@@ -5,7 +5,7 @@ import Icon from '../icons.jsx';
 import { openMapAt, getState, realSpaces, showSidebarView } from '../state.js';
 import { takeTour, showChecklist } from '../tour.js';
 import { isApp } from '../app.js';
-import { MOD, cx } from '../lib.js';
+import { MOD, cx, hostCaps } from '../lib.js';
 
 const BASE = import.meta.env.BASE_URL;
 const LANG_KEY = 'real.guideLang';
@@ -29,6 +29,7 @@ const TEXT = {
     help: 'Guide',
     close: 'Close',
     keysInBrowser: `In a browser: ${MOD}K instead of ⌥Space`,
+    palette: `${MOD}K in Real`,
   },
   ru: {
     title: 'Как устроен Real',
@@ -48,6 +49,7 @@ const TEXT = {
     help: 'Гайд',
     close: 'Закрыть',
     keysInBrowser: `В браузере: ${MOD}K вместо ⌥Space`,
+    palette: `${MOD}K в Real`,
   },
 };
 
@@ -108,6 +110,11 @@ function LangSwitch({ lang }) {
   );
 }
 
+// Real for Windows has no panel over other apps (⌥Space) and no Space windows: the card does not promise them.
+const stepsHere = (t) => (hostCaps.host === 'windows'
+  ? t.steps.filter(([icon]) => icon !== 'home').map(([icon, title, body]) => [icon, icon === 'search' ? t.palette : title, body])
+  : t.steps);
+
 /** The guide body: steps, the status legend and the demo button. */
 export function GuideCard({ className }) {
   const { lang } = useHelp();
@@ -120,7 +127,7 @@ export function GuideCard({ className }) {
       </header>
       <p className="guide-lead">{t.lead}</p>
       <ol className="guide-steps">
-        {t.steps.map(([icon, title, body], i) => (
+        {stepsHere(t).map(([icon, title, body], i) => (
           <li key={title}>
             <span className="guide-ico"><Icon name={icon} size={14} /></span>
             <span>
@@ -140,7 +147,7 @@ export function GuideCard({ className }) {
           <span key={k}><i className={`gl-dot gl-${k}`} />{label}</span>
         ))}
       </div>
-      {!isApp() && <p className="guide-note muted small">{t.keysInBrowser}</p>}
+      {!isApp() && hostCaps.host !== 'windows' && <p className="guide-note muted small">{t.keysInBrowser}</p>}
       <div className="guide-actions">
         <button type="button" className="btn primary guide-demo" onClick={openDemo}>
           <Icon name="play" size={12} /> {t.demo} <span className="guide-secs">· {t.secs}</span>

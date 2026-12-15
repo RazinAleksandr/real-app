@@ -531,11 +531,12 @@ It is the same app with a few differences:
 - **Keys.** Ctrl takes the place of ⌘ (Ctrl+K, Ctrl+,). Ctrl+= and Ctrl+- zoom the interface, Ctrl+0 resets it.
 - **Files.** A click on a file in a chat opens it in its app (a program or script is only shown in File Explorer,
   never started); a folder opens in File Explorer. Files dropped on a chat are copied into Real first.
-- **Not on Windows:** Space windows (Enter and Close), Open in VS Code and the global ⌘K panel.
+- **Not on Windows:** Space windows (Enter and Close), Open in VS Code and the panel over any app (⌥Space); Ctrl+K opens
+  the palette in Real.
 
 **Try the Demo**, on the first screen and in Settings → About, fills the window with sample chats, so you can look around
-before you install Claude Code or Codex. Nothing in it touches your files or your own chats. **Leave the Demo**, at the
-bottom left, brings you back.
+before you install Claude Code or Codex. Nothing in it touches your files or your own chats. **Leave the Demo**, in the
+bar at the top, brings you back.
 
 If you installed Real from the Microsoft Store (Windows 10 version 2004 or later), the Store updates it. It has the same
 Spaces and chats as the one from Real-Setup.exe, and only one of them runs at a time.

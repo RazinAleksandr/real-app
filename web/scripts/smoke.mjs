@@ -4203,7 +4203,9 @@ try {
       await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&demo=new&host=windows`);
       await p.waitForSelector('.watermark-row:has-text("Try the Demo")');
       await p.keyboard.press('Escape'); // the tour
-      await wait(300);
+      await p.waitForSelector('.gs');
+      const first = await p.locator('body').innerText(); // the guide and the checklist: only what Windows has
+      expect(!/⌥|Enter a Space|VS Code/.test(first) && (first.match(/(⌘|Ctrl\+)K (in Real|from anywhere)/g) || []).length === 2, `the first screen on Windows: ${first}`);
       const before = await own();
       await p.click('.watermark-row:has-text("Try the Demo")');
       await p.waitForSelector('.row-agent:has-text("dark-mode")');
@@ -4219,8 +4221,33 @@ try {
       await p.evaluate(() => window.orbitApp.openAgent('0f0f0f0f-real-chat'));
       await p.waitForURL((u) => !u.search.includes('demo') && !u.search.includes('fixtures'));
       await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&demo=app&host=windows`);
-      await p.click('.statusbar button:has-text("Leave the Demo")');
+      // The way out, above every view: the window wide, and at its narrowest (640 px: the narrow layout, no status bar)
+      const bar = async (where) => {
+        const inView = await p.locator('.demo-bar button').evaluate((el) => {
+          const b = el.getBoundingClientRect();
+          return b.width > 0 && el.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2));
+        });
+        expect(inView && (await p.locator('.demo-bar').innerText()).includes('Sample chats, not yours'), `${where}: no way out in sight`);
+      };
+      await p.waitForSelector('.row-agent:has-text("dark-mode")');
+      await bar('wide');
+      await p.keyboard.press('Meta+,');
+      await p.waitForSelector('.settings-page');
+      await bar('Settings');
+      await p.setViewportSize({ width: 640, height: 700 });
+      await p.waitForSelector('.app.mobile');
+      await bar('narrow');
+      await p.locator('.m-row:has-text("dark-mode")').first().click();
+      await p.waitForFunction(() => /dark mode/i.test(document.querySelector('.app.mobile')?.textContent || ''));
+      await bar('a chat in a narrow window');
+      expect(await p.evaluate(() => document.documentElement.scrollHeight <= innerHeight), 'the bar pushes the page out of the window');
+      await p.click('.demo-bar button');
       await p.waitForURL((u) => u.search === '');
+      // and the way in, from a narrow first screen
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&demo=new&host=windows`);
+      await p.click('.m-scroll button:has-text("Try the Demo")');
+      await p.waitForURL((u) => u.search.includes('demo=app'));
+      await p.waitForSelector('.demo-bar');
     } finally {
       await ctx.close();
     }

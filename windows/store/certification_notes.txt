@@ -9,7 +9,7 @@ TEST IT WITHOUT AN ACCOUNT: THE DEMO
 3. The same window now shows sample chats in three Spaces: Acme, Side project and Personal. Nothing is sent anywhere, and no agent is started.
 4. Click the chat "dark-mode" on the left: its terminal opens with a question. Type a message and press Enter; the sample agent answers.
 5. Press Ctrl+G for the Map, Ctrl+K to search chats, Ctrl+I for the Inbox (chats that wait for an answer).
-6. Click "Leave the Demo" at the bottom left to go back.
+6. Click "Leave the Demo" in the bar at the top to go back.
 
 WITH A REAL AGENT (optional)
 Install Claude Code (https://docs.anthropic.com/en/docs/claude-code) or Codex (https://github.com/openai/codex) and sign in with your own account. Before the first chat, run "claude --dangerously-skip-permissions" once in a terminal and accept its warning: Claude Code asks for this once on a new PC, and until then Real cannot start a chat. In Real, click + on the left, choose a folder, then New chat.

@@ -3,14 +3,14 @@ import {
   useApp, getState, openPalette, closePalette, activateTabIndex, closeActiveTab, closeAllTabs, newAgentHere, openMapAt,
   showSidebarView, toggleSplit, toggleSidebar, cycleTab, openSettings, toggleJournal,
 } from './state.js';
-import { isMac } from './lib.js';
+import { isMac, IN_DEMO } from './lib.js';
 import ActivityBar from './components/ActivityBar.jsx';
 import Sidebar from './components/Sidebar.jsx';
 import Editor from './components/Editor.jsx';
 import { JournalPanel } from './components/Journal.jsx';
 import Palette from './components/Palette.jsx';
 import Mobile from './components/Mobile.jsx';
-import { TitleBar, StatusBar } from './components/Chrome.jsx';
+import { TitleBar, StatusBar, DemoBar } from './components/Chrome.jsx';
 import { ContextMenu, Toasts, Dialog, QuickPick } from './components/Overlays.jsx';
 import { FileViewer } from './components/FileViewer.jsx';
 import { AccountDialog, SignInDialog } from './components/Accounts.jsx';
@@ -104,6 +104,7 @@ export default function App() {
 
   return (
     <div className={isMobile ? 'app mobile' : 'app'}>
+      {IN_DEMO && <DemoBar />}
       {isMobile ? (
         <Mobile />
       ) : (

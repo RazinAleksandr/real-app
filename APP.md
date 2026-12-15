@@ -245,8 +245,8 @@ dialog), `openFile` and `previewFile` (the file's app), `openFolder` (File Explo
 **The demo.** Try the Demo (the first screen before any Space, and Settings → About) loads `/?fixtures=1&demo=app` in
 the same window: the sample world of `web/src/fixtures.js`, for a look around without Claude Code or Codex. The page
 keeps the demo's layout and settings under its own keys (`orbit.demo.*`) and posts only `ready`, `theme`, `zoom` and
-`update`, so nothing it shows reaches the computer. Leave the Demo, in the status bar and in Settings → About, loads
-Real again; so does a click on a real chat's notification, at that chat.
+`update`, so nothing it shows reaches the computer. A bar above every view, wide or narrow, says the
+chats are samples and has Leave the Demo (also in Settings → About), which loads Real again; so does a click on a real chat's notification, at that chat.
 
 **Window.** The title bar takes the page's colours (`theme`). Ctrl+= (Ctrl++), Ctrl+- and Ctrl+0 zoom 50–200 % like
 Real.app (WebView2's own zoom, browser keys, autofill and the browser's context-menu items are off). Closing the

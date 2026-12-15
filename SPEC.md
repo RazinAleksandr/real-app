@@ -391,7 +391,7 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   views of it. Steps in the window: **Space** (New Space… and the suggestions, then the New Space dialog; done when a
   Space exists), **Project** (the project rows; done when New chat opens), **Chat** (the New chat form; done when a chat
   is made; a signed-out Claude account shows Sign In… in the card), **Map** (the activity bar's Map with the status
-  colours; done when the Map opens), and **⌥Space** (optional; ⌘K in a browser; done when the palette or the ⌥Space
+  colours; done when the Map opens), and **⌥Space** (optional; ⌘K in a browser and on Windows; done when the palette or the ⌥Space
   panel opens, which the panel reports through `localStorage`). The narrow window has three: Space, Chat, Map. A step
   is checked off by doing it, whichever view is on (or none).
   - **Tour**: starts by itself once, on the first load of a Real with no Space (a Real that has Spaces never starts it
@@ -414,7 +414,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     fixture worlds use `orbit.gettingStartedFixtures`, so a demo never marks the real one).
   - **Try the Demo** (Real for Windows only: `canTryDemo()`), on the first screen while there are no Spaces and in Settings →
     About, loads `?fixtures=1&demo=app`: the sample world in the app's own window, with its own `localStorage` keys
-    (`orbit.demo.*`). **Leave the Demo** is in the status bar and in Settings → About (APP.md, "The demo").
+    (`orbit.demo.*`). A bar above every layout says "Sample chats, not yours" and has
+    **Leave the Demo**, as does Settings → About (APP.md, "The demo").
 - **Sidebar** (resizable): the selected Space. A header carries **Enter** (primary), **Close** and a Save icon, plus a state line ("Open · Chrome 2 · VS Code · saved 12s ago"). In Orbit.app Enter/Close go through the native shell (desktops, see APP.md); in a browser they call the windows API. There is also a
   "…" menu (New Chat, New Project…, windows, Accounts…, Show on Map, Remove Space…). No "+" in the header:
   a chat starts where it lands. Sections:
