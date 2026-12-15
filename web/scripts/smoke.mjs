@@ -3273,6 +3273,28 @@ try {
         await p.click(`.cm-item:has-text("${name}…")`);
       }, box));
   }
+  await check('narrow window: ⌘K over a note being written opens Go to Chat where it shows; Esc goes back to the note, its words are there', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 700, height: 820 } });
+    const p = await ctx.newPage();
+    watch(p);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.m-row-name');
+      await p.locator('.m-journal-btn, [data-tab="journal"]').first().click();
+      await p.locator('.m-journal :is(button[aria-label="New Note"], .jn-fab)').first().click();
+      await p.waitForSelector('.jn-sheet');
+      await p.keyboard.type('Ask about the cache');
+      await p.keyboard.press('Meta+k');
+      await p.waitForFunction(() => document.activeElement?.closest('.m-switcher'), null, { timeout: 2000 });
+      expect(await p.evaluate(() => !!document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.closest('.m-switcher')), 'Go to Chat is under the note');
+      await p.keyboard.press('Escape');
+      await p.waitForSelector('.m-switcher', { state: 'detached' });
+      const words = await p.locator('.jn-sheet').evaluate((el) => [el.innerText, ...[...el.querySelectorAll('input, textarea')].map((x) => x.value)].join(' '));
+      expect(words.includes('Ask about the cache'), `the note says ${words.slice(0, 80)}`);
+    } finally {
+      await ctx.close();
+    }
+  });
 
   await check('Connect iPhone…: from + and Settings → Computers; it turns the relay on by itself and shows the QR and the paired phones; on a server page too', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, colorScheme: 'light' });
