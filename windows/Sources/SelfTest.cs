@@ -280,15 +280,18 @@ namespace Real
                 timer.Start();
             }
 
-            static async Task<bool> Until(Func<bool> condition, int timeoutMs)
+            static Task<bool> Until(Func<bool> condition, int timeoutMs) =>
+                Until(() => Task.FromResult(condition()), timeoutMs);
+
+            static async Task<bool> Until(Func<Task<bool>> condition, int timeoutMs)
             {
                 var sw = Stopwatch.StartNew();
                 while (sw.ElapsedMilliseconds < timeoutMs)
                 {
-                    if (condition()) return true;
+                    if (await condition()) return true;
                     await Task.Delay(100);
                 }
-                return condition();
+                return await condition();
             }
 
             async Task Steps()
@@ -314,7 +317,9 @@ namespace Real
                 Section("window");
                 var settings = Settings.Load();
                 var updater = new Updater(AppPaths.Version, Path.Combine(AppPaths.LocalData, "no-feed.json"));
-                var window = new MainWindow(server, updater, settings);
+                // Exercise New Space through the real bridge without opening a modal Explorer dialog in CI.
+                const string folder = @"C:\work\acme";
+                var window = new MainWindow(server, updater, settings, start => folder);
                 var bridge = new List<string>();
                 window.BridgeMessage += t => bridge.Add(t);
                 window.Show();
@@ -336,6 +341,16 @@ namespace Real
                     Check("a bad openFile is ignored without harm", await Until(() => bridge.Contains("openFile"), 3000));
                     var title = await window.Web.ExecuteScriptAsync("document.querySelector('#root') && document.querySelector('#root').children.length > 0");
                     Check("the UI rendered", title == "true", title);
+
+                    Task<bool> OnPage(string expression) =>
+                        Until(async () => await window.Web.ExecuteScriptAsync(expression) == "true", 5000);
+                    Task<bool> Click(string selector) => OnPage(
+                        $"(() => {{ const button = document.querySelector('{selector}'); button?.click(); return !!button; }})()");
+                    Check("New Space fills the chosen folder and suggests its name",
+                        await Click(".ab-add") && await Click(".ns-choose") && await OnPage(
+                            $"document.querySelector('#ns-root')?.value === {Json.Stringify(folder)} && " +
+                            "document.querySelector('#ns-title-input')?.value === 'Acme' && " +
+                            "document.querySelector('.ns-create')?.disabled === false"), string.Join(",", bridge));
                 }
                 window.Quitting = true;
                 window.CloseWebView();
