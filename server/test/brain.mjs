@@ -213,6 +213,21 @@ async function unitChecks() {
   check('Yes while the chat works → 409 chat_working', busy?.status === 409 && busy.body.error === 'chat_working');
   reg.agents[0].status = 'idle';
   brain.seen(id1);
+  // The phone's connection dropped during a Yes and the user tapped it again while the chat was still waking up.
+  {
+    const sent = [];
+    let wake;
+    const first = brain.sendOnce(id1, () => new Promise((r) => { wake = () => { sent.push('first'); r(); }; }));
+    let second = null;
+    try { await brain.sendOnce(id1, async () => sent.push('second')); } catch (err) { second = err; }
+    wake();
+    await first;
+    let failed = null;
+    try { await brain.sendOnce(id1, async () => { throw new Error('no chat'); }); } catch (err) { failed = err; }
+    await brain.sendOnce(id1, async () => sent.push('again'));
+    check('a second Yes while the first is still on its way sends nothing; after a failed send it can be said again',
+      second?.status === 409 && second.body?.error === 'answering' && failed?.message === 'no chat' && sent.join() === 'first,again', JSON.stringify([second?.body, sent]));
+  }
   const accepted = brain.accept(id1, { via: 'sent' });
   let again = null;
   try { brain.plan(id1); } catch (err) { again = err; }

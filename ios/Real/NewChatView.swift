@@ -140,7 +140,8 @@ struct NewChatSheet: View {
     .onAppear {
       spaceId = start.spaceId.flatMap { id in spaces.first { $0.id == id }?.id } ?? spaces.first?.id
       projectId = start.projectId
-      promptFocused = true
+      (prompt, name) = (start.prompt, start.name)
+      promptFocused = start.momentId == nil  // an idea's message is there to read first
       #if DEBUG
         // a screenshot of Runs in: no keyboard over it
         if UserDefaults.standard.string(forKey: "RealNewChatProject") != nil { promptFocused = false }
@@ -180,6 +181,7 @@ struct NewChatSheet: View {
     do {
       let id = try await model.createChat(body)
       if let note = start.note { await model.journal.handoff(note, to: id, api: model.api) }
+      if let moment = start.momentId { model.ideaStarted(moment, chat: id) }
       dismiss()
       model.opening = id
       return

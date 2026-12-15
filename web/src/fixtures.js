@@ -1361,6 +1361,11 @@ function proactiveView() {
   const p = proactiveDb();
   return { spaces: p.spaces, projects: p.projects, muted: p.muted, quiet: p.quiet, moments: p.moments.map((m) => ({ ...m })), today: p.today, looking: p.looking, learned: {} };
 }
+// What a change of the level or the quiet hours answers, as the server: no moments in it.
+function proactiveSettings() {
+  const { moments, today, looking, learned, ...settings } = proactiveView();
+  return settings;
+}
 function emitProactive() {
   emit({ type: 'proactive', proactive: proactiveView() });
 }
@@ -1388,17 +1393,17 @@ async function proactiveRequest(method, path, body) {
     else p.spaces[body.spaceId] = body.level;
     dropDisallowed(p);
     emitProactive();
-    return proactiveView();
+    return proactiveSettings();
   }
   if (method === 'PUT' && path === '/api/proactive/quiet') {
     p.quiet = body?.quiet ?? null;
     emitProactive();
-    return proactiveView();
+    return proactiveSettings();
   }
   if (method === 'POST' && path === '/api/proactive/unmute') {
     p.muted[body.spaceId] = (p.muted[body.spaceId] || []).filter((k) => k !== body.kind);
     emitProactive();
-    return proactiveView();
+    return proactiveSettings();
   }
   if (method === 'POST' && path === '/api/proactive/run') {
     p.looking = [body.spaceId];

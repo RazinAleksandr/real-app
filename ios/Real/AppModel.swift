@@ -48,7 +48,15 @@ final class AppModel {
     var projectId: String?
     /// Add to Chat… in a new chat: the note goes into its first message.
     var note: Note?
+    /// An idea of the proactive layer: its message and name, and the moment its chat answers once it has started.
+    var prompt = ""
+    var name = ""
+    var momentId: String?
   }
+  /// An idea's New chat, until the orb's sheet is gone.
+  var ideaChat: NewChat?
+  /// What Real noticed in the chats, and how much it looks (ProactiveStore.swift).
+  let proactive = ProactiveStore()
   var mapFocus: String?
   /// Chats that finished while the phone watched (working → open): the home says so until they are opened.
   private(set) var done: [String: Date] = [:]
@@ -361,6 +369,8 @@ final class AppModel {
     linkedChats = [:]
     journal = JournalStore(demo: true)
     journal.set(Fixtures.notes)
+    proactive.reset()
+    proactive.set(Fixtures.proactive, mac: macName)
     tab = .spaces
   }
 
@@ -369,6 +379,7 @@ final class AppModel {
     (isDemo, agents, spaces, done, loaded, tab, mapFocus) = (false, [], [], [:], false, .spaces, nil)
     linkedChats = [:]
     journal = JournalStore()
+    proactive.reset()
     pairing = Keychain.load()
     if let p = pairing { connect(RelayClient(pairing: p)) }
   }
@@ -416,6 +427,7 @@ final class AppModel {
     spaces = []
     loaded = false
     journal.set([])
+    proactive.reset()
   }
 
   static func explain(_ error: String?, waiting: Bool = false) -> String {
@@ -498,6 +510,7 @@ final class AppModel {
       got = true
     }
     if got { loaded = true }
+    await loadProactive()
     await journal.load(api)
   }
 
@@ -509,6 +522,7 @@ final class AppModel {
     let deleted: Bool?
     let from: String?
     let to: String?
+    let proactive: Proactive?
   }
 
   private func openEvents() {
@@ -522,6 +536,8 @@ final class AppModel {
       case "note": self.journal.apply(note: e.note, deletedId: e.deleted == true ? e.id : nil)
       // a note's reminder came: it is in Needs you (the phone scheduled its own notification for it)
       case "reminder": if let n = e.note { self.journal.apply(note: n, deletedId: nil) }
+      // a moment came, was answered in another window or left; a level or the quiet hours changed
+      case "proactive": if let p = e.proactive { self.proactive.set(p, mac: self.macName) }
       // a Space or project made on the Mac or on another phone
       case "spaces": Task { if let list = try? await self.api?.spaces() { self.spaces = list } }
       default: break
