@@ -591,6 +591,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   - Enter = **jump**: open the agent tab and type the text without submitting.
   - Cmd+Enter = send and submit in the background (toast plus notification later).
   - Choosing a non-top suggestion posts `/api/route/feedback`.
+  - Closed without opening a chat (Esc, Cmd+K again, a click outside, a command), it gives the keyboard back to where it
+    was: a field with its caret, or the chat. When that is gone or was nowhere, the active chat's terminal gets it.
   - Questions are answered in place, never routed (`questions.js`, English and Russian): *who needs me?*, *what was
     done today?*, and *the last chat about X* / *chat where we …*, which searches X with `latest` (or by relevance for
     "chat where") and shows the same rows.

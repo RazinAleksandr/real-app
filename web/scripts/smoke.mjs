@@ -1065,6 +1065,79 @@ try {
     } finally { await p.close(); }
   });
 
+  await check('palette closed without a choice: the keyboard goes back to where it was (Filter chats, a note, the chat), and what is typed next lands there', async () => {
+    const p = await browser.newPage();
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.activity-bar');
+      const filter = '.sidebar input[placeholder="Filter chats"]';
+      const note = '.jn-sheet .jn-text';
+      const opened = () => p.waitForFunction(() => document.activeElement?.matches('.pal-input'));
+      const closed = () => p.waitForSelector('.pal-input', { state: 'detached' });
+      const at = () => p.evaluate(() => document.activeElement?.className || document.activeElement?.tagName);
+      const ways = {
+        Esc: () => p.keyboard.press('Escape'),
+        '⌘K again': () => p.keyboard.press('Meta+k'),
+        'a click outside': () => p.mouse.click(5, 400),
+        'a command': async () => {
+          await p.keyboard.type('>reload chats');
+          await p.waitForSelector('.pal-item.sel:has-text("Reload Chats")');
+          await p.keyboard.press('Enter');
+        },
+      };
+      // each way out, from the middle of a word: the next letter goes between the ones around the caret
+      const typeThrough = async (field, where) => {
+        for (const [way, leave] of Object.entries(ways)) {
+          await p.click(field);
+          await p.keyboard.press('Meta+a');
+          await p.keyboard.type('atls');
+          await p.keyboard.press('ArrowLeft');
+          await p.keyboard.press('Meta+k');
+          await opened();
+          await leave();
+          await p.keyboard.type('a');
+          await closed();
+          expect((await p.locator(field).inputValue()) === 'atlas', `${where}, ${way}: "${await p.locator(field).inputValue()}", the keyboard is in ${await at()}`);
+        }
+      };
+      await typeThrough(filter, 'Filter chats, no chat open');
+      await p.keyboard.press('Meta+a');
+      await p.keyboard.press('Backspace');
+      // with a chat open: its terminal does not take the keyboard from the field
+      await p.click('.row-agent:has-text("atlas-evals")');
+      await p.waitForFunction(() => document.activeElement?.matches('.xterm-helper-textarea'));
+      await typeThrough(filter, 'Filter chats, a chat open');
+      await p.keyboard.press('Meta+a');
+      await p.keyboard.press('Backspace');
+      await p.keyboard.press('Meta+KeyJ');
+      await p.click('.journal-panel button[aria-label="New Note"]');
+      await p.waitForSelector(note);
+      await typeThrough(note, 'a note');
+      // the title bar's button opens it without taking the keyboard
+      await p.click(filter);
+      await p.click('.command-center');
+      await opened();
+      await p.keyboard.press('Escape');
+      await closed();
+      expect(await p.locator(filter).evaluate((el) => el === document.activeElement), `opened from the title bar: the keyboard is in ${await at()}`);
+      // from the chat, back to the chat; a field that is gone by then leaves it to the chat
+      await p.locator('.xterm-helper-textarea').focus();
+      await p.keyboard.press('Meta+k');
+      await opened();
+      await p.keyboard.press('Escape');
+      await closed();
+      expect((await at()).includes('xterm-helper-textarea'), `from the chat: the keyboard is in ${await at()}`);
+      await p.click(filter);
+      await p.keyboard.press('Meta+k');
+      await opened();
+      await p.keyboard.type('>toggle sidebar');
+      await p.waitForSelector('.pal-item.sel:has-text("Toggle Sidebar")');
+      await p.keyboard.press('Enter');
+      await p.waitForSelector(filter, { state: 'detached' });
+      await p.waitForFunction(() => document.activeElement?.matches('.xterm-helper-textarea'));
+    } finally { await p.close(); }
+  });
+
   await check('no orchestrators: no mode switch, no section, nothing in the menus or ⌘K', async () => {
     expect((await page.locator('.space-meta .seg').count()) === 0, 'mode switch still shown');
     const order = await page.locator('.row-section .row-label').allTextContents();

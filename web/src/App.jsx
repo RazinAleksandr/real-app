@@ -8,7 +8,7 @@ import ActivityBar from './components/ActivityBar.jsx';
 import Sidebar from './components/Sidebar.jsx';
 import Editor from './components/Editor.jsx';
 import { JournalPanel } from './components/Journal.jsx';
-import Palette from './components/Palette.jsx';
+import Palette, { close as dismissPalette } from './components/Palette.jsx';
 import Mobile from './components/Mobile.jsx';
 import { TitleBar, StatusBar } from './components/Chrome.jsx';
 import { ContextMenu, Toasts, Dialog, QuickPick } from './components/Overlays.jsx';
@@ -39,7 +39,7 @@ function onGlobalKey(e) {
   if (!mod || e.altKey) return;
   const c = e.code;
   let handled = true;
-  if (c === 'KeyK' && !e.shiftKey) (st.palette ? closePalette() : openPalette());
+  if (c === 'KeyK' && !e.shiftKey) (st.palette ? dismissPalette() : openPalette());
   else if (/^Digit[1-9]$/.test(c) && !e.shiftKey) activateTabIndex(Number(c.slice(5)));
   else if (c === 'KeyW' && !e.shiftKey) closeActiveTab();
   else if (c === 'KeyN' && !e.shiftKey) {
