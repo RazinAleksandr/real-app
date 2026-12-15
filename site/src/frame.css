@@ -1,0 +1,86 @@
+
+/* ================================================================== the frame of every page: the bar, the menu under
+   900 px, the footer and the question about analytics (src/bar.html, src/foot.html, frame.js). build.mjs adds this file
+   to css/home.css and css/site.css; the colours are the page's own (--f-*). */
+.bar { position: sticky; top: 0; z-index: 20; height: 56px; background: var(--f-bar); border-bottom: 1px solid transparent; -webkit-backdrop-filter: saturate(140%) blur(16px); backdrop-filter: saturate(140%) blur(16px); transition: border-color 0.12s; }
+.bar.scrolled { border-bottom-color: var(--f-line); }
+.bar-in { display: flex; align-items: center; gap: 48px; width: var(--f-width); height: 100%; margin-inline: auto; }
+.brand { flex: none; display: inline-flex; align-items: center; gap: 9px; font: 600 15px/1 var(--display); letter-spacing: -0.01em; color: var(--f-fg); }
+.brand img { width: 22px; height: 22px; }
+.nav { display: flex; gap: 28px; font: 400 14px/1 var(--text); color: var(--f-fg2); }
+.nav a, .gh { transition: color 0.12s; }
+.nav a:hover, .nav a[aria-current], .gh:hover { color: var(--f-fg); }
+.bar-end { display: flex; align-items: center; gap: 24px; margin-left: auto; }
+.gh { display: inline-flex; align-items: center; gap: 7px; font: 400 14px/1 var(--text); color: var(--f-fg2); }
+.gh svg { width: 16px; height: 16px; }
+.langs { display: inline-flex; gap: 10px; font: 400 13px/1 var(--text); color: var(--f-fg3); }
+.langs [aria-current], .langs a:hover { color: var(--f-fg); }
+.bar .btn-sm { height: 32px; padding: 0 13px; border-radius: 8px; font-size: 13px; }
+.menu { display: none; }
+@media (max-width: 1279px) {
+  .nav { gap: 20px; }
+  .bar .gh-t { display: none; }
+}
+@media (max-width: 1023px) {
+  .nav { gap: 16px; font-size: 13px; }
+  .bar-in { gap: 24px; }
+}
+@media (max-width: 899px) {
+  .bar .nav, .bar-end > .gh, .bar-end > .langs { display: none; }
+  .bar { height: 52px; }
+  .bar-end { gap: 4px; }
+  .bar .btn-sm { height: 36px; position: relative; }
+  .bar .btn-sm::after { content: ''; position: absolute; inset: -4px -2px; } /* 44 px for a finger */
+  .brand { padding: 11px 12px 11px 0; }
+  .menu { display: block; margin-right: -12px; }
+  .menu summary { display: grid; place-items: center; width: 44px; height: 44px; list-style: none; cursor: pointer; color: var(--f-fg); }
+  .menu summary::-webkit-details-marker { display: none; }
+  .menu path { transform-origin: 10px 10px; transition: transform 0.2s; }
+  .menu[open] .m1 { transform: translateY(3px) rotate(45deg); }
+  .menu[open] .m2 { transform: translateY(-3px) rotate(-45deg); }
+  .menu-in { position: absolute; left: 0; right: 0; top: 100%; display: block; max-height: calc(100dvh - 52px); overflow: auto; overscroll-behavior: contain; padding: 4px 20px 20px; border-bottom: 1px solid var(--f-line); background: var(--f-sheet); box-shadow: 0 30px 60px -20px rgba(0, 0, 0, 0.5); }
+  .menu-in > a { display: flex; align-items: center; height: 48px; border-bottom: 1px solid var(--f-line); font: 500 17px/1 var(--text); color: var(--f-fg); }
+  .menu-end { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; }
+  .menu-end .gh { height: 44px; padding-right: 16px; font-size: 15px; }
+  .menu-end .langs { gap: 0; font-size: 15px; }
+  .menu-end .langs > * { display: grid; place-items: center; min-width: 44px; height: 44px; }
+}
+@media (max-width: 899px) and (max-height: 500px) {
+  .menu-in { display: grid; grid-template-columns: 1fr 1fr; column-gap: 24px; }
+  .menu-end { grid-column: 1 / -1; }
+}
+
+.foot { border-top: 1px solid var(--f-line); padding: 48px 0 64px; }
+.foot-in { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: 12px 24px; align-items: baseline; width: var(--f-width); margin-inline: auto; font: 400 13px/19px var(--text); color: var(--f-fg3); }
+.foot-in a, .foot-btn { transition: color 0.12s; }
+.foot-in a { padding: 4px 0; }
+.foot-in a:hover, .foot-nav a[aria-current], .foot-btn:hover { color: var(--f-fg); }
+.foot-btn { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.foot-nav { display: flex; flex-wrap: wrap; justify-content: flex-end; column-gap: 20px; row-gap: 8px; }
+.foot-me { grid-column: 1 / -1; }
+.to-full { display: none; }
+@media (max-width: 1023px) {
+  .foot-in { grid-template-columns: minmax(0, 1fr); }
+  .foot-nav { justify-content: flex-start; }
+}
+@media (max-width: 767px) {
+  .foot { padding: 16px 0 calc(32px + env(safe-area-inset-bottom)); }
+  .foot-in { gap: 0; }
+  .foot-nav { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; order: -1; font-size: 15px; }
+  .foot-in a, .foot-btn { display: inline-flex; align-items: center; min-height: 44px; padding: 0; }
+  .foot-nav .to-full { display: none; }
+}
+
+/* the question about analytics: a thin strip, not a window over the page */
+.consent { position: fixed; z-index: 60; left: 50%; bottom: 16px; display: flex; align-items: center; gap: 8px; width: max-content; max-width: calc(100% - 32px); padding: 8px 8px 8px 16px; border: 1px solid var(--f-line2); border-radius: 12px; background: var(--f-sheet); color: var(--f-fg2); font: 400 13px/18px var(--text); box-shadow: 0 12px 40px -8px rgba(0, 0, 0, 0.5); opacity: 0; transform: translate(-50%, 12px); transition: opacity 0.25s, transform 0.25s; }
+.consent[hidden] { display: none; }
+.consent.in { opacity: 1; transform: translate(-50%, 0); }
+.consent p { margin: 0 8px 0 0; }
+.consent .btn { flex: none; height: 36px; padding: 0 14px; border-radius: 8px; font-size: 13px; }
+@media (max-width: 767.98px), (max-height: 500px) and (pointer: coarse) {
+  .consent { left: 0; right: 0; bottom: 0; width: auto; max-width: none; padding: 8px 12px calc(8px + env(safe-area-inset-bottom)) 20px; border-width: 1px 0 0; border-radius: 0; transform: translateY(100%); }
+  .consent.in { transform: none; }
+  .consent.aside { transform: translateY(100%); visibility: hidden; }
+  .consent p { flex: 1; margin: 0; font-size: 12.5px; line-height: 17px; }
+  .consent .btn { height: 44px; }
+}
