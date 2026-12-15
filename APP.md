@@ -182,8 +182,8 @@ they stay the browser's own zoom.
 
 ## Mobile layout
 
-View → Mobile Layout calls `orbitApp.switchLayout()`: the page goes to the mobile layout at any width, or back to the
-desktop one. The page keeps the choice (SPEC.md, *The mobile layout in a wide window*) and reports it with the `layout`
+View → Mobile Layout calls `orbitApp.switchLayout()`: the page goes to the mobile layout, or back to the
+desktop one, as the switch next to Real in its title bar does. The page keeps the choice (SPEC.md, *The mobile layout*) and reports it with the `layout`
 message. In a window narrower than 768 px the item is checked and disabled: there is no other layout.
 
 ## Menu bar

@@ -1345,7 +1345,7 @@ export function switchLayout() {
 // Where nothing is open the mobile layout shows the chat you had last: at the start, and as the layout comes on. Not
 // after you close the last one, and not in a narrow window, which shows the list.
 function openLastChat() {
-  if (!state.simple || state.narrow || activeTabKey()) return;
+  if (!state.simple || state.narrow || activeTabKey() || !realSpaces(state).length) return; // no Space yet: the welcome
   const all = state.agents.filter((a) => !a.archived);
   const here = all.filter((a) => a.spaceId === state.selectedSpaceId); // stay in the Space on screen when it has chats
   const live = here.length ? here : all;

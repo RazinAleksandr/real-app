@@ -241,7 +241,7 @@ function answerIndex(q) {
   return n >= 0 ? n : undefined;
 }
 
-function Question({ q, answered, chosen, disabled, onPick }) {
+function Question({ q, answered, chosen, disabled, keys, onPick }) {
   const off = answered || chosen != null || disabled;
   return (
     <div className={cx('c-question', off && 'answered')}>
@@ -259,7 +259,7 @@ function Question({ q, answered, chosen, disabled, onPick }) {
         ))}
       </div>
       {answered && <div className="c-q-note">{q.answer && chosen == null ? `Answered: ${q.answer}` : 'Answered'}</div>}
-      {q.multiSelect && !off && <div className="c-q-note">Several answers allowed: use the keys or the Terminal to pick more than one.</div>}
+      {q.multiSelect && !off && <div className="c-q-note">Several answers allowed: use {keys ? 'the keys or ' : ''}the Terminal to pick more than one.</div>}
     </div>
   );
 }
@@ -683,6 +683,7 @@ export function ChatView({ agent, chat, onTerminal = null }) {
           answered={it.index < lastUser || !!it.msg.question.answered}
           chosen={chosen[it.key] ?? answerIndex(it.msg.question)}
           disabled={!keysAllowed}
+          keys={!onTerminal}
           onPick={(n) => pick(it.key, n)}
         />,
       );
