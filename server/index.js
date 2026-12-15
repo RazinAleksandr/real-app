@@ -841,6 +841,7 @@ function shutdown() {
   flushTopics();
   closeAllSenders();
   stopAllLogins();
+  for (const ws of wss.clients) ws.close(1001, 'server stopping'); // before their terminals end: the page attaches again (1012 is unknown to WebKit)
   codexRuntime.stopAll();
   for (const p of termPtys) { try { p.kill(); } catch {} }
   closeExternal();

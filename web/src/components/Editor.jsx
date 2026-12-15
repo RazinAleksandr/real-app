@@ -650,9 +650,11 @@ function TerminalView({ agent, active, mobile }) {
       {st === 'closed' && (
         <div className="term-overlay">
           <div className="term-overlay-box">
-            <b>{failedEarly ? `Could not attach to ${agent.name}` : `Detached from ${agent.name}`}</b>
+            <b>{failedEarly && !session.waits() ? `Could not attach to ${agent.name}` : `Detached from ${agent.name}`}</b>
             <p className="muted small">
-              {unauthorized
+              {session.waits()
+                ? 'Real’s server does not answer. The chat connects again by itself when it is back; what you type now is sent then.'
+                : unauthorized
                 ? 'The server rejected the token. Open the pairing URL again.'
                 : untrusted
                   ? 'Claude has not trusted this folder yet. The terminal above shows the details.'
