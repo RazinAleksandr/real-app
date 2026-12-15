@@ -15,6 +15,20 @@ const setMobile = (patch) => setState({ mobile: { ...getState().mobile, ...patch
 export const openNewSpaceScreen = () => setMobile({ newSpace: true });
 const closeNewSpaceScreen = () => setMobile({ newSpace: false });
 
+// Esc leaves a create screen from wherever the keyboard is in it.
+function useEsc(open, leave) {
+  useEffect(() => {
+    if (!open) return undefined;
+    const onEsc = (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      e.preventDefault();
+      leave();
+    };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
 // The header of a create screen: Cancel, the title, the action.
 function CreateTop({ title, sub, onCancel, action }) {
   return (
@@ -51,15 +65,7 @@ function NewSpaceInner() {
   const folder = typed || defaultSpaceFolder(spaces, title);
   const note = useFolderNote(typed);
   useEffect(() => nameRef.current?.focus(), []);
-  useEffect(() => {
-    const onEsc = (e) => {
-      if (e.key !== 'Escape' || e.defaultPrevented) return;
-      e.preventDefault();
-      closeNewSpaceScreen();
-    };
-    window.addEventListener('keydown', onEsc);
-    return () => window.removeEventListener('keydown', onEsc);
-  }, []);
+  useEsc(true, closeNewSpaceScreen);
   const ready = !!title.trim() && !!folder.trim() && !busy;
   const submit = async () => {
     if (!ready) return;
@@ -231,6 +237,7 @@ export function NewProjectField({ space, onDone }) {
 export function NewChatScreen() {
   const form = useApp((s) => s.newForm);
   const space = useApp((s) => (s.newForm ? s.spaces.find((x) => x.id === s.newForm.spaceId) : null));
+  useEsc(!!form && !!space, closeNewForm);
   if (!form || !space) return null;
   return (
     <div className="m-switcher m-create m-new-chat" role="dialog" aria-label="New chat">

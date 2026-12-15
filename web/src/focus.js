@@ -23,6 +23,13 @@ const layer = (el) => Number(getComputedStyle(el).zIndex) || 0;
 // The window the user sees: the highest one, of equals the last opened.
 const topWindow = () => [...document.querySelectorAll(WINDOWS)].reduce((top, el) => (top && layer(top) > layer(el) ? top : el), null);
 
+// Is a window open? Then the page's shortcuts (App.jsx, Mobile.jsx) and a chat's terminal (terminals.js) wait. The
+// palette is not one here: the shortcuts work in it.
+export const windowOpen = () => {
+  const win = topWindow();
+  return !!win && !win.querySelector(':scope > .palette:not(.quick-pick)');
+};
+
 // Tab and Shift+Tab with a window open go around its controls, buttons too (WebKit's own Tab passes them over) and
 // never to what is under it. One listener for every window (App.jsx), after the window's own keys.
 export function keepTabInside(e) {
