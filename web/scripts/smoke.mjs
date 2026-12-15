@@ -898,7 +898,7 @@ try {
 
   await check('the server goes down and comes back: the chats on screen attach again by themselves and keep what was typed; one detached before stays so; a tab behind attaches when it is shown', async () => {
     const p = await browser.newPage({ viewport: { width: 1280, height: 820 } });
-    watch(p);
+    p.on('pageerror', (e) => errors.push(e.message));
     try {
       await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
       for (const chat of ['atlas-evals', 'aiops-mcp-tools', 'atlas-main']) {
