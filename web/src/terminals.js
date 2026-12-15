@@ -899,7 +899,7 @@ class TermSession {
   // Programmatic focus never steals from an open overlay (palette, dialog, new-agent form).
   focus() {
     const s = getState();
-    if (!this.opened || s.palette || s.dialog || s.newForm || s.contextMenu) return;
+    if (!this.opened || s.palette || s.dialog || s.newForm || s.contextMenu || s.serverDialog || s.phoneDialog) return;
     this.term.focus();
   }
 

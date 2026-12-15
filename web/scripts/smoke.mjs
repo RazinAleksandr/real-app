@@ -3098,6 +3098,53 @@ try {
     }
   });
 
+  await check('Add Computer and Connect iPhone, opened over a chat: what is typed goes to the dialog, not to the chat; Esc or a click outside closes it and gives the keyboard back', async () => {
+    const p = await browser.newPage();
+    p.setDefaultTimeout(5000);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&machines=1`);
+      await p.click('.row-agent:has-text("atlas-evals")');
+      const inChat = () => p.waitForFunction(() => document.activeElement?.matches('.xterm-helper-textarea'));
+      const at = () => p.evaluate(() => `${document.activeElement?.tagName}.${document.activeElement?.className}`);
+      await inChat();
+      // The way back goes through the palette, which keeps the place since "Palette: Esc gives the keyboard back" (#146);
+      // a branch without it only has to keep the keys out of the chat.
+      await p.click('.sidebar input[placeholder="Filter chats"]');
+      await p.keyboard.press('Meta+k');
+      await p.waitForFunction(() => document.activeElement?.matches('.pal-input'));
+      await p.keyboard.press('Escape');
+      await p.waitForSelector('.pal-input', { state: 'detached' });
+      await wait(80);
+      const goesBack = await p.evaluate(() => !!document.activeElement?.closest('.sidebar'));
+      // what reaches the chat's terminal
+      await p.evaluate(() => {
+        window.__typedInChat = '';
+        document.querySelector('.xterm-helper-textarea').addEventListener('keydown', (e) => (window.__typedInChat += `${e.key} `), true);
+      });
+      for (const [words, label, box] of [['add computer', 'Add Computer…', '.cs-dialog'], ['connect iphone', 'Connect iPhone…', '.ph-dialog']]) {
+        for (const [way, leave] of [['Esc', () => p.keyboard.press('Escape')], ['a click outside', () => p.mouse.click(5, 400)]]) {
+          await p.locator('.xterm-helper-textarea').focus();
+          await p.keyboard.press('Meta+k');
+          await p.waitForFunction(() => document.activeElement?.matches('.pal-input'));
+          await p.keyboard.type(`>${words}`);
+          await p.waitForSelector(`.pal-item.sel:has-text("${label}")`);
+          await p.evaluate(() => (window.__typedInChat = ''));
+          await p.keyboard.press('Enter');
+          await p.waitForSelector(box);
+          await wait(80); // the palette gives the chat its keyboard back a moment after it closes
+          await p.keyboard.type('gpu');
+          expect(await p.evaluate((b) => !!document.activeElement?.closest(b), box), `${label}: the keyboard is in ${await at()}`);
+          if (box === '.cs-dialog') expect((await p.locator('#cs-host').inputValue()) === 'gpu', `typed into the host field: "${await p.locator('#cs-host').inputValue()}"`);
+          await leave();
+          await p.waitForSelector(box, { state: 'detached' });
+          const typed = await p.evaluate(() => window.__typedInChat);
+          expect(typed === '', `${label}, ${way}: the chat got "${typed}"`);
+          if (goesBack) await inChat().catch(async () => { throw new Error(`${label}, ${way}: the keyboard did not go back to the chat: ${await at()}`); });
+        }
+      }
+    } finally { await p.close(); }
+  });
+
   await check('Connect iPhone…: from + and Settings → Computers; it turns the relay on by itself and shows the QR and the paired phones; on a server page too', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, colorScheme: 'light' });
     const p = await ctx.newPage();
