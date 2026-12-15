@@ -1641,8 +1641,12 @@ export function resolveDialog(value) {
 
 // An omitted name gets a readable default. The server also checks names from other windows.
 // No name: the agent names the chat (Claude Code from its first message, Codex its thread name or first message).
+// A form opened by Yes on a proactive idea (momentId) takes the idea once its chat starts; Cancel leaves it waiting.
 export async function createFromForm(options) {
-  return createAgent({ ...options, name: options.name?.trim() || undefined });
+  const momentId = state.newForm?.momentId;
+  const agent = await createAgent({ ...options, name: options.name?.trim() || undefined });
+  if (momentId && agent?.id) api.momentAnswer(momentId, 'yes', { started: agent.id }).then(loadProactive, () => {});
+  return agent;
 }
 
 // Keep a signed-out account’s unsent message with its tab. Also restores drafts created by earlier versions.

@@ -1097,6 +1097,9 @@ try {
       const put = (await fixtureReq(p, 'PUT', '/api/proactive/level')).pop()?.body;
       expect(put && put.spaceId === 'northwind' && put.level === 'medium' && !put.projectId, `PUT ${JSON.stringify(put)}`);
       expect(/next step/i.test(await p.locator('.pv-level-text').innerText()), 'Medium does not say what it does');
+      // turned down, the Space's idea leaves (Medium has no ideas): 3 under Now and on the orb
+      await p.waitForFunction(() => document.querySelector('.orb-count')?.textContent === '3');
+      expect((await p.locator('.pv-section:has-text("Now") .moment').count()) === 3 && !(await p.locator('.pv-panel .moment.kind-idea').count()), 'the idea stayed at Medium');
       // another Space's chip shows its own level; a click on Off's stop turns it off
       await p.click('.pv-space:has-text("Research")');
       expect((await p.locator('.pv-slider').getAttribute('aria-valuetext')) === 'Light', 'Research is not at Light');
@@ -1107,8 +1110,22 @@ try {
       await p.click('.cm-item:has-text("No Quiet Hours")');
       await p.waitForSelector('.pv-quiet:has-text("No quiet hours")');
       expect((await fixtureReq(p, 'PUT', '/api/proactive/quiet')).pop()?.body?.quiet === null, 'quiet hours not cleared');
+      // a Space that is off shows its own empty state, not the other Spaces' moments
+      await p.click('.pv-space:has-text("Personal")');
+      await p.waitForSelector('.pv-empty:has-text("nothing is sent without your Yes")');
+      expect(!(await p.locator('.pv-panel .moment').count()), 'another Space’s moments under Personal');
+      // Home turns Northwind off: its moments leave the panel and the orb; End puts it back at High
+      await p.click('.pv-space:has-text("Northwind")');
+      await p.focus('.pv-slider');
+      await p.keyboard.press('Home');
+      await p.waitForSelector('.pv-empty:has-text("nothing is sent without your Yes")');
+      await p.waitForSelector('.titlebar-right .orb-btn:not(.has)');
+      expect(!(await p.locator('.orb-count').count()), 'the orb still counts the moments of a Space that is off');
+      await p.keyboard.press('End');
+      await p.waitForFunction(() => document.querySelector('.pv-slider')?.getAttribute('aria-valuetext') === 'High');
       await p.keyboard.press('Escape');
       await p.waitForSelector('.pv-panel', { state: 'detached' });
+      expect(await p.evaluate(() => document.activeElement?.classList.contains('orb-btn')), 'Esc does not give the focus back to the orb');
     } finally { await p.close(); }
   });
 
@@ -1133,6 +1150,19 @@ try {
       const fb = (await fixtureReq(p, 'POST', '/api/proactive/moments/mo-unfinished-ledger-flaky-tests/feedback')).pop()?.body;
       expect(fb?.rating === 4, `feedback ${JSON.stringify(fb)}`);
       expect((await p.locator('.orb-count').innerText()) === '3', 'the orb did not count down');
+    } finally { await p.close(); }
+  });
+
+  await check('proactive: in a low window the card stays clear of the chat\'s input at the bottom, and scrolls', async () => {
+    const p = await proactivePage();
+    try {
+      await p.click('.row-agent:has-text("ledger-flaky-tests")');
+      await p.waitForSelector('.agent-view .chat-moment .moment-chat');
+      await p.setViewportSize({ width: 1000, height: 360 });
+      await p.waitForTimeout(300);
+      const [card, view] = await p.evaluate(() => [document.querySelector('.chat-moment').getBoundingClientRect().bottom, document.querySelector('.agent-view').getBoundingClientRect().bottom]);
+      expect(card <= view - 140, `card bottom ${card}, chat bottom ${view}`);
+      expect(await p.evaluate(() => { const c = document.querySelector('.moment-chat'); return c.scrollHeight > c.clientHeight && getComputedStyle(c).overflowY === 'auto'; }), 'the card is cut instead of scrolling');
     } finally { await p.close(); }
   });
 
@@ -1171,8 +1201,21 @@ try {
       const prompt = await p.locator('.new-form .nf-prompt').inputValue();
       expect(prompt.startsWith('Measure the cold start of atlas'), `prompt: ${prompt}`);
       expect(!(await fixtureReq(p, 'POST', '/api/agents')).length, 'a chat was created before the user confirmed');
+      expect(!(await p.locator('.pv-panel').count()), 'the panel stays open over the form');
+      // Cancel: no chat, and the idea still waits
+      await p.click('.new-form .btn:has-text("Cancel")');
+      await p.waitForSelector('.new-form', { state: 'detached' });
+      expect((await p.locator('.orb-count').innerText()) === '4', 'the idea was taken without a chat');
+      // Create: the idea is taken, with the new chat as where its rating is asked
+      await p.click('.orb-btn');
+      await p.locator('.pv-panel .moment.kind-idea .moment-yes').click();
+      await p.click('.nf-agent [data-agent="codex"]'); // Northwind's Codex is signed in, its Claude is not
+      await p.click('.new-form .btn.primary');
+      await p.waitForFunction(() => document.querySelector('.orb-count')?.textContent === '3');
+      const taken = (await fixtureReq(p, 'POST', '/api/proactive/moments/mo-idea-atlas/yes')).pop()?.body;
+      const made = (await fixtureReq(p, 'POST', '/api/agents')).length;
+      expect(made === 1 && typeof taken?.started === 'string', `Yes after Create: ${JSON.stringify(taken)}, chats made ${made}`);
       // a notification's link (the app's openSuggestion) opens the moment's chat
-      await p.keyboard.press('Escape');
       await p.evaluate(() => window.orbitApp.openSuggestion('mo-next_step-atlas-context-window'));
       await p.waitForSelector('.tab.active:has-text("atlas-context-window")');
       await p.waitForSelector('.chat-moment:has-text("Next step")');

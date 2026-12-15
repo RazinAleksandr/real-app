@@ -1365,6 +1365,16 @@ function emitProactive() {
   emit({ type: 'proactive', proactive: proactiveView() });
 }
 
+// As the server: a shown or snoozed moment its level no longer allows (turned off or down, its kind muted) is dropped.
+const LEVEL_KINDS = { off: [], light: ['owed', 'unfinished'], medium: ['owed', 'unfinished', 'next_step'], high: ['owed', 'unfinished', 'next_step', 'idea'] };
+function dropDisallowed(p) {
+  for (const m of p.moments) {
+    if (!['shown', 'snoozed'].includes(m.status)) continue;
+    const lv = p.projects[`${m.spaceId}/${m.projectId}`] || p.spaces[m.spaceId] || 'off';
+    if (!LEVEL_KINDS[lv].includes(m.kind) || (p.muted[m.spaceId] || []).includes(m.kind)) m.status = 'dropped';
+  }
+}
+
 async function proactiveRequest(method, path, body) {
   // ?proactive=none: a server without the feature (or with it off), so the UI shows no orb
   if (PROACTIVE === 'none') throw new FixtureHttpError(404, { error: 'feature_off', message: 'Proactive is off on this server.' });
@@ -1376,6 +1386,7 @@ async function proactiveRequest(method, path, body) {
     if (body.projectId && body.level === null) delete p.projects[`${body.spaceId}/${body.projectId}`];
     else if (body.projectId) p.projects[`${body.spaceId}/${body.projectId}`] = body.level;
     else p.spaces[body.spaceId] = body.level;
+    dropDisallowed(p);
     emitProactive();
     return proactiveView();
   }
@@ -1412,6 +1423,11 @@ async function proactiveRequest(method, path, body) {
     let action = mo.action;
     if (action === 'send' && (body?.edit || a?.status === 'needs_input')) action = 'draft';
     if (action === 'send' && a?.status === 'working') throw new FixtureHttpError(409, { error: 'chat_working', message: `${a.name} is working now. Answer when it stops, or choose Edit First.` });
+    // an idea's Yes opens the New chat form; it is taken when that chat starts (`started`)
+    if (action === 'new_chat' && typeof body?.started !== 'string') {
+      return { action, agentId: null, spaceId: mo.spaceId, projectId: mo.projectId, draft: mo.draft, name: mo.title, moment: { ...mo } };
+    }
+    if (action === 'new_chat') mo.agentId = body.started;
     if (action === 'send' && a) {
       a.status = 'working';
       a.lastActive = now;
@@ -1428,7 +1444,10 @@ async function proactiveRequest(method, path, body) {
   } else if (mm[2] === 'no') {
     if (!['done', 'not_useful', 'mute'].includes(body?.reason || 'not_useful')) throw new FixtureHttpError(400, { error: 'bad_reason', message: 'No is done, not_useful or mute.' });
     Object.assign(mo, { status: 'dismissed', answer: body?.reason || 'not_useful', answeredAt: now, ...(body?.comment ? { comment: body.comment } : {}) });
-    if (body?.reason === 'mute') p.muted[mo.spaceId] = [...new Set([...(p.muted[mo.spaceId] || []), mo.kind])];
+    if (body?.reason === 'mute') {
+      p.muted[mo.spaceId] = [...new Set([...(p.muted[mo.spaceId] || []), mo.kind])];
+      dropDisallowed(p);
+    }
   } else if (mm[2] === 'seen') mo.seenAt ||= now;
   else if (mm[2] === 'feedback') {
     if (body?.rating !== undefined && body.rating !== null) mo.rating = body.rating;
