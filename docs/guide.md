@@ -275,8 +275,8 @@ can keep working the old way. The Contexts extension (0.1.4+) remembers it acros
 
 Notes about your work: words, pictures, voice recordings and files, each in a Space and one of its projects (or its
 General). A note belongs to the project, not to one chat: every chat of the project can use it. ⌘J or the book icon in
-the activity bar opens AJournal on the right, beside the chat, with the keyboard in it: Enter opens a note, Esc closes
-it, ⌘J again goes back to where you were.
+the activity bar opens AJournal on the right, beside the chat, with the keyboard in it: ↑ ↓ go from note to note, Enter
+opens one, Esc closes it, ⌘J again goes back to where you were.
 
 - **The list** opens on the notes of the chat in focus: its project's and its Space's General. Above the list, three
   segments: the chat's project, its Space, **All**. Notes whose reminder has come are first, under **Reminders**; the
@@ -308,7 +308,8 @@ it, ⌘J again goes back to where you were.
   leaves it whole. A note that had only the recording takes the first idea itself, or all of them with Keep One Note;
   with one idea it is filled in at once.
 - **Files by voice**: say "attach invoice.txt and the screenshot from my desktop" in a recording. Real looks for the
-  name in the note's project, then on your Desktop, in Downloads and in Documents, and takes your newest screenshot.
+  name in the note's project, then on your Desktop, in Downloads and in Documents, and takes the newest screenshot you
+  took before the recording ended.
   Under the recording, **Asked for in the recording** shows what it understood: a file it found (grey, with where it
   came from; **2 more** swaps in another one it found), **Pick** when two files have that name, **Choose File…** when
   it found nothing (both amber), and × when you don't want it. A list row shows an amber paperclip until you have

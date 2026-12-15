@@ -999,7 +999,8 @@ function buildNotes(d) {
     placing: false,
     reason: extra.reason || null,
     confidence: extra.by === 'user' ? null : 0.8,
-    attachments: extra.files || [],
+    // a file came with the note: a recording ends when it was saved (lib/journal-voice.js counts when an idea was said back from it)
+    attachments: (extra.files || []).map((f) => ({ ...f, addedAt: now - age })),
     ...(extra.more || {}),
   });
   const tomorrow9 = new Date(now + DAY).setHours(9, 0, 0, 0);
@@ -1392,6 +1393,8 @@ export async function fixtureRequest(method, rawPath, body) {
     (globalThis.__orbitFixtureCalls ||= []).push(`${method} ${path}`);
     (globalThis.__orbitFixtureRequests ||= []).push({ method, path, body: body === undefined ? null : JSON.parse(JSON.stringify(body)) });
   }
+  // test hook: a server that does not answer what changes notes (scripts/smoke.mjs sets __orbitFixtureSilent)
+  if (globalThis.__orbitFixtureSilent && method !== 'GET' && path.startsWith('/api/notes')) return new Promise(() => {});
   await delay(method === 'GET' ? 40 : 160);
 
   if (method === 'POST' && path === '/api/uploads') {
