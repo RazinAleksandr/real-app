@@ -7949,9 +7949,10 @@ try {
       await p.waitForSelector('.jn-sheet', { state: 'detached' });
       const card = p.locator('.journal-panel .jn-entry:has-text("Atlas launch retro")');
       const files = async () => (await reqs('POST', '^/api/notes/[^/]+/(files|paths)')).length;
+      const had = await files(); // the discarded note's file may have been sent already
       await drop('.journal-panel .jn-entry:has-text("Atlas launch retro") .jh-note-title', '/Users/dev/plan.pdf');
       await card.locator('.jh-files').waitFor();
-      expect((await files()) === 1 && !(await p.locator('.jn-sheet').count()), 'the file did not go into the card\'s note');
+      expect((await files()) === had + 1 && !(await p.locator('.jn-sheet').count()), 'the file did not go into the card\'s note');
       const at = await card.locator('.jh-note-title').boundingBox();
       await p.mouse.move(at.x + 20, at.y + 6);
       await p.mouse.down();
@@ -7962,7 +7963,7 @@ try {
       await p.keyboard.press('Escape');
       await journalHome(p);
       await drop(`${due} .jh-due-title`, '/Users/dev/plan.pdf');
-      await p.waitForFunction(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'POST' && /^\/api\/notes\/[^/]+\/(files|paths)/.test(r.path)).length === 2);
+      await p.waitForFunction((n) => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'POST' && /^\/api\/notes\/[^/]+\/(files|paths)/.test(r.path)).length === n, had + 2);
       await p.click(`${due} .jh-due-open`, { button: 'right' });
       const items = await p.locator('.context-menu .cm-item').allTextContents();
       expect(items[0] === 'Open' && items[1] === 'Add to atlas-evals' && items.includes('Mark Done') && items.at(-1).startsWith('Delete'), `a reminder's menu: ${items}`);
