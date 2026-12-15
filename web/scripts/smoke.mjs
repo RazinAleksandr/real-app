@@ -4500,6 +4500,8 @@ try {
       await m.locator('.m-notes .jn-note-row').first().click();
       await m.waitForSelector('.m-notes .jn-sheet');
       expect((await m.locator('.m-detail .m-agent').count()) === 1 && !(await m.locator('.m-detail .jn-sheet').count()), 'the note covers the chat');
+      const place = await m.locator('.m-notes .jn-place-btn').boundingBox();
+      expect(place.x + place.width <= 1440 - 12, `the note's place runs out of its column: it ends at ${Math.round(place.x + place.width)} of 1440`);
       await m.setViewportSize({ width: 1194, height: 834 });
       await m.waitForSelector('.m-notes', { state: 'detached' });
       await m.waitForSelector('.m-detail .jn-sheet'); // no room beside the chat: the open note is over it
