@@ -10,7 +10,7 @@ import {
   useApp, getState, editChatDraft, sendChatDraft, agentById, rememberHistoryAgent, activateTab, closeTab, closeOtherTabs, closeTabsToRight, closeAllTabs, focusGroup, moveTab,
   moveTabToOtherGroup,
   openContextMenu, setSplitRatio, resumeAgent, takeOverAgent, openPalette, openSignIn,
-  visibleSpaces, listShown, closeSpaceSide, toggleSpaceFold, openSpaceAt, setSpaceDrag, wallOf, activeTabKey,
+  visibleSpaces, listShown, closeSpaceSide, toggleSpaceFold, openSpaceAt, setSpaceDrag, wallOf, activeTabKey, typingThroughSwitch,
 } from '../state.js';
 import { getSession } from '../terminals.js';
 import { cx, STATUS_LABEL, relTime, shortPath, MOD, ALT_CLICK, CLOSE_ALL_KBD, runsInLabel, projectTitle, projectSourceOf, spaceAccent, SPACE_DND, AGENT_NAMES, AGENT_SHORT, agentKindOf, resumeCommand, WALL_KBD } from '../lib.js';
@@ -683,7 +683,7 @@ function TerminalView({ agent, active, mobile, fontSize }) {
   // The same chat on view in another place too (a Wall tile and its tab): the terminal is in one of them at a time.
   const elsewhere = !!ref.current && !!session.container && !session.shownIn(ref.current);
   useEffect(() => {
-    if (active && !mobile && !elsewhere && !getState().palette) {
+    if (active && !mobile && !elsewhere && !getState().palette && !typingThroughSwitch()) {
       session.focus(); // at once: after ⌘1–9 or ⌘W the next key can come before any timer, and would be lost
       const t = setTimeout(() => session.focus(), 0); // and after a click, which moves the focus itself
       return () => clearTimeout(t);

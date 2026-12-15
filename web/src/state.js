@@ -1356,9 +1356,17 @@ function applyLayout() {
   setState({ ...next, mobile: chat ? { ...state.mobile, screen: 'agent', spaceId: a?.spaceId || null, agentId: chat, back } : state.mobile });
 }
 
+let switchedAt = -Infinity;
 /** The mobile layout on a computer, on and off (the title bar's switch, the Mac's View menu). */
 export function switchLayout() {
+  switchedAt = performance.now();
   updateSettings({ layout: state.settings.layout === 'mobile' ? 'auto' : 'mobile' });
+}
+/** The layout has just changed while you type in a note or another field: what comes on screen with it (a terminal)
+    leaves the keyboard there. */
+export function typingThroughSwitch() {
+  const at = document.activeElement;
+  return performance.now() - switchedAt < 500 && !!at?.matches('input, textarea, [contenteditable="true"]') && !at.closest('.xterm');
 }
 
 // Where nothing is open the mobile layout shows the chat you had last: at the start, and as the layout comes on. Not

@@ -5701,6 +5701,36 @@ try {
     }, { height: 560 });
   });
 
+  await check('mobile layout: the note you write in keeps the keyboard through the switch, both ways; nothing goes to the chat', async () => {
+    await simpleWin(async (m) => {
+      await goTo(m, 'aiops-mcp-tools');
+      await m.click('.s-seg-btn:text-is("Chat")'); // the desktop has its terminal, which comes on screen anew
+      await m.waitForSelector('.c-text');
+      await m.click('.ab-journal');
+      await m.click('.journal-panel button[aria-label="New Note"]');
+      await m.click('.jn-sheet .jn-text');
+      await m.keyboard.type('one');
+      for (const [sel, word] of [['.sidebar', ' two'], ['.app.simple', ' three'], ['.sidebar', ' four']]) {
+        await m.click('.layout-switch');
+        await m.waitForSelector(sel);
+        await m.keyboard.type(word[0]);
+        await m.waitForTimeout(400);
+        await m.keyboard.type(word.slice(1));
+      }
+      const note = await m.inputValue('.jn-sheet .jn-text');
+      const chat = await m.evaluate(() => document.querySelector('.editor .xterm-rows').textContent);
+      expect(note === 'one two three four', `the note: "${note}", the chat: "${chat.slice(-120)}"`);
+      // with the keyboard nowhere, the terminal takes it, as when a chat opens
+      await m.click('.layout-switch');
+      await m.waitForSelector('.app.simple .c-text');
+      await m.evaluate(() => document.activeElement.blur());
+      await m.click('.layout-switch');
+      await m.waitForSelector('.sidebar');
+      await m.waitForTimeout(300);
+      expect(await m.evaluate(() => !!document.activeElement.closest('.xterm')), `the keyboard is in ${await focused(m)}`);
+    });
+  });
+
   await check('mobile layout: a recording in a note goes on through the switch and a narrow window, and is saved once', async () => {
     await simpleWin(async (m) => {
       const time = () => m.locator('.jn-recorder').innerText().then((t) => t.replace(/\s+/g, ' '));
