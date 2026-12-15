@@ -398,7 +398,7 @@ export function savedAgoText(savedAt, now = Date.now()) {
 // Space.account is the Claude one (older servers send only that). configDir null = the default (~/.claude, ~/.codex),
 // loggedIn null = not checked yet; label = orgName || email || dir name. GET /api/accounts adds isDefault, path
 // ("~/.claude-accounts/northwind"), authMethod and spaces. problem: 'expired' (Codex said its login no longer works),
-// 'not_installed' (no codex CLI). Servers without accounts send none: nothing shows then.
+// 'not_installed' (the agent's CLI is not on Real's computer). Servers without accounts send none: nothing shows then.
 export const AGENT_KINDS = ['claude', 'codex'];
 export const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex' };
 export const AGENT_SHORT = { claude: 'Claude', codex: 'Codex' };
@@ -409,7 +409,12 @@ export const spaceAccount = (space, kind = 'claude') => space?.accounts?.[kind] 
 export const isDefaultAccount = (acc) => !!acc && (acc.id === 'default' || acc.id === 'codex' || acc.isDefault === true);
 export const accountDir = (acc) => acc?.path || (acc?.configDir ? shortPath(acc.configDir) : DEFAULT_DIRS[accountKind(acc)]);
 export const accountLabel = (acc) => acc?.label || acc?.email || (isDefaultAccount(acc) ? 'Default' : acc?.id || '');
-export const isSignedOut = (acc) => !!acc && acc.loggedIn === false;
+export const notInstalled = (acc) => acc?.problem === 'not_installed';
+export const isSignedOut = (acc) => !!acc && acc.loggedIn === false && !notInstalled(acc); // a sign-in would help
+// Claude Code's own installer, for the computer Real runs on (a phone shows that computer's command too).
+export const claudeInstall = () => (hostCaps.host === 'windows'
+  ? { where: 'PowerShell', command: 'irm https://claude.ai/install.ps1 | iex' }
+  : { where: 'a terminal', command: 'curl -fsSL https://claude.ai/install.sh | bash' });
 const planName = (p) => (p ? `ChatGPT ${p.charAt(0).toUpperCase()}${p.slice(1)}` : null);
 // "user@fabrikam.example · Fabrikam" (email plus org or plan when known), or the label.
 export function accountWho(acc) {
@@ -426,7 +431,7 @@ export function accountDetail(acc) {
 // Why an account cannot be used now, in a few words (null: it can, or it was not checked yet).
 export function accountProblem(acc) {
   if (!acc) return null;
-  if (acc.problem === 'not_installed') return 'Codex CLI not installed';
+  if (acc.problem === 'not_installed') return `${AGENT_SHORT[accountKind(acc)]} CLI not installed`;
   if (acc.problem === 'expired') return 'Signed out: the login expired';
   if (acc.loggedIn === false) return 'Not signed in';
   return null;

@@ -15,7 +15,7 @@ import { agentMenuItems, pickProject, pickSpace, canMoveProject } from '../menus
 import {
   store as ls, cx, STATE_LABEL, stateOf, relTime, runsInOf, runsInLabel, projectTitle, projectSourceOf, rootLabel,
   spaceAccent, MOD, shortPath, hasWindows, windowsOpen, windowsSummary, savedAgoText, agentOtherAccount, accountLabel, accountWho,
-  isSignedOut,
+  isSignedOut, notInstalled,
 } from '../lib.js';
 import { enterSpace, closeSpace, saveSpace, isBusyOp } from '../app.js';
 import { onPulse } from '../pulse.js';
@@ -1220,7 +1220,7 @@ function SpaceLabel({ region: r, space, op, accent, mobile, onZoom }) {
 // "\nClaude: user@fabrikam.example · Fabrikam" for the Space header tooltip ('' for servers without accounts).
 function accountLine(space) {
   const acc = space?.account;
-  if (!acc) return '';
+  if (!acc || notInstalled(acc)) return '';
   return `\nClaude: ${isSignedOut(acc) ? `not signed in (${accountLabel(acc)})` : accountWho(acc)}`;
 }
 

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { accountById, createFromForm, openChatDraft, closeNewForm, openAgent, errorToast, defaultRunIn, rememberRunIn, defaultRunInCopy, rememberRunInCopy, defaultAgentKind, rememberAgentKind } from '../state.js';
-import { MOD, cx, isSignedOut, rootLabel, projectFolderLabel, shortPath, spaceAccount, AGENT_KINDS, AGENT_NAMES } from '../lib.js';
+import { MOD, cx, isSignedOut, rootLabel, projectFolderLabel, shortPath, spaceAccount, notInstalled, claudeInstall, AGENT_KINDS, AGENT_NAMES } from '../lib.js';
 import { Spinner } from './common.jsx';
-import { AgentMark, NewChatAccount } from './Accounts.jsx';
+import { AgentMark, InstallClaude, NewChatAccount } from './Accounts.jsx';
 
 // Inline form: optional name and first message, coding agent, project and working folder. Enter in the name field (or Mod+Enter anywhere) creates.
 export default function NewAgentForm({ form, space }) {
@@ -13,9 +13,14 @@ export default function NewAgentForm({ form, space }) {
   const [prompt, setPrompt] = useState(form.prompt || '');
   const [busy, setBusy] = useState(false);
   // Codex is offered when the server knows Codex accounts.
-  const codexAcc = spaceAccount(space, 'codex');
-  const offerAgents = !!codexAcc;
-  const [agentKind, setAgentKind] = useState(() => (offerAgents && codexAcc.problem !== 'not_installed' ? defaultAgentKind(space.id) : 'claude'));
+  const kinds = AGENT_KINDS.filter(k => k === 'claude' || spaceAccount(space, k));
+  const offerAgents = kinds.length > 1;
+  const missingCli = k => notInstalled(spaceAccount(space, k));
+  // The agent picked here, else the Space's last one. One that is not installed gives way to one that is, also when
+  // that changes while the form is open.
+  const [pickedKind, setPickedKind] = useState(null);
+  const wanted = pickedKind || defaultAgentKind(space.id);
+  const agentKind = kinds.includes(wanted) && !missingCli(wanted) ? wanted : kinds.find(k => !missingCli(k)) || 'claude';
   const isCodex = agentKind === 'codex';
   // The account picked for this chat, per agent; unset = the Space's.
   const [picked, setPicked] = useState({});
@@ -38,7 +43,7 @@ export default function NewAgentForm({ form, space }) {
   const outside = copies.length > 0 && effectiveRunIn !== 'checkout';
 
   const submit = async () => {
-    if (busy) return;
+    if (busy || missingCli(agentKind)) return;
     setBusy(true);
     try {
       const options = {
@@ -50,7 +55,7 @@ export default function NewAgentForm({ form, space }) {
       else agent = await createFromForm({ ...options, account: account !== spaceAccount(space, agentKind)?.id ? account : undefined });
       if (copies.length) rememberRunInCopy(space, project, pick);
       else if (projectId) rememberRunIn(space.id, effectiveRunIn);
-      if (offerAgents) rememberAgentKind(space.id, agentKind);
+      if (pickedKind) rememberAgentKind(space.id, agentKind);
       closeNewForm();
       if (agent && agent.id) openAgent(agent.id);
     } catch (e) {
@@ -111,8 +116,8 @@ export default function NewAgentForm({ form, space }) {
         <div className="nf-field">
           <span className="nf-label">Agent</span>
           <div className="ri-group nf-agent" role="radiogroup" aria-label="Coding agent">
-            {AGENT_KINDS.map((k) => {
-              const missing = k === 'codex' && codexAcc.problem === 'not_installed';
+            {kinds.map((k) => {
+              const missing = missingCli(k);
               return (
                 <button
                   key={k}
@@ -122,8 +127,8 @@ export default function NewAgentForm({ form, space }) {
                   data-agent={k}
                   className={cx('ri-opt', agentKind === k && 'on')}
                   disabled={missing}
-                  onClick={() => setAgentKind(k)}
-                  title={missing ? 'Install the Codex CLI to use it here (npm i -g @openai/codex)' : `Run this chat with ${AGENT_NAMES[k]}`}
+                  onClick={() => setPickedKind(k)}
+                  title={missing ? (k === 'claude' ? `Install Claude Code to use it here (${claudeInstall().command})` : 'Install the Codex CLI to use it here (npm i -g @openai/codex)') : `Run this chat with ${AGENT_NAMES[k]}`}
                 >
                   <span className="ri-agent">
                     <AgentMark kind={k} /> {AGENT_NAMES[k]}
@@ -132,6 +137,12 @@ export default function NewAgentForm({ form, space }) {
               );
             })}
           </div>
+        </div>
+      )}
+      {missingCli('claude') && (
+        <div className="nf-field">
+          <span />
+          <InstallClaude />
         </div>
       )}
       <label className="nf-field">
@@ -196,7 +207,7 @@ export default function NewAgentForm({ form, space }) {
         <button type="button" className="btn" onClick={() => closeNewForm()}>
           Cancel
         </button>
-        <button type="button" className="btn primary" onClick={submit} disabled={busy}>
+        <button type="button" className="btn primary" onClick={submit} disabled={busy || missingCli(agentKind)}>
           {busy ? <Spinner size={10} /> : 'Create'}
         </button>
       </div>

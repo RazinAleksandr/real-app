@@ -656,6 +656,8 @@ function TerminalView({ agent, active, mobile }) {
                 ? 'The server rejected the token. Open the pairing URL again.'
                 : untrusted
                   ? 'Claude has not trusted this folder yet. The terminal above shows the details.'
+                  : info?.reason === 'not_installed'
+                    ? `${AGENT_NAMES[agent.agentKind || 'claude']} is not installed. The terminal above says how to install it.`
                   : notSignedIn
                     ? `This ${codex ? 'Codex' : 'Claude'} account is not signed in. Sign in, then Real attaches again.`
                     : info?.reason === 'session exited'

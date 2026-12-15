@@ -453,6 +453,7 @@ export class Usage {
   }
 
   async claudeLimits(a, force) {
+    if (a.problem === 'not_installed') return { source: 'claude', available: false, notInstalled: true, fiveHour: null, week: null, more: [] };
     if (a.loggedIn === false) return { source: 'claude', available: false, signedOut: true, fiveHour: null, week: null, more: [] };
     const login = loginKey(a);
     const hit = this.limits.get(a.id);

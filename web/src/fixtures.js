@@ -448,6 +448,7 @@ function usageView() {
       today: claude(0, 0, []),
       week: claude(0, 0, []),
     }),
+    ...(a.agent === 'claude' && a.problem === 'not_installed' ? { limits: { source: 'claude', available: false, notInstalled: true, fiveHour: null, week: null, more: [] } } : null),
   }));
   return { accounts, scannedAt: now - 20e3, scanMs: 140, priced: true };
 }
@@ -527,6 +528,7 @@ function loginView(l) {
 // POST /api/agents and resumes in a Space whose account is signed out.
 function requireSignedIn(spaceId, kind = 'claude', acc = accountOfSpace(spaceId, kind)) {
   if (acc.loggedIn === false) {
+    if (acc.problem === 'not_installed') throw new FixtureHttpError(400, { error: 'not_installed', agent: kind, message: `${kind === 'codex' ? 'The Codex CLI' : 'Claude Code'} is not installed.` });
     throw new FixtureHttpError(401, {
       error: 'not_signed_in',
       agent: kind,
@@ -2139,6 +2141,19 @@ globalThis.__orbitFixtureUnknown = (name) => {
   if (!a) return false;
   a.status = 'unknown'; a.attachable = false; a.agentKind = 'codex';
   emitAgents(); return a.id;
+};
+
+// Test hook: an agent's CLI is removed from this computer (nothing is known of its logins then), or installed on it.
+const withCli = new Map(); // account id -> what it was with the CLI
+globalThis.__orbitFixtureInstalled = (kind, installed) => {
+  for (const a of getDb().accounts.filter((x) => x.agent === kind)) {
+    if (installed) Object.assign(a, withCli.get(a.id));
+    else {
+      withCli.set(a.id, { problem: null, ...a });
+      Object.assign(a, { loggedIn: false, email: null, orgId: null, orgName: null, plan: null, problem: 'not_installed' });
+    }
+  }
+  emit({ type: 'spaces' });
 };
 
 // Test hook: an account folder is signed in to another login outside Real (as /login in a chat does).

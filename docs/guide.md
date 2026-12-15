@@ -101,7 +101,8 @@ The card shows the last prompt and reply with Markdown formatting.
   first, with their branches: the main copy is picked, or the copy you picked last time in that project (see
   [Lay out your folders](#lay-out-your-folders)). The name is optional: left empty, the agent names the chat
   (Claude Code and Codex from your first message), and you can rename it later. Leave the first prompt empty to start
-  writing in the chat.
+  writing in the chat. An agent that is not installed on the computer cannot be picked; for Claude Code the form shows
+  the install command, and offers it a few seconds after the install, without a restart.
   Choosing Codex opens its regular terminal in a new Real tab, ready for your first message. A signed-out Claude account keeps a draft until you send. The choice is remembered per Space. With no Space yet, ⌘N
   opens New Space.
 - **A screen per Space**: each Space keeps its own tabs and split. Switching Spaces switches the screen, framed in

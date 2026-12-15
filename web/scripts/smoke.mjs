@@ -3170,6 +3170,114 @@ try {
     }
   });
 
+  await check('no Claude Code CLI: New Chat picks Codex, also in an open form, and says how to install Claude Code; nothing offers a sign-in; with neither, Create waits; the install shows without a reload', async () => {
+    const COMMAND = 'curl -fsSL https://claude.ai/install.sh | bash';
+    const installed = (p, kind, on) => p.evaluate(([k, v]) => globalThis.__orbitFixtureInstalled(k, v), [kind, on]);
+    const agent = (p, kind) => p.locator(`.new-form .nf-agent [data-agent="${kind}"]`);
+    const posts = (p) => p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'POST' && r.path === '/api/agents').map((r) => r.body));
+    const world = async (viewport, query = '') => {
+      const ctx = await browser.newContext({ viewport, colorScheme: 'dark' });
+      const p = await ctx.newPage();
+      watch(p);
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1${query}`);
+      return { ctx, p };
+    };
+
+    let { ctx, p } = await world({ width: 1440, height: 900 });
+    try {
+      const claudeChip = '.space-meta .acct-chip[data-agent="claude"]';
+      await p.waitForSelector(claudeChip);
+      await p.keyboard.press('Meta+n');
+      await p.waitForSelector('.new-form [data-agent="claude"][aria-checked="true"]');
+      expect((await p.locator('.install-cli').count()) === 0, 'an installed Claude Code is said to be missing');
+      await installed(p, 'claude', false);
+      await p.waitForSelector('.new-form [data-agent="codex"][aria-checked="true"]');
+      expect(await agent(p, 'claude').isDisabled(), 'Claude Code can be picked');
+      expect((await agent(p, 'claude').getAttribute('title')).includes(COMMAND), 'its tooltip does not say how to install it');
+      const note = (await p.locator('.new-form .install-cli').innerText()).replace(/\s+/g, ' ').trim();
+      expect(note === `Claude Code is not installed. Run this in a terminal: ${COMMAND}`, `note: ${note}`);
+      // The Space header, as without Codex: no chip. Accounts…: Codex's page.
+      expect((await p.locator(claudeChip).count()) === 0 && (await p.locator('.space-meta .acct-chip[data-agent="codex"]').count()) === 1, 'the Space header offers Claude');
+      await p.click('.new-form .btn.primary');
+      await p.waitForSelector('.new-form', { state: 'detached' });
+      const made = await posts(p);
+      expect(made.length === 1 && made[0].agentKind === 'codex', `POST /api/agents ${JSON.stringify(made)}`);
+      await p.click('.space-menu-btn');
+      await p.click('.cm-item:has-text("Accounts…")');
+      await p.waitForSelector('.acct-dialog .acct-list[aria-label="Codex account"]');
+      await p.keyboard.press('Escape');
+      // Usage: no Sign in for it.
+      await p.click('.ab-usage');
+      await p.waitForSelector('.us-card:has-text("Claude Code is not installed: its limits show once it is.")');
+      expect((await p.locator('.us-card .link:has-text("Sign in")').count()) === 0, 'Usage offers to sign in');
+
+      // Neither agent: nothing to create with, and Enter does nothing either.
+      await installed(p, 'codex', false);
+      await p.keyboard.press('Meta+n');
+      await p.waitForSelector('.new-form [data-agent="codex"]:disabled');
+      expect(await agent(p, 'claude').isDisabled(), 'Claude Code can be picked');
+      expect(await p.locator('.new-form .btn.primary').isDisabled(), 'Create is on with no agent');
+      await p.click('.new-form input.input');
+      await p.keyboard.press('Enter');
+      await wait(200);
+      expect((await posts(p)).length === 1 && (await p.locator('.new-form').count()) === 1, 'Enter created a chat with no agent');
+      await p.click('.new-form .btn:has-text("Cancel")');
+      await p.click('.space-menu-btn');
+      await p.click('.cm-item:has-text("Accounts…")');
+      await p.waitForSelector('.acct-dialog .install-cli');
+      expect((await p.locator('.acct-dialog .acct-apply').innerText()) === 'Apply' && await p.locator('.acct-dialog .acct-apply').isDisabled(), 'Accounts offers to sign in');
+      await p.keyboard.press('Escape');
+      await p.click('.us-add');
+      await p.waitForSelector('.sign-in .install-cli');
+      expect((await p.locator('.sign-in .si-start').count()) === 0, 'Add Account can start with no Claude Code');
+      await p.keyboard.press('Escape');
+
+      // Installed while the form is open: it can be picked, and is (Codex was not this Space's choice).
+      await p.keyboard.press('Meta+n');
+      await p.waitForSelector('.new-form .install-cli');
+      await installed(p, 'codex', true);
+      await p.waitForSelector('.new-form [data-agent="codex"][aria-checked="true"]');
+      await installed(p, 'claude', true);
+      await p.waitForSelector('.new-form [data-agent="claude"][aria-checked="true"]');
+      expect((await p.locator('.install-cli').count()) === 0 && await p.locator('.new-form .btn.primary').isEnabled(), 'the form did not follow the install');
+      await p.waitForSelector(claudeChip);
+    } finally {
+      await ctx.close();
+    }
+
+    ({ ctx, p } = await world({ width: 390, height: 760 }));
+    try {
+      await p.waitForSelector('.m-group[data-group="needs"]');
+      await installed(p, 'claude', false);
+      await p.click('.m-row:has(.m-space-badge):has-text("Northwind")');
+      await p.click('.m-group[data-empty] .m-project-row');
+      await p.click('.m-new-chat-row');
+      await p.waitForSelector('.m-new-chat [data-agent="codex"][aria-checked="true"]');
+      expect((await p.locator('.m-new-chat .install-cli').innerText()).includes(COMMAND), 'the narrow form does not say how to install it');
+      const wide = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      expect(wide <= 0, `the command makes the page ${wide}px wider than the window`);
+    } finally {
+      await ctx.close();
+    }
+
+    // A first start with neither agent: the tour goes on to the form, not to a sign-in that cannot work.
+    ({ ctx, p } = await world({ width: 1440, height: 900 }, '&demo=new'));
+    try {
+      await p.waitForSelector('.tour-card:has-text("Pick the folder you work in")');
+      await installed(p, 'claude', false);
+      await installed(p, 'codex', false);
+      await p.click('.start-actions .ns-sugg:has-text("~/work/acme")');
+      await p.click('.ns-create');
+      await p.waitForSelector('.tour-card:has-text("Start a chat in a project")');
+      await p.keyboard.press('Meta+n');
+      await p.waitForSelector('.tour-card:has-text("Give an agent its first task")');
+      await p.waitForSelector('.new-form .install-cli');
+      expect((await p.locator('.tour-card button:has-text("Sign In…")').count()) === 0, 'the tour offers to sign in');
+    } finally {
+      await ctx.close();
+    }
+  });
+
   await check('star ask: after real use, when a chat finishes and you are not typing; Later, gh, the browser, never, already starred', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
     const p = await ctx.newPage();
@@ -4267,6 +4375,27 @@ try {
       // Updates: Real for Windows checks the installer (its SHA-256 and version), not a code signature.
       await p.evaluate(() => window.orbitApp.updateState({ phase: 'available', current: '0.3.0', version: '9.9.0', canInstall: true, announce: true }));
       await p.waitForSelector('.toast:has-text("Real 9.9.0 is available"):has-text("Real downloads it, checks it, then asks to restart.")');
+      // Its texts name Windows keys, and nothing only a Mac has (⌥Space over other apps, the Option key).
+      await p.click('.titlebar .help-btn');
+      await p.waitForSelector('.guide-modal .guide');
+      for (const lang of ['EN', 'RU']) {
+        await p.click(`.guide-modal .guide-lang button:text-is("${lang}")`);
+        const t = await p.locator('.guide-modal .guide').innerText();
+        expect(/Ctrl\+K (anywhere in|в любом месте) Real/.test(t) && !/[⌥⌘]/.test(t), `guide: ${t}`);
+      }
+      await p.click('.guide-modal .guide-lang button:text-is("EN")');
+      await p.keyboard.press('Escape');
+      const space = p.locator('.ab-space[data-space="research"]');
+      expect(/\nAlt\+click: show beside/.test(await space.getAttribute('title')), `Space card: ${await space.getAttribute('title')}`);
+      await space.click({ button: 'right' });
+      await p.waitForSelector('.cm-item:has-text("Open Beside"):has-text("Alt+click")');
+      await p.keyboard.press('Escape');
+      await p.keyboard.press('Control+,');
+      await p.waitForSelector('.settings-page .sp-section[data-id="about"]');
+      const settings = await p.locator('.settings-page .sp-body').innerText();
+      const ofAMac = /.*(macOS|Mac\b|SF Mono|[⌘⌥⇧]|Option key|System Settings).*/.exec(settings)?.[0];
+      expect(!ofAMac, `Settings: ${ofAMac}`);
+      expect(/as your system is set/.test(settings) && /Ctrl\+Plus, Ctrl\+Minus and Ctrl\+0/.test(settings) && /Windows notifications/.test(settings), 'Settings lacks the Windows words');
       // The theme follows the page: light → the app is told.
       await p.emulateMedia({ colorScheme: 'light' });
       await p.waitForFunction(() => window.__posted.some((m) => m.type === 'theme' && m.dark === false));
@@ -4375,27 +4504,6 @@ try {
       await p.mouse.move(at.x, at.y + 200);
       await p.mouse.move(at.x, at.y);
       await p.waitForSelector('.xterm-cursor-pointer', { timeout: 4000 });
-      // Its texts name Windows keys, and nothing only a Mac has (⌥Space over other apps, the Option key).
-      await p.click('.titlebar .help-btn');
-      await p.waitForSelector('.guide-modal .guide');
-      for (const lang of ['EN', 'RU']) {
-        await p.click(`.guide-modal .guide-lang button:text-is("${lang}")`);
-        const t = await p.locator('.guide-modal .guide').innerText();
-        expect(/Ctrl\+K (anywhere in|в любом месте) Real/.test(t) && !/[⌥⌘]/.test(t), `guide: ${t}`);
-      }
-      await p.click('.guide-modal .guide-lang button:text-is("EN")');
-      await p.keyboard.press('Escape');
-      const space = p.locator('.ab-space[data-space="research"]');
-      expect(/\nAlt\+click: show beside/.test(await space.getAttribute('title')), `Space card: ${await space.getAttribute('title')}`);
-      await space.click({ button: 'right' });
-      await p.waitForSelector('.cm-item:has-text("Open Beside"):has-text("Alt+click")');
-      await p.keyboard.press('Escape');
-      await p.keyboard.press('Control+,');
-      await p.waitForSelector('.settings-page .sp-section[data-id="about"]');
-      const settings = await p.locator('.settings-page .sp-body').innerText();
-      const ofAMac = /.*(macOS|Mac\b|SF Mono|[⌘⌥⇧]|Option key|System Settings).*/.exec(settings)?.[0];
-      expect(!ofAMac, `Settings: ${ofAMac}`);
-      expect(/as your system is set/.test(settings) && /Ctrl\+Plus, Ctrl\+Minus and Ctrl\+0/.test(settings) && /Windows notifications/.test(settings), 'Settings lacks the Windows words');
       await p.mouse.click(at.x, at.y);
       await p.waitForSelector('.fv-raw');
       await p.click('.fv-mode button:has-text("Preview")');

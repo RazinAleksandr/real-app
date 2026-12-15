@@ -1905,7 +1905,7 @@ export async function setSpaceAccount(spaceId, choice, agent = 'claude') {
     }));
   }
   refreshAccounts();
-  if (account && account.loggedIn === false) {
+  if (isSignedOut(account)) {
     openSignIn(spaceId, account.id);
   } else {
     closeAccountDialog();

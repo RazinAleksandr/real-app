@@ -44,7 +44,7 @@ jobs:
         working-directory: server
         run: |
           failed=""
-          for t in launch chat commands codex-events history-search history-memory registry topics usage journal voice-providers files term-size branch noise relay spaces; do
+          for t in launch chat commands codex-events history-search history-memory registry topics usage journal voice-providers files term-size branch noise relay spaces no-claude; do
             echo "::group::$t"
             node test/$t.mjs || failed="$failed $t"
             echo "::endgroup::"
