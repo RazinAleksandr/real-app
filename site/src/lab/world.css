@@ -4,7 +4,7 @@
    draws through them: the dot that ends the headline, its chat on the Map, its note on the board, its note in
    AJournal, the edge of the page, where it becomes the scroll agent. */
 :root { --blue: #3794ff; --wide: 1600px; --rail: 20px; }
-.world { position: relative; width: min(var(--wide), 100% - 2 * var(--wm)); margin: 0 auto; --wm: 64px; --title: 36px; --h1h: clamp(264px, 34svh, 420px); --h2h: clamp(336px, 44.5svh, 540px); --gap: 52px; height: calc(var(--h1h) + var(--gap) + var(--h2h) + 64px); }
+.world { position: relative; width: min(var(--wide), 100% - 2 * var(--wm)); margin: 0 auto; --wm: 64px; --title: 36px; --h1h: clamp(290px, 37svh, 440px); --h2h: clamp(330px, 41.5svh, 520px); --gap: 52px; height: calc(var(--h1h) + var(--gap) + var(--h2h) + 64px); }
 .world .say { position: relative; z-index: 2; width: 47%; min-height: calc(var(--h1h) + var(--gap)); padding-top: 14px; }
 .world h1 { font: 600 clamp(44px, 4.6vw, 76px)/1.02 var(--display); letter-spacing: -0.042em; text-wrap: initial; }
 .world h1 span { white-space: nowrap; }
@@ -75,7 +75,8 @@
 @media (max-width: 1239px) {
   .world { --wm: 40px; --title: 34px; --h1h: 344px; --h2h: 388px; --gap: 48px; height: calc(var(--h1h) + var(--gap) + var(--h2h) + 236px); }
   .bar .wrap { width: calc(100% - 80px); }
-  .world .say { padding-top: 6px; }
+  .world .say { width: 41%; padding-top: 6px; }
+  .p-map { width: 55.5%; }
   .world .lede-w { font-size: 16px; line-height: 25px; }
   .p-board { left: 0; width: 63.5%; }
   .p-journal { width: 33%; }

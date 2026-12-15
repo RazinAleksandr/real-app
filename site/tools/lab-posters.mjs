@@ -152,7 +152,7 @@ try {
   // are before the agent comes, and with what it left; for a desktop and for a phone.
   if (!ONLY || ONLY.includes('world')) {
     const SETS = {
-      desk: { map: [662, 270], board: [648, 364, { l: 110, r: 18, t: 72, b: 26 }], journal: [328, 364], proactive: [394, 220] },
+      desk: { map: [662, 297], board: [648, 337, { l: 110, r: 18, t: 72, b: 26 }], journal: [328, 337], proactive: [394, 220] },
       phone: { map: [350, 280], board: [350, 300, { l: 20, r: 20, t: 22, b: 22 }], journal: [350, 340], proactive: [350, 264] },
     };
     for (const [set, pieces] of Object.entries(SETS)) {
@@ -160,7 +160,7 @@ try {
         const ctx = await browser.newContext({ viewport: { width: 1000, height: 700 }, deviceScaleFactor: set === 'desk' ? 2 : 3, colorScheme: 'dark', locale: 'en-US', reducedMotion: 'reduce' });
         await ctx.clock.install({ time: new Date('2026-12-05T16:41:00') });
         const page = await ctx.newPage();
-        await page.goto(`${origin}/lab/app/stage.html?fixtures=1&demo=simple&theme=dark&os=mac&features=proactive,journalActions,sessionSearch`);
+        await page.goto(`${origin}/lab/app/stage.html?fixtures=1&demo=simple&theme=dark&os=mac&features=proactive,journalActions,sessionSearch&spaces=${set === 'phone' ? 'acme' : 'acme,side'}`);
         await page.waitForFunction(() => window.realStage && window.realStage.ready);
         await page.evaluate((task) => window.realStage.task('fix-login-bug', task), WORLD[3]);
         await page.evaluate(([n, w, h, p]) => window.realStage.place({ [n]: { x: 0, y: 0, w, h, pad: p } }), [piece, width, height, pad]);

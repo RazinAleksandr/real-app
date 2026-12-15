@@ -10,6 +10,8 @@ import BoardPane from '../../../../web/src/components/Board.jsx';
 import { JournalPanel } from '../../../../web/src/components/Journal.jsx';
 import { MomentCard } from '../../../../web/src/components/Proactive.jsx';
 import { AgentView } from '../../../../web/src/components/Editor.jsx';
+import { ChatView, useChat } from '../../../../web/src/components/Chat.jsx';
+import { StatusDot } from '../../../../web/src/components/common.jsx';
 import { ContextMenu, QuickPick, Dialog } from '../../../../web/src/components/Overlays.jsx';
 import { api } from '../../../../web/src/api.js';
 import { initBridge } from '../../../../web/src/app.js';
@@ -34,8 +36,29 @@ const setView = (patch) => {
 };
 const useView = () => useSyncExternalStore((fn) => (subs.add(fn), () => subs.delete(fn)), () => view);
 
-// The moment of the piece: the chat somebody left halfway. Answered, its chat shows in the same place.
+// The moment of the piece: the chat somebody left halfway. Answered, its chat shows in the same place, as the app's
+// Chat view: the message that went, the agent at work and, soon, its answer.
 const LEFT = 'write-tests';
+const ANSWER_MS = 3400;
+function Answered({ id }) {
+  const agent = useApp((s) => agentById(id, s));
+  const chat = useChat(id, true, true);
+  const works = agent.status === 'working';
+  // from the message that went: the chat before it is in the whole app
+  const from = chat.messages.findLastIndex((m) => m.role === 'user');
+  const last = { ...chat, messages: from < 0 ? [] : chat.messages.slice(from), hasMore: false };
+  useEffect(() => {
+    if (!works) return undefined;
+    const t = setTimeout(() => globalThis.__orbitFixtureFinish(LEFT), ANSWER_MS);
+    return () => clearTimeout(t);
+  }, [works]);
+  return (
+    <div className="stage-chat">
+      <div className="stage-chat-head"><StatusDot agent={agent} /><b>{agent.name}</b><span>Acme › api</span><span>{works ? 'working' : 'done'}</span></div>
+      <ChatView agent={agent} chat={last} />
+    </div>
+  );
+}
 function Proactive() {
   const { at } = useView();
   const id = globalThis.__realDemo.agentId(LEFT);
@@ -54,7 +77,7 @@ function Proactive() {
   if (at.proactive?.chat) return <AgentView id={id} active />;
   return (
     <div className="stage-moment" ref={ref}>
-      {mo ? <MomentCard mo={mo} variant="chat" /> : agentById(id) ? <AgentView id={id} active /> : null}
+      {mo ? <MomentCard mo={mo} variant="chat" /> : agentById(id) ? <Answered id={id} /> : null}
     </div>
   );
 }
@@ -64,7 +87,7 @@ function Proactive() {
 const ROOM = 320; // the server puts an agent's sticky 120 to the right of everything, and it is 200 wide
 let stuck = false;
 function frameBoard(pad) {
-  const g = document.querySelector('.board-ink > g');
+  const g = document.querySelector('.piece .board-ink > g');
   const el = g?.closest('.board-canvas');
   const m = g && /translate\(([-\d.e]+) ([-\d.e]+)\) scale\(([-\d.e]+)\)/.exec(g.getAttribute('transform'));
   if (!m || !el.clientWidth) return false;
@@ -91,39 +114,44 @@ function Board() {
   }, [r.w, r.h]);
   return <BoardPane spaceId="acme" />;
 }
-// The Map close up on the Space whose agent draws the thread, from its upper left corner: its chats are read, and the
-// other Spaces go on past the window's edge. Where all of them stay readable, all of them.
+// The Map with its Spaces whole, as large as the window lets them be, from the upper left corner: the thread comes in
+// from the left. The app lays the Spaces out for the shape of the canvas; a canvas taller than its window keeps them
+// side by side in one column each (two Spaces) or makes one tall (one Space).
+let map = null; // the piece's own Map: the whole app has another one
+const mapShape = (r) => Math.max(r.h, (r.w - 56) / (getState().spaces.filter((s) => s.id !== 'other').length > 1 ? 2.05 : 1) + 120);
 function frameMap(w, h) {
-  const m = window.__orbitMap;
-  const a = m?.rect('S:acme');
+  map = map || window.__orbitMap;
+  const ids = getState().spaces.filter((s) => s.id !== 'other').map((s) => `S:${s.id}`);
+  const all = () => {
+    const r = ids.map((id) => map.rect(id)).filter(Boolean);
+    return r.length && { x1: Math.min(...r.map((x) => x.x1)), y1: Math.min(...r.map((x) => x.y1)), x2: Math.max(...r.map((x) => x.x2)), y2: Math.max(...r.map((x) => x.y2)) };
+  };
   const el = document.querySelector('.piece[data-piece="map"] .map-canvas');
-  if (!a || !el || m.busy()) return false;
+  const a = map && all();
+  if (!a || !el || map.busy()) return false;
   const r = el.getBoundingClientRect();
   const wheel = (o) => el.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, clientX: r.left, clientY: r.top, ...o }));
-  const l = 26;
-  const t = 26;
-  const by = Math.min((h - t - 18) / (a.y2 - a.y1), (w * (w < 480 ? 0.86 : 0.62)) / (a.x2 - a.x1), 1.75 / m.zoom());
+  const [pl, pr, pt, pb] = w < 420 ? [20, 20, 18, 18] : [26, 22, 20, 20];
+  const by = Math.min((h - pt - pb) / (a.y2 - a.y1), (w - pl - pr) / (a.x2 - a.x1), 1.6 / map.zoom());
   wheel({ ctrlKey: true, deltaY: -Math.log(by) / 0.012 });
-  const b = m.rect('S:acme');
+  const b = all();
   // the Map pans sideways with the wheel; up and down, it zooms: a zoom out and back in around two points moves it
-  wheel({ deltaX: b.x1 - r.left - l });
-  const dy = t - (m.rect('S:acme').y1 - r.top);
+  wheel({ deltaX: b.x1 - r.left - Math.max(pl, w < 420 ? (w - b.x2 + b.x1) / 2 : pl) });
+  const dy = Math.max(pt, (h - b.y2 + b.y1) / 2) - (b.y1 - r.top);
   const f = 2;
   wheel({ ctrlKey: true, deltaY: Math.log(f) / 0.012, clientX: r.left, clientY: r.top });
   wheel({ ctrlKey: true, deltaY: -Math.log(f) / 0.012, clientX: r.left, clientY: r.top - dy / (f - 1) });
-  // the edge where the Map goes on fades; a small window ends where the Space does
-  el.closest('.piece').style.setProperty('--fade', w < 600 ? '28px' : '130px');
   return true;
 }
 function Map_() {
-  const { at } = useView();
+  const { at, whole } = useView();
   const r = at.map;
   useEffect(() => {
     let n = 0;
     const t = setInterval(() => (frameMap(r.w, r.h) || ++n > 80) && clearInterval(t), 50);
     return () => clearInterval(t);
   }, [r.w, r.h]);
-  return <MapView visible />;
+  return <MapView visible={!whole} />;
 }
 
 function Piece({ name, children }) {
@@ -131,7 +159,7 @@ function Piece({ name, children }) {
   const r = at[name];
   if (!r) return null;
   return (
-    <div className="piece" data-piece={name} style={{ left: r.x, top: r.y, width: r.w, height: r.h }} onMouseEnter={() => say('over', name)} onMouseLeave={() => say('over', null)}>
+    <div className="piece" data-piece={name} style={{ left: r.x, top: r.y, width: r.w, height: r.h, ...(name === 'map' && { '--canvas-h': `${mapShape(r)}px` }) }} onMouseEnter={() => say('over', name)} onMouseLeave={() => say('over', null)}>
       {children}
     </div>
   );
@@ -141,16 +169,16 @@ function Stage() {
   const ready = useApp((s) => s.boot === 'ready');
   const { whole } = useView();
   if (!ready) return null;
-  if (whole) return <App />;
+  // Opened, the whole app covers the pieces; they stay as they are under it, so closing it finds them as they were.
   return (
     <>
-      <Piece name="map"><Map_ /></Piece>
-      <Piece name="board"><Board /></Piece>
-      <Piece name="journal"><JournalPanel /></Piece>
-      <Piece name="proactive"><Proactive /></Piece>
-      <ContextMenu />
-      <QuickPick />
-      <Dialog />
+      <div className="pieces" inert={whole}>
+        <Piece name="map"><Map_ /></Piece>
+        <Piece name="board"><Board /></Piece>
+        <Piece name="journal"><JournalPanel /></Piece>
+        <Piece name="proactive"><Proactive /></Piece>
+      </div>
+      {whole ? <div className="whole-app"><App /></div> : <><ContextMenu /><QuickPick /><Dialog /></>}
     </>
   );
 }
@@ -159,6 +187,7 @@ const $ = (sel) => document.querySelector(sel);
 const box = (r) => r && { x: r.left, y: r.top, w: r.width, h: r.height };
 const boxOf = (el) => (el && el.getClientRects().length ? box(el.getBoundingClientRect()) : null);
 
+let kept = { journalAt: JOURNAL }; // what AJournal shows in its window
 // What the page needs to know and to do. Rectangles are in this document's px.
 window.realStage = {
   pieces: PIECES,
@@ -167,34 +196,34 @@ window.realStage = {
   // The whole app, on what the piece shows; back to the pieces with whole(null).
   whole(piece) {
     if (!piece) {
-      setState({ journalOpen: false, noteSheet: null, contextMenu: null });
-      setJournalAt(JOURNAL);
+      setState({ journalOpen: false, noteSheet: null, contextMenu: null, toasts: [] });
+      setJournalAt(kept.journalAt);
       openMapAt();
       return setView({ whole: false });
     }
+    kept = { journalAt: getState().journalAt };
     if (piece === 'map') openMapAt();
     if (piece === 'board') openBoard('mfloginfx', 'acme');
     if (piece === 'proactive') openAgent(globalThis.__realDemo.agentId(LEFT));
-    setState({ journalOpen: piece === 'journal' });
+    setState({ journalOpen: piece === 'journal', toasts: [] });
     setView({ whole: true });
   },
   // The whole app as it is: something opened from a piece that has no place among them.
-  assemble: () => setView({ whole: true }),
+  assemble: () => (setState({ toasts: [] }), setView({ whole: true })),
   busy: () => !!document.querySelector('.context-menu, .palette-backdrop, .modal-backdrop, .map-card, [role="dialog"]'),
   // Where things are now: a chat on the Map, an agent's sticky on the board (or where it will land), a note in the list.
   chat(name) {
-    const m = window.__orbitMap;
-    const r = m && m.rect(globalThis.__realDemo.agentId(name));
+    const r = map && map.rect(globalThis.__realDemo.agentId(name));
     return r && { x: r.x1, y: r.y1, w: r.x2 - r.x1, h: r.y2 - r.y1 };
   },
-  el: (sel) => boxOf($(sel)),
+  el: (sel) => boxOf($(`.piece ${sel}`)),
   region: (id) => {
-    const r = window.__orbitMap?.rect(id);
+    const r = map?.rect(id);
     return r && { x: r.x1, y: r.y1, w: r.x2 - r.x1, h: r.y2 - r.y1 };
   },
-  settled: () => !!window.__orbitMap && window.__orbitMap.count() > 0 && !window.__orbitMap.busy(),
+  settled: () => !!map && map.count() > 0 && !map.busy(),
   sticky() {
-    const g = $('.board-ink > g');
+    const g = $('.piece .board-ink > g');
     const m = g && /translate\(([-\d.e]+) ([-\d.e]+)\) scale\(([-\d.e]+)\)/.exec(g.getAttribute('transform'));
     if (!m) return null;
     const [x, y, z] = m.slice(1).map(Number);
@@ -203,7 +232,7 @@ window.realStage = {
     const right = b.x + b.width;
     return { x: r.left + x + (stuck ? right - 200 : right + 120) * z, y: r.top + y + -20 * z, w: 200 * z, h: 120 * z };
   },
-  note: (title) => boxOf([...document.querySelectorAll('.jn-note-row')].find((el) => !title || el.textContent.includes(title))),
+  note: (title) => boxOf([...document.querySelectorAll('.piece .jn-note-row')].find((el) => !title || el.textContent.includes(title))),
   // What an agent does in this world, as `orbit sticky` and `orbit note` do it.
   stick(text, to) {
     if (stuck) return;

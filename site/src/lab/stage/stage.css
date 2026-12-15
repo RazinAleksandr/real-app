@@ -58,13 +58,11 @@ html.quiet .jn-scroll {
 .piece[data-piece='journal'] .jn-pane-sub {
   font-size: 14px;
 }
-/* the Map goes on past the window: its edge fades instead of cutting a name in half */
+/* taller than its window, so the app lays the Spaces out side by side (stage.jsx mapShape) */
 .piece[data-piece='map'] .map-canvas,
 .piece[data-piece='map'] .map-overlay {
-  -webkit-mask: linear-gradient(90deg, #000 calc(100% - var(--fade, 28px)), transparent calc(100% - 8px)), linear-gradient(#000 calc(100% - 34px), transparent);
-  mask: linear-gradient(90deg, #000 calc(100% - var(--fade, 28px)), transparent calc(100% - 8px)), linear-gradient(#000 calc(100% - 34px), transparent);
-  -webkit-mask-composite: source-in;
-  mask-composite: intersect;
+  bottom: auto;
+  height: var(--canvas-h, 100%);
 }
 .piece[data-piece='journal'] .jn-scroll {
   -webkit-mask: linear-gradient(#000 calc(100% - 44px), transparent);
@@ -88,7 +86,58 @@ html.quiet .jn-scroll {
   right: 10px !important;
   max-height: calc(100% - 20px) !important;
 }
-/* answered, the chat shows its work; the question how useful it was is for the whole app */
-.stage-moment .chat-moment {
+/* answered: the app's Chat view in the card's place, without the field to type in (the whole app has it) */
+.stage-chat {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--bg-editor);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.stage-chat-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+.stage-chat-head b {
+  font-weight: 600;
+  color: var(--fg-strong);
+}
+.stage-chat-head span:last-child {
+  margin-left: auto;
+}
+.stage-chat .c-composer,
+.stage-chat .c-jump {
+  display: none;
+}
+.stage-chat .c-list {
+  padding: 10px 14px 12px;
+  font-size: 13px;
+}
+/* the whole app covers the pieces, which stay as they are */
+.whole .pieces {
+  visibility: hidden;
+}
+.whole-app {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+}
+.stage-chat .share-turn {
+  display: none;
+}
+/* a small window has no room for the count beside a Space's name */
+.piece[data-piece='map'] .ml-space .ml-meta {
   display: none;
 }

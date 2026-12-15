@@ -219,6 +219,9 @@ const DEMO_AGENT_DEFS = [
   ['personal', null, 'weekly-plan', 'dormant', 2 * D, 'Plan my week: gym, groceries and the dentist', { uc: 2, reply: 'Gym on Monday and Thursday, groceries on Saturday, the dentist on Wednesday at 10.' }],
 ];
 const DEMO_SPACE_ACCOUNT = { acme: 'acme', side: 'default', personal: 'default' };
+// ?demo=simple&spaces=acme,side: only these Spaces of it (a small Map on the site shows its Spaces whole)
+const DEMO_ONLY = (new URLSearchParams(globalThis.location?.search || '').get('spaces') || '').split(',').filter(Boolean);
+const inDemo = (spaceId) => !DEMO_ONLY.length || !spaceId || DEMO_ONLY.includes(spaceId);
 const NEW_USER_AGENT_DEFS = [
   ['other', null, 'fix-login-bug', 'idle', 35, 'Users get logged out after a page refresh. Find out why', { cwd: `${HOME}/work/acme/website`, uc: 6 }],
   ['other', null, 'write-tests', 'dormant', 50, 'Write API tests for signup, orders and login', { cwd: `${HOME}/work/acme/api`, uc: 5 }],
@@ -231,7 +234,7 @@ const NEW_USER_AGENT_DEFS = [
 function buildState() {
   seed = 7;
   const now = Date.now();
-  const spaces = (NEW_USER ? [] : DEMO ? DEMO_SPACE_DEFS : MACHINES ? [...SPACE_DEFS, ...LAB_SPACE_DEFS] : SPACE_DEFS).map((s) => ({
+  const spaces = (NEW_USER ? [] : DEMO ? DEMO_SPACE_DEFS.filter((s) => inDemo(s.id)) : MACHINES ? [...SPACE_DEFS, ...LAB_SPACE_DEFS] : SPACE_DEFS).map((s) => ({
     ...(s.machine ? { machine: s.machine } : {}),
     id: s.id,
     title: s.title,
@@ -289,7 +292,7 @@ function buildState() {
     byName[name] = a;
     return a;
   };
-  const agents = (NEW_USER ? NEW_USER_AGENT_DEFS : DEMO ? DEMO_AGENT_DEFS : MACHINES ? [...AGENT_DEFS, ...LAB_AGENT_DEFS] : AGENT_DEFS).map(makeAgent);
+  const agents = (NEW_USER ? NEW_USER_AGENT_DEFS : DEMO ? DEMO_AGENT_DEFS.filter((a) => inDemo(a[0])) : MACHINES ? [...AGENT_DEFS, ...LAB_AGENT_DEFS] : AGENT_DEFS).map(makeAgent);
   // ?scale=N pads the demo with dormant root chats (performance checks with 125-210 chats)
   const scale = Math.min(400, Number(new URLSearchParams(globalThis.location?.search || '').get('scale')) || 0);
   for (let i = 0; agents.length < scale; i++) {
@@ -1130,7 +1133,7 @@ function buildNotes(d) {
     ...(extra.more || {}),
   });
   const tomorrow9 = new Date(now + DAY).setHours(9, 0, 0, 0);
-  if (DEMO) return demoNotes(mk, agentId, now, tomorrow9);
+  if (DEMO) return demoNotes((age, text, where, o) => (inDemo(where[0]) ? mk(age, text, where, o) : null), agentId, now, tomorrow9).filter(Boolean);
   // a recording with three ideas, not split yet
   const memo = mk(25 * MIN, '\n', ['research', 'voice-agents'], { reason: 'About the vocoder tests voice-latency waits on', files: [attachment('voice-memo.wav', { url: humUrl(13, 6, 175), size: 208044, mime: 'audio/wav' })] });
   memo.title = '';
@@ -1383,7 +1386,7 @@ function demoBoards({ els, box, sticky, join, text, place }) {
     if (i === 2) join(b, sticky(i * 220 - 15, 160, 'The ten-minute pasta goes here', '#b2f2bb'), note);
     return b;
   }, null);
-  return [login, launch, take('mfcookfx', 'The cooking post', ['personal', 'blog'], 20 * HOUR, 4)];
+  return [login, launch, take('mfcookfx', 'The cooking post', ['personal', 'blog'], 20 * HOUR, 4)].filter((b, i) => inDemo(['acme', 'side', 'personal'][i]));
 }
 // A sticky note from an agent, where the server puts it (lib/boards.js sticky): right of everything, joined to the box.
 function stickNote(d, title, text, to) {
@@ -1865,10 +1868,8 @@ async function proactiveRequest(method, path, body) {
     }
     if (action === 'new_chat') mo.agentId = body.started;
     if (action === 'send' && a) {
-      a.status = 'working';
-      a.lastActive = now;
-      a.lastPrompt = mo.draft;
-      emitAgents();
+      a.attachable = true;
+      takeMessage(a, mo.draft);
     }
     Object.assign(mo, { status: 'accepted', answer: action === 'send' ? 'sent' : action, answeredAt: now });
     emitProactive();
@@ -2538,24 +2539,30 @@ export async function fixtureRequest(method, rawPath, body, { keepalive = false 
       if (resumes) requireSignedIn(a.spaceId, a.agentKind);
       chatOf(a); // the transcript as it was before this message
       if (body?.submit) {
-        if (a.status === 'needs_input') Object.assign(a, { asked: a.lastPrompt, answered: body.text });
-        else if (a.lastPrompt) a.turns = [...(a.turns || []), { prompt: a.lastPrompt, reply: a.pending ? null : a.lastReply }];
-        a.pending = true;
-        a.lastPrompt = body?.text || a.lastPrompt;
         if (resumes && a.agentKind === 'claude') a.account = accountOfSpace(a.spaceId).id;
-        a.userCount = (a.userCount || 0) + 1;
-        a.status = 'working';
         if (via !== 'vscode') a.attachable = true;
-        a.lastActive = Date.now();
-        emitAgents();
-        addMsg(a, { role: 'user', text: body.text });
-        replyLater(a, DEMO ? 'On it.' : 'Got it. In a live session Claude would now work on this.');
-        finishLater(a);
+        takeMessage(a, body.text);
       } else answerQuestion(a, body?.text);
       return { ok: true, via };
     }
   }
   throw new FixtureHttpError(404, { error: 'not_found', message: `No fixture for ${method} ${path}` });
+}
+
+// A message arrives in a chat: from its field, or from a moment's Yes.
+function takeMessage(a, text) {
+  chatOf(a); // the transcript as it was before this message
+  if (a.status === 'needs_input') Object.assign(a, { asked: a.lastPrompt, answered: text });
+  else if (a.lastPrompt) a.turns = [...(a.turns || []), { prompt: a.lastPrompt, reply: a.pending ? null : a.lastReply }];
+  a.pending = true;
+  a.lastPrompt = text || a.lastPrompt;
+  a.userCount = (a.userCount || 0) + 1;
+  a.status = 'working';
+  a.lastActive = Date.now();
+  emitAgents();
+  addMsg(a, { role: 'user', text });
+  replyLater(a, DEMO ? 'On it.' : 'Got it. In a live session Claude would now work on this.');
+  finishLater(a);
 }
 
 function finishLater(a) {
@@ -2656,6 +2663,7 @@ const DEMO_REPLIES = {
   'show yearly prices first': 'Done: the switch starts on yearly, and monthly is one tap away.',
   'add the pasta recipe to the post': 'Done: the recipe is in the third part, with the shopping list on top.',
   'add tests for login': 'Login is covered too: 14 tests, all pass.',
+  'go on with the login tests: signing in, a wrong password and an expired session. run the whole suite': 'Login is covered too: signing in, a wrong password, an expired session. 14 tests, all pass.',
 };
 const DEMO_REPLY = 'Done. In a live session the agent’s own answer is here: this is sample data.';
 const demoReply = (a) => (a.answered && !a.turns?.length ? 'Done: the change is in place.' : DEMO_REPLIES[String(a.lastPrompt || '').trim().toLowerCase().replace(/[.!?]+$/, '')] || DEMO_REPLY);

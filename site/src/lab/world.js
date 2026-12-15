@@ -68,7 +68,7 @@
     f.title = 'Real with sample data: the Map, a board, AJournal and Proactive';
     f.setAttribute('allow', "microphone 'none'; camera 'none'");
     f.setAttribute('allowtransparency', 'true');
-    f.src = `app/stage.html?fixtures=1&demo=simple&theme=dark&features=proactive,journalActions,sessionSearch${isWin ? '&host=windows' : '&os=mac'}`;
+    f.src = `app/stage.html?fixtures=1&demo=simple&theme=dark&features=proactive,journalActions,sessionSearch&spaces=acme,side${isWin ? '&host=windows' : '&os=mac'}`;
     d.body.append(f);
     layout();
     for (let i = 0; i < 300 && !(f.contentWindow && f.contentWindow.realStage && f.contentWindow.realStage.ready); i++) await sleep(50);
@@ -206,7 +206,7 @@
     return { x, y, w: Math.max(4, Math.min(r.x + r.w, b.x + b.w - 4) - x), h: Math.max(4, Math.min(r.y + r.h, b.y + b.h - 4) - y) };
   };
   let spots = null;
-  let bend = { a: 0, b: 0 }; // the thread's run between the two rows
+  let bend = { a: 0, b: 0, x: 0 }; // the thread's run between the two rows
   function measure() {
     if (!S || whole) return spots;
     const map = pageBox(panes.map), board = pageBox(panes.board), journal = pageBox(panes.journal);
@@ -214,34 +214,39 @@
     const sticky = inside(toPage(S.sticky()), pageBox(slots.board));
     // a note that is open fills the window: the thread goes around it
     const note = S.note() ? inside(toPage(S.note()), pageBox(slots.journal)) : pageBox(slots.journal);
-    const space = inside(toPage(S.region('S:acme')), pageBox(slots.map));
-    if (!chat || !space || !sticky || !note) return spots;
+    if (!chat || !sticky || !note) return spots;
     const dot = pageBox($('.dot0', world));
     const tools = toPage(S.el('.board-tools'));
-    return (spots = { map, board, journal, chat, space, sticky, note, tools, from: { x: dot.x + dot.w / 2, y: dot.y + dot.h / 2 }, world: pageBox(world) });
+    return (spots = { map, board, journal, chat, sticky, note, tools, from: { x: dot.x + dot.w / 2, y: dot.y + dot.h / 2 }, world: pageBox(world) });
   }
   const railX = () => h.clientWidth - 33;
   function route(s) {
-    const { map, board, journal, chat, space, sticky, note, from } = s;
+    const { map, board, journal, chat, sticky, note, from } = s;
     const pad = 2;
-    const c = { l: chat.x - pad, r: chat.x + chat.w + pad, t: chat.y - pad, b: chat.y + chat.h + pad };
+    const c = { l: chat.x - pad, r: chat.x + chat.w + 5, t: chat.y - pad, b: chat.y + chat.h + pad };
     const st = { l: sticky.x - pad, r: sticky.x + sticky.w + pad, t: sticky.y - pad, b: sticky.y + sticky.h + pad };
     const n = { l: note.x - 2, r: note.x + note.w + 2, t: note.y - 2, b: note.y + note.h + 2 };
     const g1 = map.x - 22; // the gutter between the words and the Map
     const g2 = map.y + map.h + (board.y - map.y - map.h) / 2; // between the rows
-    const g3 = (board.x + board.w + journal.x) / 2; // between the board and AJournal
     const cy = (c.t + c.b) / 2;
-    const sx = Math.min(st.r - 16, Math.max((st.l + st.r) / 2, s.tools ? s.tools.x + s.tools.w + 16 : 0)); // clear of the board's tools
-    const ny = n.t + Math.min(22, (n.b - n.t) / 2);
-    const out = Math.min(space.x - 9, c.l - 12); // down along the Map's margin, past the other chats
+    const tools = s.tools ? s.tools.x + s.tools.w + 16 : 0; // clear of the board's tools
+    // straight down from the chat where that is over the sticky, else over to it between the rows
+    const sx = c.r > Math.max(st.l + 16, tools) && c.r < st.r - 16 ? c.r : Math.min(st.r - 16, Math.max((st.l + st.r) / 2, tools));
+    // one level line from the sticky to the note, where both have one
+    const top = Math.max(st.t + 12, n.t + 12);
+    const low = Math.min(st.b - 12, n.b - 12);
+    const level = top <= low ? Math.min(low, Math.max(top, (st.t + st.b) / 2)) : null;
+    const sy = level ?? (st.t + st.b) / 2;
+    const ny = level ?? n.t + Math.min(22, (n.b - n.t) / 2);
+    const g3 = (board.x + board.w + journal.x) / 2; // between the board and AJournal
     const end = Math.max(n.b + 60, Math.min(s.world.y + s.world.h, innerHeight - 64)); // the agent rests on the first screen
-    bend = { a: out, b: sx };
+    bend = { a: Math.min(c.r, sx), b: Math.max(c.r, sx), x: sx };
     return [
       line([[from.x, from.y], [g1, from.y], [g1, cy], [c.l, cy]]),
-      // around the chat, then down to the row below and over to the note's place on the board
-      `${line([[c.l, cy], [c.l, c.t], [c.r, c.t], [c.r, c.b], [out, c.b], [out, g2], [sx, g2], [sx, st.t]], 7)}`,
-      // around the sticky, out to the gutter and to AJournal
-      `${line([[sx, st.t], [st.r, st.t], [st.r, (st.t + st.b) / 2], [g3, (st.t + st.b) / 2], [g3, ny], [n.l, ny]], 8)}`,
+      // over the chat and down past the others, to the row below and the note's place on the board
+      `${line([[c.l, cy], [c.l, c.t], [c.r, c.t], ...(sx === c.r ? [] : [[c.r, g2], [sx, g2]]), [sx, st.t]], 7)}`,
+      // around the sticky and over to AJournal
+      `${line([[sx, st.t], [st.r, st.t], [st.r, sy], ...(level === null ? [[g3, sy], [g3, ny]] : []), [n.l, ny]], 8)}`,
       // under the note and out to the page's edge, where the scroll agent takes over
       `${line([[n.l, ny], [n.l, n.b], [n.r, n.b], [railX(), n.b], [railX(), end]], 10)}`,
     ];
@@ -278,7 +283,7 @@
     const y = s.map.y + s.map.h + (s.board.y - s.map.y - s.map.h) / 2 - 13;
     // on the thread between the chat and the note, else beside where it goes down
     const w = tag.offsetWidth;
-    const x = bend.b - bend.a > w + 48 ? (bend.a + bend.b - w) / 2 : bend.b + 18;
+    const x = bend.b - bend.a > w + 48 ? (bend.a + bend.b - w) / 2 : bend.b + 14;
     tag.style.transform = `translate(${x}px, ${y}px)`;
   }
   const sayTag = (text, done) => {
