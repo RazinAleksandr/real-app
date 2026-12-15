@@ -258,22 +258,22 @@ export async function claudeAccountsNow() {
   return listAccounts('claude');
 }
 
+// What open windows show of a sign-in state: they are told when it changes, not at every check.
+const shown = (st) => JSON.stringify(st && [st.loggedIn, st.email, st.orgId, st.orgName, st.plan, st.problem].map((v) => v ?? null));
+
 // Sign-in state of one account; concurrent calls share one run.
 export function refreshStatus(configDir, kind = 'claude') {
   kind = kindOf(kind);
   if (kind === 'antigravity') configDir = null;
   const k = key(configDir, kind);
   if (checking.has(k)) return checking.get(k);
-  const missing = () => status.get(k)?.problem === 'not_installed';
-  const wasMissing = missing();
   const login = kind === 'claude' ? savedLogin(configDir) : ''; // before the check: one saved during it is checked again
   const p = (kind === 'antigravity' ? antigravityStatus() : kind === 'codex' ? codexStatus(configDir) : claudeStatus(configDir))
     .then((st) => {
-      const prev = status.get(k);
+      const before = shown(status.get(k));
       if (st) status.set(k, { ...st, checkedAt: Date.now(), savedLogin: login });
-      if (kind === 'antigravity' && (prev?.problem !== st.problem || prev?.loggedIn !== st.loggedIn || prev?.email !== st.email)) accountEvents.emit('changed');
-      else if (missing() !== wasMissing) accountEvents.emit('changed'); // open forms offer the agent, or stop
-      if (st && kind === 'claude') noteLogin(configDir, st);
+      if (st && kind === 'claude') noteLogin(configDir, st); // first: the list the windows load names the change
+      if (shown(status.get(k)) !== before) accountEvents.emit('changed'); // the first check too: until it nothing is known
       return status.get(k) || null;
     })
     .finally(() => checking.delete(k));

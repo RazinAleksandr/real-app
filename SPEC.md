@@ -149,7 +149,9 @@ Account = { id: "default"|"codex"|"antigravity"|string, agent, configDir: string
 // accounts, and never run claude/codex with: hidden entries, files and `*.lock` folders (Claude Code
 // makes `<config dir>.lock` next to a config dir while it writes to it; claude run there would fill it and keep it).
 // problem "not_installed": the agent's CLI (`claude`, `codex`) is not on PATH; loggedIn is false then, but a sign-in
-// would not help. It is looked for again every 5 s, and `{type:"spaces"}` is broadcast when it comes or goes.
+// would not help. It is looked for again every 5 s.
+// `{type:"spaces"}` is broadcast when a check finds another state of any account (loggedIn, email, org, plan or
+// problem), the first check after a start included.
 // Identity: agent + email + orgId (`claude auth status --json`: orgId; one login can be in several organizations, and
 // organization names are not unique). label: Claude orgName || email, Codex email; different logins with the same label
 // show their email, one login in two organizations of the same name adds "· org <first 8 of orgId>"
@@ -267,7 +269,7 @@ itself. Both while remote or the relay is on, if nobody has touched the Mac for 
 | GET | `/api/agents/:id/messages` | `limit` · `after=<cursor>` · `before=<msgId>` | the chat view: `{agentId, agentKind, sendVia, reason, live, messages, cursor, hasMore, reset?}` (Codex: from its rollout file). `live: {detail}` while a Claude Code chat works: the `detail` line of its background job's `jobs/<id>/state.json` ("Running npm test", at most 140 characters), else null; Claude Code writes a reply to the transcript only when a block of it is complete, so this is what shows in between. `Msg = {id, role: user\|assistant\|tool\|question, ts, text?, tool?: {name, title, status, output?}, question?: {header, text, multiSelect, options}}`. Message IDs are record byte offsets (`m<offset>[.<block>]`). Pass the opaque `cursor` back unchanged. `after` includes tool messages whose result just arrived. A rewind or a cursor past the end causes a `reset`. Older pages (`before`) return `cursor: null` |
 | PATCH | `/api/agents/:id` | `{name?, pinned?, archived?, projectId?, parent?, spaceId?}` | `Agent`. `name` sets a persistent Real display name for Claude or Codex. Whitespace is trimmed. A blank name returns 400 `bad_name` and a name in use by another unarchived chat in this Space returns 409 `name_taken`. `spaceId`: Move to Space, any chat from any folder (it keeps its folder and account); `"auto"` or its folder's Space goes back; `other` or an unknown Space → 400. Moving clears its manual project. `archived:true` stops a running chat first (`claude stop`, or the Codex process Real started); if it can't be stopped → 502 `stop_failed` and nothing changes. `archived:false` starts nothing |
 | POST | `/api/agents/search` | `{q, latest?, includeOther?, prefix?, limit?}` | Chat search: `{results: [{agent, nameRanges, snippet: {text, ranges, role: user\|assistant, at, msg} \| null}], indexing: {done, total} \| null}`, best first, up to `limit` (20, at most 50). On hold: 404 `feature_off` unless `features.sessionSearch`. `q` (up to 500 characters, else 400 `bad_query`) is matched against every chat's name, project and Space and against the prompts and replies of every local Claude and Codex chat, older ones included; the Other Space only with `includeOther`. `prefix`: the last word may be the start of a word (typing). `latest`: the newest chat that has every word first. `ranges` are `[start, end)` in UTF-16 units of `agent.name` and `snippet.text` (the passage that matched, about 180 characters, `…` where cut). `indexing` while the first pass over the history is still running: the answer covers what is read so far; ask again. An empty `q` only brings the index up to date (the palette does it when it opens). How it works: "Chat search" below |
-| POST | `/api/route` | `{text, spaceId?, agentId?}` | `{target: {kind:"agent", id} | {kind:"new", spaceId, projectId, name}, alternatives: [agentId], confidence: 0..1, reason}`. A question about the whole Space goes to its most recent General chat |
+| POST | `/api/route` | `{text, spaceId?, agentId?}` | `{target: {kind:"agent", id} | {kind:"new", spaceId, projectId, name}, alternatives: [agentId], confidence: 0..1, reason}`. A question about the whole Space goes to its most recent General chat. When Claude cannot choose (not installed, no answer), `confidence` is 0, the target is the best guess without it, and `reason` says so in plain words; what the call printed goes to the server's log |
 | POST | `/api/route/feedback` | `{text, chosenId}` | `{ok}`: stored as a router example |
 | GET | `/api/agents/:id/messages?at=<messageId>` | Exact transcript record | Returns the matching message in the normal page shape. A missing turn gives an empty page. |
 | GET | `/api/notes` | `space` (`unsorted` = none) · `project` (`general` = none) · `chat` (id or id8) · `cwd` · `q` · `limit` | `{notes: Note[], total}`, newest first; `chat`: the notes of that chat's project (or its Space's General). `Note = {id, title, text, createdAt, updatedAt, spaceId, projectId, placedBy: "user"\|"auto"\|null, placing, reason, confidence, mdPath, attachments: [{name, kind: image\|audio\|file, mime, size, addedAt, path, voice?, excerpt?, projectPath?}], source?: {agentId, quote, messageId?, role?}, remindAt?, reminded?, work?: {agentId, at}, topic?, recording?, suggestedFiles?: {scope, paths}, fileRequests?: FileRequest[]}`, `FileRequest = {id, kind: file\|screenshot, said, status: attached\|choose\|missing\|dismissed, picked, attached, candidates: [{from: project\|desktop\|downloads\|documents\|screenshots, name, where, size, mtime, path?}]}` (`path` only for a project file; `attached`: the attachment's name). `q` also searches a note's quote and what its recordings said |
@@ -411,8 +413,9 @@ sets `developer_instructions` (an override would replace them). Checked live (Cl
 at the Space level without it and in the project's folder with it.
 
 WebSocket:
-- `/ws/events` sends `{"type":"spaces"}` when Spaces or their discovered projects change. Clients reload
-  `GET /api/spaces`; the discovery cache is already fresh when the event is sent.
+- `/ws/events` sends `{"type":"spaces"}` when Spaces, their discovered projects or an account's sign-in state change.
+  Clients reload `GET /api/spaces` and `GET /api/accounts`; the discovery cache is already fresh when the event is sent.
+  An event sent before the socket opened is gone, so the page also reloads both once when it first connects.
 - `/ws/term?agent=<sessionId>&cols=&rows=[&token=]`: a PTY running `claude attach <id8>` (the server resumes the agent first if
   it is dormant). Client→server text frames are raw input; JSON `{"type":"resize","cols":N,"rows":N}` resizes.
   Server→client frames are raw output. Closing the socket kills only the attach PTY. The server closes it with 1000 when
@@ -959,7 +962,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     the side; a chat older than the chat list is added to it for the tab (`historyAgents`). Eight chats, five when the
     text goes to the router.
   - Free text of three words or more (or 24 characters) also goes to `/api/route`: **Send to** comes first with the
-    top suggestion and 3 alternatives, the Chats list under it.
+    top suggestion and 3 alternatives, the Chats list under it. A suggested new chat starts with the agent the New
+    chat form would pick there (`newChatKind`: the one used last in the Space, unless only the other is installed).
   - Enter = **jump**: open the agent tab and type the text without submitting.
   - Cmd+Enter = send and submit in the background (toast plus notification later).
   - The chat search has a switch (`features.sessionSearch`, on by default): off, the Chats list matches names only and "the last chat
