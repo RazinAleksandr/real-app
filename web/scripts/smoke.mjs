@@ -5471,6 +5471,8 @@ try {
       await p.keyboard.press('Meta+KeyJ');
       await p.waitForSelector(stopped);
       await one('⌘J');
+      await p.click(`${stopped} button:has-text("Open")`);
+      await p.waitForSelector('.journal-panel .jn-sheet .jn-voice');
       await open();
       await record('Quarterly planning');
       await p.evaluate(() => [...document.querySelectorAll('.journal-panel .jn-entry')].find((e) => !e.innerText.includes('Quarterly planning')).click());
