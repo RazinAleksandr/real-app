@@ -9137,7 +9137,7 @@ a.jn-asked-name:hover {
   background: var(--m-pressed);
 }
 /* the iPhone's toolbar: actions in the tint, Close plain like Back; Search on while its field shows */
-.m-round.jn-pane-round:not([aria-label^="Close"]) {
+.m-round.jn-pane-round:not(.jn-pane-close) {
   color: var(--m-tint);
 }
 .m-round.jn-pane-round.on {

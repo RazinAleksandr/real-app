@@ -458,14 +458,19 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   the right of the editor, like the Inbox. Opened, it takes the keyboard (the open note, else the first note: Enter
   opens it with the keyboard in it, Esc closes it back to its row); closed, the keyboard goes back where it was. Toasts
   stand beside the pane, never over its Add to; on the phone they drop from the top, clear of the tab bar and the
-  message field. Its parts: its head (AJournal, Search, New Note, Close), **which notes** as segments
+  message field. It speaks the iPhone AJournal's language (`ios/Real/JournalView.swift`, and the narrow window), sized
+  for the pane: the grouped background, cards, the iPhone's type. Its parts: its head (the large title AJournal with
+  how many notes under it; Search, New Note and Close as round glass buttons, the first two in the tint), **which
+  notes** as iOS segments
   (the focused chat's project with its Space's General, which it opens on; its Space; All; with no chat in focus, the
   selected Space and All), then the notes whose reminder came (**Reminders**, amber), then the rest in groups whose
   order never depends on the chat in focus: in All by Space (the activity bar's order, Unsorted last; a Space's head
   is its colour, name and count), then in each Space by project (name order, General last); in a Space or the chat's
-  project, by project the same way. Each group stands apart: its head is a band of its own that stays on top while
-  its notes scroll (a project's under its Space's), its notes sit inside a line of the Space's colour (amber for
-  Reminders), and a gap parts one Space from the next. The chevron folds a Space or a project (only the chevron),
+  project, by project the same way. The groups are the iPhone's sections: a Space's head is bold, with its colour's
+  dot; a project's head is the smaller grey one under it; each head stays on top while its notes scroll (a project's
+  under its Space's); a group's notes sit on a card (radius 16, separators from the text), and Reminders' head is
+  amber. An open note is the iPhone's too: the date and round Remind Me, More and Done (in the tint) on top, the title
+  large, Attach, the mic and the place capsule at the foot, Add to above them. The chevron folds a Space or a project (only the chevron),
   kept on this device with the sidebar's folds (`collapsed`, keys `notes:s:<space>` and `notes:p:<space>/<project>`);
   all open at first. A head's name shows only that Space or project: a line under the segments names it, with ‹ All
   to go back. One project, or a search: by day. A row is the title (or first line) with when it was written on the

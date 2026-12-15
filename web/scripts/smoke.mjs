@@ -3448,6 +3448,11 @@ try {
       expect((await heads()).join('|') === 'Atlas|General', `project heads: ${await heads()}`);
       const atlas = await rows();
       expect(atlas.includes('Eval drop: rerun first') && atlas.includes('Design review sketch') && !atlas.some((t) => t.includes('Vocoder')), `Atlas: ${atlas}`);
+      // The iPhone AJournal's look: the large title with how many notes, round buttons, each group's notes on a card.
+      expect((await p.locator('.journal-panel .jn-pane-name').innerText()) === 'AJournal' && /\d+ notes?$/.test(await p.locator('.journal-panel .jn-pane-sub').innerText()), 'no large title with the count');
+      expect((await p.locator('.journal-panel .jn-head .m-round').count()) === 3, 'not three round buttons (Search, New Note, Close)');
+      const carded = await p.locator('.journal-panel .jn-proj-group').evaluateAll((l) => l.every((g) => g.querySelector(':scope > .m-card .jn-note-row')));
+      expect(carded, 'a group whose notes are not on a card');
       expect((await p.locator('.journal-panel .jn-group.due').count()) === 0, 'Reminders shown for another project');
       expect((await p.locator(`${entry('Eval drop')} .jn-remind-tag:not(.due)`).count()) === 1, 'the coming reminder on its row');
       expect((await p.locator(`${entry('Design review sketch')} .jn-nr-thumb`).count()) === 1, 'the picture as a thumbnail');
@@ -3535,6 +3540,10 @@ try {
       await p.click('.journal-panel button[aria-label="New Note"]');
       await p.waitForFunction(() => document.activeElement?.matches('.jn-sheet .jn-text'));
       expect((await p.locator('.jn-sheet .jn-place-btn').getAttribute('aria-label')) === 'Place: Northwind, Atlas', 'a new note is in the list\'s project');
+      // The iPhone's note: the date and round buttons on top (Done in the tint), Attach, the mic and the place at the foot.
+      for (const sel of ['.jn-ed-head.in-pane .jn-m-date', '.jn-ed-head.in-pane [aria-label="Remind Me"]', '.jn-ed-head.in-pane .jn-m-done', '.jn-m-foot.in-pane [aria-label="Attach"]', '.jn-m-foot.in-pane [aria-label="Record Voice"]', '.jn-m-foot.in-pane .jn-place-btn']) {
+        expect((await p.locator(`.jn-sheet ${sel}`).count()) === 1, `the note has no ${sel}`);
+      }
       await p.click('.jn-sheet .jn-place-btn');
       await p.waitForSelector(`${menu} [data-place="project:atlas"].on`);
       await p.keyboard.press('Escape');
@@ -3627,7 +3636,7 @@ try {
       await p.click(`${menu} .jn-menu-back`);
       await p.click(`${menu} [data-place="space:research"]`);
       await p.click(`${menu} [data-place="project:proposals"]`);
-      await p.click('.jn-sheet button[aria-label="Back"]');
+      await p.click('.jn-sheet .jn-back');
       await p.waitForSelector('.jn-sheet', { state: 'detached' });
       const moved = (await reqs('PATCH', '^/api/notes/')).pop();
       expect(moved?.body.spaceId === 'research' && moved.body.projectId === 'proposals', `moved: ${JSON.stringify(moved?.body)}`);
@@ -5419,7 +5428,7 @@ try {
       expect(Math.abs(hour.body.remindAt - Date.now() - 3600e3) < 60e3, `In 1 Hour: ${hour.body.remindAt}`);
       await p.click('.jn-sheet .jn-remind-chip-x');
       await p.waitForSelector('.jn-sheet .jn-remind-chip', { state: 'detached' });
-      await p.click('.jn-sheet button[aria-label="Back"]');
+      await p.click('.jn-sheet .jn-back');
 
       // A reminder that comes: a toast (Open, Done); the note is in Needs you again.
       await p.click('.journal-panel .jn-entry:has-text("Eval drop")', { button: 'right' });
@@ -5715,7 +5724,7 @@ try {
       await p.waitForSelector('.jn-sheet .jn-file.suggested:has-text("latency-report.pdf")');
       await p.click('.jn-sheet .jn-file.suggested');
       await p.waitForSelector('.jn-sheet .jn-file:not(.suggested):has-text("latency-report.pdf")');
-      await p.click('.jn-sheet button[aria-label="Back"]');
+      await p.click('.jn-sheet .jn-back');
       await p.waitForSelector('.jn-sheet', { state: 'detached' });
       expect((await p.locator('.journal-panel .jn-entry').count()) === before, 'Keep One Note made more notes');
 
@@ -5736,7 +5745,7 @@ try {
       await p.waitForFunction(() => document.querySelector('.jn-sheet .jn-title-input')?.value === 'Rerun the multi-tool evals');
       const split = (await reqs('POST', '/voice$')).pop();
       expect(split.body.entries.length === 2 && split.body.entries[1].title === 'Book the A100 for Tuesday', `split: ${JSON.stringify(split.body)}`);
-      await p.click('.jn-sheet button[aria-label="Back"]');
+      await p.click('.jn-sheet .jn-back');
       const child = p.locator('.journal-panel .jn-entry:has-text("Book the A100 for Tuesday")');
       await child.waitFor();
       await child.click();

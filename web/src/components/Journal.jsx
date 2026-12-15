@@ -2252,7 +2252,7 @@ export function NotesList({ onClose = null, onBack = null, mobile = false }) {
           </div>
           <Round icon="search" label="Search Notes" className={cx('jn-pane-round', searching && 'on')} onClick={search} size={16} />
           <Round icon="compose" label="New Note" className="jn-pane-round" onClick={newNote} size={16} />
-          {onClose && <Round icon="close" label={`Close${isMac ? ` (${MOD}J)` : ''}`} className="jn-pane-round" onClick={onClose} size={15} />}
+          {onClose && <Round icon="close" label="Close" title={`Close${isMac ? ` (${MOD}J)` : ''}`} className="jn-pane-round jn-pane-close" onClick={onClose} size={15} />}
         </header>
       )}
       {mobile ? null : searching ? (
