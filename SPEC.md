@@ -412,7 +412,12 @@ WebSocket:
   `GET /api/spaces`; the discovery cache is already fresh when the event is sent.
 - `/ws/term?agent=<sessionId>&cols=&rows=[&token=]`: a PTY running `claude attach <id8>` (the server resumes the agent first if
   it is dormant). Client→server text frames are raw input; JSON `{"type":"resize","cols":N,"rows":N}` resizes.
-  Server→client frames are raw output. Closing the socket kills only the attach PTY.
+  Server→client frames are raw output. Closing the socket kills only the attach PTY. The server closes it with 1000 when
+  the attach or the chat ended, 4xxx for a chat it cannot attach, and 1001 when the server itself stops. After 1001 or a
+  drop without a word (1006) the web UI attaches again by itself once `/ws/events` is back and the chats are read
+  anew: the terminals on screen whose chat still runs, the one with the keyboard first, three at a time, up to five
+  tries in a row. What was typed meanwhile is sent once the chat has drawn itself. After any other code it waits for
+  **Reconnect**.
 - `/ws/events[?token=]` pushes `{"type":"agents","agents":Agent[]}` whenever anything changes (poll `claude agents --json` every 2 s
   and diff), and `{"type":"notify","agentId","kind":"needs_input"|"done","name"}` on transitions working→needs_input and working→idle/done for Claude. Codex notifications follow protocol events and include `turnId`.
   `{"type":"note","note":Note}` when a note is made, changed or placed; `{"type":"note","id","deleted":true}` when one is deleted;

@@ -447,6 +447,15 @@ async function main() {
   const ctx2 = JSON.parse(fs.readFileSync(ctxFile, 'utf8')).contexts.cxdemo;
   check('PUT account default → back to ~/.codex (codex_home removed)', back.status === 200 && back.data.account?.id === 'codex' && !('codex_home' in ctx2), `${back.status} ${back.data.account?.id}`);
   events.close();
+
+  // The server stops under an open terminal: the page must see that the server went away, not that the chat ended.
+  const last = (await api('POST', '/api/agents', { spaceId: 'cxdemo', projectId: 'alpha', name: 'cx-last', prompt: 'hi', agentKind: 'codex' })).data;
+  const open = openWs(`/ws/term?agent=${last.id}&cols=100&rows=30`);
+  await waitFor(() => /Fake Codex/.test(strip(open.text)), 5000);
+  const code = new Promise((resolve) => open.once('close', resolve));
+  server.kill('SIGTERM');
+  const closed = await Promise.race([code, sleep(5000)]);
+  check('the server stops → its terminals close with 1001 (attach again), not 1000 (the chat ended)', closed === 1001, closed);
 }
 
 async function cleanup() {

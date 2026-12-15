@@ -158,6 +158,7 @@ The Wall is for a wide window. On the phone, the chat screen's **Next** goes to 
   the folded one waits as its name at its end of the tabs. Click it to unfold; opening one of its chats unfolds it
   too. Alone on screen, folding keeps the active tab in each group. When those are the only tabs, the Space name is a label.
 - **Tabs**: each chat is a live terminal (`claude attach`). Closing a tab only detaches; the session keeps running.
+  If Real's server restarts, the chats on screen connect again by themselves and get what you typed meanwhile.
   Images and files go in as in a terminal app: drop them from Finder on a chat (their paths are pasted; the screenshot
   thumbnail in the corner of the screen works too, right after the shot, as do drags from Photos or Mail), or paste
   a screenshot or a copied file with ⌘V (Real saves it under `~/.config/orbit/uploads` for a week and pastes that path;
