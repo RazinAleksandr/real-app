@@ -370,6 +370,8 @@ ciphertext; nothing new is trusted. The tokens are in `ORBIT_HOME/machines.json`
   SSH hosts (a connected one says Connected), a `user@host` field, the error of the last try (no Real there: a link to
   the self-hosting docs) and "Paste a link instead" for hosts without SSH. Connected, the dialog closes: a computer
   with Spaces opens its first one; one without Spaces (or one added from Where) opens New Space with Where set to it.
+  This dialog and Connect iPhone take the keyboard as they open (the host field, Done), so nothing typed reaches the
+  chat under them, and give it back when they close (`useFocusReturn`); a chat's terminal does not take it from them.
   **New Space → Where**: This Mac ("This computer" on a server's page), then each computer by name; one that is not
   online is greyed with its state ("grace · offline") and cannot be picked; then Add Computer… (Esc there comes back
   to New Space with its name). Picking a computer clears the folder; Choose… then opens the folder browser on that
