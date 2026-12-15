@@ -25,7 +25,7 @@ final class ProactiveUITests: XCTestCase {
     XCTAssertTrue(orb.waitForExistence(timeout: 10))
     XCTAssertEqual(orb.value as? String, "4 moments for you")
     orb.tap()
-    let slider = app.sliders["level-slider"].firstMatch
+    let slider = app.sliders.firstMatch
     XCTAssertTrue(slider.waitForExistence(timeout: 5))
     XCTAssertEqual(slider.value as? String, "High")
     slider.adjust(toNormalizedSliderPosition: 0.34)

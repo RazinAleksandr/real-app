@@ -77,7 +77,7 @@ struct SpacesTab: View {
       .navigationSubtitle(subtitle(name: false))
       .toolbar {
         ToolbarItem(placement: .largeSubtitle) {
-          Text(subtitle(name: true)).font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+          Text(subtitle(name: true)).font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
         }
         if model.proactive.picture != nil { ToolbarItem(placement: .topBarLeading) { OrbButton() } }
         ToolbarItem(placement: .topBarTrailing) { NewChatButton() }

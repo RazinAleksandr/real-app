@@ -87,7 +87,7 @@ enum Fixtures {
        "moments":[
         {"id":"mo1","kind":"unfinished","spaceId":"northwind","projectId":"billing","agentId":"a12","action":"send","status":"shown","createdAt":\(ago(50)),"shownAt":\(ago(50)),
          "title":"Finish the CI-only currency test fix","why":"The agent found the cause 5 hours ago and stopped; the test still fails.","evidence":"The currency test still fails on CI; I have not changed the formatter yet.",
-         "draft":"Make the currency formatter use the invoice’s locale instead of the machine’s, then run the whole suite with the CI locale. Stop before pushing."},
+         "draft":"Make the currency formatter use the invoice’s locale, not the machine’s, then run the whole suite. Stop before pushing."},
         {"id":"mo2","kind":"owed","spaceId":"northwind","projectId":"atlas","agentId":"a8","action":"draft","status":"shown","createdAt":\(ago(35)),"shownAt":\(ago(35)),
          "title":"Check the stream fix on a slow connection","why":"The agent finished the fix and asked for a check by hand; no answer since.","evidence":"Before and after on a slow connection",
          "draft":"Checked the stream on a slow connection: …"},
@@ -561,7 +561,8 @@ enum Fixtures {
       out += box([">"], plain: [">"])
       out += ["\(dim)  ? for shortcuts\(off)"]
     }
-    return "\u{1B}[2J\u{1B}[H" + out.joined(separator: "\r\n")
+    // a cursor that does not blink ([2 q): a UI test waits for every animation to end
+    return "\u{1B}[2 q\u{1B}[2J\u{1B}[H" + out.joined(separator: "\r\n")
   }
 
   /// A fixture photo: a whiteboard sketch (boxes, arrows, a red mark), as a photo of one would look.

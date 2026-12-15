@@ -357,7 +357,6 @@ struct LevelSlider: View {
       .tint(Theme.proactive)
       .accessibilityValue(shown.name)
       .accessibilityHint(shown.text)
-      .accessibilityIdentifier("level-slider")
       // the names under the stops, each a tap target; VoiceOver has the slider itself
       LevelNames {
         ForEach(Self.levels, id: \.self) { lv in
@@ -504,7 +503,7 @@ struct MomentCard: View {
   var body: some View {
     CardStack(limit: limit) {
       HStack(spacing: 8) {
-        MomentKind(moment: moment)
+        MomentKind(moment: moment).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         Spacer(minLength: 0)
         if let fold {
           Button("Fold", systemImage: "chevron.down", action: fold)
@@ -519,7 +518,11 @@ struct MomentCard: View {
       }
       ViewThatFits(in: .vertical) {
         words
-        ScrollView { words }.scrollIndicatorsFlash(onAppear: true)
+        // the last lines fade: there is more under them
+        ScrollView { words }
+          .contentMargins(.bottom, 16, for: .scrollContent)
+          .scrollIndicatorsFlash(onAppear: true)
+          .mask { VStack(spacing: 0) { Color.black; LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 18) } }
       }
       .layoutValue(key: Gives.self, value: true)
       note
@@ -615,6 +618,7 @@ struct MomentCard: View {
       }
     }
     .font(.subheadline.weight(.semibold))
+    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)  // the room is for the message they send
     .buttonBorderShape(.capsule)
     .disabled(busy || model.proactiveAway)
   }
