@@ -5517,12 +5517,21 @@ try {
       await openWide(m, 'voice-latency');
       await m.click('.m-journal-btn');
       await m.waitForSelector('.m-notes .jh-note');
-      expect((await m.locator('.m-notes .m-large-title').innerText()) === 'voice-agents', 'the notes are not of the chat\'s project');
+      expect((await m.locator('.m-notes .jh-bar-title').innerText()) === 'voice-agents', 'the notes are not of the chat\'s project');
       await m.locator('.m-notes .jh-note .jh-note-title').first().click();
       await m.waitForSelector('.m-notes .jn-sheet');
       expect((await m.locator('.m-detail .m-agent').count()) === 1 && !(await m.locator('.m-detail .jn-sheet').count()), 'the note covers the chat');
       const place = await m.locator('.m-notes .jn-place-btn').boundingBox();
       expect(place.x + place.width <= 1440 - 12, `the note's place runs out of its column: it ends at ${Math.round(place.x + place.width)} of 1440`);
+      await m.click('.m-notes .jn-sheet [aria-label="Done"]');
+      await m.click('.m-tab[data-tab="journal"]');
+      await m.waitForSelector('.m-list .m-journal .jh-shelf'); // the tab opens on the home, not on the chat's notes
+      await m.click('.m-tab[data-tab="spaces"]');
+      if (await m.locator('.m-notes').count()) await m.click('.m-notes .jh-bar [aria-label="Close"]');
+      await m.click('.m-journal-btn');
+      await m.waitForSelector('.m-notes .jh-bar-title:text-is("voice-agents")');
+      await m.locator('.m-notes .jh-note .jh-note-title').first().click();
+      await m.waitForSelector('.m-notes .jn-sheet');
       await m.setViewportSize({ width: 1194, height: 834 });
       await m.waitForSelector('.m-notes', { state: 'detached' });
       await m.waitForSelector('.m-detail .jn-sheet'); // no room beside the chat: the open note is over it
@@ -5594,7 +5603,7 @@ try {
       expect((await words(m)).includes('Ask about the cache first'), `after Esc the note says ${(await words(m)).slice(0, 80)}`);
       await pickChat(m, 'aiops-mcp-tools');
       expect((await m.locator('.jn-sheet').count()) === 0, 'the note is still over the chat');
-      await m.waitForSelector('.m-list .jn-note-row:has-text("Ask about the cache first")');
+      await m.waitForSelector('.m-list .jn-entry:has-text("Ask about the cache first"), .m-list .jh-place:has-text("Ask about the cache first")');
       // a file over the chat
       await m.locator('.m-detail .m-seg-btn:text-is("Chat")').click();
       await m.locator('.m-detail .c-md a:text-is("README.md")').first().click();
@@ -5609,7 +5618,7 @@ try {
       await m.setViewportSize({ width: 1440, height: 900 });
       await m.click('.m-tab[data-tab="spaces"]');
       await m.click('.m-journal-btn');
-      await m.locator('.m-notes .jn-note-row').first().click();
+      await m.locator('.m-notes .jh-note .jh-note-title').first().click();
       await m.waitForSelector('.m-notes .jn-sheet');
       await pickChat(m, 'voice-wakeword');
       expect((await m.locator('.m-notes .jn-sheet').count()) === 1, 'the note beside the chat closed with another chat');
@@ -7257,13 +7266,16 @@ try {
       await p.waitForSelector('.inbox-item');
       expect(!(await p.locator('.inbox-item.inbox-reminder').count()), 'the Inbox has a reminder');
       await p.keyboard.press('Meta+KeyJ');
+      await p.waitForSelector('.journal-panel .jh-shelf');
+      expect(!(await p.locator('.journal-panel .jh-due').count()), 'AJournal shows reminders');
+      await journalPage(p, 'All');
       const row = p.locator('.journal-panel .jn-entry').first();
       await row.click({ button: 'right' });
       await p.waitForSelector('.cm-item:has-text("Delete")');
       expect(!(await p.locator('.cm-item:has-text("Remind Me"), .cm-item:has-text("Add to"), .cm-item:has-text("Mark Done")').count()), 'a note offers Remind Me or Add to Chat');
       expect(!(await row.getAttribute('draggable')) && !(await p.locator('.journal-panel .jn-row-add').count()), 'a row offers Add to Chat');
       await p.keyboard.press('Escape');
-      await row.click();
+      await row.locator('.jh-note-title').click();
       await p.waitForSelector('.jn-sheet .jn-text');
       expect(!(await p.locator('.jn-sheet button[aria-label="Remind Me"], .jn-sheet .jn-due, .jn-sheet .jn-remind-chip').count()), 'the open note offers Remind Me');
       await p.click('.jn-sheet button[aria-label="More"]');

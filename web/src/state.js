@@ -1399,7 +1399,8 @@ export function setMobileList(patch) {
 export const toggleMobileList = () => setMobileList({ hidden: !state.mobileList.hidden });
 export function toggleMobileNotes(on = !state.mobileNotes) {
   ls.set('mobileNotes', on);
-  setState({ mobileNotes: on, ...(on ? {} : { noteSheet: null }) });
+  // opened, it shows the chat's notes; closed, AJournal is on its home again (the tab)
+  setState({ mobileNotes: on, journalAt: on ? { kind: 'chat' } : null, ...(on ? {} : { noteSheet: null }) });
 }
 
 // ------------------------------------------------------------------ layout / tabs
