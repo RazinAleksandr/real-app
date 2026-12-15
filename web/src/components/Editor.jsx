@@ -9,7 +9,7 @@ import {
   useApp, getState, editChatDraft, sendChatDraft, agentById, rememberHistoryAgent, activateTab, closeTab, closeOtherTabs, closeTabsToRight, closeAllTabs, focusGroup, moveTab,
   moveTabToOtherGroup,
   openContextMenu, setSplitRatio, resumeAgent, takeOverAgent, openPalette, openSignIn,
-  visibleSpaces, listShown, closeSpaceSide, toggleSpaceFold, openSpaceAt, setSpaceDrag, typingThroughSwitch,
+  visibleSpaces, listShown, closeSpaceSide, toggleSpaceFold, openSpaceAt, setSpaceDrag, keyboardStays,
 } from '../state.js';
 import { getSession } from '../terminals.js';
 import { cx, STATUS_LABEL, relTime, shortPath, MOD, CLOSE_ALL_KBD, runsInLabel, projectTitle, projectSourceOf, spaceAccent, SPACE_DND, AGENT_NAMES } from '../lib.js';
@@ -586,7 +586,7 @@ function DormantPanel({ agent }) {
   const [busy, setBusy] = useState(false);
   const btn = useRef(null);
   useEffect(() => {
-    btn.current?.focus({ preventScroll: true });
+    if (!keyboardStays()) btn.current?.focus({ preventScroll: true });
   }, []);
   const resume = async () => {
     setBusy(true);
@@ -630,7 +630,7 @@ function TerminalView({ agent, active, mobile }) {
   }, [session]);
 
   useEffect(() => {
-    if (active && !mobile && !getState().palette && !typingThroughSwitch()) {
+    if (active && !mobile && !getState().palette && !keyboardStays()) {
       const t = setTimeout(() => session.focus(), 0);
       return () => clearTimeout(t);
     }
