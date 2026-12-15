@@ -105,21 +105,22 @@ export default function WallPane({ spaceId, visible, active }) {
   const lastSpan = n % cols ? cols - (n % cols) + 1 : 1;
 
   const focusView = wall.views[wall.focus];
-  // after the event that asked did its work; while the mouse is down in a tile not at all (it may select text): its
-  // release asks again
-  const giveSoon = (chosen) =>
-    setTimeout(() => {
-      if (pressedRef.current) return;
-      const now = getState().wallKeys;
-      const byCommand = now !== askedRef.current;
-      askedRef.current = now;
-      giveKeys(paneRef.current, chosen, byCommand);
-    }, 0);
+  // while the mouse is down in a tile not at all (it may select text): its release asks again
+  const give = (chosen) => {
+    if (pressedRef.current) return;
+    const now = getState().wallKeys;
+    const byCommand = now !== askedRef.current;
+    askedRef.current = now;
+    giveKeys(paneRef.current, chosen, byCommand);
+  };
+  const giveSoon = (chosen) => setTimeout(() => give(chosen), 0); // after the event that asked did its work
   useEffect(() => {
     if (!active) {
       askedRef.current = asked; // answered by the Wall in front
       return undefined;
     }
+    // By a command at once: the next key can come before any timer, and it would go to the chat that had the keys.
+    if (asked !== askedRef.current) give(true);
     const t = giveSoon(true);
     return () => clearTimeout(t);
   }, [active, wall.focus, wall.zoom, focusView, asked]);
