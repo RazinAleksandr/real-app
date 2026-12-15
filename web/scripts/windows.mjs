@@ -4,6 +4,7 @@
 import { chromium, webkit } from 'playwright';
 
 const engines = { WebKit: webkit, Chromium: chromium };
+const PHONE = { isMobile: true, hasTouch: true }; // the phone's page (Mobile.jsx), with a keyboard
 const running = {};
 const launch = (name) =>
   (running[name] ||= engines[name].launch().catch((e) => {
@@ -28,19 +29,19 @@ export const chatMenu = (item) => async (p) => {
   await press(p, `.cm-item:has-text("${item}")`);
 };
 
-// Opens the window over a chat that has the keyboard (narrow: over the chat's screen), walks it both ways, closes it
+// Opens the window over a chat that has the keyboard (narrow: the mobile layout in a narrow window; phone: the phone's page with a keyboard), walks it both ways, closes it
 // with Esc from the control after its first one. The page's own shortcuts do nothing under it. back: where the keyboard
 // is then, the chat unless the window opened from somewhere else. ring: every control shows that it has the keyboard.
-// keys: false for the palette, where the shortcuts work. goTo: a screen of the narrow window, where ⌘K opens Go to Chat.
-export async function keepsKeyboard(url, open, box, { narrow = false, back = narrow ? null : '.xterm', ring = true, keys = true, goTo = false } = {}) {
+// keys: false for the palette, where the shortcuts work. goTo: a screen of the phone's page, where ⌘K opens Go to Chat.
+export async function keepsKeyboard(url, open, box, { narrow = false, phone = false, back = narrow || phone ? null : '.xterm', ring = true, keys = true, goTo = false } = {}) {
   for (const name of Object.keys(engines)) {
-    const ctx = await (await launch(name)).newContext({ viewport: { width: narrow ? 700 : 1280, height: 820 }, colorScheme: name === 'WebKit' ? 'dark' : 'light' });
+    const ctx = await (await launch(name)).newContext({ viewport: { width: narrow || phone ? 700 : 1280, height: 820 }, colorScheme: name === 'WebKit' ? 'dark' : 'light', ...(phone ? PHONE : {}) });
     const p = await ctx.newPage();
     p.setDefaultTimeout(5000);
     const at = () =>
       p.evaluate((b) => {
         const a = document.activeElement;
-        // on a button filled with the accent (or the narrow window's tint) the ring has to differ from the fill (3:1)
+        // on a button filled with the accent (or the phone's tint) the ring has to differ from the fill (3:1)
         const shows = (el) => {
           const c = getComputedStyle(el);
           const rgb = (s) => s.match(/[\d.]+/g).slice(0, 3).map(Number);
@@ -56,7 +57,7 @@ export async function keepsKeyboard(url, open, box, { narrow = false, back = nar
       }, box);
     try {
       await p.goto(url);
-      if (narrow) await p.click('.m-row-name:has-text("atlas-evals")');
+      if (narrow || phone) await p.click('.m-row-name:has-text("atlas-evals")');
       else {
         await p.click('.row-agent:has-text("atlas-main")'); // a second tab, for the shortcuts that go to another
         await p.click('.row-agent:has-text("atlas-evals")');
@@ -102,7 +103,7 @@ export async function keepsKeyboard(url, open, box, { narrow = false, back = nar
       } else if (keys) {
         const page = () => p.evaluate(() => [...document.querySelectorAll('.tab, .palette, .new-form, .m-switcher')].map((el) => `${el.className} ${el.matches('.tab') ? el.innerText.trim() : ''}`).join('\n'));
         const was = await page();
-        for (const key of narrow ? ['Meta+k'] : ['Meta+1', 'Meta+2', 'Meta+Shift+BracketRight', 'Meta+Shift+KeyI', 'Meta+k', 'Meta+n', 'Meta+w']) {
+        for (const key of phone ? ['Meta+k'] : ['Meta+1', 'Meta+2', 'Meta+Shift+BracketRight', 'Meta+Shift+KeyI', 'Meta+k', 'Meta+n', 'Meta+w']) {
           await p.keyboard.press(key);
           await p.waitForTimeout(30);
           const a = await at();
@@ -120,7 +121,7 @@ export async function keepsKeyboard(url, open, box, { narrow = false, back = nar
   }
 }
 
-// The narrow window: ⌘K over a note being written, or a file, a chat picked in Go to Chat. The chat shows, the note is in
+// The phone's page: ⌘K over a note being written, or a file, a chat picked in Go to Chat. The chat shows, the note is in
 // the list.
 export async function picksOverNote(url) {
   const toJournal = async (p) => {
@@ -132,7 +133,7 @@ export async function picksOverNote(url) {
     await button.first().click();
   };
   for (const name of Object.keys(engines)) {
-    const ctx = await (await launch(name)).newContext({ viewport: { width: 700, height: 820 } });
+    const ctx = await (await launch(name)).newContext({ viewport: { width: 700, height: 820 }, ...PHONE });
     const p = await ctx.newPage();
     p.setDefaultTimeout(6000);
     try {

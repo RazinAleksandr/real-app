@@ -3338,8 +3338,8 @@ try {
         await p.click(`.cm-item:has-text("${name}…")`);
       }, box));
   }
-  await check('narrow window: ⌘K over a note being written opens Go to Chat where it shows; Esc goes back to the note, its words are there', async () => {
-    const ctx = await browser.newContext({ viewport: { width: 700, height: 820 } });
+  await check('phone with a keyboard: ⌘K over a note being written opens Go to Chat where it shows; Esc goes back to the note, its words are there', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 700, height: 820 }, isMobile: true, hasTouch: true });
     const p = await ctx.newPage();
     watch(p);
     try {
@@ -5691,6 +5691,8 @@ try {
     // [the button, its name under More in a narrow window, the shortcut, what it opens]
     const places = [
       ['.ab-map', null, 'Meta+g', '.editor .map-view'],
+      ['.ab-board', null, null, '.editor .board-view, .editor .board-canvas, .editor .boards'],
+      ['.ab-wall', null, 'Meta+e', '.editor .wall'],
       ['.ab-item[title^="Inbox"]', null, 'Meta+i', '.s-list .inbox-view'],
       ['.ab-journal', null, 'Meta+KeyJ', '.journal-panel'],
       ['.ab-usage', 'Usage', null, '.usage-page'],
@@ -5747,53 +5749,77 @@ try {
     }, { layout: null });
   });
 
-  await check('mobile layout, wide: ⌘K beside an open note or over a file shows Go to Chat on top and closes neither; Esc gives the keyboard back to where it was; a chat picked there shows, a note it replaces keeps its words, the one in the third column stays', async () => {
-    const onTop = (m) => m.evaluate(() => !!document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.closest('.m-switcher'));
-    const words = (m) => m.locator('.m-detail .jn-sheet').evaluate((el) => [el.innerText, ...[...el.querySelectorAll('input, textarea')].map((x) => x.value)].join(' '));
-    const escape = async (m) => {
-      await m.keyboard.press('Escape');
-      await m.waitForSelector('.m-switcher', { state: 'detached' });
+  await check('mobile layout: ⌘K over a note being written leaves it open, Esc gives the keyboard back to its words; a chat picked there shows, and the note it covers keeps them', async () => {
+    for (const width of [1440, 420]) {
+      await simpleWin(async (m) => {
+        const onTop = () => m.evaluate(() => !!document.elementFromPoint(innerWidth / 2, 120)?.closest('.palette'));
+        const openPalette = async () => {
+          await m.keyboard.press('Meta+k');
+          await m.waitForFunction(() => document.activeElement?.matches('.palette .pal-input'));
+        };
+        const escape = async () => {
+          await m.keyboard.press('Escape');
+          await m.waitForSelector('.palette', { state: 'detached' });
+        };
+        const words = () => m.evaluate(() => [...document.querySelectorAll('.journal-panel textarea, .journal-panel input')].map((x) => x.value).join(' ') + document.querySelector('.journal-panel').innerText);
+        await m.click('.ab-journal');
+        await m.click('.journal-panel button[aria-label="New Note"]');
+        await m.click('.jn-sheet .jn-text');
+        await m.keyboard.type('Ask about the cache');
+        await openPalette();
+        expect(await onTop(), `${width}: the palette is under the note`);
+        await escape();
+        await m.keyboard.type(' first');
+        expect((await words()).includes('Ask about the cache first'), `${width}: after Esc the note says ${(await words()).slice(0, 80)}`);
+        await goTo(m, 'aiops-mcp-tools');
+        if (width < 768) {
+          await m.waitForSelector('.journal-panel', { state: 'detached' });
+          await m.click('.s-journal-btn');
+        }
+        await m.waitForSelector('.journal-panel');
+        await m.waitForTimeout(400);
+        expect((await words()).includes('Ask about the cache first'), `${width}: after another chat the note is gone: ${(await words()).slice(0, 80)}`);
+      }, { width });
+    }
+  });
+
+  await check('mobile layout: the Wall and a board have the window when two columns do not fit beside the list, ⌘B brings it over them and a chat brings it back; in a narrow window a Wall tile has 12 lines and messages stand right above the bar; a chat dragged onto Wall joins it', async () => {
+    const fill = async (m) => {
+      await m.click('.ab-wall');
+      await m.locator('.editor button:has-text("Everything That Needs Me")').click();
+      await m.waitForSelector('.wall-tile .xterm-rows');
+      await m.waitForTimeout(600);
     };
-    const pickChat = async (m, name) => {
-      await paletteOpen(m);
-      await m.keyboard.type(name);
-      await m.waitForFunction((n) => document.querySelector('.m-switcher .m-sw-found .m-row-name')?.innerText === n, name);
-      await m.keyboard.press('Enter');
-      await m.waitForSelector(`.m-detail .m-title-text:text-is("${name}")`);
-    };
-    await wideMobile(async (m) => {
-      // a note on the right of the list, being written
-      await m.click('.m-tab[data-tab="journal"]');
-      await m.locator('.m-journal button[aria-label="New Note"]').first().click();
-      await m.waitForFunction(() => document.activeElement?.closest('.m-detail .jn-sheet'));
-      await m.keyboard.type('Ask about the cache');
-      await paletteOpen(m);
-      expect(await onTop(m), 'Go to Chat is under the note');
-      expect((await m.locator('.m-detail .jn-sheet').count()) === 1, '⌘K closed the note');
-      await escape(m);
-      await m.keyboard.type(' first');
-      expect((await words(m)).includes('Ask about the cache first'), `after Esc the note says ${(await words(m)).slice(0, 80)}`);
-      await pickChat(m, 'aiops-mcp-tools');
-      expect((await m.locator('.jn-sheet').count()) === 0, 'the note is still over the chat');
-      await m.waitForSelector('.m-list .jn-note-row:has-text("Ask about the cache first")');
-      // a file over the chat
-      await m.locator('.m-detail .m-seg-btn:text-is("Chat")').click();
-      await m.locator('.m-detail .c-md a:text-is("README.md")').first().click();
-      await m.waitForSelector('.fv');
-      await paletteOpen(m);
-      expect(await onTop(m), 'Go to Chat is under the file');
-      await escape(m);
-      expect((await m.locator('.fv').count()) === 1, 'Esc closed the file too');
-      await pickChat(m, 'voice-latency');
-      await m.waitForSelector('.fv', { state: 'detached' });
-      // a note in the third column, beside the chat
-      await m.setViewportSize({ width: 1440, height: 900 });
-      await m.click('.m-tab[data-tab="spaces"]');
-      await m.click('.m-journal-btn');
-      await m.locator('.m-notes .jn-note-row').first().click();
-      await m.waitForSelector('.m-notes .jn-sheet');
-      await pickChat(m, 'voice-wakeword');
-      expect((await m.locator('.m-notes .jn-sheet').count()) === 1, 'the note beside the chat closed with another chat');
+    await simpleWin(async (m) => {
+      await m.waitForSelector('.s-list:not(.over)');
+      await fill(m);
+      const cols = await m.locator('.wall-grid').evaluate((g) => getComputedStyle(g).gridTemplateColumns.split(' ').length);
+      expect(cols >= 2 && !(await m.locator('.s-list').count()), `1024 px: ${cols} columns, the list ${(await m.locator('.s-list').count()) ? 'stays' : 'is away'}`);
+      await m.keyboard.press('Meta+b');
+      await m.waitForSelector('.s-list.over');
+      await m.keyboard.press('Meta+b');
+      await m.waitForSelector('.s-list', { state: 'detached' });
+      await m.click('.ab-board');
+      await m.waitForTimeout(300);
+      expect(!(await m.locator('.s-list').count()), 'the list stands beside a board at 1024 px');
+      await goTo(m, 'ledger-perf');
+      await m.waitForSelector('.s-list:not(.over)');
+    }, { width: 1024, height: 768 });
+    await simpleWin(async (m) => {
+      await fill(m);
+      const lines = await m.locator('.wall-tile .xterm-rows').first().evaluate((r) => r.children.length);
+      expect(lines >= 12, `a tile at 420 px has ${lines} lines`);
+      const [toast, bar] = [await boxOf(m, '.toast'), await boxOf(m, '.activity-bar')];
+      expect(toast && toast.b <= bar.t && bar.t - toast.b < 24, `the message: ${JSON.stringify([toast, bar])}`);
+      expect((await m.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0, 'the page moves sideways');
+    }, { width: 420, height: 860 });
+    await simpleWin(async (m) => {
+      await m.waitForSelector('.s-list .m-home .m-row');
+      await m.waitForTimeout(2600); // the rows hold their place for 2 s
+      await m.locator('.s-list .m-home .m-row').first().dragTo(m.locator('.ab-wall'));
+      await m.click('.ab-wall');
+      await m.waitForSelector('.wall-tile');
+      expect((await m.locator('.wall-tile').count()) === 1, `tiles: ${await m.locator('.wall-tile').count()}`);
     });
   });
 
@@ -5845,8 +5871,8 @@ try {
     }
   });
 
-  await check('narrow window: Go to Chat closed without a choice gives the keyboard back to the message being written', async () => {
-    const ctx = await browser.newContext({ viewport: { width: 700, height: 820 } });
+  await check('phone with a keyboard: Go to Chat closed without a choice gives the keyboard back to the message being written', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 700, height: 820 }, isMobile: true, hasTouch: true });
     const m = await ctx.newPage();
     m.setDefaultTimeout(5000);
     try {
@@ -7719,7 +7745,7 @@ try {
         await b.close();
       }
     };
-    await check(`AJournal: a recording being made is saved in its note when the pane closes, another note opens, the window gets narrow or Real quits (${which})`, () => withMic(async ({ p, open, record, one, sent }) => {
+    await check(`AJournal: a recording being made is saved in its note when the pane closes, another note opens or Real quits, and goes on as the window gets narrow (${which})`, () => withMic(async ({ p, open, record, one, sent }) => {
       const stopped = '.toast:has-text("The recording stopped and was saved")';
       await record('Quarterly planning');
       await p.keyboard.press('Meta+KeyJ');
@@ -7732,14 +7758,19 @@ try {
       await p.evaluate(() => [...document.querySelectorAll('.journal-panel .jn-entry')].find((e) => !e.innerText.includes('Quarterly planning')).click());
       await p.waitForSelector(stopped);
       await one('another note');
-      // The narrow window: the words and the recording are one note, shown there.
+      // The narrow window: the recording goes on there; the words and the recording are one note.
       await open();
       await record(null);
       await p.click('.jn-sheet .jn-text');
       await p.keyboard.type('Said on the way');
       await p.setViewportSize({ width: 600, height: 900 });
-      await p.waitForSelector(stopped);
-      await one('a narrow window');
+      await p.waitForSelector('.app.narrow.journal-open .jn-recorder .jn-rec-dot');
+      await p.waitForTimeout(300);
+      await one('a narrow window', 0);
+      await p.click('.jn-recorder button:has-text("Done")');
+      await p.waitForSelector('.jn-recorder', { state: 'detached' });
+      await p.waitForTimeout(400);
+      await one('Done in a narrow window');
       expect((await sent('POST', '^/api/notes$')).length === 1, 'the words and the recording are two notes');
       // Quit: the sound is on the server when the answer comes.
       await p.setViewportSize({ width: 1370, height: 900 });
@@ -8451,7 +8482,7 @@ try {
     }
   });
 
-  await check('Wall: a small window shows fewer columns and scrolls; the narrow (phone) layout has no Wall', async () => {
+  await check('Wall: a small window shows fewer columns and scrolls, a narrow one a single column; the phone has no Wall', async () => {
     const { ctx, p } = await wallPage({ viewport: { width: 1000, height: 640 } });
     try {
       await p.click('.ab-wall');
@@ -8459,10 +8490,21 @@ try {
       const g = await p.locator('.wall-grid').evaluate((el) => ({ cols: getComputedStyle(el).gridTemplateColumns.split(' ').length, scroll: el.scrollHeight > el.clientHeight + 10 }));
       expect(g.cols === 2 && g.scroll, `small window: ${JSON.stringify(g)}`);
       await p.setViewportSize({ width: 390, height: 800 });
-      await p.waitForSelector('.app.mobile');
-      expect((await p.locator('.wall, .ab-wall').count()) === 0, 'a Wall in the narrow layout');
+      await p.waitForSelector('.app.narrow');
+      await p.waitForTimeout(300);
+      const n = await p.locator('.wall-grid').evaluate((el) => ({ cols: getComputedStyle(el).gridTemplateColumns.split(' ').length, scroll: el.scrollHeight > el.clientHeight + 10, over: document.documentElement.scrollWidth - innerWidth }));
+      expect(n.cols === 1 && n.scroll && n.over <= 0, `narrow window: ${JSON.stringify(n)}`);
     } finally {
       await ctx.close();
+    }
+    const phone = await browser.newContext({ viewport: { width: 390, height: 800 }, isMobile: true, hasTouch: true });
+    try {
+      const m = await phone.newPage();
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await m.waitForSelector('.app.mobile .m-home');
+      expect((await m.locator('.wall, .ab-wall').count()) === 0, 'a Wall on the phone');
+    } finally {
+      await phone.close();
     }
   });
 
@@ -8993,36 +9035,48 @@ try {
         await p.waitForSelector('.jn-att-img-open');
         await press(p, '.jn-att-img-open');
       }, '.jn-viewer', { back: '.jn-sheet' }],
-      ['narrow window: Go to Chat', (p) => p.keyboard.press('Meta+k'), '.m-switcher', { narrow: true, keys: false }], // ⌘K closes it
-      ['narrow window: New Space', async (p) => {
+      ['phone with a keyboard: Go to Chat', (p) => p.keyboard.press('Meta+k'), '.m-switcher', { phone: true, keys: false }], // ⌘K closes it
+      ['phone with a keyboard: New Space', async (p) => {
         await back(p, '.m-new-space');
         await p.click('.m-new-space');
-      }, '.m-create', { narrow: true }],
-      ['narrow window: New Chat', async (p) => {
+      }, '.m-create', { phone: true }],
+      ['phone with a keyboard: New Chat', async (p) => {
         await back(p, '.m-project-row, .m-compose');
         if (await p.locator('.m-compose').count()) return p.click('.m-compose');
         await p.click('.m-project-row:has-text("design-system")'); // no chats: folded until tapped
         await p.click('.m-new-chat-row');
-      }, '.m-new-chat', { narrow: true }],
-      ['narrow window: a note', async (p) => {
+      }, '.m-new-chat', { phone: true }],
+      ['phone with a keyboard: a note', async (p) => {
         await back(p, '.m-journal-btn');
         await p.click('.m-journal-btn');
         await p.locator('.m-journal button[aria-label="New Note"]').first().click();
-      }, '.jn-sheet', { narrow: true, goTo: true }],
-      ['narrow window: a chat\'s Notes', async (p) => {
+      }, '.jn-sheet', { phone: true, goTo: true }],
+      ['phone with a keyboard: a chat\'s Notes', async (p) => {
         await toChat(p);
         await p.click('.c-notes');
-      }, '.jn-picker', { narrow: true, goTo: true }],
-      ['narrow window: a Markdown file', async (p) => {
+      }, '.jn-picker', { phone: true, goTo: true }],
+      ['phone with a keyboard: a Markdown file', async (p) => {
         await toChat(p);
         await p.click('.c-md a.file-link:text-is("README.md")');
         await p.waitForSelector('.fv-md');
-      }, '.fv', { narrow: true, goTo: true }],
-      ['narrow window: an HTML file', async (p) => {
+      }, '.fv', { phone: true, goTo: true }],
+      ['phone with a keyboard: an HTML file', async (p) => {
         await toChat(p);
         await p.click('.c-md a.file-link:text-is("View report")');
         await p.frameLocator('.fv iframe').locator('h1').waitFor();
-      }, '.fv', { narrow: true, goTo: true }],
+      }, '.fv', { phone: true, goTo: true }],
+      ['mobile layout, narrow: New Chat', (p) => p.keyboard.press('Meta+n'), '.m-new-chat', { narrow: true }],
+      ['mobile layout, narrow: New Space', async (p) => {
+        await p.click('.s-list-btn');
+        await p.click('.m-new-space');
+        const item = p.locator('.cm-item:has-text("New Space…")');
+        if (await item.count()) await item.click();
+      }, '.ns-dialog', { narrow: true }],
+      ['mobile layout, narrow: a Markdown file', async (p) => {
+        await p.click('.s-seg-btn:has-text("Chat")');
+        await p.click('.c-md a.file-link:text-is("README.md")');
+        await p.waitForSelector('.fv-md');
+      }, '.fv', { narrow: true }],
     ];
     // Share from Here… and the question about unsaved files after Close: where the build has them.
     const p = await browser.newPage();
@@ -9038,7 +9092,7 @@ try {
       await check(`${name}: the window takes the keyboard, Tab and Shift+Tab stay in it, Esc gives it back (WebKit, Chromium)`, () => keepsKeyboard(`http://127.0.0.1:${PORT}/?fixtures=1`, open, box, o));
     }
     await check('tabs: what is typed right after ⌘1–9, ⇧⌘[, ⇧⌘] or ⌘W goes to the tab it shows, on a busy page too (WebKit, Chromium)', () => typesAfterTabKeys(`http://127.0.0.1:${PORT}/?fixtures=1`));
-    await check('narrow window: ⌘K over a note being written or a file: the chat picked in Go to Chat shows, the note keeps its words (WebKit, Chromium)', () => picksOverNote(`http://127.0.0.1:${PORT}/?fixtures=1`));
+    await check('phone with a keyboard: ⌘K over a note being written or a file: the chat picked in Go to Chat shows, the note keeps its words (WebKit, Chromium)', () => picksOverNote(`http://127.0.0.1:${PORT}/?fixtures=1`));
   }
 
 } finally {
