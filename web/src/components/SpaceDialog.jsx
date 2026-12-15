@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import { useApp, closeNewSpace, createSpace, renameSpace, openNewSpace, updateSettings, selectSpace, inspectFolder, openConnectServer, machineStatus } from '../state.js';
 import { RELAY_MODE } from '../api.js';
-import { isApp, pickFolder } from '../app.js';
+import { isApp, pickFolder, canTryDemo, tryDemo } from '../app.js';
 import { suggestSpaceFolders, folderTitle, shortPath, cx, hostName, isServerHost } from '../lib.js';
 import { Spinner } from './common.jsx';
 import { FolderBrowser } from './FolderBrowser.jsx';
@@ -315,6 +315,7 @@ function SpaceDialogInner({ d }) {
 export function StartPanel() {
   const suggestions = useSuggestions();
   const loose = useApp((s) => s.agents.filter((a) => a.spaceId === 'other' && !a.archived).length);
+  const alone = useApp((s) => s.narrow); // no start screen beside it, which has Try the Demo (Home.jsx)
   return (
     <div className="start-panel">
       <h2>Start with a Space</h2>
@@ -330,6 +331,11 @@ export function StartPanel() {
           {!RELAY_MODE && (
             <button type="button" className="btn start-connect" onClick={() => openConnectServer()} title="Real on another computer, over SSH">
               <Icon name="globe" size={13} /> Add Computer…
+            </button>
+          )}
+          {alone && canTryDemo() && (
+            <button type="button" className="btn" onClick={tryDemo} title="Sample chats, to look around">
+              Try the Demo
             </button>
           )}
         </div>

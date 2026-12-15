@@ -65,7 +65,7 @@ messages; see [Real for Windows](#real-for-windows-windows)).
 | `{type:'previewFile', path}` | A file link in a chat (`web/src/filelinks.js`), clicked: Quick Look shows the file (`FilePreview.swift`; the app's delegate controls the shared `QLPreviewPanel`). Only an absolute path to a file that exists; anything else is ignored. |
 | `{type:'openFile', path}` | A file link ⌘-clicked, or *Open* in its menu: `NSWorkspace.open`, the file's own app. Same check. |
 | `{type:'openFolder', path}` | A folder link clicked, or *Open in Finder* in its menu: the folder in Finder (`NSWorkspace.open`; a package such as an `.app` is selected in its parent instead, never launched). Only an absolute path to a folder that exists. |
-| `{type:'update', action}` | Updates (`Updater.swift`): `check`, `download` (only after the user chose Update), `install` (Restart to update) or `notes` (the release page). |
+| `{type:'update', action}` | Updates (`Updater.swift`): `check`, `download` (only after the user chose Update), `install` (Restart to update) or `notes` (the release page). Real from the Microsoft Store handles only `store`: its page in the Store. |
 | `{type:'ready', page?}` | Page finished booting (lets native flush queued calls). The palette panel sends `page:'palette'`; the main window sends no `page`. |
 | `{type:'theme', dark}` | Real for Windows only: the page's theme, sent before `ready` and on each change; the window's title bar follows it. |
 
@@ -302,6 +302,12 @@ loopback TCP with a random token each, because Node on Windows has no Unix socke
 dialog), `openFile` and `previewFile` (the file's app), `openFolder` (File Explorer), `update`, `openAgent`;
 `enterSpace`/`closeSpace` answer `spaceEvent` `failed`.
 
+**The demo.** Try the Demo (the first screen before any Space, and Settings → About) loads `/?fixtures=1&demo=app` in
+the same window: the sample world of `web/src/fixtures.js`, for a look around without Claude Code or Codex. The page
+keeps the demo's layout and settings under its own keys (`orbit.demo.*`) and posts only `ready`, `theme`, `zoom` and
+`update`, so nothing it shows reaches the computer. A bar above every view, wide or narrow, says the
+chats are samples and has Leave the Demo (also in Settings → About), which loads Real again; so does a click on a real chat's notification, at that chat.
+
 **Window.** The title bar takes the page's colours (`theme`) and shows the icon and "Real", so the page's own title row
 has a home icon instead of them (`appHost()` in `web/src/app.js`). Ctrl+= (Ctrl++), Ctrl+- and Ctrl+0 zoom 50–200 % like
 Real.app (WebView2's own zoom, browser keys, autofill and the browser's context-menu items are off). Closing the
@@ -349,13 +355,61 @@ point at Real.exe, and keeps the PNGs as the `icons` artifact.
 order, release parsing (a draft, a pre-release, no installer, no SHA-256 digest), update checks against feed files,
 the downloaded-installer checks (digest and version), the file-opening rules, the icon (every size in `Real.ico`, the
 window's at the system's size, Real.exe's own resource), Launch at Login (under a test name),
-the instance pipe, the zoom steps, then the bundled server (started, healthy, a Windows host, the app's version), the
+the instance pipe, the zoom steps, the Store version's rules (below), then the bundled server (started, healthy, a Windows host, the app's version), the
 event stream, the web UI in WebView2 (`ready` through the bridge, `orbitApp`, zoom both ways, a message from the page,
-`saveAll` answering, and a page that never answers holding Quit only until the timeout) and Quit stopping the server
+`saveAll` answering, a page that never answers holding Quit only until the timeout, the demo opened and left) and Quit stopping the server
 within 6 s.
 
 **Signing.** Releases are not code-signed yet, so Windows SmartScreen warns on the first run of a downloaded
 `Real-Setup.exe` ("More info" → "Run anyway"). With a code-signing certificate (Azure Trusted Signing or an OV/EV
 certificate), `build.ps1` should sign `Real.exe` and the installer, and the updater should then also require the
-installer's signer to be the running app's.
+installer's signer to be the running app's. The Microsoft Store version has no such warning: the Store signs it.
+
+### The Microsoft Store version (`windows/msix.ps1`, `windows/store/`)
+
+The same build as an MSIX package, `windows/build/Real.msix` (x64, Windows 10 2004 or later), next to
+`Real-Setup.exe`, which does not change. `StorePackage.IsPackaged` (the process has a package family name) is what the
+shell asks; everything else is the same code. What to send to the Store is in [windows/store/README.md](windows/store/README.md).
+
+**Outside the package.** Windows gives a packaged app, and every program it starts, a private copy of AppData and of
+`HKCU\Software`: Claude Code, Codex and npm started from such a Real would save their sign-ins and packages where no other
+terminal sees them. Programs outside the package are not redirected, but cannot run files that are in it. So
+Real.exe stays in the package, and at its start copies `resources\` to its data folder and runs the server from there:
+
+```
+%LOCALAPPDATA%\Packages\<package family>\LocalCache\
+  runtime\node-<12 digits of its SHA-256>\node.exe    the same path until Node changes: Windows Firewall remembers it
+  runtime\<Real's version>\server, web
+  Real\                                               settings.json and the WebView2 profile
+```
+
+The copied `node.exe` has no package identity, so it and all it starts work with the user's own files, as from any
+terminal, and a chat made in one can go on in the other. `StoreRuntime.Prepare()` compares every file with
+`resources\files.sha256` at each start, puts back what is missing or changed, refuses to run when the package's own file
+is damaged, and deletes other versions. Windows removes the whole data folder when Real is uninstalled; settings, Spaces
+and chats in the user's profile stay. The package asks for one restricted capability, `runFullTrust`. (Turning the
+redirection off needs another one, `unvirtualizedResources`, which Microsoft intends for games.)
+
+**Next to the installer's version.** Both use the same `%USERPROFILE%\.config\orbit`, mutex, pipe and port: one Real
+runs at a time, a second start shows the first one's window, and both have the same Spaces and chats.
+
+**Version.** The Store wants a first number above 0 and keeps the fourth for itself: Real `a.b.c` is package
+`a+1.b.c.0`, so 0.9.1 is 1.9.1.0 and 1.0.0 is 2.0.0.0. Real itself always shows its own version.
+
+**Updates and sign-in.** The Store updates it: Real neither checks nor downloads, the notification-area menu has no
+Check for Updates…, and Settings → About says "The Microsoft Store updates Real" with a button to its page there
+(`updateState` has `store: true`). Launch at Login is the package's startup task (`RealAtLogin`, off at first); when the user
+turned it off in Windows, only Windows can turn it on again, so Real opens that page of Settings.
+
+**Identity.** The package's name and publisher are the ones Partner Center gives: `REAL_STORE_NAME`,
+`REAL_STORE_PUBLISHER`, `REAL_STORE_PUBLISHER_NAME` and, when the name is another one, `REAL_STORE_DISPLAY_NAME`
+(repository variables in the workflow). Without them the package has test values.
+
+**Build and checks.** `windows\build.ps1`, then `windows\msix.ps1` (the Windows SDK's makepri and makeappx). The package is
+not signed: the Store signs it. The `windows` workflow signs a copy with a test certificate, installs it and runs
+the self-test as the package (the copy and its repair, the version, that what the server starts is outside the package and
+writes to the user's own AppData, the startup task, the demo). Then it starts it next to the installer's version, updates it
+while it runs, quits it, removes it and runs the Windows App Certification Kit. `Real.msix`, the kit's report and a
+picture of the demo are its `Real-msix` artifact. Started by hand, the workflow also makes the listing's pictures
+(`Real-store-pictures`).
 

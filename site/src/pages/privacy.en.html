@@ -1,11 +1,11 @@
-<!-- /privacy/: written from the code. Change it with the code it describes (server/lib/relay.js, relay/, ios/, app/Sources/Updater.swift, site/build.mjs). -->
+<!-- /privacy/: written from the code. Change it with the code it describes (server/lib/relay.js, relay/, ios/, app/Sources/Updater.swift, windows/, site/build.mjs). -->
 <article class="doc">
   <h1>Privacy Policy</h1>
   <p class="doc-date">{{updated}}: {{updatedOn}}</p>
 
   <p class="doc-lede">Real has no accounts, no analytics in its apps, no ads and no tracking. The author does not collect, see or sell your data. This page says what each part of Real does with data, and links to the code that does it.</p>
 
-  <p>It covers Real for Mac, Real for iPhone, the Real relay that connects them, and this website. Real is open source under the MIT license: <a href="{{repo}}" rel="noopener">{{repo}}</a>.</p>
+  <p>It covers Real for Mac, Real for Windows, Real for iPhone, the Real relay that connects them, and this website. Real is open source under the MIT license: <a href="{{repo}}" rel="noopener">{{repo}}</a>.</p>
 
   <h2 id="mac">Real for Mac</h2>
   <ul>
@@ -16,6 +16,18 @@
     <li><b>Local network and Tailscale</b> (off until you turn it on) lets phones on your Wi‑Fi or tailnet open Real in the browser, with a token. Nothing goes through the author’s servers.</li>
     <li><b>Notifications on a phone’s browser</b> (only if you allow them there) are sent through that browser’s push service (Apple, Google or Mozilla). Their content is encrypted for your phone, so the push service cannot read it. Code: <a href="{{repo}}/blob/main/server/lib/push.js" rel="noopener">push.js</a>.</li>
   </ul>
+
+  <h2 id="windows">Real for Windows</h2>
+  <p>Real for Windows is the same program, and everything above is true of it with “PC” in place of “Mac”. What is its own:</p>
+  <ul>
+    <li><b>Where it keeps things.</b> Settings, Spaces, AJournal notes and paired phones are in <code>%USERPROFILE%\.config\orbit</code>, the window’s own settings in <code>%LOCALAPPDATA%\Real</code> (the Microsoft Store version: in its own data folder). Nothing of this is sent to the author.</li>
+    <li><b>Updates.</b> Real from <code>Real-Setup.exe</code> asks GitHub for its latest release, as on the Mac. Real from the Microsoft Store does not: the Store updates it, under <a href="https://privacy.microsoft.com/privacystatement" rel="noopener">Microsoft’s privacy statement</a>.</li>
+    <li><b>The window</b> is drawn by Microsoft Edge WebView2, a part of Windows. Microsoft may collect diagnostic data about it, as your Windows settings allow.</li>
+    <li><b>Microphone:</b> only while you record a voice note.</li>
+    <li><b>The demo</b> shows sample chats. It starts no agent and sends nothing.</li>
+    <li><b>Removing it:</b> Settings → Apps → Real → Uninstall. Your settings, notes and chats stay; to delete Real’s own, delete <code>%USERPROFILE%\.config\orbit</code>.</li>
+  </ul>
+  <p>Code: <a href="{{repo}}/tree/main/windows" rel="noopener">windows/</a>.</p>
 
   <h2 id="iphone">Real for iPhone</h2>
   <ul>

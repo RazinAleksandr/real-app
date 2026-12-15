@@ -38,7 +38,7 @@ Everything the app does, screen by screen. For a short tour, see the [README](..
 - **Main screen**, or Home (no tabs open, or the Real mark in the title bar; on Windows, the home icon): the start keys (⌘K, ⌘N, ⌘G, ⌘I), then
   **Needs you**: chats that wait for you or have finished, as cards; a click opens the chat. Below, **Spaces**: one card
   per Space in its colour, with its counts and latest chat; click the card to switch to the Space, or the chat to open
-  it. Beside them, the guide "How Real works", in English or Russian, with **Watch the demo** (the 40-second video,
+  it. Beside them, the guide "How Real works", in English or Russian, with **Watch the video** (the 40-second video,
   with a voice-over); Settings → Show the guide hides it. Before your first Space the screen is just the start keys
   and the guide. The **?** in the title bar opens the same guide from anywhere.
 - **Settings** (⌘, or the gear at the bottom of the activity bar): a tab with search. It holds the theme, interface
@@ -788,7 +788,15 @@ It is the same app with a few differences:
 - **Keys.** Ctrl takes the place of ⌘ (Ctrl+K, Ctrl+,). Ctrl+= and Ctrl+- zoom the interface, Ctrl+0 resets it.
 - **Files.** A click on a file in a chat opens it in its app (a program or script is only shown in File Explorer,
   never started); a folder opens in File Explorer. Files dropped on a chat are copied into Real first.
-- **Not on Windows:** Space windows (Enter and Close), Open in VS Code and the global ⌘K panel.
+- **Not on Windows:** Space windows (Enter and Close), Open in VS Code and the panel over any app (⌥Space); Ctrl+K opens
+  the palette in Real.
+
+**Try the Demo**, on the first screen and in Settings → About, fills the window with sample chats, so you can look around
+before you install Claude Code or Codex. Nothing in it touches your files or your own chats. **Leave the Demo**, in the
+bar at the top, brings you back.
+
+If you installed Real from the Microsoft Store (Windows 10 version 2004 or later), the Store updates it. It has the same
+Spaces and chats as the one from Real-Setup.exe, and only one of them runs at a time.
 
 Uninstall Real from Settings → Apps. Your settings and chats stay (`%USERPROFILE%\.config\orbit` and Claude's own
 `~\.claude`).
@@ -800,7 +808,23 @@ list of what the new version adds, improves and fixes. Update downloads it, chec
 run, and then offers **Restart to update**. Real → Check for Updates… and
 Settings → About check now. Real only updates a copy in an Applications folder. On Windows, Update downloads the
 new installer and checks it against the release, and Restart to update installs it and opens Real again; Check for
-Updates… is in the notification-area menu.
+Updates… is in the notification-area menu. Real from the Microsoft Store is updated by the Store.
+
+## Permissions of the agents
+
+Real starts its chats with the agents' permission questions off: Claude Code with `--dangerously-skip-permissions`,
+Codex with `--dangerously-bypass-approvals-and-sandbox`. They edit files and run commands in the project without asking
+first. In a Claude Code chat, the line at the bottom shows the mode and Shift+Tab changes it for that chat.
+
+To start new chats with the agents' own questions, put this into `~/.config/orbit/config.json` (on Windows
+`%USERPROFILE%\.config\orbit\config.json`), next to what is there, then quit Real and open it again:
+
+```json
+{ "claudeArgs": [], "codexArgs": [] }
+```
+
+Claude Code asks once on each computer to accept this mode. If a first chat does not start, run
+`claude --dangerously-skip-permissions` in a terminal, accept, and try again.
 
 ## Limits
 

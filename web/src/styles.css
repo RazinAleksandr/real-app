@@ -2711,6 +2711,21 @@ button.sb-item:hover {
   color: var(--status-failed);
 }
 
+/* Try the Demo: the bar above the window's content */
+.demo-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 32px;
+  padding: 3px 12px;
+  font-size: 12px;
+  color: var(--fg-strong);
+  background: linear-gradient(var(--warn-bg), var(--warn-bg)), var(--bg-titlebar);
+  border-bottom: 1px solid var(--warn-border);
+}
+
 /* ---------------------------------------------------------------- narrow window and phone (Mobile.jsx)
    Laid out as the iPhone app: the system font at its sizes (17 body, 15 secondary, 34 large titles), inset grouped
    cards on a darker ground, round toolbar buttons, a floating tab bar. The colours are the app's themes (--m-*

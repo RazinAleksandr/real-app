@@ -13,6 +13,7 @@ import {
 import { RELAY_MODE } from '../api.js';
 import { noteMenuItems, placeParts, summaryOf, whenLabel } from './Journal.jsx';
 import { cx, relTime, initials, spaceAccent, projectTitle } from '../lib.js';
+import { canTryDemo, tryDemo } from '../app.js';
 import { agentMenuItems } from '../menus.js';
 import { StatusDot, Kbd, useNow } from './common.jsx';
 
@@ -51,6 +52,7 @@ function StartKeys({ className, noSpaces }) {
     noSpaces && !RELAY_MODE && [null, 'Add Computer…', () => openConnectServer()],
     [['Mod', 'G'], 'Map', () => openMapAt()],
     [['Mod', 'I'], 'Inbox', openInbox],
+    noSpaces && canTryDemo() && [null, 'Try the Demo', tryDemo],
   ].filter(Boolean);
   return (
     <div className={className}>

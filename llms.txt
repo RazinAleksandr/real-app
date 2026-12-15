@@ -98,6 +98,6 @@ The chats your coding agents run on your Mac, ordered by Space and project. The 
 - [Real (English)](https://real-agents.dev/): Claude Code and Codex in one free, open-source app for Mac and Windows: a live map of who is on what, a journal you both read, and answers from your phone.
 - [Real (Русский)](https://real-agents.dev/ru/): Claude Code и Codex в одном бесплатном приложении для Mac и Windows: на живой карте видно, кто чем занят, журнал у вас общий, а ответить можно с телефона. Код открыт.
 - [Real for iPhone](https://real-agents.dev/iphone/): The free iPhone companion to Real for Mac: your coding agents’ chats by Space and project, in their terminal or as a chat, the Map of every chat, and AJournal with photos and voice memos. No account, end-to-end encrypted, open source.
-- [Privacy Policy](https://real-agents.dev/privacy/): What Real for Mac, Real for iPhone, the Real relay and this website do with your data.
-- [Support](https://real-agents.dev/support/): Help with Real for Mac and Real for iPhone: questions, problems and how to reach the author. Issues: https://github.com/RazinAleksandr/real-app/issues
+- [Privacy Policy](https://real-agents.dev/privacy/): What Real for Mac, Windows and iPhone, the Real relay and this website do with your data.
+- [Support](https://real-agents.dev/support/): Help with Real for Mac, Windows and iPhone: questions, problems and how to reach the author. Issues: https://github.com/RazinAleksandr/real-app/issues
 - [The full guide](https://github.com/RazinAleksandr/real-app/blob/main/docs/guide.md): every screen, the shortcuts, the CLI

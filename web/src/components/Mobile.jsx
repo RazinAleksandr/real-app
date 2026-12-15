@@ -17,7 +17,7 @@ import { pushStatus, enablePush, disablePush } from '../push.js';
 import { getSession } from '../terminals.js';
 import {
   relTime, STATUS_LABEL, cx, shortPath, initials, runsInOf, rootLabel, projectTitle, sortChats, splitOlder, sortProjects, liveGroup, store,
-  spaceRows, spaceAccent, matchChat, hasWindows,
+  spaceRows, spaceAccent, matchChat, hasWindows, IN_DEMO,
 } from '../lib.js';
 import { isBusyOp } from '../app.js';
 import { agentMenuItems, spaceMenuItems, openNewSpaceMenu, copy } from '../menus.js';
@@ -332,7 +332,7 @@ function MobileHome() {
   );
   useFlip(scroll);
   const c = counts(agents);
-  const sub = [c.working && `${c.working} working`, c.needs_input && `${c.needs_input} waiting`, fixtures && 'fixtures'].filter(Boolean).join(' · ');
+  const sub = [c.working && `${c.working} working`, c.needs_input && `${c.needs_input} waiting`, fixtures && !IN_DEMO && 'fixtures'].filter(Boolean).join(' · ');
   // New chat: in the Space its chip shows, else the one open on the Mac
   const newChatSpace = sid || (shownSpaces.find((sp) => sp.id === getState().selectedSpaceId && !sp.virtual) || shownSpaces.find((sp) => !sp.virtual))?.id;
   return (

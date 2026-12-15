@@ -4,7 +4,7 @@ import {
   showSidebarView, toggleSplit, toggleSidebar, cycleTab, openSettings, toggleJournal, listShown, activeTabKey, focusedSpaceId,
   openWall, toggleWallZoom, moveWallFocus, focusWallIndex, nextNeedsInput,
 } from './state.js';
-import { isMac, cx } from './lib.js';
+import { isMac, cx, IN_DEMO } from './lib.js';
 import { keepTabInside, windowOpen } from './focus.js';
 import ActivityBar from './components/ActivityBar.jsx';
 import Sidebar from './components/Sidebar.jsx';
@@ -14,7 +14,7 @@ import Palette, { close as dismissPalette } from './components/Palette.jsx';
 import Mobile from './components/Mobile.jsx';
 import { SimpleList } from './components/Simple.jsx';
 import { NewChatScreen } from './components/MobileCreate.jsx';
-import { TitleBar, StatusBar } from './components/Chrome.jsx';
+import { TitleBar, StatusBar, DemoBar } from './components/Chrome.jsx';
 import { ShareDialog } from './components/ShareChat.jsx';
 import { ContextMenu, Toasts, Dialog, QuickPick } from './components/Overlays.jsx';
 import { FileViewer } from './components/FileViewer.jsx';
@@ -133,6 +133,7 @@ export default function App() {
 
   return (
     <div className={cx('app', isMobile && 'mobile', simple && 'simple', narrow && 'narrow', !isMobile && journalOpen && 'journal-open')}>
+      {IN_DEMO && <DemoBar />}
       {isMobile ? (
         <Mobile />
       ) : (

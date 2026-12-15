@@ -23,7 +23,7 @@ const TEXT = {
       ['user', 'Agent accounts', 'Choose Claude and Codex accounts per Space. Antigravity uses the same Google account in all Spaces.'],
     ],
     legend: [['open', 'open'], ['working', 'working'], ['needs', 'needs you']],
-    demo: 'Watch the demo',
+    demo: 'Watch the video',
     tour: 'Take the tour',
     list: 'Show checklist',
     secs: '40 s',
@@ -43,7 +43,7 @@ const TEXT = {
       ['user', 'Аккаунты агентов', 'Аккаунты Claude и Codex можно выбрать для каждого пространства. У Antigravity один аккаунт Google на все пространства.'],
     ],
     legend: [['open', 'открыт'], ['working', 'работает'], ['needs', 'ждёт тебя']],
-    demo: 'Смотреть демо',
+    demo: 'Смотреть видео',
     tour: 'Пройти тур',
     list: 'Показать чек-лист',
     secs: '40 с',
@@ -124,7 +124,7 @@ export function GuideCard({ className }) {
       </header>
       <p className="guide-lead">{t.lead}</p>
       <ol className="guide-steps">
-        {t.steps.map(([icon, title, body], i) => (
+        {t.steps.filter(([icon]) => icon !== 'home' || hostCaps.windows).map(([icon, title, body], i) => ( // Enter a Space: on a Mac
           <li key={title}>
             <span className="guide-ico"><Icon name={icon} size={14} /></span>
             <span>

@@ -6,6 +6,8 @@
 //             the digest GitHub lists for the release asset, and its version resource must be the release's version.
 //   install:  Restart to update starts the installer silently (/SILENT /RELAUNCH) and quits Real; the installer waits
 //             for Real to exit, replaces it and starts the new version. Settings and chats are not touched.
+// The Microsoft Store updates the version installed from it: there Real neither checks nor downloads, and the page's
+// Settings → About says so (`store`).
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -125,7 +127,7 @@ namespace Real
         {
             get
             {
-                if (!File.Exists(Path.Combine(AppPaths.AppDir, "unins000.exe"))) return false;
+                if (StorePackage.IsPackaged || !File.Exists(Path.Combine(AppPaths.AppDir, "unins000.exe"))) return false;
                 try
                 {
                     var probe = Path.Combine(AppPaths.AppDir, ".write-test-" + Process.GetCurrentProcess().Id);
@@ -292,6 +294,7 @@ namespace Real
                 ["notes"] = withRelease && !string.IsNullOrEmpty(Release?.Notes) ? Release.Notes : null,
                 ["message"] = Current == Phase.Failed ? Message : null,
                 ["canInstall"] = CanInstall,
+                ["store"] = StorePackage.IsPackaged,
                 ["announce"] = announce,
             };
         }

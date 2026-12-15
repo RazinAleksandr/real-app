@@ -1,7 +1,7 @@
 import Icon from '../icons.jsx';
 import { useApp, counts, openPalette, showSidebarView, activeAgent, inboxItems, reminderNotes, openMapAt, openTab, remoteAccess, switchLayout } from '../state.js';
-import { appHost } from '../app.js';
-import { MOD, cx, STATUS_LABEL } from '../lib.js';
+import { appHost, leaveDemo } from '../app.js';
+import { MOD, cx, STATUS_LABEL, IN_DEMO } from '../lib.js';
 import { StatusDot } from './common.jsx';
 import { HelpButton } from './Guide.jsx';
 import { OrbButton } from './Proactive.jsx';
@@ -78,6 +78,21 @@ function Offline() {
   );
 }
 
+// Try the Demo (app.js): above every layout, wide and narrow, so the sample chats are never taken for the user's own and
+// the way back is always in sight.
+export function DemoBar() {
+  return (
+    <div className="demo-bar" role="status">
+      <span>
+        <b>Demo.</b> Sample chats, not yours.
+      </span>
+      <button type="button" className="btn small" onClick={() => leaveDemo()}>
+        Leave the Demo
+      </button>
+    </div>
+  );
+}
+
 export function StatusBar() {
   const agents = useApp((s) => s.agents);
   const done = useApp((s) => s.done);
@@ -107,7 +122,7 @@ export function StatusBar() {
             <Icon name="graph" size={13} /> Map
           </button>
         )}
-        {fixtures && <span className="sb-item sb-fixtures" title="No server: demo data">Fixtures</span>}
+        {fixtures && !IN_DEMO && <span className="sb-item sb-fixtures" title="No server: demo data">Fixtures</span>}
         {!fixtures && events !== 'open' && (
           <span className="sb-item sb-error" title="Live updates disconnected; retrying">
             {events === 'connecting' ? 'Connecting…' : 'Disconnected, retrying'}

@@ -100,7 +100,7 @@ namespace Real
 
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(new ToolStripMenuItem("Launch at Login", null, (s, e) => LoginItem.SetEnabled(!LoginItem.IsEnabled)) { Checked = LoginItem.IsEnabled });
-            menu.Items.Add(new ToolStripMenuItem("Check for Updates…", null, (s, e) => UpdateCheckRequested?.Invoke()));
+            if (!StorePackage.IsPackaged) menu.Items.Add(new ToolStripMenuItem("Check for Updates…", null, (s, e) => UpdateCheckRequested?.Invoke()));
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(new ToolStripMenuItem("Quit Real", null, (s, e) => QuitRequested?.Invoke()));
         }
