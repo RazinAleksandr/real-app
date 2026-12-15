@@ -5660,6 +5660,26 @@ try {
         const n = await m.locator('.s-list .m-chip:not(.off)').evaluateAll((l) => new Set(l.map((x) => x.offsetTop)).size);
         expect(n <= 2 && (await m.locator('.s-list .m-chip.on:not(.off)').count()) === 1, `the chips at ${width} px take ${n} rows`);
       }
+      // chats that start above it push it down, a lower window cuts it off: it stays in view, until the list is scrolled
+      await m.setViewportSize({ width: 1440, height: 460 });
+      const where = () => m.evaluate(() => {
+        const [r, l] = [document.querySelector('.s-list .m-row.open').getBoundingClientRect(), document.querySelector('.s-list').getBoundingClientRect()];
+        return { seen: r.top >= l.top && r.bottom <= l.bottom + 1, top: document.querySelector('.s-list .m-scroll').scrollTop, r: [r.top, r.bottom], l: [l.top, l.bottom] };
+      });
+      await m.waitForTimeout(200);
+      let at = await where();
+      expect(at.seen, `a lower window hides the open chat: ${JSON.stringify(at)}`);
+      const idle = ['atlas-streaming', 'doc-search-tool', 'atlas-ui-polish', 'query-helper'];
+      for (const name of idle.slice(0, 3)) await m.evaluate((n) => window.__orbitFixtureType(n, 'go'), name);
+      await m.waitForTimeout(400);
+      at = await where();
+      expect(at.seen, `chats that started pushed the open one out: ${JSON.stringify(at)}`);
+      await m.locator('.s-list .m-scroll').evaluate((x) => (x.scrollTop = x.scrollHeight));
+      await m.waitForTimeout(200);
+      const away = await where();
+      await m.evaluate((n) => window.__orbitFixtureType(n, 'go'), idle[3]);
+      await m.waitForTimeout(400);
+      expect(!away.seen && Math.abs((await where()).top - away.top) < 80 && !(await where()).seen, `the list came back though it was scrolled away: ${JSON.stringify([away, await where()])}`);
       await m.setViewportSize({ width: 1440, height: 900 });
       await m.locator('.s-list .m-space-row:has-text("Northwind")').first().click();
       await m.waitForSelector('.s-list [data-section="now"] .m-row.open .m-row-name:text-is("ledger-perf")');

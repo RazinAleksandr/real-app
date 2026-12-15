@@ -50,8 +50,30 @@ function useFollowOpenChat() {
     const m = getState().mobile;
     if (spaceId && (m.screen === 'space' ? m.spaceId !== spaceId : m.screen === 'project' && (m.spaceId !== spaceId || (m.projectId || '') !== projectId)))
       setState({ mobile: { ...m, spaceId, projectId: m.screen === 'project' ? projectId || null : null } });
-    const t = requestAnimationFrame(() => document.querySelector('.s-list .m-row.open')?.scrollIntoView({ block: 'nearest' }));
-    return () => cancelAnimationFrame(t);
+    const list = document.querySelector('.s-list');
+    const row = () => list?.querySelector('.m-row.open');
+    const show = () => row()?.scrollIntoView({ block: 'nearest' });
+    const t = requestAnimationFrame(show);
+    if (!id || !list) return () => cancelAnimationFrame(t);
+    // Chats that start to need you come in above and push the row down: it stays in view, unless the list was scrolled
+    // away from it.
+    let seen = true;
+    const onScroll = () => {
+      const [r, l] = [row()?.getBoundingClientRect(), list.getBoundingClientRect()];
+      seen = !!r && r.top >= l.top && r.bottom <= l.bottom;
+    };
+    const keep = () => seen && show();
+    const rows = new MutationObserver(keep);
+    const size = new ResizeObserver(keep);
+    rows.observe(list, { childList: true, subtree: true });
+    size.observe(list);
+    list.addEventListener('scroll', onScroll, true);
+    return () => {
+      cancelAnimationFrame(t);
+      rows.disconnect();
+      size.disconnect();
+      list.removeEventListener('scroll', onScroll, true);
+    };
   }, [id, at]);
 }
 
