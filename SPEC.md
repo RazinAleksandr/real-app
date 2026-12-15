@@ -325,7 +325,7 @@ itself. Both while remote or the relay is on, if nobody has touched the Mac for 
 | PUT | `/api/proactive/quiet` | `{quiet: {from, to} \| null}` | Quiet hours, whole hours 0–23 (`from > to` spans midnight); `null` turns them off (400 `bad_quiet`) |
 | POST | `/api/proactive/unmute` | `{spaceId, kind}` | Takes back a "No more like this": the kind is proposed in the Space again |
 | POST | `/api/proactive/run` | `{spaceId}` | One judge call for that Space now (400 `bad_space`), past the 20-minute gap; the gate still decides what is shown. `{moments, costUsd, model, silentReason}` or `{skipped}` |
-| POST | `/api/proactive/moments/:id/yes` | `{edit?, started?}` | The Yes. `{action: 'send'\|'draft'\|'new_chat', agentId, spaceId, projectId, draft, name, moment}`. `send`: the server sends the draft into the chat (as `/api/agents/:id/send` with submit). It becomes `draft` (nothing sent; the page types it into the chat's field) with `edit: true`, for a moment about the user's own answer, or when the chat waits on its own question. `new_chat` (an idea) only answers the plan and the moment keeps waiting; the New chat form sends Yes again with `started` (the new chat's id) once it created the chat, which takes the idea and makes that chat the one that asks for its rating. 409 `chat_working` while the chat works (only Edit First then), 409 `answered`, 404 `not_found` |
+| POST | `/api/proactive/moments/:id/yes` | `{edit?, started?}` | The Yes. `{action: 'send'\|'draft'\|'new_chat', agentId, spaceId, projectId, draft, name, moment}`. `send`: the server sends the draft into the chat (as `/api/agents/:id/send` with submit). It becomes `draft` (nothing sent; the page types it into the chat's field) with `edit: true`, for a moment about the user's own answer, or when the chat waits on its own question. `new_chat` (an idea) only answers the plan and the moment keeps waiting; the New chat form sends Yes again with `started` (the new chat's id) once it created the chat, which takes the idea and makes that chat the one that asks for its rating. 409 `chat_working` while the chat works (only Edit First then), 409 `answering` while an earlier Yes is still being sent (a phone that lost its connection may ask twice; it is sent once), 409 `answered`, 404 `not_found` |
 | POST | `/api/proactive/moments/:id/later` | `{until?}` | Back at `until` (ms, within 30 days; 400 `bad_time`), default in 3 hours, moved past quiet hours. A second Later on the same moment counts as a soft no |
 | POST | `/api/proactive/moments/:id/no` | `{reason?, comment?}` | `reason`: `done` (already done), `not_useful` (default), `mute` (no more of this kind in this Space) (400 `bad_reason`). Not shown again for 14 days; the comment goes to the Space's profile the judge reads |
 | POST | `/api/proactive/moments/:id/seen` | | The card was on screen (an unanswered seen moment is a weak no when it expires) |
@@ -1218,8 +1218,10 @@ left broken or half-done, the next step after finished work, an idea for new wor
 the chat it is about. There is no assistant chat and no orchestrator chat: one entry point (the orb), and each moment
 lives in its target chat, or opens the New chat form in its project. Nothing is sent without the user's Yes. Code:
 `server/lib/brain.js` (detector, gate, learning, the Brain), `server/lib/brain-io.js` (the judge call, the Space's
-digest), `web/src/components/Proactive.jsx` (the orb, its panel, the card). In `deploy` it sits behind
-`features.proactive`; the server answers 404 `feature_off` and the page shows no orb when it is off.
+digest), `web/src/components/Proactive.jsx` (the orb, its panel, the card), `ios/Real/Proactive*.swift` with
+`RealKit/Proactive.swift` (the same on the iPhone). In `deploy` it sits behind `features.proactive`; the server answers
+404 `feature_off` and the page and the iPhone app show no orb when it is off. The app takes a Mac without the route, or
+with the first version's answer (`{levels, suggestions}`), the same way.
 
 - **Levels**, per Space and per project (`state.proactive`; a project follows its Space unless it has its own; none is
   off). Set from the orb's panel (a slider per Space), the Space's menu (Proactive: …, opens the panel) and the
@@ -1263,6 +1265,16 @@ digest), `web/src/components/Proactive.jsx` (the orb, its panel, the card). In `
   an idea. The orb counts the moments of every Space; its panel shows one Space at a time (its chips count what waits
   in each and it opens on one where something waits). In a low window the card scrolls so the chat's input stays clear.
   Every change broadcasts `{type:'proactive', proactive}`.
+- **The iPhone app**: the orb at the top left of the home, its sheet (what waits now, a level per Space, quiet hours,
+  Later, Earlier), the card over the composer (folded to one line by hand or while the keyboard is up) and the mark on
+  the chat's row. Over the terminal the card is an overlay and folds to the orb: the session on the Mac has the
+  terminal view's size, so a card that comes, folds or goes never resizes it. The card takes at most the screen less
+  290 points: its words scroll, the answers stay whole. Its notification (`k: 'moment'`) opens the chat with the card
+  unfolded, or the sheet when the moment has no chat. While the Mac is away the last picture stays, dimmed, and nothing
+  can be answered: an answer is never kept to be sent later. With several machines the orb and the sheet hold the moments of
+  all that have the layer (their names at each Space and moment, quiet hours per machine), and an answer goes to the
+  moment's own machine. One that got no reply is marked on the card, and the
+  Mac's next picture says whether it went through.
 - **5. The answer**: **Yes** (`send`: the server sends the draft into the chat; `draft`: typed into the chat's field
   for the user to finish, used for `owed`, a draft with "…", Edit First, and a chat waiting on its own question;
   `new_chat`: the New chat form with the first message; the idea counts as taken only when the user creates the chat,

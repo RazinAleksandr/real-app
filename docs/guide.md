@@ -497,7 +497,7 @@ is a **moment**, and it shows in the chat it is about. Nothing is sent until you
 It is off by default while on hold: `"features": {"proactive": true}` in `~/.config/orbit/config.json` on the Mac
 turns it on (restart Real).
 
-- **The orb** at the top right of the window (on the phone, at the top of the home screen) is the one place to look.
+- **The orb** at the top right of the window (on the phone, at the top of the home) is the one place to look.
   Grey ring: off. Quiet: nothing waits. Turning: Real is looking. Bright with a number: moments wait for you. Grey
   sphere: quiet hours. Click it for its panel.
 - **The level**: in the panel, pick a Space (the number on its chip is what waits there; the panel shows that Space's
@@ -522,6 +522,10 @@ turns it on (restart Real).
   5-hour window.
 - It uses Claude haiku with the Space's account (Codex when that is signed out), about $0.002–0.004 a look, at most one
   look every 20 minutes per Space and a few a day (the panel shows today's looks and their cost). It only reads.
+- **On the iPhone** the orb is at the top left of the home. Tap it for what waits now, each Space's level and the quiet
+  hours; tap a moment to open its chat with the card over the message field. The arrow on the card folds it, and so does
+  typing; over the terminal it folds to the orb. A moment's notification opens its chat with the card. While the Mac is
+  offline the card says so and takes no answers: nothing is sent later behind your back.
 - Why it proposed something or kept quiet: `~/.config/orbit/brain/log.jsonl`.
 
 ## Phone (Remote)

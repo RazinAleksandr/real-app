@@ -73,8 +73,13 @@ struct SpacesTab: View {
       }
       .refreshable { await model.refresh() }
       .navigationTitle("Real")
-      .navigationSubtitle(subtitle)
+      // next to the orb and the buttons there is no room for the Mac's name: only under the large title
+      .navigationSubtitle(subtitle(name: false))
       .toolbar {
+        ToolbarItem(placement: .largeSubtitle) {
+          Text(subtitle(name: true)).font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+        }
+        if model.proactive.picture != nil { ToolbarItem(placement: .topBarLeading) { OrbButton() } }
         ToolbarItem(placement: .topBarTrailing) { NewChatButton() }
         ToolbarSpacer(.fixed, placement: .topBarTrailing)
         ToolbarItem(placement: .topBarTrailing) { MacMenu() }
@@ -97,6 +102,7 @@ struct SpacesTab: View {
     #if DEBUG
       .onAppear {
         if Fixtures.newSpace != nil { newSpace = true }
+        if Fixtures.orb { model.proactive.showing = true }
         if let s = Fixtures.newChat { model.newChat = .init(spaceId: s, projectId: UserDefaults.standard.string(forKey: "RealNewChatProject")) }
         if let id = Fixtures.open, path.isEmpty { path = [.chat(id)] }
         if let r = Fixtures.route, r.hasPrefix("space:"), path.isEmpty { path = [.space(String(r.dropFirst(6)))] }
@@ -141,12 +147,12 @@ struct SpacesTab: View {
     }
   }
 
-  private var subtitle: String {
+  private func subtitle(name: Bool) -> String {
     let working = model.live.filter { $0.status == "working" }.count
     let needs = model.live.filter { $0.status == "needs_input" }.count
     let names = model.machineCount.all > 1 ? machinesLine : model.macName
-    guard model.isReady else { return names }
-    var parts = [names]
+    guard model.isReady, name || working + needs > 0 else { return names }
+    var parts = name ? [names] : []
     if working > 0 { parts.append("\(working) working") }
     if needs > 0 { parts.append("\(needs) waiting") }
     return parts.joined(separator: " · ")
@@ -291,6 +297,7 @@ private struct LiveRow: View {
       VStack(alignment: .leading, spacing: 3) {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
           Text(agent.title).font(.body.weight(.semibold)).lineLimit(1)
+          MomentMark(chat: agent.id)
           Spacer(minLength: 8)
           TimelineView(.everyMinute) { ctx in
             Text(Theme.ago(agent.lastActiveDate, now: ctx.date))

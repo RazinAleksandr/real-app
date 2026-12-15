@@ -646,6 +646,8 @@ func e2e(_ link: String, second: String? = nil) async {
       check("what \"/\" lists for a chat", false, "\(error)")
     }
     await fileLinksE2E(api, chat)
+    // the stand-in chat's folder as a Space
+    if let root = chat.cwd { await proactiveE2E(c, chat, root: root) }
   } else {
     check("a chat's terminal through the session", false, "the stand-in chat e2e-term is not listed")
   }
@@ -798,6 +800,7 @@ do {
     fileLinkChecks()
     await fileLinkCacheChecks()
     chatTextChecks()
+    proactiveChecks()
   }
 } catch {
   check("no exception", false, "\(error)")

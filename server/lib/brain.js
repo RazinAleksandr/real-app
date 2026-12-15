@@ -358,6 +358,7 @@ export class Brain extends EventEmitter {
     this.done = new Map(); // agentId → {at, workedMs}: finished turns from the registry
     this.pending = new Map(); // spaceId → {signals, first, timer}
     this.running = new Map(); // spaceId → promise of the judge
+    this.sending = new Set(); // moments whose Yes is being sent
     this.lastJudge = new Map(); // spaceId → time
     this.state.proactive ||= {};
     this.state.proactive.spaces ||= {};
@@ -627,6 +628,18 @@ export class Brain extends EventEmitter {
       throw new HttpError(409, { error: 'chat_working', message: `${agent.name} is working now. Answer when it stops, or choose Edit First.` });
     }
     return { action, agentId: agent?.id || null, spaceId: m.spaceId, projectId: m.projectId, draft: m.draft, name: m.kind === 'idea' ? m.title : null, moment: this.view(m) };
+  }
+
+  // Sends a Yes's draft once: waking a chat takes seconds, and a phone whose connection dropped meanwhile may say Yes
+  // again. A send that failed can be said again.
+  async sendOnce(id, send) {
+    if (this.sending.has(id)) throw new HttpError(409, { error: 'answering', message: 'This answer is already on its way to the chat.' });
+    this.sending.add(id);
+    try {
+      return await send();
+    } finally {
+      this.sending.delete(id);
+    }
   }
 
   // Yes. `via`: what happened (sent, draft, new_chat); `agentId`: the chat an idea started, where its rating is asked.
