@@ -86,6 +86,7 @@ messages; see [Real for Windows](#real-for-windows-windows)).
 | `dropFiles(paths, {x, y})` | Files dragged onto the main window (`FileDrop.swift`), by their own paths, with the drop point in page pixels; the page pastes them into the chat there. A file that lives only for the drag (the screenshot thumbnail's `…/T/TemporaryItems/NSIRD_screencaptureui_*/Screenshot ….png`, which macOS removes when the drop ends) is copied to a new folder under `ORBIT_HOME/uploads` during the drop; a drag that only promises its files (Photos, Mail) has them written there, one call per file as each is written; bare image data (PNG or TIFF from another app) is saved there as a PNG. Each drop's pasteboard types are logged (`log stream --predicate 'subsystem == "local.orbit.app" AND category == "drop"'`). |
 | `spaceWindowAdded({spaceId, wid, title, app})` | The user moved a window (Chrome, VS Code, Cursor, Finder) onto a desktop of the Space; not sent during Enter or Close. The page shows "X is now in Space" with Undo (→ `removeSpaceWindow`). |
 | `spaceEvent({spaceId, phase, message})` | `phase`: `entering` \| `entered` \| `closing` \| `closed` \| `failed`; the UI shows a toast or status. Sent to both pages, on every path (including "already open, just focus"). The page re-fetches `/api/spaces` after a final phase. |
+| `saveAll()` → `Promise<{saved, failed}>` | Real is quitting: the page saves what it has not saved yet (a board's last change; each part registers with `onBeforeQuit(fn)` in `web/src/app.js`, its `fn` settling once the data is on the server). A WKWebView page gets no `pagehide` when the app quits, so `applicationShouldTerminate` calls this through `callAsyncJavaScript`, waits for the answer at most 2 s (`WebBridge.saveAll`), and only then stops the server. The only method with a value. |
 
 The palette panel can post `enterSpace` / `closeSpace` too. Its WKWebView is transparent and shares the default data
 store with the main window, so the theme stays in sync. The server's `notify` frames carry `workedMs`, which the app
@@ -272,7 +273,10 @@ are uploaded (`POST /api/uploads`) as in a browser. Notifications are Windows to
 sign-in would have it (the system's and the user's from the registry, then the app's own), `ORBIT_WEB_DIST`,
 `ORBIT_NO_OSNOTIFY=1`, `ORBIT_APP=1`, `ORBIT_PORT`, `ORBIT_PARENT_PID`, and `ORBIT_STDIN_LIFELINE=1`; `CLAUDE_CONFIG_DIR`
 and `NODE_OPTIONS` are removed. Windows has no SIGTERM: Quit closes the server's stdin, which stops it as SIGTERM does,
-and kills it after 3 s. Its output goes to `%USERPROFILE%\.config\orbit\server.log` (5 MB, then `server.log.1`); the
+and kills it after 3 s. Before that, Quit (from the notification area, an update's install, `--quit`) asks the page to
+save what it has not saved yet: `orbitApp.saveAll()` through the DevTools protocol's `Runtime.evaluate` with
+`awaitPromise` (ExecuteScriptAsync does not wait for a Promise), at most 2 s. When Windows shuts down or signs out the
+call goes without waiting. Its output goes to `%USERPROFILE%\.config\orbit\server.log` (5 MB, then `server.log.1`); the
 shell's own log is `windows-app.log` next to it. A healthy server already on the port is shared; Real's own is
 restarted with backoff (1 → 30 s) when it exits and replaced when it stops answering for 30 s. It is not put in a job
 object, so Claude Code's background sessions outlive Real, as on the Mac.
@@ -337,8 +341,9 @@ order, release parsing (a draft, a pre-release, no installer, no SHA-256 digest)
 the downloaded-installer checks (digest and version), the file-opening rules, the icon (every size in `Real.ico`, the
 window's at the system's size, Real.exe's own resource), Launch at Login (under a test name),
 the instance pipe, the zoom steps, then the bundled server (started, healthy, a Windows host, the app's version), the
-event stream, the web UI in WebView2 (`ready` through the bridge, `orbitApp`, zoom both ways, a message from the page)
-and Quit stopping the server within 6 s.
+event stream, the web UI in WebView2 (`ready` through the bridge, `orbitApp`, zoom both ways, a message from the page,
+`saveAll` answering, and a page that never answers holding Quit only until the timeout) and Quit stopping the server
+within 6 s.
 
 **Signing.** Releases are not code-signed yet, so Windows SmartScreen warns on the first run of a downloaded
 `Real-Setup.exe` ("More info" → "Run anyway"). With a code-signing certificate (Azure Trusted Signing or an OV/EV

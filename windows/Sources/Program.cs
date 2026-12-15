@@ -172,7 +172,7 @@ namespace Real
             }
         }
 
-        void Quit()
+        async void Quit()
         {
             if (quitting) return;
             quitting = true;
@@ -183,6 +183,14 @@ namespace Real
             events.Stop();
             window.Hide();
             tray.Dispose();
+            // First the page saves what it has not saved yet (a board's last strokes, the note being written): it gets
+            // no pagehide when the app quits, and the server it saves to stops next. Shutdown does not wait for this
+            // (MainWindow.OnFormClosing); everything else waits at most 2 s.
+            if (!window.ShuttingDown)
+            {
+                var answer = await window.SaveAll(2000);
+                Log.Info($"quit: saveAll answered {(answer == null ? "nothing" : Json.Stringify(answer))}");
+            }
             server.Stop();
             window.CloseWebView();
             ExitThread();

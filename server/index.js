@@ -560,6 +560,7 @@ async function api(req, res, url, auth = {}) {
     if (m === 'DELETE') return boards.remove(id);
   }
   if (m === 'PUT' && (mm = p.match(/^\/api\/boards\/([^/]+)\/image$/))) return boards.setImage(decodeURIComponent(mm[1]), req);
+  if (m === 'POST' && (mm = p.match(/^\/api\/boards\/([^/]+)\/files$/))) return boards.addFiles(decodeURIComponent(mm[1]), (await readBody(req, MAX_SCENE)).files);
   if (m === 'POST' && (mm = p.match(/^\/api\/boards\/([^/]+)\/notes$/))) {
     const b = await readBody(req);
     return boards.add(boards.find(decodeURIComponent(mm[1])).id, { texts: b.texts ?? b.text, to: b.to, color: b.color });
