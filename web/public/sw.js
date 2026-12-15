@@ -1,7 +1,7 @@
 // Real's service worker: only Web Push (no fetch handler, no offline cache).
 // Payload from the server: { title, body, agentId, kind: 'needs_input'|'done'|'test', url: './?agent=<id>' }, or a
 // note's reminder: { title, body, noteId, kind: 'reminder', url: './?note=<id>' }, or a moment of the proactive layer:
-// { title, body, kind: 'suggestion', suggestionId, url: './?suggestion=<id>' }.
+// { title, body, kind: 'moment', suggestionId, agentId, url: './?suggestion=<id>' }.
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
