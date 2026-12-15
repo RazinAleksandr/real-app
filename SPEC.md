@@ -642,7 +642,7 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
 - **Space header**: "Windows: … · saved 12s ago" from `savedAt` (nothing when the field is missing).
 - **Orbit.app**: one native window; Spaces switch in place (an earlier per-Space window mode was removed at the user's request).
 - **Keys**: Cmd+K palette · Cmd+1..9 tabs · Cmd+W close tab · Cmd+N new chat in the current project · Cmd+G map · Cmd+I inbox.
-- **Mobile** (< 768px): one column laid out as the iPhone app (*Phone navigation* below): a tab bar, then Home → a
+- **Mobile** (< 768px, or any width when this device chose it: *The mobile layout in a wide window* below): one column laid out as the iPhone app (*Phone navigation* below): a tab bar, then Home → a
   Space → a project → the chat. A chat has a **Chat** view (`web/src/components/Chat.jsx`),
   built only from `GET /api/agents/:id/messages`, so it works for every chat (background, asleep, open in VS Code) and later
   for other agents: user bubbles; assistant markdown (markdown-it, no raw HTML, links in a new tab, code blocks scroll
@@ -704,6 +704,18 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     was (a Space, a project) while another tab is open; a tap on the open tab goes back to its first screen. The screens
     have the iPhone's bar: round buttons, a large title that shrinks into the bar once the list scrolls under it
     (`MobileBars.jsx`), inset grouped cards, the system font; the colours are the app's dark and light themes.
+  - *The mobile layout in a wide window* (the owner's request, 2026-12-15): `settings.layout` (`localStorage`
+    `orbit.settings`, this device) is `auto` (default: mobile under 768 px) or `mobile` (at any width); a narrow window is
+    mobile either way. Switched in Settings → Appearance → **Layout**, with ⌘K (**Switch to Mobile Layout**, **Switch to
+    Desktop Layout**), on the Mac in View → **Mobile Layout**, and back also by the row in This device. From 768 px
+    (`mobileWide` in `state.js`) the lists and the tab bar stand on the left and the open chat or note on the right, the
+    open one marked in its list; the Map takes the window. With nothing open the right side says "No chat open" and has
+    New Chat. From 1280 px (`mobileRoomy`) a chat's AJournal button shows its project's notes as a third column, below
+    that in the list's place. Messages and notes are at most 760 px wide, the terminal takes all of its side. The list is
+    a third of the window (320–480 px) until it is dragged; **Hide List** (the button in the chat's bar, ⌘B) gives the
+    chat the window; both are kept (`orbit.mobileList`). ⌘N, ⌘G, ⌘I and ⌘J (AJournal, on the Mac) work there too; sheets are centred and
+    a press beside one closes it. The open chat, the text typed in it and its scroll place (the first message or the
+    terminal line on screen) stay when the layout, the width or the iPad's orientation changes (`applyLayout`).
   - *Home* (`MobileHome`): the large title **Real** with "N working · N waiting", a pencil (New chat in the chip's Space,
     else the first one). Chips All + `visibleSpaces` (badge: the Space's needs_input count; kept in `localStorage`
     `orbit.mobileSpace`) narrow the list in place. Then every chat that is not archived, by `liveGroup()`: **Needs you**

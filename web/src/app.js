@@ -4,7 +4,7 @@
 import { api } from './api.js';
 import {
   getState, setState, subscribeState, openMapAt, openPalette, closePalette, selectSpace, toast, dismissToast,
-  loadNotes, openNote, refresh, refreshSpaces, openAgent, agentById, rememberHistoryAgent, windowAction, openSettings, openWhatsNew,
+  loadNotes, openNote, refresh, refreshSpaces, openAgent, agentById, rememberHistoryAgent, windowAction, openSettings, openWhatsNew, switchLayout,
 } from './state.js';
 import { jumpToAgent, dropPaths } from './terminals.js';
 import { windowsOpen, releaseSummary } from './lib.js';
@@ -306,6 +306,10 @@ export function initBridge({ page = 'main' } = {}) {
     openSettings() {
       whenBooted(() => openSettings());
     },
+    // View → Mobile Layout.
+    switchLayout() {
+      whenBooted(() => switchLayout());
+    },
     zoomChanged(level, opts) {
       zoomChanged(level, opts);
     },
@@ -346,6 +350,19 @@ export function initBridge({ page = 'main' } = {}) {
     };
     sendTheme();
     subscribeState(sendTheme);
+  }
+  // The Mac's View → Mobile Layout: its checkmark, and off limits in a narrow window, which is always mobile.
+  if (appHost() === 'mac') {
+    let sent = null;
+    const sendLayout = () => {
+      const { isMobile, mobileWide } = getState();
+      const now = { mobile: isMobile, narrow: isMobile && !mobileWide };
+      if (sent && sent.mobile === now.mobile && sent.narrow === now.narrow) return;
+      sent = now;
+      post('layout', now);
+    };
+    sendLayout();
+    subscribeState(sendLayout);
   }
   whenBooted(() => {
     post('ready');
