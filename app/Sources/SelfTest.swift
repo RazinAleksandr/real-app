@@ -967,8 +967,8 @@ final class SelfTest {
         if let health = await client.health() {
             info("health", "version \(health.version ?? "?")")
             if !devServer {
-                check("the bundled server keeps the features on hold off (scratch config)",
-                      health.features.map { !$0.journalActions && !$0.sessionSearch } == true)
+                check("the bundled server has AJournal actions and chat search on from the first start (scratch config)",
+                      health.features.map { $0.journalActions && $0.sessionSearch } == true)
             }
         }
         do {
