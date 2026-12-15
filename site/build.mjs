@@ -101,6 +101,8 @@ const gaHead = GA
     `if(realOk)addEventListener('load',realGA)</script>\n`
   : '';
 const GH = '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>';
+const APPLE = '<svg class="os-ico" width="15" height="15" viewBox="0 0 17 20" aria-hidden="true"><path fill="currentColor" d="M14.1 10.6c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9-1.7 0-3.3 1-4.2 2.6-1.8 3.1-.5 7.7 1.3 10.2.9 1.2 1.9 2.6 3.2 2.5 1.3-.1 1.8-.8 3.3-.8 1.6 0 2 .8 3.4.8 1.4 0 2.3-1.3 3.1-2.5 1-1.4 1.4-2.8 1.4-2.9 0 0-2.7-1-2.7-4ZM11.6 3c.7-.9 1.2-2 1-3.2-1 0-2.3.7-3 1.6-.7.8-1.2 2-1.1 3.1 1.2.1 2.3-.6 3.1-1.5Z"/></svg>';
+const WIN = '<svg class="os-ico" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M0 0h7.5v7.5H0zM8.5 0H16v7.5H8.5zM0 8.5h7.5V16H0zM8.5 8.5H16V16H8.5z"/></svg>';
 const CHECK = '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M4.2 7.2l1.9 1.9 3.7-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 // Space → Project → Chat: the columns of the "How it's organized" section, from the fixture world of the screenshots.
@@ -188,8 +190,6 @@ function render(lang, page = null) {
   // other next to it, outlined. page.html's head script marks Windows with html.win; the CSS then shows the .for-win
   // pair instead of the .for-mac pair, with no flash. Without a Windows build, only the Mac button.
   const win = cfg.downloadUrl && cfg.downloadUrlWindows;
-  const APPLE = '<svg class="os-ico" width="15" height="15" viewBox="0 0 17 20" aria-hidden="true"><path fill="currentColor" d="M14.1 10.6c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9-1.7 0-3.3 1-4.2 2.6-1.8 3.1-.5 7.7 1.3 10.2.9 1.2 1.9 2.6 3.2 2.5 1.3-.1 1.8-.8 3.3-.8 1.6 0 2 .8 3.4.8 1.4 0 2.3-1.3 3.1-2.5 1-1.4 1.4-2.8 1.4-2.9 0 0-2.7-1-2.7-4ZM11.6 3c.7-.9 1.2-2 1-3.2-1 0-2.3.7-3 1.6-.7.8-1.2 2-1.1 3.1 1.2.1 2.3-.6 3.1-1.5Z"/></svg>';
-  const WIN = '<svg class="os-ico" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M0 0h7.5v7.5H0zM8.5 0H16v7.5H8.5zM0 8.5h7.5V16H0zM8.5 8.5H16V16H8.5z"/></svg>';
   const macBtn = (cls) => `<a class="btn ${cls}" href="${esc(cfg.downloadUrl)}" data-dl-mac>${APPLE}${esc(t.download)}</a>`;
   const winBtn = (cls) => `<a class="btn ${cls}" href="${esc(cfg.downloadUrlWindows)}" data-dl-win>${WIN}${esc(t.downloadWin)}</a>`;
   const cta = !cfg.downloadUrl
@@ -512,6 +512,44 @@ for (const r of REDIRECTS) {
 <body><p>This page moved to <a href="${rel}">${to}</a>.</p></body></html>
 `);
 }
+// Real Lab (/lab/): an experimental page (src/lab/), built beside the site but never linked from it, kept out of the
+// sitemap and llms.txt, and marked noindex. Its plain version reuses the FAQ strings, so its facts stay in step.
+async function buildLab() {
+  const dir = path.join(here, 'src', 'lab');
+  if (!existsSync(dir)) return;
+  const [html, labCss, labJs] = ['index.html', 'lab.css', 'lab.js'].map((f) => readFileSync(path.join(dir, f), 'utf8'));
+  const t = T.en;
+  const vars = {
+    ...t,
+    base: '../',
+    v: createHash('sha1').update(labCss).update(labJs).digest('hex').slice(0, 8),
+    downloadUrl: cfg.downloadUrl,
+    downloadUrlWindows: cfg.downloadUrlWindows || cfg.downloadUrl,
+    repo: REPO,
+    version: VERSION,
+    authorName: AUTHOR.name.en,
+    aOss: t.aOss.replace('{repo}', esc(REPO)),
+    apple: APPLE,
+    win: WIN,
+    gh: GH,
+    ld: JSON.stringify({
+      '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: 'Real', description: t.description,
+      applicationCategory: 'DeveloperApplication', operatingSystem: 'macOS 13.3 or later (Apple silicon), Windows 10 (1903 or later) or 11 (x64)',
+      softwareVersion: VERSION, license: 'https://opensource.org/licenses/MIT', isAccessibleForFree: true,
+      offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' }, sameAs: [REPO], url: siteUrl,
+    }).replace(/</g, '\\u003c'),
+  };
+  const RAW = new Set(['apple', 'win', 'gh', 'ld']);
+  const out = html.replace(/<!--[\s\S]*?-->\n?/g, '').replace(/\{\{(\w+)\}\}/g, (m, k) => {
+    if (!(k in vars)) throw new Error(`site/src/lab/index.html: unknown placeholder ${m}`);
+    return RAW.has(k) ? vars[k] : val(vars[k]);
+  });
+  await mkdir(path.join(dist, 'lab'), { recursive: true });
+  await writeFile(path.join(dist, 'lab', 'index.html'), out);
+  await writeFile(path.join(dist, 'lab', 'lab.css'), labCss);
+  await writeFile(path.join(dist, 'lab', 'lab.js'), labJs);
+}
+await buildLab();
 await writeFile(path.join(dist, '404.html'), notFound());
 await writeFile(path.join(dist, 'sitemap.xml'), sitemap);
 await writeFile(path.join(dist, 'llms.txt'), llms);

@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Real — one of your agents is waiting</title>
+<meta name="description" content="A 60-second playable demo of Real: find the coding agent that waits for you in a wall of terminals, then see the same agents on Real’s Map, answer one from your phone and route a task with ⌥Space. Free and open-source app for Claude Code and Codex on Mac and Windows.">
+<!-- An experiment (exp/site-pattern-break): never indexed, never linked from the site. To try it as a real page,
+     drop this robots line and give it a canonical link. -->
+<meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#07080a">
+<link rel="icon" href="{{base}}favicon.ico" sizes="32x32">
+<link rel="icon" href="{{base}}icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="lab.css?v={{v}}">
+<script>document.documentElement.classList.add('js');if(/Windows NT/.test(navigator.userAgent))document.documentElement.classList.add('win')</script>
+<script defer src="lab.js?v={{v}}"></script>
+<script type="application/ld+json">{{ld}}</script>
+</head>
+<body>
+<a class="skip" href="#plain">Skip to the plain version</a>
+
+<header class="bar" id="bar">
+  <a class="brand" href="{{base}}" title="Real’s main site"><img src="{{base}}icon.svg" width="22" height="22" alt=""><span>Real</span></a>
+  <ol class="beats" id="beats" aria-label="Story progress">
+    <li data-beat="1"><span>Find</span></li>
+    <li data-beat="2"><span>Map</span></li>
+    <li data-beat="3"><span>Phone</span></li>
+    <li data-beat="4"><span>⌥Space</span></li>
+  </ol>
+  <div class="bar-end">
+    <button class="bar-btn snd" id="snd" type="button" aria-pressed="false" title="Sound effects: a ping when an agent needs you"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6h2.2L8 3.2v9.6L4.7 10H2.5z" fill="currentColor"/><path class="snd-on" d="M10.6 5.4a3.6 3.6 0 0 1 0 5.2M12.4 3.6a6.1 6.1 0 0 1 0 8.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><path class="snd-off" d="M10.5 6l4 4m0-4l-4 4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><span>Sound</span></button>
+    <button class="bar-btn" id="skip" type="button">Skip</button>
+    <a class="bar-btn" href="#plain"><span class="lg">Plain version</span><span class="sm">Plain</span></a>
+    <a class="bar-btn bar-dl" href="{{downloadUrl}}" data-dl="Real.dmg">Download</a>
+  </div>
+</header>
+
+<main id="main">
+  <section class="stage" id="stage" aria-labelledby="say">
+    <div class="narr" id="narr">
+      <p class="clock" id="clock"><span id="clock-t"></span><b>Real</b> · a 60-second demo for <span class="lg">people who run many Claude Code and Codex agents</span><span class="sm">coding agents</span><span id="clock-back"></span></p>
+      <h1 class="say" id="say" tabindex="-1">Twelve agents are working for you. One of them has been waiting for fourteen minutes.</h1>
+      <p class="sub" id="sub"><span class="sm">Six of them fit on this screen. </span><b>Find it.</b></p>
+      <div class="narr-act" id="act"></div>
+    </div>
+    <div class="board" id="board">
+      <div class="wall" id="wall" aria-label="Twelve terminals"></div>
+      <div class="map" id="map" hidden></div>
+    </div>
+    <noscript><p class="nojs">This page is a 60-second playable demo and needs JavaScript. Everything it shows is also below, as plain text.</p></noscript>
+    <p class="sim-note">A simulation with sample data. Nothing here touches your computer.</p>
+  </section>
+
+  <section class="end" id="end" aria-labelledby="end-h" hidden>
+    <div class="end-in">
+      <p class="end-k">That was Real</p>
+      <h2 class="end-h" id="end-h" tabindex="-1">Twelve agents. <span id="end-time">A minute</span>. <span class="nw">Zero lines of code read.</span></h2>
+      <p class="end-stats" id="end-stats"></p>
+      <p class="end-lede">Real puts every Claude Code and Codex session you run into one window, by Space, project and chat. The Map shows who is working and who waits for you; the iPhone app and ⌥Space do what you just did. With sample data here; with your own sessions on your Mac or PC.</p>
+      <div class="end-ctas">
+        <span class="dl-pair for-mac"><a class="btn btn-ink" href="{{downloadUrl}}" data-dl="Real.dmg">{{apple}}Download for macOS</a><a class="btn" href="{{downloadUrlWindows}}" data-dl="Real-Setup.exe">{{win}}Windows</a></span>
+        <span class="dl-pair for-win"><a class="btn btn-ink" href="{{downloadUrlWindows}}" data-dl="Real-Setup.exe">{{win}}Download for Windows</a><a class="btn" href="{{downloadUrl}}" data-dl="Real.dmg">{{apple}}macOS</a></span>
+        <a class="btn" href="{{repo}}" rel="noopener">{{gh}}Source code</a>
+      </div>
+      <p class="brew"><span>Or with Homebrew:</span> <code id="brew">brew install --cask razinaleksandr/real/real</code> <button class="copy" type="button" data-copy="brew">Copy</button></p>
+      <p class="end-facts">Free and open source (MIT) · macOS 13.3 or later on Apple silicon · Windows 10 or 11 (x64) · version {{version}}</p>
+      <p class="end-more"><button class="link" type="button" id="again">Play again</button> · <a class="link" href="#plain">Read it plainly</a> · <a class="link" href="{{base}}">The usual site</a></p>
+    </div>
+  </section>
+
+  <article class="plain" id="plain" aria-labelledby="plain-h">
+    <div class="plain-in">
+      <p class="plain-k">The plain version · no animation, every fact</p>
+      <h2 id="plain-h" tabindex="-1">Real: one window for all your Claude Code and Codex sessions</h2>
+      <p class="plain-lede">{{a1}}</p>
+      <p>It is for people who run many coding-agent sessions at once, across several projects or organisations, and lose
+        track of which one is waiting for them. Free, open source (MIT), no account, no analytics in the app. Made by
+        one developer, {{authorName}}.</p>
+
+      <h3>What the demo above showed</h3>
+      <dl class="facts-list">
+        <dt>Find the one that waits</dt>
+        <dd>With many terminals open, a session that asks a question looks like every other one. You have to read them all.</dd>
+        <dt>The Map</dt>
+        <dd>{{f1Text}} Each Space is a region, each project a block, each chat a chip. Press ⌘G.</dd>
+        <dt>A chat is the real session</dt>
+        <dd>{{f2Text}} Double-click a chat and it opens at the question it is asking.</dd>
+        <dt>Your phone</dt>
+        <dd>{{phoneText}} While you are away from the Mac, the iPhone app tells you when a chat needs your answer; a tap opens it.</dd>
+        <dt>⌥Space</dt>
+        <dd>{{f3Text}} Mac only for now.</dd>
+        <dt>Spaces</dt>
+        <dd>{{modelText}} {{b1Text}}</dd>
+        <dt>AJournal</dt>
+        <dd>{{f5Text}}</dd>
+      </dl>
+
+      <h3>What you need</h3>
+      <p>{{a5}}</p>
+      <ul class="get">
+        <li><a href="{{downloadUrl}}" data-dl="Real.dmg">Real.dmg</a> for macOS. {{aInstall}}</li>
+        <li><a href="{{downloadUrlWindows}}" data-dl="Real-Setup.exe">Real-Setup.exe</a> for Windows. {{aWin}}</li>
+        <li>Real for iPhone is coming to the App Store. Until then, build it from source, or open Real in the phone’s browser from the same QR code.</li>
+      </ul>
+
+      <h3>What Real does not do</h3>
+      <ul>
+        <li>No code editor, diff review or pull-request flow inside it, on purpose. Use your editor for that.</li>
+        <li>No cloud sandboxes: the sessions run on your own computer and talk to the agent’s provider as they do from your terminal.</li>
+        <li>No team features. It is one person’s sessions.</li>
+        <li>No Linux desktop app (a Linux server works, from a browser). Agents other than Claude Code and Codex are not verified yet.</li>
+      </ul>
+
+      <h3>Questions</h3>
+      <dl class="qa">
+        <dt>{{q2}}</dt><dd>{{a2}}</dd>
+        <dt>{{q3}}</dt><dd>{{a3}}</dd>
+        <dt>{{q4}}</dt><dd>{{a4}}</dd>
+        <dt>{{q7}}</dt><dd>{{a7}}</dd>
+        <dt>{{q8}}</dt><dd>{{a8}}</dd>
+        <dt>{{qOss}}</dt><dd>{{aOss}}</dd>
+        <dt>{{q6}}</dt><dd>{{a6}}</dd>
+      </dl>
+
+      <h3>More</h3>
+      <ul class="more">
+        <li><a href="{{repo}}" rel="noopener">Source code on GitHub</a> and <a href="{{repo}}/blob/main/docs/guide.md" rel="noopener">the full guide</a>: every screen and shortcut.</li>
+        <li><a href="{{base}}media/guide-en.mp4">Real in 40 seconds</a>, a video with sample data.</li>
+        <li><a href="{{base}}">The usual site</a>, <a href="{{base}}iphone/">Real for iPhone</a>, <a href="{{base}}llms.txt">llms.txt</a> for AI search.</li>
+      </ul>
+      <p class="plain-foot">Real Lab: an experiment in how a product page can show instead of tell. The demo is a simulation with sample data; everything this text says about Real is true as of version {{version}}.</p>
+    </div>
+  </article>
+</main>
+
+<div class="palette" id="palette" role="dialog" aria-modal="true" aria-labelledby="pal-label" hidden>
+  <div class="pal-box">
+    <label class="pal-label" id="pal-label" for="pal-in"><kbd>⌥</kbd><kbd>Space</kbd> Type a task or a question</label>
+    <input class="pal-in" id="pal-in" type="text" autocomplete="off" spellcheck="false" placeholder="add tests for the login page">
+    <div class="pal-out" id="pal-out" aria-live="polite"></div>
+    <div class="pal-try" id="pal-try"></div>
+  </div>
+</div>
+</body>
+</html>
