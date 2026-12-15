@@ -47,17 +47,23 @@ const FAKE = path.join(TMP, 'claude');
 // What the running chat was typed, and the message of the moment that is sent to it.
 const TYPED = path.join(TMP, 'typed.log');
 const DRAFT = 'Run the whole suite once more.';
+const LOOKED = path.join(TMP, 'looked');
 fs.writeFileSync(
   FAKE,
   `#!/usr/bin/env node
 const [cmd] = process.argv.slice(2);
 if (cmd === 'agents') {
   console.log(JSON.stringify([{ sessionId: '0e2e0000-0000-4000-8000-000000000001', id: 'e2ejob01', kind: 'background', pid: process.ppid,
-    cwd: ${JSON.stringify(WORK)}, status: 'idle', name: 'e2e-term', startedAt: Date.now() }]));
-} else if (cmd === '-p') {
-  // the proactive layer's model: three moments for the Space, the first two in the running chat
+    cwd: ${JSON.stringify(WORK)}, status: 'idle', name: 'e2e-term', startedAt: ${Date.now()} }]));
+} else if (cmd === '-p' && process.argv.some((a) => a.includes('silent_reason'))) {
+  // the proactive layer's model (one moment a chat): its first look finds an idea and something owed in the running
+  // chat, the next one a step to send there
+  const fs = require('node:fs');
+  const first = !fs.existsSync(${JSON.stringify(LOOKED)});
+  fs.writeFileSync(${JSON.stringify(LOOKED)}, '1');
   const m = (kind, title, draft, chat) => ({ kind, chat, project: null, title, why: 'It stopped yesterday.', evidence: 'attached', draft, confidence: 0.6 });
-  const out = { moments: [m('next_step', 'Run the suite', ${JSON.stringify(DRAFT)}, '0e2e0000'), m('owed', 'Check the build', 'Checked the build: …', '0e2e0000'), m('idea', 'Measure the start', 'Measure the cold start.', null)], silent_reason: '' };
+  const out = { moments: first ? [m('owed', 'Check the build', 'Checked the build: …', '0e2e0000'), m('idea', 'Measure the start', 'Measure the cold start.', null)]
+    : [m('next_step', 'Run the suite', ${JSON.stringify(DRAFT)}, '0e2e0000')], silent_reason: '' };
   process.stdin.resume();
   process.stdin.on('end', () => console.log(JSON.stringify({ structured_output: out, total_cost_usd: 0.001, duration_ms: 5, modelUsage: { 'stand-in': {} } })));
 } else if (cmd === 'attach') {

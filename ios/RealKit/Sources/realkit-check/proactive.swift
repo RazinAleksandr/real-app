@@ -91,8 +91,8 @@ func proactiveChecks() {
   check("proactive: a moment's notification names its chat and kind", PushBox.kind(["agentId": "c1", "kind": "moment"], key: nil) == "moment" && PushBox.kind(["agentId": "c1"], key: nil) == nil)
 }
 
-/// A look at the scratch Space and every answer, through the session. The stand-in model finds three moments: one to
-/// send, one to finish by hand, an idea (e2e.mjs checks what reached the chat).
+/// Two looks at the scratch Space and every answer, through the session. The stand-in model finds something to finish
+/// by hand and an idea, then a message to send (e2e.mjs checks what reached the chat).
 @MainActor
 func proactiveE2E(_ api: RealAPI, _ c: RelayClient, _ chat: Agent, root: String) async {
   do {
@@ -114,13 +114,13 @@ func proactiveE2E(_ api: RealAPI, _ c: RelayClient, _ chat: Agent, root: String)
     try await api.setProactiveLevel(space.id, .high)
     check("proactive e2e: the level and the quiet hours change on the Mac; every window hears of it", await frame { $0.level(space.id) == .high && $0.quiet == nil })
     let look = try await api.proactiveLook(space.id)
-    guard let p = try await api.proactive(), let send = p.waiting.first(where: { $0.kind == "next_step" }), let owed = p.waiting.first(where: { $0.kind == "owed" }),
+    guard let p = try await api.proactive(), let owed = p.waiting.first(where: { $0.kind == "owed" }),
       let idea = p.waiting.first(where: { $0.kind == "idea" })
     else { return check("proactive e2e: a look finds moments", false, look.text) }
-    let shown = await frame { $0.waiting.count == 3 }
+    let shown = await frame { $0.waiting.count == 2 }
     check(
       "proactive e2e: a look finds moments; they come with the events, in their chat, an idea without one",
-      look.text == "Found 3 moments." && shown && p.orb() == .has && send.agentId == chat.id && idea.agentId == nil && p.today?.spaces[space.id]?.looks == 1, look.text)
+      look.text == "Found 2 moments." && shown && p.orb() == .has && owed.agentId == chat.id && idea.agentId == nil && p.today?.spaces[space.id]?.looks == 1, look.text)
 
     try await api.answerMoment(owed.id, .seen)
     let later = try await api.answerMoment(owed.id, .later(Date(timeIntervalSinceNow: 3600))).moment
@@ -138,6 +138,10 @@ func proactiveE2E(_ api: RealAPI, _ c: RelayClient, _ chat: Agent, root: String)
     check("proactive e2e: No More Here keeps the kind out, and it can be turned on again", muted?.muted?[space.id] == ["idea"] && unmuted?.muted?[space.id]?.isEmpty != false)
 
     // the connection drops during a Yes and the user taps it again: the message is sent once
+    let next = try await api.proactiveLook(space.id)
+    guard let send = try await api.proactive()?.waiting.first(where: { $0.kind == "next_step" }) else {
+      return check("proactive e2e: the next look finds a step to send", false, next.text)
+    }
     async let one = api.answerMoment(send.id, .yes(edit: false))
     async let two = api.answerMoment(send.id, .yes(edit: false))
     var plans: [String] = [], refused: [String] = []
