@@ -10,7 +10,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import { isMac, modClick } from './lib.js';
 import '@xterm/xterm/css/xterm.css';
 import { openTermSocket, uploadFile } from './api.js';
-import { openContextMenu, setState, getState, subscribeState, setOnTabClosed, setOnAgentRenamed, agentById, openAgent, resumeAgent, takeOverAgent, toast, errorToast, activeAgent, captureQuote } from './state.js';
+import { openContextMenu, setState, getState, subscribeState, setOnTabClosed, setOnAgentRenamed, setOnServerBack, refresh, agentById, openAgent, resumeAgent, takeOverAgent, toast, errorToast, activeAgent, captureQuote } from './state.js';
 
 import { MONO, termFontFamily } from './settings.js';
 import { findPaths, checkLinks, namedFolders, pickHits, openFileLink, localHtmlPath, openChatPage, showFileLinkMenu } from './filelinks.js';
@@ -219,6 +219,47 @@ setOnAgentRenamed((from, to) => {
   else { session.agentId = to; sessions.set(to, session); }
 });
 
+// The server went away (it crashed, restarted, the network dropped) and is back: the terminals on screen attach again,
+// the one with the keyboard first, at most three at a time. Only those it took from under us: one that was detached, or
+// runs in another terminal, stays as it is, and a chat that ended with the server is for the user to resume. The tabs
+// behind attach when they are shown.
+const GONE = [1001, 1006]; // close codes without a word from the server about this chat
+const AT_ONCE = 3;
+const TRIES = 5; // in a row: a server that goes down each time a chat attaches is left alone
+// What xterm sends that nobody typed: mouse and focus reports, answers to a program's questions.
+const NOT_TYPED = /^\x1b(\[(<|M|[IO]$|\?|>|\d+;\d+R)|[\]P].)/;
+let attaching = false;
+let attachTimer = null;
+// With a fresh list of chats: by an old one a chat that ended with the server still runs, and attaching would wake it.
+const attachFresh = (list) => list.then(attachLost, attachLostSoon);
+function attachLostSoon() {
+  clearTimeout(attachTimer);
+  attachTimer = setTimeout(() => {
+    // without the events socket the server is away: it tells when it is back
+    if (getState().events === 'open' && [...sessions.values()].some((s) => s.waits() && s.container)) attachFresh(refresh());
+  }, 2000);
+}
+async function attachLost() {
+  if (attaching) return attachLostSoon();
+  attaching = true;
+  const tried = new Set();
+  const next = () => {
+    const lost = [...sessions.values()].filter((s) => !tried.has(s) && s.waits() && s.container && agentById(s.agentId)?.attachable);
+    return lost.find((s) => s.host.contains(document.activeElement)) || lost[0];
+  };
+  const work = async () => {
+    for (let s; getState().events === 'open' && (s = next()); ) {
+      tried.add(s);
+      s.tries++;
+      s.reconnect();
+      await s.settled();
+    }
+  };
+  await Promise.all(Array.from({ length: AT_ONCE }, work));
+  attaching = false;
+}
+setOnServerBack(attachFresh);
+
 setOnTabClosed((key) => {
   if (key.startsWith('agent:')) {
     const id = key.slice(6);
@@ -321,6 +362,9 @@ class TermSession {
     this.info = null;
     this.listeners = new Set();
     this.pending = null; // { text, items } to type once the prompt is up
+    this.lost = false; // the server went away under it, until it is attached again (attachLost)
+    this.tries = 0;
+    this.typed = ''; // what was typed meanwhile
     this.chips = new Map(); // key → { deco, marker }: notes' references shown as chips
     this.gotOutput = false;
     this.tail = '';
@@ -330,7 +374,7 @@ class TermSession {
     this.opts = {}; // the shown view's own options: { fontSize } on a Wall
     this.disposeWhenDetached = false;
 
-    this.term.onData((d) => this.send(d));
+    this.term.onData((d) => this.type(d));
     this.host.addEventListener('keydown', (e) => {
       const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
       if (e.code === 'KeyJ' && mod && e.shiftKey && !e.altKey && !e.isComposing) {
@@ -375,7 +419,7 @@ class TermSession {
     this.term.attachCustomKeyEventHandler((e) => {
       // Shift+Enter inserts a newline in Claude Code (sent as ESC CR, like Option+Enter).
       if (e.key === 'Enter' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        if (e.type === 'keydown') this.send('\x1b\r');
+        if (e.type === 'keydown') this.type('\x1b\r');
         return false;
       }
       // Cmd+Backspace deletes the line before the cursor, as in macOS text fields. Sent as Ctrl+U, like iTerm2 and
@@ -383,7 +427,7 @@ class TermSession {
       if (e.key === 'Backspace' && e.metaKey && !e.ctrlKey && !e.altKey) {
         if (e.type === 'keydown') {
           e.preventDefault();
-          this.send('\x15');
+          this.type('\x15');
         }
         return false;
       }
@@ -748,6 +792,7 @@ class TermSession {
     if (this.everConnected) this.term.write('\r\n\x1b[2m-- reconnecting --\x1b[0m\r\n');
     this.everConnected = true;
     this.gotOutput = false;
+    this.openedAt = 0;
     this.tail = '';
     this.decoder = new TextDecoder();
     this.setStatus('connecting');
@@ -761,6 +806,7 @@ class TermSession {
       this.sendResize(this.term.cols, this.term.rows);
       clearTimeout(this.fallbackTimer);
       this.fallbackTimer = setTimeout(() => this.flushPending(), 4000);
+      if (this.lost) setTimeout(() => this.back(), 1500); // it drew nothing
     };
     ws.onmessage = (ev) => {
       if (this.ws !== ws) return;
@@ -783,13 +829,45 @@ class TermSession {
       if (this.ws !== ws) return;
       this.ws = null;
       clearTimeout(this.fallbackTimer);
-      this.setStatus('closed', { code: ev.code, reason: ev.reason, lived: Date.now() - (this.openedAt || Date.now()) });
+      const lived = this.openedAt ? Date.now() - this.openedAt : 0;
+      if (lived > 10000) this.tries = 0;
+      this.lost = GONE.includes(ev.code);
+      if (!this.lost) this.typed = '';
+      this.setStatus('closed', { code: ev.code, reason: ev.reason, lived });
+      if (this.lost) attachLostSoon(); // when only this socket dropped: the server is there and will not come "back"
     };
     ws.onerror = () => {};
   }
 
   reconnect() {
     this.connect();
+  }
+
+  // The server is back and the chat drew itself: what was typed meanwhile goes first, in its order.
+  back() {
+    if (!this.lost || this.status !== 'open') return;
+    this.lost = false;
+    if (this.typed) this.send(this.typed);
+    this.typed = '';
+    this.setStatus(this.status, this.info);
+  }
+
+  // The server went away under it and it attaches again by itself.
+  waits() {
+    return this.lost && this.status === 'closed' && this.tries < TRIES;
+  }
+
+  // Attached and drawn, or closed again; a second at most.
+  settled() {
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(t);
+        off();
+        resolve();
+      };
+      const t = setTimeout(done, 1000);
+      const off = this.on(() => (this.status === 'closed' || (this.status === 'open' && !this.lost)) && done());
+    });
   }
 
   closeSocket() {
@@ -812,6 +890,12 @@ class TermSession {
     if (ws && ws.readyState === 1) ws.send(data);
   }
 
+  // From the keyboard: kept while the server is away (back).
+  type(data) {
+    if (!this.lost || NOT_TYPED.test(data)) this.send(data);
+    else this.typed = (this.typed + data).slice(0, 4000);
+  }
+
   // refit: the server makes this size the session's size again even if it did not change here
   sendResize(cols, rows, refit = false) {
     if (cols > 0 && rows > 0) this.send(JSON.stringify(refit ? { type: 'resize', cols, rows, refit } : { type: 'resize', cols, rows }));
@@ -825,6 +909,7 @@ class TermSession {
 
   noteOutput(text) {
     this.tail = (this.tail + text).slice(-8000);
+    if (this.lost && !this.gotOutput) setTimeout(() => this.back(), 150);
     this.gotOutput = true;
     this.armQuiet();
   }

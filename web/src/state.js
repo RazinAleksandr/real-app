@@ -533,12 +533,14 @@ async function updateAgentList(agents) {
   setState(changed ? { agents, done } : { agents });
 }
 
+let onServerBack = (list) => list.catch(() => {}); // the events socket is open again; `list`: the chats are read anew (terminals.js)
+export function setOnServerBack(fn) { onServerBack = fn; }
 function startEvents() {
   if (stopEvents) stopEvents();
   stopEvents = connectEvents({
     onState: (st, info) => {
       setState({ events: st });
-      if (st === 'open' && info?.reconnected) refresh().catch(() => {});
+      if (st === 'open' && info?.reconnected) onServerBack(refresh());
     },
     onMessage: (msg) => {
       if (msg.type === 'agents' && Array.isArray(msg.agents)) {

@@ -1,6 +1,6 @@
 // Transport: HTTP + WebSocket against the Orbit server, or the in-memory fixtures.
 
-import { fixtureRequest, subscribeFixtureEvents, FakeTermSocket, fixtureAgent, FixtureHttpError } from './fixtures.js';
+import { fixtureRequest, subscribeFixtureEvents, fixtureServer, FakeTermSocket, fixtureAgent, FixtureHttpError } from './fixtures.js';
 import { relayFetch, relayClient } from './relay.js';
 
 // The phone web app served by the Real relay (relay/build.mjs builds web with --mode relay): every request and
@@ -302,6 +302,7 @@ export function openTermSocket(agentId, cols, rows) {
 export function connectEvents({ onMessage, onState }) {
   if (fixtures) {
     onState && onState('open');
+    fixtureServer(onState);
     return subscribeFixtureEvents(onMessage);
   }
   let ws = null;

@@ -896,6 +896,46 @@ try {
     expect(back, 'focus did not return to the terminal');
   });
 
+  await check('the server goes down and comes back: the chats on screen attach again by themselves and keep what was typed; one detached before stays so; a tab behind attaches when it is shown', async () => {
+    const p = await browser.newPage({ viewport: { width: 1280, height: 820 } });
+    watch(p);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      for (const chat of ['atlas-evals', 'aiops-mcp-tools', 'atlas-main']) {
+        await p.click(`.row-agent:has-text("${chat}")`);
+        await p.waitForFunction(() => document.activeElement?.matches('.xterm-helper-textarea') && document.querySelector('.term-container .xterm-rows')?.innerText.trim().length > 20 && !document.querySelector('.term-status'));
+      }
+      const opens = () => p.evaluate(() => (globalThis.__orbitFakeOpens || []).splice(0).map((o) => o.agent).join());
+      await opens();
+      await p.evaluate(() => globalThis.__orbitServer(false));
+      await p.waitForSelector('.term-overlay:has-text("connects again by itself")');
+      await p.keyboard.type('while it was down');
+      await p.waitForTimeout(2500); // no tries while the server is away
+      expect((await opens()) === '', 'it tried without a server');
+      await p.evaluate(() => { globalThis.__orbitFakeKills = []; globalThis.__orbitServer(true); });
+      await p.waitForSelector('.term-overlay', { state: 'detached' });
+      await p.waitForTimeout(500);
+      await p.keyboard.type(', and after');
+      await p.keyboard.press('Control+KeyU');
+      await p.waitForTimeout(60);
+      const got = await p.evaluate(() => globalThis.__orbitFakeKills.map((k) => `${k.agent}:${k.text}`).join());
+      expect(got === 'atlas-main:while it was down, and after', `typed: ${got || 'nothing'}`);
+      const first = await opens();
+      expect(first === 'atlas-main', `attached: ${first || 'none'}`);
+      await p.click('.tab:has-text("aiops-mcp-tools")');
+      await p.waitForFunction(() => !document.querySelector('.term-overlay, .term-status'));
+      expect((await opens()) === 'aiops-mcp-tools', 'the tab behind did not attach when shown');
+      // the attach ended by itself (code 1000): for the user to attach again, also when the server restarts
+      await p.evaluate(() => globalThis.__orbitDetach('aiops-mcp-tools'));
+      await p.waitForSelector('.term-overlay:has-text("The agent itself keeps running")');
+      await p.evaluate(() => { globalThis.__orbitServer(false); globalThis.__orbitServer(true); });
+      await p.waitForTimeout(2500);
+      expect((await opens()) === '' && (await p.locator('.term-overlay').count()) === 1, 'a detached chat was attached again');
+    } finally {
+      await p.close();
+    }
+  });
+
   await check('Cmd+Backspace in the terminal deletes the typed line (Ctrl+U) and keeps the tab open', async () => {
     await page.click('.term-container');
     await page.keyboard.type('draft to delete');

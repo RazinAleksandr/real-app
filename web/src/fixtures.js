@@ -2033,6 +2033,18 @@ globalThis.__orbitFixtureStream = (opts) => {
   for (const s of fakeSockets) s._stream();
 };
 
+// Test hook for scripts/smoke.mjs: the server goes down under every terminal (no word about the chats, as a crash), and
+// comes up again.
+let fakeDown = false;
+export function fixtureServer(onState) {
+  globalThis.__orbitServer = (up) => {
+    fakeDown = !up;
+    if (!up) for (const s of [...fakeSockets]) s.close(1006, '');
+    onState?.(up ? 'open' : 'closed', { reconnected: up });
+  };
+  globalThis.__orbitDetach = (name) => [...fakeSockets].filter((s) => s.agent.name === name).forEach((s) => s.close(1000, ''));
+}
+
 export class FakeTermSocket {
   constructor(agent, cols, rows) {
     this.agent = agent;
@@ -2046,11 +2058,14 @@ export class FakeTermSocket {
     this.onmessage = null;
     this.onclose = null;
     this.onerror = null;
+    fakeSockets.add(this);
+    // test hook: which terminals connected, and how many were connecting at that moment
+    (globalThis.__orbitFakeOpens ||= []).push({ agent: agent.name, connecting: [...fakeSockets].filter((s) => !s.readyState).length });
     this._t = setTimeout(() => {
+      if (fakeDown) return this.close(1006, '');
       this.readyState = 1;
       this.onopen && this.onopen({});
       this._redraw();
-      fakeSockets.add(this);
       this._stream();
     }, 120);
   }
@@ -2144,14 +2159,14 @@ export class FakeTermSocket {
     out += this.agent.agentKind === 'codex' ? codexInput(this.cols) : inputBox(this.cols);
     this._out(out);
   }
-  close() {
+  close(code = 1000, reason = 'closed') {
     clearTimeout(this._t);
     clearTimeout(this._rt);
     clearInterval(this._st);
     fakeSockets.delete(this);
     if (this.readyState === 3) return;
     this.readyState = 3;
-    this.onclose && this.onclose({ code: 1000, reason: 'closed' });
+    this.onclose && this.onclose({ code, reason });
   }
 }
 
