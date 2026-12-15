@@ -4,10 +4,12 @@
 import { api } from './api.js';
 import {
   getState, setState, subscribeState, openMapAt, openPalette, closePalette, selectSpace, toast, dismissToast,
-  loadNotes, openNote, refresh, refreshSpaces, openAgent, agentById, rememberHistoryAgent, windowAction, openSettings, openWhatsNew,
+  loadNotes, openNote, refresh, refreshSpaces, openAgent, agentById, rememberHistoryAgent, windowAction, openSettings, openWhatsNew, switchLayout,
+  openNewForm, onOpenSuggestion, onMomentPlan, openMoment, toggleProactivePanel,
 } from './state.js';
 import { jumpToAgent, dropPaths } from './terminals.js';
-import { windowsOpen, releaseSummary } from './lib.js';
+import { setChatDraft } from './components/Chat.jsx';
+import { windowsOpen, windowsNeed, releaseSummary } from './lib.js';
 
 // Real.app on the Mac (WKWebView) or Real for Windows (WebView2, windows/): the same messages either way.
 const handler = () => window.webkit?.messageHandlers?.orbit || window.chrome?.webview || null;
@@ -110,7 +112,53 @@ export function spaceEvent(ev) {
   // A busy phase ends by itself if the final event never comes; a final phase lingers briefly (failed: in red).
   clearTimeout(opTimers.get(spaceId));
   opTimers.set(spaceId, setTimeout(() => clearOp(spaceId), busy ? 120000 : phase === 'failed' ? 9000 : 1500));
-  if (!busy) refreshSpaces();
+  if (!busy) refreshSpaces().then(() => phase === 'closed' && showNeedYou(spaceId));
+}
+
+// After Close: the windows with unsaved changes it left open, in a dialog (nothing when there are none).
+export function showNeedYou(spaceId) {
+  const space = getState().spaces.find((s) => s.id === spaceId);
+  if (!windowsNeed(space).length || getState().dialog) return;
+  setState({ dialog: { kind: 'need', spaceId }, contextMenu: null });
+}
+
+// One window Close left open: bring it forward, or save its files and close it.
+export async function needWindow(spaceId, folder, action) {
+  try {
+    const res = await api.windowOne(spaceId, action === 'show' ? 'show' : 'close', { folder, save: action === 'save' });
+    if (res && res.ok === false) throw new Error(res.output || 'The window did not close.');
+  } catch (e) {
+    toast({ kind: 'error', title: 'Window', body: e.message, timeout: 8000 });
+  }
+  await refreshSpaces();
+}
+
+// A row of the Space's Windows list (Real.app): switch to its desktop and raise it, or only go to the desktop.
+export function showSpaceWindow(spaceId, desktop, wid) {
+  post('showSpaceWindow', { spaceId, desktop, ...(wid ? { wid } : {}) });
+}
+
+// Remove from Space (Real.app): the window stays open where it is; Close and Enter leave it out from now on.
+export function removeFromSpace(spaceId, item) {
+  if (!item?.wid) return;
+  post('removeSpaceWindow', { spaceId, wid: item.wid });
+  const name = getState().spaces.find((s) => s.id === spaceId)?.title || spaceId;
+  toast({ kind: 'info', title: `${item.title} is no longer in ${name}`, body: 'It stays open. To add it again, move it to another desktop and back.', timeout: 5000 });
+}
+
+// orbitApp.spaceWindowAdded: the user moved a window onto a desktop of a Space.
+function spaceWindowAdded(ev) {
+  const { spaceId, wid, title } = ev || {};
+  if (!spaceId || !wid) return;
+  const name = getState().spaces.find((s) => s.id === spaceId)?.title || spaceId;
+  toast({
+    key: `added:${wid}`,
+    kind: 'info',
+    title: `${title || 'The window'} is now in ${name}`,
+    body: 'It is on a desktop of the Space, so Close and Enter include it.',
+    timeout: 8000,
+    actions: [{ label: 'Undo', run: () => post('removeSpaceWindow', { spaceId, wid }) }],
+  });
 }
 
 // ------------------------------------------------------------------ Enter / Close / Save
@@ -155,7 +203,7 @@ export async function closeSpace(spaceId) {
   try {
     const res = await api.windows(spaceId, 'close');
     if (res && res.ok === false) throw new Error(res.output || res.error || 'ctx failed');
-    spaceEvent({ spaceId, phase: 'closed', message: (res && res.output) || '' });
+    spaceEvent({ spaceId, phase: 'closed', message: ((res && res.output) || '').split('\n').pop() });
   } catch (e) {
     spaceEvent({ spaceId, phase: 'failed', message: e.message });
   }
@@ -185,11 +233,20 @@ async function selectSpaceFromApp(spaceId) {
 // reminder with Real closed: /?note=<id> opens the note.
 function openFromUrl() {
   const params = new URLSearchParams(location.search);
+  const suggestionId = params.get('suggestion');
+  if (suggestionId) {
+    params.delete('suggestion');
+    const rest = params.toString();
+    history.replaceState(null, '', location.pathname + (rest ? `?${rest}` : '') + location.hash);
+    openSuggestion(suggestionId);
+    return;
+  }
   const noteId = params.get('note');
   if (noteId) {
     params.delete('note');
     history.replaceState(null, '', location.pathname + (params.toString() ? `?${params}` : '') + location.hash);
     openNoteLink(noteId);
+    return;
   }
   const agentId = params.get('agent');
   if (!agentId) return;
@@ -202,6 +259,32 @@ function openFromUrl() {
   history.replaceState(null, '', location.pathname + (rest ? `?${rest}` : '') + location.hash);
   openAgentFromApp(agentId, { draft, viewOnly });
 }
+
+// A moment's notification was clicked (macOS, a push, the browser): open its chat, where its card is.
+export function openSuggestion(id) {
+  whenBooted(() => openMoment(id));
+}
+onOpenSuggestion((id) => openSuggestion(id));
+
+// Yes on a moment: the server sent the draft (open the chat to watch it work), or it is typed into the chat for the
+// user to finish (draft; on the phone page it goes into the Chat view's message field), or the New chat form opens in
+// the moment's project with it (an idea, taken only when that chat starts). Nothing more is sent here.
+onMomentPlan((plan) => {
+  if (plan.action === 'new_chat') {
+    const name = String(plan.name || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+    toggleProactivePanel(false);
+    openNewForm({ spaceId: plan.spaceId, projectId: plan.projectId || null, name, prompt: plan.draft, momentId: plan.moment?.id || null });
+    return;
+  }
+  if (!plan.agentId) return;
+  if (plan.action === 'draft' && getState().isMobile) {
+    setChatDraft(plan.agentId, plan.draft);
+    openAgent(plan.agentId);
+    return;
+  }
+  if (plan.action === 'draft') openAgentFromApp(plan.agentId, { draft: plan.draft });
+  else openAgent(plan.agentId);
+});
 
 // A tapped push notification while Real is open (sw.js posts open-agent): open it like the `?agent=` link.
 export function openAgentLink(agentId) {
@@ -281,8 +364,23 @@ function updateState(st) {
   }
 }
 
-// Register window.orbitApp, then post `ready` once the page has its data. Methods return nothing, so
-// evaluateJavaScript never has to serialise a value.
+// What the page has not saved yet when Real quits (a board's last strokes, the note being written): a WKWebView or
+// WebView2 page gets no pagehide when its app quits, so the app asks first (orbitApp.saveAll) and waits up to 2 s
+// before it stops the server. onBeforeQuit(fn) → unsubscribe; fn() → a Promise that settles once the data is on the
+// server (rejects when it could not be saved). Browsers without the app never call it: pagehide stays each part's own.
+const beforeQuit = new Set();
+export function onBeforeQuit(fn) {
+  beforeQuit.add(fn);
+  return () => beforeQuit.delete(fn);
+}
+async function saveAll() {
+  const results = await Promise.allSettled([...beforeQuit].map((fn) => fn()));
+  return { saved: results.filter((r) => r.status === 'fulfilled').length, failed: results.filter((r) => r.status === 'rejected').length };
+}
+
+// Register window.orbitApp, then post `ready` once the page has its data. Methods return nothing (evaluateJavaScript
+// never has to serialise a value), except saveAll: the app awaits its Promise (callAsyncJavaScript, or the DevTools
+// protocol in WebView2) and reads {saved, failed}.
 export function initBridge({ page = 'main' } = {}) {
   if (page === 'palette') {
     window.orbitApp = {
@@ -303,8 +401,19 @@ export function initBridge({ page = 'main' } = {}) {
     openAgent(agentId, opts) {
       whenBooted(() => openAgentFromApp(agentId, opts));
     },
+    openShareLink(link) {
+      whenBooted(() => setState({ shareDialog: { link }, contextMenu: null }));
+    },
     openSettings() {
       whenBooted(() => openSettings());
+    },
+    // A macOS notification of a moment was clicked.
+    openSuggestion(id) {
+      openSuggestion(id);
+    },
+    // View → Mobile Layout.
+    switchLayout() {
+      whenBooted(() => switchLayout());
     },
     zoomChanged(level, opts) {
       zoomChanged(level, opts);
@@ -321,6 +430,9 @@ export function initBridge({ page = 'main' } = {}) {
     spaceEvent(ev) {
       spaceEvent(ev);
     },
+    spaceWindowAdded(ev) {
+      whenBooted(() => spaceWindowAdded(ev));
+    },
     // Files dragged in from Finder: their paths go into the chat under the pointer (terminals.js).
     dropFiles(paths, at) {
       whenBooted(() => dropPaths(paths, at));
@@ -336,6 +448,10 @@ export function initBridge({ page = 'main' } = {}) {
     folderPicked(result) {
       folderPicked(result);
     },
+    // Real is quitting: everything not saved yet goes to the server now (see onBeforeQuit).
+    saveAll() {
+      return saveAll();
+    },
   };
   // Real for Windows draws its title bar in the page's theme (dark or light).
   if (appHost() === 'windows') {
@@ -346,6 +462,19 @@ export function initBridge({ page = 'main' } = {}) {
     };
     sendTheme();
     subscribeState(sendTheme);
+  }
+  // The Mac's View → Mobile Layout: its checkmark, and off limits in a narrow window, which is always mobile.
+  if (appHost() === 'mac') {
+    let sent = null;
+    const sendLayout = () => {
+      const { simple, narrow } = getState();
+      const now = { mobile: simple, narrow };
+      if (sent && sent.mobile === now.mobile && sent.narrow === now.narrow) return;
+      sent = now;
+      post('layout', now);
+    };
+    sendLayout();
+    subscribeState(sendLayout);
   }
   whenBooted(() => {
     post('ready');

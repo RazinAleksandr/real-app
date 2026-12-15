@@ -51,7 +51,8 @@ export class Router {
     const space = spaceId ? getSpace(spaceId) : null;
 
     const eligible = this.candidates();
-    const { results } = await searchChats(this.registry, { q: text.slice(0, 500), includeOther: true, limit: 8 }, { ids: eligible.map((a) => a.id), wait: 800 })
+    // No history with config.json "features": {"sessionSearch": false}.
+    const { results } = !this.config?.features?.sessionSearch ? { results: [] } : await searchChats(this.registry, { q: text.slice(0, 500), includeOther: true, limit: 8 }, { ids: eligible.map((a) => a.id), wait: 800 })
       .catch(() => ({ results: [] }));
     const matched = results.map((r) => r.agent);
     const matchedIds = new Set(matched.map(a => a.id));

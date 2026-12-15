@@ -104,6 +104,18 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: local.real.uitests.journal
         GENERATE_INFOPLIST_FILE: YES
+  # A Space's project list and the proactive layer, tapped in the demo world (-only-testing:RealUITests); debug builds only.
+  RealUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [RealUITests]
+    dependencies:
+      - target: Real
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: local.real.uitests.spaces
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "6.0"
   JournalVoiceUITests:
     type: bundle.ui-testing
     platform: iOS
@@ -120,4 +132,4 @@ schemes:
       targets:
         Real: all
     test:
-      targets: [JournalTests, JournalUITests, JournalVoiceUITests]
+      targets: [JournalTests, JournalUITests, JournalVoiceUITests, RealUITests]

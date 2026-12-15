@@ -3,8 +3,10 @@ import RealKit
 import SwiftUI
 import VisionKit
 
-/// First start (or after the Mac removed this phone): scan the QR code from the Mac's Remote panel.
+/// First start (or after the Mac removed this phone): scan the QR code of + → Connect iPhone… on the Mac. `adding`: Add
+/// Computer…, one more computer (a Mac, or Real on a server, whose `orbit pair` prints the code and its link).
 struct PairView: View {
+  var adding = false
   @Environment(AppModel.self) private var model
   @State private var scanning = false
   @State private var badCode = false
@@ -24,11 +26,13 @@ struct PairView: View {
         .ignoresSafeArea()
     }
     .overlay(alignment: .topTrailing) {
-      Button("About Real", systemImage: "info.circle") { about = true }
+      if !adding {
+        Button("About Real", systemImage: "info.circle") { about = true }
         .labelStyle(.iconOnly)
         .font(.title3)
         .frame(width: 44, height: 44)
         .padding(.trailing, 16)
+      }
     }
     .fullScreenCover(isPresented: $scanning) {
       ScannerSheet { code in
@@ -41,7 +45,7 @@ struct PairView: View {
       Button("Open Settings") { UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!) }
       Button("Cancel", role: .cancel) {}
     } message: {
-      Text("Allow the camera in Settings → Real to scan the code. Or, on your Mac, copy the pairing link in Real → Remote and tap Paste.")
+      Text("Allow the camera in Settings → Real to scan the code. Or copy the pairing link (on your Mac: + → Connect iPhone…, the copy button) and tap Paste Link.")
     }
     .sensoryFeedback(.error, trigger: model.pairError)
     .animation(.smooth, value: model.isPairing)
@@ -56,15 +60,18 @@ struct PairView: View {
         .clipShape(.rect(cornerRadius: 22, style: .continuous))
         .shadow(color: Theme.accent.opacity(0.35), radius: 28, y: 10)
         .padding(.bottom, 28)
-      Text("Pair with your Mac")
+      Text(adding ? "Add a Computer" : "Pair with your Mac")
         .font(.largeTitle.weight(.bold))
         .multilineTextAlignment(.center)
-      Text("On your Mac, open **Real → Remote**, turn on **Use from anywhere**, and scan the code.")
+      Text(adding
+        ? "On a Mac: **+ → Connect iPhone…** On a server: run **orbit pair** there. Scan the code, or copy the link under it and tap Paste Link."
+        : "On your Mac: **+ → Connect iPhone…**, then scan the code.")
         .font(.body)
         .foregroundStyle(.secondary)
         .multilineTextAlignment(.center)
         .padding(.top, 10)
         .padding(.horizontal, 12)
+      if !adding {
       Link(destination: Links.site) {
         Text("No Real on your Mac yet? It’s free: **Get Real for Mac**")
           .font(.footnote)
@@ -73,12 +80,13 @@ struct PairView: View {
           .contentShape(.rect)
       }
       .padding(.top, 2)
+      }
       Spacer()
       VStack(spacing: 14) {
         if model.isPairing {
           HStack(spacing: 10) {
             ProgressView()
-            Text("Pairing with your Mac…").foregroundStyle(.secondary)
+            Text(adding ? "Pairing…" : "Pairing with your Mac…").foregroundStyle(.secondary)
           }
           .frame(height: 56)
         } else {
@@ -99,17 +107,24 @@ struct PairView: View {
           }
           .buttonStyle(.glassProminent)
           .controlSize(.large)
-          PasteButton(payloadType: String.self) { strings in
-            Task { @MainActor in use(strings.first ?? "") }
+          // The link `orbit pair` prints, for a phone that is itself the terminal (an SSH app) and cannot scan its
+          // own screen. iOS asks once before an app reads what was copied.
+          Button {
+            use(UIPasteboard.general.string ?? "")
+          } label: {
+            Label("Paste Link", systemImage: "doc.on.clipboard")
+              .frame(minHeight: 30)
           }
-          .labelStyle(.titleAndIcon)
+          .buttonStyle(.glass)
           .buttonBorderShape(.capsule)
           .tint(.secondary)
-          Button { model.startDemo() } label: {
-            Text("Try the Demo").frame(minWidth: 120, minHeight: 44).contentShape(.rect)
+          if !adding {
+            Button { model.startDemo() } label: {
+              Text("Try the Demo").frame(minWidth: 120, minHeight: 44).contentShape(.rect)
+            }
+            .font(.subheadline.weight(.semibold))
+            .accessibilityHint("Opens sample Spaces, chats and notes. Nothing is sent anywhere.")
           }
-          .font(.subheadline.weight(.semibold))
-          .accessibilityHint("Opens sample Spaces, chats and notes. Nothing is sent anywhere.")
         }
         Label("End-to-end encrypted", systemImage: "lock.fill")
           .font(.footnote)
@@ -161,7 +176,7 @@ private struct ScannerSheet: View {
       } else {
         ContentUnavailableView(
           "Camera unavailable", systemImage: "camera.fill",
-          description: Text("Allow camera access in Settings → Real, or copy the pairing link on your Mac and paste it here."))
+          description: Text("Allow camera access in Settings → Real, or copy the pairing link and tap Paste Link."))
       }
       VStack {
         HStack {
@@ -173,7 +188,7 @@ private struct ScannerSheet: View {
             .glassEffect(.regular.interactive(), in: .circle)
         }
         Spacer()
-        Text("Point at the code in Real → Remote on your Mac")
+        Text("Point at the code: + → Connect iPhone… on your Mac, or orbit pair")
           .font(.subheadline.weight(.medium))
           .padding(.horizontal, 18)
           .padding(.vertical, 12)

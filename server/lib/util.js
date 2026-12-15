@@ -40,6 +40,7 @@ export function codexEnv(home, base = process.env) {
 export const CTX_BIN = process.env.ORBIT_CTX_BIN || path.join(HOME, '.local', 'bin', 'ctx');
 export const CLAUDE_BIN = process.env.ORBIT_CLAUDE_BIN || 'claude';
 export const CODEX_BIN = process.env.ORBIT_CODEX_BIN || 'codex';
+export const AGY_BIN = process.env.ORBIT_AGY_BIN || 'agy';
 // Separate Claude accounts live here, one config dir each (ctx reads the same CLAUDE_ACCOUNTS_DIR).
 export const CLAUDE_ACCOUNTS_DIR = path.resolve(process.env.ORBIT_CLAUDE_ACCOUNTS_DIR || process.env.CLAUDE_ACCOUNTS_DIR || path.join(HOME, '.claude-accounts'));
 // Separate Codex accounts are created here (one folder per Space), like ctx's ~/.claude-accounts.
@@ -53,8 +54,8 @@ export const STATE_FILE = path.join(ORBIT_HOME, 'state.json');
 // (%USERPROFILE%\.local\bin) and npm's global folder, where `codex` lives. process.env is case-insensitive on Windows,
 // so this sets the Path the system gave.
 const EXTRA_PATH = IS_WINDOWS
-  ? [path.join(HOME, '.local', 'bin'), process.env.APPDATA && path.join(process.env.APPDATA, 'npm')]
-  : [path.join(HOME, '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin'];
+  ? [path.join(HOME, '.local', 'bin'), path.join(HOME, '.gemini', 'bin'), process.env.APPDATA && path.join(process.env.APPDATA, 'npm')]
+  : [path.join(HOME, '.local', 'bin'), path.join(HOME, '.gemini', 'bin'), '/opt/homebrew/bin', '/usr/local/bin'];
 for (const dir of EXTRA_PATH.filter(Boolean)) {
   const parts = (process.env.PATH || '').split(path.delimiter);
   const has = IS_WINDOWS ? parts.some((p) => p.toLowerCase() === dir.toLowerCase()) : parts.includes(dir);
@@ -123,11 +124,17 @@ const CONFIG_DEFAULTS = {
   activeDays: 21,
   autosaveSeconds: 15, // ctx autosave interval for Spaces with open windows; 0 turns it off
   remote: { enabled: false, token: null },
+  // Features with a switch: on, unless config.json turns one off ("features": {"journalActions": false}).
+  // journalActions: AJournal captures from chats (⇧⌘J, Remember This…), Work on this, reminders.
+  // sessionSearch: the chat search (⌘K, Go to Chat, the iPhone) and the router's history matches.
+  // proactive: the proactive layer (lib/brain.js): the orb, its moments in their chats, the levels.
+  features: { journalActions: true, sessionSearch: true, proactive: true },
 };
 
 export function loadConfig() {
   const file = readJson(CONFIG_FILE, {});
   const cfg = { ...CONFIG_DEFAULTS, ...file, remote: { ...CONFIG_DEFAULTS.remote, ...(file.remote || {}) } };
+  cfg.features = Object.fromEntries(Object.entries(CONFIG_DEFAULTS.features).map(([k, on]) => [k, typeof file.features?.[k] === 'boolean' ? file.features[k] : on]));
   if (process.env.ORBIT_PORT) cfg.port = Number(process.env.ORBIT_PORT);
   if (!Array.isArray(cfg.claudeArgs)) cfg.claudeArgs = CONFIG_DEFAULTS.claudeArgs;
   if (!Array.isArray(cfg.codexArgs)) cfg.codexArgs = CONFIG_DEFAULTS.codexArgs;
@@ -139,6 +146,11 @@ export function saveRemoteConfig(remote) {
   const file = readJson(CONFIG_FILE, {});
   file.remote = { ...(file.remote || {}), ...remote };
   writeJsonAtomic(CONFIG_FILE, file);
+}
+
+// A feature that is off answers like a route that is not there.
+export function requireFeature(config, name) {
+  if (!config.features?.[name]) throw new HttpError(404, { error: 'feature_off', message: 'This feature is off in this version of Real.' });
 }
 
 export function newToken() {
@@ -154,6 +166,14 @@ export function loadState() {
     settings: s.settings && typeof s.settings === 'object' ? s.settings : {},
     routerExamples: Array.isArray(s.routerExamples) ? s.routerExamples : [],
     links: s.links && typeof s.links === 'object' ? s.links : {},
+    // the proactive layer: its level per Space and project, the kinds muted per Space ("No more like this") and quiet
+    // hours ({from, to}, null for none; absent means the default)
+    proactive: {
+      spaces: s.proactive?.spaces && typeof s.proactive.spaces === 'object' ? s.proactive.spaces : {},
+      projects: s.proactive?.projects && typeof s.proactive.projects === 'object' ? s.proactive.projects : {},
+      muted: s.proactive?.muted && typeof s.proactive.muted === 'object' ? s.proactive.muted : {},
+      ...(s.proactive?.quiet === null || (s.proactive?.quiet && typeof s.proactive.quiet === 'object') ? { quiet: s.proactive.quiet } : {}),
+    },
   };
 }
 

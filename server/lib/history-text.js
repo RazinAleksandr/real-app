@@ -94,31 +94,51 @@ const LATIN_OF = {
 };
 
 // Consonants as they sound, vowels dropped, doubles merged: "screenshot", "скриншот" → "skrnst". Null when too short
-// to tell words apart (fewer than three consonants).
+// to tell words apart (fewer than three consonants). "дж" is a g ("бюджет", "budget"); "ц" stays a sound of its own (C),
+// so "-ция" meets "-tion" without meeting every "к".
 function skeleton(latin) {
-  const s = latin.replace(/sch/g, 's').replace(/[sz]h/g, 's').replace(/ch/g, 'c').replace(/ts/g, 'c').replace(/ph/g, 'f')
-    .replace(/th/g, 't').replace(/ck/g, 'k').replace(/q/g, 'k').replace(/x/g, 'ks').replace(/w/g, 'v').replace(/z/g, 's')
-    .replace(/c/g, 'k').replace(/[aeiouyj]/g, '').replace(/(.)\1+/g, '$1');
+  const s = latin.replace(/dzh/g, 'g').replace(/sch/g, 's').replace(/[sz]h/g, 's').replace(/ch/g, 'c').replace(/ts/g, 'C')
+    .replace(/ph/g, 'f').replace(/th/g, 't').replace(/ck/g, 'k').replace(/q/g, 'k').replace(/x/g, 'ks').replace(/w/g, 'v')
+    .replace(/z/g, 's').replace(/c/g, 'k').replace(/[aeiouyj]/g, '').replace(/(.)\1+/g, '$1');
   return s.length >= 3 ? s : null;
 }
 
-// The cross-alphabet key of a folded word, and which alphabet it is in: {key, script} or null.
+// The key without an ending, unless too little is left: then the whole word's ("billing", "биллинг" keep their -ing).
+const keyOf = (word, base) => (base !== word && skeleton(base)) || skeleton(word);
+
+// An English word as Russian writes it, before the skeleton: -tion is "-ция" ("integration"), -sion "-сия" ("version"),
+// a final -ce is "-с" ("interface", "интерфейс") and a soft c inside a word "ц" ("process", "процесс"), dg is "дж"
+// ("budget", "бюджет"), a w after a vowel is not heard ("browser", "браузер").
+const spoken = (w) => w.replace(/([^s])tion$/, '$1ts').replace(/sion$/, 's').replace(/ce$/, 'se').replace(/c(?=[eiy])/g, 'C')
+  .replace(/dg/g, 'g').replace(/([aeiou])w/g, '$1');
+
+// A borrowed Russian verb without its -ировать ("тестирование", "кэширую" → "тест", "кэш"), or null.
+const verbBase = (w) => w.replace(/(?:ся|сь)$/, '').match(/^(.{3,}?)ир(?:ова[а-я]*|у[ейюя][а-я]*)$/)?.[1] ?? null;
+
+// The cross-alphabet key of a folded word, and which alphabet it is in: {key, script} or null. Endings go on both
+// sides, so the forms of a word share its key: "deployed", "deploying", "деплой", "деплоя" → "dpl";
+// "тестирование", "testing" → "tst"; "мониторинг", "monitoring" → "mntr".
 export const crossKey = remembered((w) => {
   if (w.length < 4) return null;
   if (CYRILLIC.test(w)) {
-    const key = skeleton([...ruStem(w, RU_NOUN)].map((c) => LATIN_OF[c] ?? '').join(''));
+    const noun = ruStem(w, RU_NOUN);
+    // a borrowed verb drops its -ировать ("тестирование" → "тест"), a borrowed noun its -инг ("мониторинг" → "монитор")
+    const latin = (x) => [...x].map((c) => LATIN_OF[c] ?? '').join('');
+    const key = keyOf(latin(noun), latin(verbBase(w) ?? noun.replace(/^(.{3,}?)инг$/, '$1')));
     return key && { key, script: 'cyr' };
   }
   if (LATIN.test(w)) {
     const plural = w.endsWith('ies') ? w.slice(0, -3) + 'y' : w.endsWith('es') && /(?:[sxz]|[cs]h)es$/.test(w) ? w.slice(0, -2) : w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w;
-    const key = skeleton(plural);
+    const base = plural.length > 5 && plural.endsWith('ing') ? plural.slice(0, -3)
+      : plural.length > 4 && plural.endsWith('ed') ? plural.slice(0, -2) : plural;
+    const key = keyOf(spoken(plural), spoken(base));
     return key && { key, script: 'lat' };
   }
   return null;
 });
 
 // Common words of work with code and apps, Russian → English, for a query in one language about a chat in the
-// other ("ссылки на файлы" finds "file links"). Loanwords need no entry: the consonant key finds them.
+// other ("ссылки на файлы" finds "file links"). Most loanwords need no entry: the consonant key finds them.
 const RU_EN = {
   окно: 'window', вкладка: 'tab', новый: 'new', открыть: 'open', закрыть: 'close', файл: 'file', папка: 'folder',
   ссылка: 'link', приложение: 'app application', голос: 'voice', голосовой: 'voice', заметка: 'note', название: 'name',
@@ -137,20 +157,33 @@ const RU_EN = {
   карта: 'map', журнал: 'journal', статья: 'article post', реклама: 'ads advertising', продвижение: 'promotion marketing',
   конкурент: 'competitor', аналог: 'alternative analog', подарок: 'gift', маршрут: 'route', билет: 'ticket', игра: 'game',
   мак: 'mac', айфон: 'iphone', тур: 'tour', подсветка: 'highlight', кнопка: 'button', меню: 'menu', поздравление: 'congratulation',
+  // Software work: loanwords too short for a consonant key, and Russian words for English terms.
+  лог: 'log', баг: 'bug', кэш: 'cache', кеш: 'cache', пуш: 'push', мерж: 'merge', фича: 'feature', ревью: 'review',
+  репо: 'repo', гит: 'git', веб: 'web', тул: 'tool', юзер: 'user', сайт: 'site website', код: 'code', деплой: 'deploy',
+  развернуть: 'deploy', выкатить: 'deploy rollout', выкатка: 'deploy rollout', выпуск: 'release', откат: 'rollback revert',
+  откатить: 'rollback revert', слияние: 'merge', прогон: 'run', сбой: 'failure crash', падение: 'crash failure',
+  упал: 'crash fail', окружение: 'environment env', зависимость: 'dependency', переменная: 'variable', запрос: 'request query',
+  событие: 'event', вызов: 'call', таблица: 'table', страница: 'page', строка: 'line string', данные: 'data', путь: 'path',
+  звук: 'sound audio', черновик: 'draft', задержка: 'latency delay', подключение: 'connect', инструмент: 'tool', кейс: 'case',
+  символ: 'symbol', логировать: 'log', кэшировать: 'cache',
 };
+// A noun in -й stems differently in its other cases ("деплой" → "депл", "деплоя" → "депло"): both are entered.
 const TRANSLATIONS = new Map();
+const translate = (a, b) => TRANSLATIONS.set(a, [...new Set([...(TRANSLATIONS.get(a) || []), b])]);
 for (const [ru, en] of Object.entries(RU_EN)) {
-  const r = stem(fold(ru));
-  for (const e of en.split(' ').map((w) => stem(w))) {
-    TRANSLATIONS.set(r, [...(TRANSLATIONS.get(r) || []), e]);
-    TRANSLATIONS.set(e, [...(TRANSLATIONS.get(e) || []), r]);
+  const forms = ru.endsWith('й') ? [ru, ru.slice(0, -1) + 'я'] : [ru];
+  for (const r of new Set(forms.map((f) => stem(fold(f))))) {
+    for (const e of en.split(' ').map((w) => stem(w))) { translate(r, e); translate(e, r); }
   }
 }
 
-// The stems a query word looks for, with its translations.
+// The stems a query word looks for, with its translations; those of a borrowed verb's base ("кэширую" finds "cache")
+// and of an English noun's verb ("deployment" finds «деплоя») too.
 function altsOf(w) {
   const own = stemsOf(w);
-  return [...new Set([...own, ...own.flatMap((s) => TRANSLATIONS.get(s) || [])])];
+  const base = CYRILLIC.test(w) ? verbBase(w) : own[0].length > 7 && own[0].endsWith('ment') ? own[0].slice(0, -4) : null;
+  const from = base ? [...own, stem(base)] : own;
+  return [...new Set([...own, ...from.flatMap((s) => TRANSLATIONS.get(s) || [])])];
 }
 
 // Words a search ignores: function words, and the words people use to ask for a chat ("where did we", "найди чат").

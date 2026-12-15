@@ -1,6 +1,6 @@
 // Transport: HTTP + WebSocket against the Orbit server, or the in-memory fixtures.
 
-import { fixtureRequest, subscribeFixtureEvents, FakeTermSocket, fixtureAgent, FixtureHttpError } from './fixtures.js';
+import { fixtureRequest, subscribeFixtureEvents, fixtureServer, FakeTermSocket, fixtureAgent, FixtureHttpError } from './fixtures.js';
 import { relayFetch, relayClient } from './relay.js';
 
 // The phone web app served by the Real relay (relay/build.mjs builds web with --mode relay): every request and
@@ -65,10 +65,16 @@ export class ApiError extends Error {
   }
 }
 
-export async function request(method, path, body) {
+// keepalive: the request outlives the page (a reload, a closed window); browsers take at most 64 KB that way, so a
+// bigger body goes as usual (the board keeps a copy of it for the next load).
+const KEEPALIVE_MAX = 60000;
+export const fitsKeepalive = (text) => new Blob([text]).size < KEEPALIVE_MAX; // in bytes: a Russian letter is two
+export async function request(method, path, body, { keepalive = false } = {}) {
+  const data = body !== undefined ? JSON.stringify(body) : undefined;
+  keepalive = keepalive && fitsKeepalive(data || '');
   if (fixtures) {
     try {
-      return await fixtureRequest(method, path, body);
+      return await fixtureRequest(method, path, body, { keepalive });
     } catch (e) {
       if (e instanceof FixtureHttpError) throw new ApiError(e.status, e.body);
       throw e;
@@ -80,22 +86,22 @@ export async function request(method, path, body) {
   let res;
   try {
     res = RELAY_MODE
-      ? await relayFetch(method, path, body !== undefined ? { ct: 'application/json', body: JSON.stringify(body) } : {})
-      : await fetch(path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
+      ? await relayFetch(method, path, data !== undefined ? { ct: 'application/json', body: data } : {})
+      : await fetch(path, { method, headers, body: data, keepalive });
   } catch (e) {
     throw new ApiError(0, null, `Network error: ${e.message}`);
   }
   const text = await res.text();
-  let data = null;
+  let out = null;
   if (text) {
     try {
-      data = JSON.parse(text);
+      out = JSON.parse(text);
     } catch {
-      data = { message: text.slice(0, 300) };
+      out = { message: text.slice(0, 300) };
     }
   }
-  if (!res.ok) throw new ApiError(res.status, data, `${res.status} ${res.statusText}`);
-  return data;
+  if (!res.ok) throw new ApiError(res.status, out, `${res.status} ${res.statusText}`);
+  return out;
 }
 
 // A file for a chat's terminal that the page cannot hand over by path (a pasted image, a file dropped in a
@@ -137,6 +143,25 @@ export async function uploadNoteFile(noteId, blob, name, signal) {
   return data;
 }
 
+// A board's picture (PNG), drawn by the page for agents and the board list (server lib/boards.js).
+export async function uploadBoardImage(id, blob) {
+  const path = `/api/boards/${encodeURIComponent(id)}/image`;
+  if (fixtures) return request('PUT', path, { size: blob.size, blob });
+  const headers = { accept: 'application/json', 'content-type': 'image/png' };
+  if (token) headers['x-orbit-token'] = token;
+  let res;
+  try {
+    res = RELAY_MODE
+      ? await relayFetch('PUT', path, { ct: 'image/png', body: new Uint8Array(await blob.arrayBuffer()) })
+      : await fetch(path, { method: 'PUT', headers, body: blob });
+  } catch (e) {
+    throw new ApiError(0, null, `Network error: ${e.message}`);
+  }
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new ApiError(res.status, data, `${res.status} ${res.statusText}`);
+  return data;
+}
+
 // The URL an <img> or <audio> loads a note's attachment from (with the token off this Mac: no headers there).
 export function noteFileUrl(note, att) {
   if (att.url) return att.url; // fixtures: an object URL
@@ -144,21 +169,23 @@ export function noteFileUrl(note, att) {
   return token ? `${u}?token=${encodeURIComponent(token)}` : u;
 }
 
-// A file from a chat's link, read-only (server lib/files.js): a URL for a browser, the bytes through the relay.
-export function fileUrl(path) {
-  const u = `/api/files?path=${encodeURIComponent(path)}`;
+// A file from a chat's link, read-only (server lib/files.js): a URL for a browser, the bytes through the relay. A chat
+// of another machine reads its files through it (machine: its short id, server lib/machines.js).
+const filePath = (path, machine) => `${machine ? `/api/m/${encodeURIComponent(machine)}/files` : '/api/files'}?path=${encodeURIComponent(path)}`;
+export function fileUrl(path, machine) {
+  const u = filePath(path, machine);
   return token ? `${u}&token=${encodeURIComponent(token)}` : u;
 }
 // A text file (the Markdown viewer): the fixture world, the relay, or the server on this origin.
-export async function fileText(path) {
-  if (fixtures) return (await fixtureRequest('GET', `/api/files?path=${encodeURIComponent(path)}`)).text;
-  if (RELAY_MODE) return (await fileBlob(path)).text();
-  const r = await fetch(fileUrl(path), { cache: 'no-store' });
+export async function fileText(path, machine) {
+  if (fixtures) return (await fixtureRequest('GET', filePath(path, machine))).text;
+  if (RELAY_MODE) return (await fileBlob(path, machine)).text();
+  const r = await fetch(fileUrl(path, machine), { cache: 'no-store' });
   if (!r.ok) throw new ApiError(r.status, await r.json().catch(() => null));
   return r.text();
 }
-export async function fileBlob(path) {
-  const r = await relayClient().request('GET', `/api/files?path=${encodeURIComponent(path)}`);
+export async function fileBlob(path, machine) {
+  const r = await relayClient().request('GET', filePath(path, machine));
   if (r.status !== 200) {
     let body = null;
     try {
@@ -171,9 +198,25 @@ export async function fileBlob(path) {
 
 export const api = {
   health: () => request('GET', '/api/health'),
+  // The proactive layer: levels, quiet hours, moments and the answers to them (server lib/brain.js)
+  proactive: () => request('GET', '/api/proactive'),
+  setProactiveLevel: (spaceId, projectId, level) => request('PUT', '/api/proactive/level', { spaceId, projectId, level }),
+  setProactiveQuiet: (quiet) => request('PUT', '/api/proactive/quiet', { quiet }),
+  unmuteProactive: (spaceId, kind) => request('POST', '/api/proactive/unmute', { spaceId, kind }),
+  proactiveLook: (spaceId) => request('POST', '/api/proactive/run', { spaceId }),
+  // answer: 'yes' ({edit}), 'later' ({until}), 'no' ({reason, comment}), 'seen', 'closed', 'feedback' ({rating, comment})
+  momentAnswer: (id, answer, body = {}) => request('POST', `/api/proactive/moments/${encodeURIComponent(id)}/${answer}`, body),
   // Paths in a chat → the ones that are files: { links: [{ text, path, line, col, space, code }] }
   filePaths: (agentId, paths, bases = []) => request('POST', `/api/agents/${encodeURIComponent(agentId)}/paths`, { paths, bases }),
   openFileInVscode: ({ path, line, col }) => request('POST', '/api/files/vscode', { path, line, col }),
+  // Boards: whiteboards in Space → project (server lib/boards.js)
+  boards: () => request('GET', '/api/boards'),
+  board: (id) => request('GET', `/api/boards/${encodeURIComponent(id)}`),
+  createBoard: (body) => request('POST', '/api/boards', body),
+  updateBoard: (id, patch, opts) => request('PATCH', `/api/boards/${encodeURIComponent(id)}`, patch, opts),
+  // a board's pictures, each sent once: its saves carry only the elements
+  addBoardFiles: (id, files, by) => request('POST', `/api/boards/${encodeURIComponent(id)}/files`, { files, by }),
+  deleteBoard: (id) => request('DELETE', `/api/boards/${encodeURIComponent(id)}`),
   // Journal: notes in Space → project → chat (server lib/journal.js)
   notes: (params = {}) => {
     const qs = new URLSearchParams();
@@ -188,8 +231,10 @@ export const api = {
   voiceTopics: (id, body) => request('POST', '/api/notes/' + encodeURIComponent(id) + '/voice', body),
   stopVoice: (id, name) => request('DELETE', '/api/notes/' + encodeURIComponent(id) + '/voice?name=' + encodeURIComponent(name)),
   attachSuggested: (id, path) => request('POST', '/api/notes/' + encodeURIComponent(id) + '/suggested-files', { path }),
-  createNote: (body) => request('POST', '/api/notes', body),
-  updateNote: (id, patch) => request('PATCH', `/api/notes/${encodeURIComponent(id)}`, patch),
+  // A file asked for in a recording: { pick } another one found, { attachment } one the user added, { dismiss } none.
+  answerFileRequest: (id, rid, body) => request('POST', '/api/notes/' + encodeURIComponent(id) + '/file-requests/' + encodeURIComponent(rid), body),
+  createNote: (body, opts) => request('POST', '/api/notes', body, opts),
+  updateNote: (id, patch, opts) => request('PATCH', `/api/notes/${encodeURIComponent(id)}`, patch, opts),
   deleteNote: (id) => request('DELETE', `/api/notes/${encodeURIComponent(id)}`),
   placeNote: (id, context) => request('POST', `/api/notes/${encodeURIComponent(id)}/place`, { context }),
   // The note, or with text a part of it, as a file to attach to a chat's message → { noteId, path, chatPath, excerpt }
@@ -198,8 +243,11 @@ export const api = {
   deleteNoteFile: (id, name) => request('DELETE', `/api/notes/${encodeURIComponent(id)}/files/${encodeURIComponent(name)}`),
   spaces: () => request('GET', '/api/spaces'),
   // New Space (a folder: its subfolders are its projects) → { space, created }; Remove Space; New Project → { project }
-  createSpace: (title, root) => request('POST', '/api/spaces', { title, root }),
-  inspectFolder: (path) => request('GET', `/api/folder?path=${encodeURIComponent(path)}`),
+  // machine: the short id of another computer (New Space's Where); the server makes the Space there
+  createSpace: (title, root, machine) => request('POST', '/api/spaces', { title, root, ...(machine ? { machine } : {}) }),
+  // The folder picker without Real.app: folder names in one folder of the server (its home folder or a Space).
+  dirs: (path = '', hidden = false, machine = null) => request('GET', `/api/dirs?path=${encodeURIComponent(path)}${hidden ? '&hidden=1' : ''}${machine ? `&machine=${encodeURIComponent(machine)}` : ''}`),
+  inspectFolder: (path, machine = null) => request('GET', `/api/folder?path=${encodeURIComponent(path)}${machine ? `&machine=${encodeURIComponent(machine)}` : ''}`),
   renameSpace: (id, title) => request('PATCH', `/api/spaces/${encodeURIComponent(id)}`, { title }),
   removeSpace: (id) => request('DELETE', `/api/spaces/${encodeURIComponent(id)}`),
   createProject: (spaceId, name) => request('POST', `/api/spaces/${encodeURIComponent(spaceId)}/projects`, { name }),
@@ -227,7 +275,9 @@ export const api = {
   patch: (id, body) => request('PATCH', `/api/agents/${encodeURIComponent(id)}`, body),
   route: (body) => request('POST', '/api/route', body),
   feedback: (text, chosenId) => request('POST', '/api/route/feedback', { text, chosenId }),
-  windows: (spaceId, action) => request('POST', `/api/spaces/${encodeURIComponent(spaceId)}/windows/${action}`),
+  windows: (spaceId, action, body) => request('POST', `/api/spaces/${encodeURIComponent(spaceId)}/windows/${action}`, body),
+  // One VS Code or Cursor window that Close left open: show it, or close it ({ folder, save }).
+  windowOne: (spaceId, action, body) => request('POST', `/api/spaces/${encodeURIComponent(spaceId)}/windows/window/${action}`, body),
   remote: () => request('GET', '/api/remote'),
   setRemote: (enabled) => request('POST', '/api/remote', { enabled }),
   pair: (code) => request('POST', '/api/pair', { code }),
@@ -236,6 +286,13 @@ export const api = {
   setRelay: (enabled) => request('POST', '/api/relay', { enabled }),
   relayNewCode: () => request('POST', '/api/relay/pair'),
   relayRemove: (id) => request('DELETE', `/api/relay/devices/${encodeURIComponent(id)}`),
+  // Other computers in this Real (server lib/machines.js): paired through the relay from the link `orbit pair` prints
+  machines: () => request('GET', '/api/machines'),
+  addMachine: (link) => request('POST', '/api/machines', { link }),
+  machineHosts: () => request('GET', '/api/machines/hosts'), // Add Computer…: the hosts of ~/.ssh/config
+  connectMachine: (host) => request('POST', '/api/machines/connect', { host }),
+  renameMachine: (id, name) => request('PATCH', `/api/machines/${encodeURIComponent(id)}`, { name }),
+  removeMachine: (id) => request('DELETE', `/api/machines/${encodeURIComponent(id)}`),
   // Web Push for the phone (VAPID key, subscriptions, a test message)
   push: () => request('GET', '/api/push'),
   pushSubscribe: (subscription, label) => request('POST', '/api/push/subscribe', { subscription, label }),
@@ -264,7 +321,7 @@ export async function probeServer(timeoutMs = 1500) {
     const res = await fetch('/api/health', { headers, signal: ctrl.signal });
     if (!res.ok) return { ok: false, reason: `health returned ${res.status}` };
     const data = await res.json();
-    return data && data.ok ? { ok: true, version: data.version, capabilities: data.capabilities || null } : { ok: false, reason: 'health not ok' };
+    return data && data.ok ? { ok: true, version: data.version, features: data.features, capabilities: data.capabilities || null } : { ok: false, reason: 'health not ok' };
   } catch (e) {
     return { ok: false, reason: e.name === 'AbortError' ? 'timeout' : e.message };
   } finally {
@@ -302,6 +359,7 @@ export function openTermSocket(agentId, cols, rows) {
 export function connectEvents({ onMessage, onState }) {
   if (fixtures) {
     onState && onState('open');
+    fixtureServer(onState);
     return subscribeFixtureEvents(onMessage);
   }
   let ws = null;

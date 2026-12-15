@@ -3,7 +3,7 @@
 // "Phone navigation"): the folder follows the name until edited, the server's refusal shows under the fields.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
-import { useApp, getState, setState, createSpace, createProject, closeNewForm } from '../state.js';
+import { useApp, getState, setState, createSpace, createProject, closeNewForm, openNewForm, visibleSpaces } from '../state.js';
 import { suggestSpaceFolders, defaultSpaceFolder, folderTitle, shortPath, projectTitle } from '../lib.js';
 import { Spinner } from './common.jsx';
 import NewAgentForm from './NewAgentForm.jsx';
@@ -14,6 +14,20 @@ const setMobile = (patch) => setState({ mobile: { ...getState().mobile, ...patch
 
 export const openNewSpaceScreen = () => setMobile({ newSpace: true });
 const closeNewSpaceScreen = () => setMobile({ newSpace: false });
+
+// Esc leaves a create screen from wherever the keyboard is in it.
+function useEsc(open, leave) {
+  useEffect(() => {
+    if (!open) return undefined;
+    const onEsc = (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      e.preventDefault();
+      leave();
+    };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+}
 
 // The header of a create screen: Cancel, the title, the action.
 function CreateTop({ title, sub, onCancel, action }) {
@@ -51,15 +65,7 @@ function NewSpaceInner() {
   const folder = typed || defaultSpaceFolder(spaces, title);
   const note = useFolderNote(typed);
   useEffect(() => nameRef.current?.focus(), []);
-  useEffect(() => {
-    const onEsc = (e) => {
-      if (e.key !== 'Escape' || e.defaultPrevented) return;
-      e.preventDefault();
-      closeNewSpaceScreen();
-    };
-    window.addEventListener('keydown', onEsc);
-    return () => window.removeEventListener('keydown', onEsc);
-  }, []);
+  useEsc(true, closeNewSpaceScreen);
   const ready = !!title.trim() && !!folder.trim() && !busy;
   const submit = async () => {
     if (!ready) return;
@@ -166,8 +172,8 @@ function NewSpaceInner() {
   );
 }
 
-// New project: a name field at the top of a Space's Projects ("+" in their header), as in the sidebar. Created, the
-// project shows open in the list with its "New chat" row; nothing else opens. Esc, ✕ or Create with no name cancels.
+// New project: a name field at the top of a Space's Active section ("+" in its header). Created, the project stays
+// in Active though it has no chats yet; nothing else opens. Esc, ✕ or Create with no name cancels.
 export function NewProjectField({ space, onDone }) {
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -180,8 +186,8 @@ export function NewProjectField({ space, onDone }) {
     setBusy(true);
     setError('');
     try {
-      await createProject(space.id, name.trim());
-      onDone();
+      const project = await createProject(space.id, name.trim());
+      onDone(project?.id);
     } catch (e) {
       setError(e?.message || String(e));
       setBusy(false);
@@ -227,15 +233,31 @@ export function NewProjectField({ space, onDone }) {
   );
 }
 
-// The New chat form as a screen of its own (the desktop shows it in the sidebar).
+// The New chat form as a sheet of its own (the desktop shows it in the sidebar), with the Space to start it in.
 export function NewChatScreen() {
   const form = useApp((s) => s.newForm);
-  const space = useApp((s) => (s.newForm ? s.spaces.find((x) => x.id === s.newForm.spaceId) : null));
+  const spaces = useApp((s) => s.spaces);
+  const showOther = useApp((s) => s.settings.showOther);
+  const space = form ? spaces.find((x) => x.id === form.spaceId) : null;
+  useEsc(!!form && !!space, closeNewForm);
   if (!form || !space) return null;
+  const choices = visibleSpaces({ spaces, settings: { showOther } }).filter((x) => !x.virtual);
   return (
     <div className="m-switcher m-create m-new-chat" role="dialog" aria-label="New chat">
       <CreateTop title="New chat" sub={form.projectId ? `${space.title} › ${projectTitle(space, form.projectId)}` : space.title} onCancel={closeNewForm} />
       <div className="m-create-body">
+        {choices.length > 1 && (
+          <label className="m-field m-nc-space">
+            <span className="m-field-label">Space</span>
+            <select className="m-input" value={space.id} onChange={(e) => openNewForm({ spaceId: e.target.value, projectId: null })}>
+              {choices.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.title}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <NewAgentForm key={form.nonce} form={form} space={space} />
       </div>
     </div>
