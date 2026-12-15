@@ -1,0 +1,307 @@
+// Real Lab: the real web UI (web/), built for the static site at /lab/app/, where it runs only on its sample data
+// (the `?fixtures=1&demo=simple` world: Acme, Side project, Personal). The Lab page shows it in a same-origin iframe.
+//   node site/tools/lab-app.mjs   → builds web/ into site/dist/lab/app/ (after node site/build.mjs) and prints its size
+// site/build.mjs calls labApp(dist) after the Lab page; without web/node_modules (Vite) it skips the app and the site
+// still builds. What ships: index.html, assets/ (the JS and CSS Vite makes), icon.svg and lab-driver.js. Not shipped:
+// the video guide (web/public/demo, 16 MB), the service worker, the web app manifest and the home-screen icons.
+// index.html gets a small inline script (shim() below) that keeps this copy on its sample data, starts it fresh on every
+// load, refuses service workers and permission prompts, and hides the developer markers of the fixture world.
+import { existsSync } from 'node:fs';
+import { readFile, writeFile, copyFile, readdir, stat } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { gzipSync } from 'node:zlib';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const web = path.resolve(here, '..', '..', 'web');
+const log = (...a) => console.log('[lab-app]', ...a);
+
+// Runs in the iframe's <head>, after the app's own theme script and before the app's modules (which are deferred).
+// URL parameters: theme=dark|light (default: the system's), view=map|home (the first screen, default map),
+// demo=<world> (default simple; any other value is the larger fixture world: Northwind, Research, Personal).
+function shim() {
+  var q = new URLSearchParams(location.search);
+  // Only ever the built-in sample data: with fixtures=1 the app never asks a server (no /api, no WebSocket).
+  if (q.get('fixtures') !== '1' || !q.has('demo')) {
+    q.set('fixtures', '1');
+    if (!q.has('demo')) q.set('demo', 'simple');
+    history.replaceState(null, '', location.pathname + '?' + q + location.hash);
+  }
+  var theme = q.get('theme');
+  if (theme !== 'dark' && theme !== 'light') theme = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+  document.documentElement.dataset.theme = theme;
+  try {
+    // Fresh on every load: no tabs, Space or settings kept from an earlier visit (the page shares this origin's storage).
+    for (var i = localStorage.length - 1; i >= 0; i--) {
+      var k = localStorage.key(i);
+      if (k && k.indexOf('orbit.') === 0) localStorage.removeItem(k);
+    }
+    localStorage.setItem('orbit.theme', JSON.stringify(theme));
+    if ((q.get('view') || 'map') === 'map') localStorage.setItem('orbit.groups@home', JSON.stringify([{ tabs: ['map'], active: 'map' }]));
+  } catch (e) { /* storage off: the app starts on its defaults */ }
+  // No service worker and no permission prompts on the site's origin (push, desktop notifications, the microphone).
+  var refuse = function () { return Promise.reject(new DOMException('Not available in this demo', 'NotAllowedError')); };
+  try { if (navigator.serviceWorker) navigator.serviceWorker.register = refuse; } catch (e) {}
+  try { if (window.Notification) Notification.requestPermission = function () { return Promise.resolve('denied'); }; } catch (e) {}
+  try { if (navigator.mediaDevices) navigator.mediaDevices.getUserMedia = refuse; } catch (e) {}
+  // The phone layout's header says "1 working · 1 need input · fixtures": drop the last part.
+  var queued = false;
+  new MutationObserver(function () {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(function () {
+      queued = false;
+      document.querySelectorAll('.m-title-sub').forEach(function (el) {
+        if (el.textContent.indexOf(' · fixtures') >= 0) el.textContent = el.textContent.replace(' · fixtures', '');
+      });
+    });
+  }).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+}
+
+// The fixture world's markers ("Fixtures" in the status bar, the tag on the Map's counts card) and the guide's demo
+// video button (its video is not shipped).
+const CSS = '.sb-fixtures,.map-hints .tag-warn,.guide-demo{display:none!important}';
+
+// The Lab page's side: <script src="app/lab-driver.js"> gives window.realLabApp(iframe) → an object that drives the
+// app in that iframe with what the app already has: window.orbitApp (the bridge Real.app uses), the fixture world's
+// hooks (__realDemo.agentId, __orbitMap) and its DOM. Chats are named as in the sample world (dark-mode, …).
+function driver() {
+  var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+  async function until(fn, ms, what) {
+    var t0 = Date.now();
+    for (;;) {
+      var v = null;
+      try { v = fn(); } catch (e) { v = null; }
+      if (v) return v;
+      if (Date.now() - t0 > (ms || 10000)) throw new Error('realLabApp: timed out waiting for ' + (what || 'the app'));
+      await sleep(40);
+    }
+  }
+  window.realLabApp = function (iframe) {
+    var win = function () { return iframe.contentWindow; };
+    var doc = function () { return iframe.contentDocument; };
+    var $ = function (sel) { return doc() && doc().querySelector(sel); };
+    var idOf = function (name) { return (win().__realDemo && win().__realDemo.agentId(name)) || name; };
+    var map = function () { return win().__orbitMap || null; };
+    // A key press as the app sees it: mod = ⌘ on a Mac, Ctrl elsewhere (the app's own rule).
+    function key(code, opts) {
+      opts = opts || {};
+      var w = win();
+      var mac = /Mac|iPhone|iPad/.test(w.navigator.platform);
+      var init = { code: code, key: opts.key || (code.indexOf('Key') === 0 ? code.slice(3).toLowerCase() : code), bubbles: true, cancelable: true,
+        metaKey: !!opts.mod && mac, ctrlKey: !!opts.mod && !mac, shiftKey: !!opts.shift, altKey: !!opts.alt };
+      var target = w.document.activeElement || w.document.body;
+      target.dispatchEvent(new w.KeyboardEvent('keydown', init));
+      target.dispatchEvent(new w.KeyboardEvent('keyup', init));
+    }
+    // Text into an <input> so React sees it (its value setter, then an input event).
+    function typeInto(el, text) {
+      var w = win();
+      var set = Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype, 'value').set;
+      el.focus();
+      set.call(el, text);
+      el.dispatchEvent(new w.Event('input', { bubbles: true }));
+    }
+    // A chat's place on the Map, in the iframe's coordinates: its chip, or its dot when it is an older chat.
+    function rectOf(name) {
+      var m = map();
+      if (!m) return null;
+      var id = idOf(name);
+      return m.rect(id) || m.rect('d:' + id);
+    }
+    // The ring of highlight(): one at a time, gone with the next action (the view under it changes).
+    var ring = null;
+    function unring() {
+      if (ring) ring.remove();
+      ring = null;
+    }
+    function act(fn) {
+      return function () {
+        unring();
+        return fn.apply(null, arguments);
+      };
+    }
+    // A click as a person makes it, at the middle of a chat on the Map (Cytoscape reads pointer and mouse events).
+    function click(name) {
+      var r = rectOf(name);
+      if (!r) return false;
+      var w = win();
+      var x = (r.x1 + r.x2) / 2, y = (r.y1 + r.y2) / 2;
+      var target = w.document.elementFromPoint(x, y);
+      if (!target || target.tagName !== 'CANVAS') return false; // off screen, or under a card or the counts
+      var o = { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, pointerId: 1, pointerType: 'mouse', isPrimary: true, view: w };
+      ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].forEach(function (t) {
+        target.dispatchEvent(new (t.indexOf('pointer') === 0 ? w.PointerEvent : w.MouseEvent)(t, Object.assign({ buttons: /down/.test(t) ? 1 : 0 }, o)));
+      });
+      return true;
+    }
+    // Keyboard users can always leave: in a chat's terminal Tab (Shift+Tab) would go to the terminal, so it moves the
+    // focus to the page's next (previous) control instead. The sample terminal has no use for Tab.
+    function tabOut() {
+      var w = win();
+      if (!w || w.__realLabTabOut) return;
+      w.__realLabTabOut = true;
+      w.addEventListener('keydown', function (e) {
+        if (e.key !== 'Tab' || e.altKey || e.ctrlKey || e.metaKey) return;
+        var t = w.document.activeElement;
+        if (!t || !t.classList.contains('xterm-helper-textarea')) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        var all = [].slice.call(document.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select, textarea, iframe, [tabindex]:not([tabindex="-1"])'));
+        var list = all.filter(function (el) { return el === iframe || el.getClientRects().length; });
+        var next = list[list.indexOf(iframe) + (e.shiftKey ? -1 : 1)];
+        if (next) next.focus();
+        else t.blur();
+      }, true);
+    }
+    var api = {
+      iframe: iframe,
+      // Resolves when the app has its data and, when its first screen is the Map (the wide layout without
+      // view=home), when the Map has drawn and stopped moving (its code loads after the app's own).
+      ready: async function (timeout) {
+        await until(function () { return win() && win().orbitApp && $('.app'); }, timeout, 'the app to load');
+        tabOut();
+        if (!$('.app.mobile') && !/[?&]view=home/.test(win().location.search)) {
+          await until(function () { return $('.map-view'); }, timeout, 'the Map');
+          await api.settled(timeout);
+        }
+        return api;
+      },
+      // Resolves when the Map has drawn and its zoom or layout animation is over.
+      settled: function (timeout) {
+        return until(function () { return map() && map().count() > 0 && !map().busy(); }, timeout, 'the Map');
+      },
+      // The phone layout: the app switches to it by itself when the iframe is narrower than 768 px.
+      narrow: function () { return !!$('.app.mobile'); },
+      // The Map tab (phone layout: the Map screen), zoomed to a Space when given ('acme', 'side', 'personal').
+      showMap: act(function (spaceId) { win().orbitApp.openMap(spaceId || null); }),
+      // The Space in the sidebar and its own tabs, as a click on its badge in the activity bar.
+      selectSpace: act(function (spaceId) { win().orbitApp.selectSpace(spaceId); }),
+      // Opens the chat's tab (phone layout: its screen). With a draft the text is typed in its terminal, no Enter.
+      openChat: act(function (name, draft) { win().orbitApp.openAgent(idOf(name), draft ? { draft: draft } : { viewOnly: true }); }),
+      // The ⌘K palette, optionally with text in it: three words or more are routed to a chat ("Send to").
+      openPalette: act(async function (text) {
+        var old = $('.pal-input'); // an open palette starts over: wait for the new one
+        win().orbitApp.openPalette();
+        var input = await until(function () { var el = $('.pal-input'); return el !== old && el; }, 3000, 'the palette');
+        if (text) typeInto(input, text);
+        return true;
+      }),
+      // Where the palette routes its text once it has decided: { name, reason } of the chat on top of "Send to"
+      // (a new chat's name when no chat fits).
+      paletteTarget: async function (timeout) {
+        var el = await until(function () {
+          var r = $('.pal-item.route.top') || $('.pal-item.route');
+          return r && !/Finding the best chat/.test(r.textContent) ? r : null;
+        }, timeout || 3000, 'the palette to route');
+        var label = el.querySelector('.pal-label'), reason = el.querySelector('.pal-reason');
+        return { name: label ? label.textContent.trim() : '', reason: reason ? reason.textContent.trim() : '' };
+      },
+      closePalette: act(function () { if ($('.pal-input')) key('Escape', { key: 'Escape' }); }),
+      // The Inbox in the sidebar (⌘I): the chats that need you. Again: back to the Space.
+      showInbox: act(function () { key('KeyI', { mod: true }); }),
+      // The sidebar on or off (⌘B), for more room for the Map.
+      showSidebar: act(function (on) { if (!!$('.sidebar') !== !!on) key('KeyB', { mod: true }); }),
+      // A chat finishes its turn now (the fixture world's hook): its status turns open (green) and a toast says so.
+      finish: function (name) { return !!win().__orbitFixtureFinish(name); },
+      key: key,
+      rectOf: rectOf,
+      // Click a chat on the Map as a person would: its card opens (Open, Open to the Side, Send…); with open, then
+      // its Open button, which opens the chat. (A person's double click opens it too; a dispatched one does not.)
+      clickChat: act(async function (name, open) {
+        await until(function () { return rectOf(name); }, 5000, 'the chat on the Map');
+        var open0 = $('.map-card .mc-head button'); // another chat's card first goes away, as with Esc
+        if (open0) {
+          open0.click();
+          await until(function () { return !$('.map-card'); }, 2000, 'the card to close');
+        }
+        if (!click(name)) return false;
+        var card = await until(function () { return $('.map-card'); }, 3000, 'the chat card');
+        if (open) card.querySelector('.btn.primary').click();
+        return true;
+      }),
+      // A ring around a chat on the Map until the next action, or for ms milliseconds (drawn in the iframe).
+      highlight: function (name, ms) {
+        unring();
+        var r = rectOf(name);
+        if (!r) return false;
+        var d = doc(), pad = 6, el = d.createElement('div');
+        el.setAttribute('aria-hidden', 'true');
+        el.style.cssText = 'position:fixed;z-index:9999;pointer-events:none;border-radius:8px;border:2px solid var(--status-needs,#e5a50a);' +
+          'box-shadow:0 0 0 4px color-mix(in srgb,var(--status-needs,#e5a50a) 30%,transparent);' +
+          'left:' + (r.x1 - pad) + 'px;top:' + (r.y1 - pad) + 'px;width:' + (r.x2 - r.x1 + 2 * pad) + 'px;height:' + (r.y2 - r.y1 + 2 * pad) + 'px';
+        d.body.appendChild(el);
+        ring = el;
+        if (ms) setTimeout(function () { if (ring === el) unring(); }, ms);
+        return true;
+      },
+      clearHighlight: unring,
+    };
+    return api;
+  };
+}
+
+// Builds the app into <dist>/lab/app/ → { files, raw, gzip } of what the iframe loads, or null when skipped.
+export async function labApp(dist) {
+  const req = createRequire(path.join(web, 'package.json'));
+  let vite;
+  try {
+    vite = req.resolve('vite');
+  } catch {
+    log('skipped /lab/app/: web/node_modules has no Vite (link it from a checkout that has it; never npm ci through a link)');
+    return null;
+  }
+  const out = path.join(dist, 'lab', 'app');
+  const { build } = await import(pathToFileURL(vite).href);
+  await build({
+    root: web,
+    configFile: path.join(web, 'vite.config.js'),
+    base: './', // relative: works under any path (/lab/app/, /real-app/lab/app/)
+    publicDir: false, // the 16 MB video guide, the service worker, the manifest and icons stay out
+    logLevel: 'warn',
+    build: { outDir: out, emptyOutDir: true, reportCompressedSize: false },
+  });
+  await copyFile(path.join(web, 'public', 'icon.svg'), path.join(out, 'icon.svg')); // the title bar's mark
+  const index = path.join(out, 'index.html');
+  let html = await readFile(index, 'utf8');
+  html = html
+    .replace(/^\s*<link rel="(manifest|apple-touch-icon|icon)"[^>]*>\n/gm, '')
+    .replace(/^\s*<meta name="(apple-mobile-web-app-[a-z-]+|mobile-web-app-capable)"[^>]*>\n/gm, '')
+    .replace(/^\s*<!-- installed to the Home Screen[^\n]*\n/m, '')
+    .replace('<title>Real</title>', '<meta name="robots" content="noindex, nofollow">\n    <title>Real (sample data)</title>')
+    // after the app's theme script, before its module (modules run after the whole document is parsed anyway)
+    .replace(/^(\s*)(<script type="module")/m, `$1<script>(${shim})()</script>\n$1<style>${CSS}</style>\n$1$2`);
+  if (!html.includes('<script>(function shim')) throw new Error('lab-app: index.html changed shape: the shim was not added');
+  await writeFile(index, html);
+  await writeFile(path.join(out, 'lab-driver.js'), `// Drives the Real web UI in the Lab's iframe (site/tools/lab-app.mjs)\n(${driver})();\n`);
+  // What the iframe loads: index.html, its scripts and styles (everything in assets/ is linked from it), icon.svg.
+  const files = [];
+  const walk = async (dir) => {
+    for (const f of await readdir(dir)) {
+      const p = path.join(dir, f);
+      if ((await stat(p)).isDirectory()) await walk(p);
+      else if (f !== 'lab-driver.js') files.push(p);
+    }
+  };
+  await walk(out);
+  let raw = 0;
+  let gzip = 0;
+  const rows = [];
+  for (const f of files.sort()) {
+    const data = await readFile(f);
+    const z = gzipSync(data, { level: 9 }).length;
+    raw += data.length;
+    gzip += z;
+    rows.push({ file: path.relative(out, f), raw: data.length, gzip: z });
+  }
+  log(`built ${path.relative(process.cwd(), out) || out}: ${files.length} files, ${(raw / 1024).toFixed(0)} KB, ${(gzip / 1024).toFixed(0)} KB gzip`);
+  return { files: rows, raw, gzip };
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const dist = path.resolve(here, '..', 'dist');
+  if (!existsSync(path.join(dist, 'index.html'))) log('note: site/dist has no site yet (node site/build.mjs builds both)');
+  const r = await labApp(dist);
+  if (r) for (const f of r.files) log(`  ${f.file.padEnd(36)} ${String(f.raw).padStart(8)} B  ${String(f.gzip).padStart(7)} B gzip`);
+}

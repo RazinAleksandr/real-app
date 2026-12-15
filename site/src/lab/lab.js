@@ -1,692 +1,839 @@
-// Real Lab: a 60-second playable story instead of a hero. Find the agent that waits in a wall of terminals, see the
-// same twelve on Real's Map, answer one from the phone, route a task with ⌥Space; then the lights come on with the
-// download and the plain version. Sample data only. Everything a crawler or a screen reader needs is in the HTML.
+// Real Lab v2: the page's behaviour, a layer on a page that works without it. The live app is the real web UI on its
+// sample data (/lab/app/, built by site/tools/lab-app.mjs), driven through app/lab-driver.js: in the hero window on a
+// desktop (poster first, swapped in when ready), and in the phone dialog. "Answer once, every screen updates": an answer
+// to dark-mode in one copy is passed to the others with the fixture world's own hook (__orbitFixtureType), and the
+// posters and the drawn terminal show it too. Also: the Keys tabs and their clips, copy and share, the text-only
+// version, and ?poster=1 for site/tools/lab-posters.mjs (the posters come from the same staging as the live app).
 (() => {
   'use strict';
-  const $ = (s, el = document) => el.querySelector(s);
-  // h('div', { class: 'x', onclick: fn }, child, 'text') → an element
-  const h = (tag, attrs = {}, ...kids) => {
-    const el = document.createElement(tag);
-    for (const [k, v] of Object.entries(attrs)) {
-      if (k === 'class') el.className = v;
-      else if (k === 'html') el.innerHTML = v;
-      else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
-      else if (v === true) el.setAttribute(k, '');
-      else if (v != null && v !== false) el.setAttribute(k, v);
-    }
-    for (const c of kids.flat()) if (c != null && c !== false) el.append(c.nodeType ? c : document.createTextNode(c));
-    return el;
-  };
-  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const small = matchMedia('(max-width: 760px)').matches;
+  const d = document;
+  const h = d.documentElement;
+  const $ = (s, el = d) => el.querySelector(s);
+  const $$ = (s, el = d) => [...el.querySelectorAll(s)];
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+  const narrowMq = matchMedia('(max-width: 767px)');
+  const desktopMq = matchMedia('(pointer: fine) and (min-width: 1024px)');
+  const saveData = !!(navigator.connection && navigator.connection.saveData);
+  const isWin = h.classList.contains('os-win');
+  const POSTER = new URLSearchParams(location.search).has('poster');
+  const APP = 'app/';
+  const MEDIA = '../media/lab/';
+  const OPTIONS = ['Yes, follow the system', 'No, start in light mode'];
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const rnd = (a, b) => a + Math.random() * (b - a);
-  const store = {
-    get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
-    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private window: fine */ } },
+  const frames = (n = 2) => new Promise((r) => { const f = () => (--n ? requestAnimationFrame(f) : r()); requestAnimationFrame(f); });
+  const idle = (fn) => ('requestIdleCallback' in window ? requestIdleCallback(fn, { timeout: 2500 }) : setTimeout(fn, 400));
+  const announce = (text) => {
+    const el = $('#announce');
+    el.textContent = '';
+    setTimeout(() => (el.textContent = text), 60);
   };
 
-  // Events for an A/B test: GA4 when the page has it (the lab has none), and a list a test can read
-  const events = (window.realLab = { events: [] }).events;
-  const track = (name, params = {}) => {
-    events.push({ name, t: Math.round(performance.now()), ...params });
-    if (typeof window.gtag === 'function') window.gtag('event', name, params);
-  };
+  // ---------------------------------------------------------------- the embed: one live copy of the app in an iframe
+  // What the page changes inside it, without touching the app's code: the developer markers and the controls that only
+  // fail or print fixture text on sample data (Open in VS Code, New chat), and the stand-in router's confidence and
+  // reason, which must not pass for the real router's judgement. With the Mac frame its title bar leaves room for the
+  // window's lights, as a full-size-content macOS window does.
+  const STAGE_CSS = '.map-hints,.map-hints-btn{display:none!important}' +
+    '.pal-item .conf,.pal-item.route .pal-reason:not(.pal-snippet){display:none!important}' +
+    '.row-add,[data-lab-hide]{display:none!important}';
+  const MAC_CSS = '.titlebar{padding-left:72px}.titlebar .brand{visibility:hidden}';
+  const OVERLAYS = '.palette-backdrop,.pal-input,.map-card,.modal,.modal-backdrop,.context-menu,.m-sheet,.sheet,.quick-pick,[role="dialog"],[role="menu"]';
 
-  // ------------------------------------------------------------------ the sample world (the site's fixture names)
-  const SPACES = {
-    acme: { name: 'Acme', color: '#35c4a8', dir: 'acme' },
-    side: { name: 'Side project', color: '#a990ff', dir: 'side-project' },
-    personal: { name: 'Personal', color: '#f2789f', dir: 'personal' },
-  };
-  // state: working (blue), open (green: done, waiting for nothing), needs (amber: waiting for you).
-  // `phone`: one of the six a phone's wall shows. Lines: t| tool call, r| its result, o| ok, b| failure, k| thinking.
-  const CHATS = [
-    { id: 'dark-mode', sp: 'acme', proj: 'website', agent: 'claude', state: 'needs', age: '14m', phone: 1,
-      keys: 'dark mode theme toggle header color colour system css night',
-      lines: ['t|⏺ Read(src/components/Header.tsx)', 'r|  ⎿  Read 184 lines', 't|⏺ Search(pattern: "prefers-color-scheme")', 'r|  ⎿  Found 0 files', 't|⏺ Update(src/styles/theme.css)', 'r|  ⎿  Updated with 38 additions', 'p|⏺ Two ways to go from here. Before I do:'],
-      ask: { q: 'Should dark mode follow the system setting?', opts: ['Yes, follow the system', 'No, a toggle in the header', 'Both: the system first, a toggle to override'], reply: 'Got it. Wiring that up in Header.tsx and theme.css.' } },
-    { id: 'fix-login-bug', sp: 'acme', proj: 'website', agent: 'codex', state: 'working', age: '3m', phone: 1,
-      keys: 'login logout bug session refresh cookie auth sign signin',
-      lines: ['k|• Working (14s • esc to interrupt)', 't|• Explored', 'r|  └ Read session.ts, cookies.ts', 'p|• Updated Plan', 'r|  └ ✔ Reproduce the logout', 'r|    □ Fix the refresh', 'r|    □ Add a regression test', 't|• Ran pnpm vitest run auth', 'b|  └ ✗ keeps the session after refresh', 't|• Edited src/auth/cookies.ts (+9 -2)', 't|• Ran pnpm vitest run auth', 'o|  └ ✓ 23 passed', 'k|• Thinking: the refresh token expires first', 't|• Edited src/auth/refresh.ts (+14 -5)', 't|• Ran pnpm vitest run', 'o|  └ ✓ 118 passed'] },
-    { id: 'write-tests', sp: 'acme', proj: 'api', agent: 'claude', state: 'working', age: '1m', phone: 1,
-      keys: 'test tests testing ci coverage spec failing endpoint endpoints',
-      lines: ['t|⏺ Write(test/api/orders.test.ts)', 'r|  ⎿  Wrote 96 lines', 't|⏺ Bash(npm test -- orders)', 'o|  ⎿  14 passed', 't|⏺ Write(test/api/users.test.ts)', 'r|  ⎿  Wrote 121 lines', 'k|✻ Brewing… (32s · ↓ 1.2k tokens)', 't|⏺ Bash(npm test -- users)', 'b|  ⎿  11 passed, 3 failed', 'p|⏺ Update Todos', 'r|  ⎿  ☒ Tests for orders', 'r|     ☐ Tests for users', 'r|     ☐ Run the whole suite', 't|⏺ Read(test/helpers/db.ts)', 'r|  ⎿  Read 57 lines', 't|⏺ Update(test/helpers/db.ts)', 'r|  ⎿  Updated with 4 additions and 1 removal'] },
-    { id: 'rate-limits', sp: 'acme', proj: 'api', agent: 'codex', state: 'open', age: '22m',
-      keys: 'rate limit limits limiting throttle endpoint api abuse requests login brute',
-      lines: ['t|• Edited src/api/limits.ts (+41 -3)', 't|• Ran pnpm test limits', 'o|  └ ✓ 12 passed', 'p|Added a token bucket per API key: 60 requests', 'p|a minute, then 429 with Retry-After.'] },
-    { id: 'migrate-sessions', sp: 'acme', proj: 'api', agent: 'claude', state: 'working', age: '6m',
-      keys: 'migrate migration database db table sessions postgres schema sql',
-      lines: ['t|⏺ Bash(pg_dump --schema-only app_dev)', 'r|  ⎿  (412 lines)', 't|⏺ Write(db/migrations/0042_sessions.sql)', 'r|  ⎿  Wrote 58 lines', 't|⏺ Bash(npm run db:migrate -- --dry-run)', 'o|  ⎿  1 migration, 0 errors', 'p|⏺ Update Todos', 'r|  ⎿  ☒ Dump the schema', 'r|     ☒ Write the migration', 'r|     ☐ Move reads to the new table', 'k|✻ Pondering… (41s)', 't|⏺ Update(src/db/sessions.ts)', 'r|  ⎿  Updated with 17 additions and 12 removals', 't|⏺ Bash(npm test -- sessions)', 'o|  ⎿  9 passed'] },
-    { id: 'onboarding-flow', sp: 'side', proj: 'mobile-app', agent: 'claude', state: 'working', age: '2m', phone: 1,
-      keys: 'onboarding screens screen welcome signup flow mobile app',
-      lines: ['t|⏺ Write(app/onboarding/Welcome.tsx)', 'r|  ⎿  Wrote 88 lines', 't|⏺ Write(app/onboarding/Permissions.tsx)', 'r|  ⎿  Wrote 102 lines', 't|⏺ Bash(npx expo export --platform ios)', 'r|  ⎿  Bundled 1,204 modules', 'p|⏺ Update Todos', 'r|  ⎿  ☒ Welcome screen', 'r|     ☒ Permissions screen', 'r|     ☐ Done screen', 'k|✻ Thinking… (18s)', 't|⏺ Update(app/_layout.tsx)', 'r|  ⎿  Updated with 9 additions', 't|⏺ Write(app/onboarding/Done.tsx)', 'r|  ⎿  Wrote 64 lines'] },
-    { id: 'push-notifications', sp: 'side', proj: 'mobile-app', agent: 'codex', state: 'working', age: '4m',
-      keys: 'push notification notifications reply alert alerts',
-      lines: ['t|• Ran npx expo install expo-notifications', 'r|  └ added 3 packages', 't|• Edited server/notify.ts (+64 -0)', 'p|• Updated Plan', 'r|  └ ✔ Install expo-notifications', 'r|    □ Send one when someone replies', 'r|    □ Try it on a device', 'k|• Working (52s • esc to interrupt)', 't|• Ran pnpm test notify', 'o|  └ ✓ 9 passed', 't|• Edited app/hooks/usePush.ts (+31 -0)', 't|• Ran pnpm tsc --noEmit', 'o|  └ no errors'] },
-    { id: 'pricing-page', sp: 'side', proj: 'landing', agent: 'claude', state: 'open', age: '9m', phone: 1,
-      keys: 'pricing price prices page plans plan copy landing shorter text table',
-      lines: ['t|⏺ Update(src/pages/pricing.astro)', 'r|  ⎿  Updated with 22 additions and 61 removals', 'p|⏺ Done. Three plans instead of five; the', 'p|  comparison table moved below the fold.'] },
-    { id: 'og-image', sp: 'side', proj: 'landing', agent: 'codex', state: 'working', age: '1m',
-      keys: 'og image images social preview card share',
-      lines: ['t|• Ran node scripts/og.mjs', 'r|  └ wrote public/og.png (1200×630)', 't|• Edited src/layouts/Base.astro (+4 -1)', 't|• Ran pnpm build', 'o|  └ ✓ built in 4.1s', 'k|• Working (21s • esc to interrupt)', 't|• Ran npx sharp-cli -i og.png -o og.webp', 'r|  └ 48 KB'] },
-    { id: 'next-post', sp: 'personal', proj: 'blog', agent: 'claude', state: 'working', age: '5m', phone: 1,
-      keys: 'post blog write outline cook cooking article draft',
-      lines: ['t|⏺ Read(drafts/cooking.md)', 'r|  ⎿  Read 64 lines', 't|⏺ Write(drafts/outline.md)', 'r|  ⎿  Wrote 31 lines', 'k|✻ Thinking… (9s)', 'p|⏺ Which tone fits the post better?', 'r|  ⎿  Going with the plain one, like the last post.', 't|⏺ Update(drafts/outline.md)', 'r|  ⎿  Updated with 6 additions and 2 removals', 't|⏺ Search(pattern: "knife", path: "notes")', 'r|  ⎿  Found 3 files'] },
-    { id: 'rss-feed', sp: 'personal', proj: 'blog', agent: 'codex', state: 'working', age: '2m',
-      keys: 'rss feed atom xml subscribe',
-      lines: ['t|• Edited src/pages/rss.xml.ts (+38 -0)', 't|• Ran pnpm build', 'o|  └ ✓ dist/rss.xml (12 items)', 't|• Ran xmllint --noout dist/rss.xml', 'o|  └ valid', 'k|• Working (8s • esc to interrupt)', 't|• Edited src/layouts/Post.astro (+2 -0)'] },
-    { id: 'weekly-plan', sp: 'personal', proj: 'General', agent: 'claude', state: 'open', age: '31m',
-      keys: 'plan week weekly schedule todo calendar',
-      lines: ['t|⏺ Read(notes/week-50.md)', 'r|  ⎿  Read 40 lines', 'p|⏺ Wrote notes/week-51.md: five days, two', 'p|  long blocks for the blog, gym Tue/Thu.'] },
-  ];
-  // earlier output above the terminals that stopped, so they look as full as the busy ones
-  const GEN = {
-    claude: ['t|⏺ Read(package.json)', 'r|  ⎿  Read 48 lines', 't|⏺ Search(pattern: "TODO", path: "src")', 'r|  ⎿  Found 7 files', 't|⏺ Bash(git status --short)', 'r|  ⎿   M src/index.ts', 'k|✻ Thinking… (6s)', 't|⏺ Read(README.md)', 'r|  ⎿  Read 112 lines', 't|⏺ Bash(npm run lint)', 'o|  ⎿  0 problems'],
-    codex: ['t|• Explored', 'r|  └ List src', 't|• Ran git status --short', 'r|  └  M src/index.ts', 't|• Ran rg -n "TODO" src', 'r|  └ 7 matches', 'k|• Thinking', 't|• Ran cat package.json', 'r|  └ 48 lines', 't|• Ran pnpm lint', 'o|  └ ✓ no problems'],
-  };
-  const byId = Object.fromEntries(CHATS.map((c) => [c.id, c]));
-  const AGENT = { claude: 'Claude Code', codex: 'Codex' };
-  const STATE = { working: 'working', open: 'done, open', needs: 'needs you', off: 'not running' };
-  const where = (c) => `${SPACES[c.sp].name} › ${c.proj}`;
-  const path = (c) => `${SPACES[c.sp].dir}${c.proj === 'General' ? '' : `/${c.proj}`}`;
-  const kind = (s) => { const i = s.indexOf('|'); return i < 0 ? ['p', s] : [s.slice(0, i), s.slice(i + 1)]; };
-  const CLS = { t: 'tool', r: 'res', o: 'ok', b: 'bad', k: 'think', p: '' };
+  let driverP = null;
+  const driver = () =>
+    (driverP ||= new Promise((res, rej) => {
+      if (window.realLabApp) return res(window.realLabApp);
+      const s = d.createElement('script');
+      s.src = `${APP}lab-driver.js`;
+      s.onload = () => res(window.realLabApp);
+      s.onerror = () => {
+        driverP = null;
+        rej(new Error('lab-driver.js did not load'));
+      };
+      d.head.appendChild(s);
+    }));
 
-  // ------------------------------------------------------------------ sound: a few synthesized blips, off by default
-  let ac = null;
-  let soundOn = store.get('real-lab-sound', false);
-  const sndBtn = $('#snd');
-  const setSound = (on) => {
-    soundOn = on;
-    sndBtn.setAttribute('aria-pressed', String(on));
-    store.set('real-lab-sound', on);
-    if (on && !ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch { ac = null; } }
-    if (ac && ac.state === 'suspended') ac.resume();
-  };
-  sndBtn.setAttribute('aria-pressed', String(soundOn));
-  sndBtn.addEventListener('click', () => { setSound(!soundOn); if (soundOn) sfx.ok(); });
-  const tone = (freq, dur, { type = 'sine', gain = 0.05, at = 0, slide = 0 } = {}) => {
-    if (!soundOn || !ac) return;
-    const t = ac.currentTime + at;
-    const o = ac.createOscillator();
-    const g = ac.createGain();
-    o.type = type;
-    o.frequency.setValueAtTime(freq, t);
-    if (slide) o.frequency.exponentialRampToValueAtTime(freq * slide, t + dur);
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(gain, t + 0.012);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g).connect(ac.destination);
-    o.start(t);
-    o.stop(t + dur + 0.02);
-  };
-  const sfx = {
-    tick: () => tone(rnd(1800, 2600), 0.018, { type: 'square', gain: 0.006 }),
-    nope: () => tone(180, 0.14, { type: 'triangle', gain: 0.05, slide: 0.8 }),
-    ping: () => { tone(659.3, 0.32, { gain: 0.05 }); tone(987.8, 0.5, { gain: 0.04, at: 0.11 }); },
-    ok: () => { tone(523.3, 0.16, { gain: 0.04 }); tone(784, 0.3, { gain: 0.035, at: 0.08 }); },
-    buzz: () => { tone(92, 0.16, { type: 'sawtooth', gain: 0.03 }); tone(92, 0.16, { type: 'sawtooth', gain: 0.03, at: 0.24 }); },
-    whoosh: () => tone(420, 0.22, { gain: 0.025, slide: 1.9 }),
-    done: () => [523.3, 659.3, 784, 1046.5].forEach((f, i) => tone(f, 1.2, { gain: 0.03, at: i * 0.07 })),
-  };
-
-  // ------------------------------------------------------------------ the narrator
-  const sayEl = $('#say');
-  const subEl = $('#sub');
-  const act = $('#act');
-  const live = h('p', { class: 'sr', 'aria-live': 'polite' });
-  document.body.append(live);
-  const say = (line, sub = '', { focus = false } = {}) => {
-    sayEl.innerHTML = line;
-    subEl.innerHTML = sub;
-    live.textContent = `${sayEl.textContent} ${subEl.textContent}`;
-    if (focus) sayEl.focus({ preventScroll: true });
-  };
-  const setAct = (...kids) => { act.replaceChildren(...kids); };
-
-  let beat = 0;
-  const beats = [...document.querySelectorAll('#beats li')];
-  const setBeat = (n) => {
-    beat = n;
-    beats.forEach((li, i) => { li.classList.toggle('on', i + 1 === n); li.classList.toggle('done', i + 1 < n); });
-    if (n >= 1 && n <= 4) beats[n - 1].setAttribute('aria-current', 'step');
-    beats.forEach((li, i) => { if (i + 1 !== n) li.removeAttribute('aria-current'); });
-    track('lab_beat', { beat: n });
-  };
-
-  const stats = { found: null, misses: 0, answered: 0, routed: 0, start: performance.now() };
-  const visit = store.get('real-lab', { visits: 0, best: null });
-  visit.visits += 1;
-  store.set('real-lab', visit);
-
-  // the clock line: the visitor's own time, and their best time if they came back
-  const now = new Date();
-  const hm = (d) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  $('#clock-t').textContent = `${hm(now)} · `;
-  if (visit.visits > 1 && visit.best) $('#clock-back').textContent = ` · welcome back, your best is ${visit.best.toFixed(1)} s`;
-
-  // ------------------------------------------------------------------ beat 1: the wall
-  const wall = $('#wall');
-  // the wall is in no order, as terminals are: the waiting one is never where the eye starts (top left)
-  const ORDER = small
-    ? ['fix-login-bug', 'onboarding-flow', 'write-tests', 'pricing-page', 'dark-mode', 'next-post']
-    : ['onboarding-flow', 'fix-login-bug', 'rate-limits', 'next-post', 'write-tests', 'og-image', 'dark-mode', 'push-notifications', 'weekly-plan', 'migrate-sessions', 'rss-feed', 'pricing-page'];
-  const shown = ORDER.map((id) => byId[id]);
-  wall.setAttribute('aria-label', `${shown.length} terminals`);
-  const tiles = new Map();
-  const tailOf = (c) => {
-    if (c.state === 'needs') {
-      return h('div', { class: 't-ask' },
-        h('p', {}, c.ask.q),
-        c.ask.opts.map((o, i) => h('p', { class: i ? 'opt' : 'sel' }, `${i ? ' ' : '❯'} ${i + 1}. ${o}`)));
-    }
-    if (c.state === 'open') return h('p', {}, c.agent === 'codex' ? '› ' : '> ', h('span', { class: 'cursor' }));
-    return null;
-  };
-  const lineEl = (s, fresh) => { const [k, txt] = kind(s); return h('p', { class: `${CLS[k] || ''}${fresh ? ' new' : ''}` }, txt); };
-  const srLast = (c, txt) => (c.state === 'needs' ? `asks: ${c.ask.q} ${c.ask.opts.map((o, i) => `${i + 1}. ${o}`).join(', ')}`
-    : c.state === 'open' ? `last line: ${txt}, then an empty prompt` : `last line: ${txt}`);
-
-  shown.forEach((c, i) => {
-    const body = h('div', { class: 't-body', 'aria-hidden': 'true' });
-    const sr = h('span', { class: 'sr' });
-    const tile = h('button', { class: `tile${c.state === 'needs' ? ' waits' : ''}`, type: 'button', 'data-chat': c.id },
-      h('span', { class: 'sr' }, `Terminal ${i + 1}, ${path(c)}, ${AGENT[c.agent]}: `), sr,
-      h('span', { class: 't-head', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'), h('span', {}, `~/${path(c)}`), h('span', { class: 't-agent' }, c.agent)),
-      body,
-      h('span', { class: 't-flag', 'aria-hidden': 'true' }));
-    tile.addEventListener('click', () => pick(c, tile));
-    wall.append(tile);
-    tiles.set(c.id, { c, tile, body, sr, n: Math.floor(Math.random() * c.lines.length), next: 0 });
-  });
-
-  // fill each terminal to the brim: history above, the chat's own last lines (or its question) at the bottom
-  const fill = () => {
-    for (const t of tiles.values()) {
-      const lh = parseFloat(getComputedStyle(t.body).lineHeight) || 16;
-      const cap = Math.max(4, Math.ceil(t.body.clientHeight / lh) + 1);
-      const tail = tailOf(t.c);
-      const own = t.c.state === 'working' ? [] : t.c.lines;
-      const room = cap - own.length - (t.c.state === 'needs' ? t.c.ask.opts.length + 3 : t.c.state === 'open' ? 1 : 0);
-      const hist = [];
-      const pool = t.c.state === 'working' ? t.c.lines : GEN[t.c.agent];
-      for (let k = 0; k < Math.max(0, room); k++) hist.push(pool[(t.n + k) % pool.length]);
-      t.n = (t.n + Math.max(0, room)) % pool.length;
-      t.body.replaceChildren(...hist.map((s) => lineEl(s)), ...own.map((s) => lineEl(s)), ...(tail ? [tail] : []));
-      t.body.scrollTop = t.body.scrollHeight;
-      const last = kind(own.at(-1) || hist.at(-1) || '')[1];
-      t.sr.textContent = srLast(t.c, last.trim());
-    }
-  };
-
-  // working terminals keep printing; the waiting one and the done ones do not
-  let lastTick = 0;
-  const stream = (t, at) => {
-    const s = t.c.lines[t.n];
-    t.n = (t.n + 1) % t.c.lines.length;
-    // new lines go below and the terminal scrolls, so nothing above moves (no layout shift); old lines go in batches
-    t.body.append(lineEl(s, !still));
-    if (t.body.childElementCount > 240) for (let k = 0; k < 200; k++) t.body.firstElementChild.remove();
-    t.body.scrollTop = t.body.scrollHeight;
-    t.sr.textContent = srLast(t.c, kind(s)[1].trim());
-    t.next = at + rnd(350, 1500);
-    if (soundOn && at - lastTick > 70 && Math.random() < 0.6) { sfx.tick(); lastTick = at; }
-  };
-
-  const timerEl = h('span', { class: 'timer', 'aria-hidden': 'true' }, '0.0 s');
-  let hinted = 0;
-  let showBtn = null;
-  const loop = setInterval(() => {
-    if (beat !== 1 || document.hidden) return;
-    const at = performance.now();
-    if (!still) for (const t of tiles.values()) if (t.c.state === 'working' && at >= t.next) stream(t, at);
-    const s = (at - stats.start) / 1000;
-    timerEl.textContent = `${s.toFixed(1)} s`;
-    if (s > 12 && hinted < 1) {
-      hinted = 1;
-      wall.classList.add('hint');
-      subEl.innerHTML = 'Hint: it isn’t the busy ones, and it isn’t the ones that are done. <b>It’s asking you something.</b>';
-      live.textContent = subEl.textContent;
-    }
-    if (s > 25 && hinted < 2) {
-      hinted = 2;
-      showBtn = h('button', { class: 'btn btn-quiet', type: 'button', onclick: () => found(byId['dark-mode'], tiles.get('dark-mode').tile, true) }, 'Show me');
-      act.append(showBtn);
-    }
-  }, 100);
-
-  const pick = (c, tile) => {
-    if (beat !== 1 || wall.classList.contains('solved')) return;
-    if (c.state === 'needs') return found(c, tile);
-    stats.misses += 1;
-    const flag = tile.querySelector('.t-flag');
-    flag.textContent = c.state === 'open' ? 'Done. Nothing to answer.' : 'Busy. Still working.';
-    tile.classList.remove('nope');
-    void tile.offsetWidth;
-    tile.classList.add('nope');
-    sfx.nope();
-    live.textContent = `${flag.textContent} Not that one.`;
-    clearTimeout(tile._t);
-    tile._t = setTimeout(() => tile.classList.remove('nope'), 1400);
-    track('lab_miss', { chat: c.id });
-  };
-
-  const found = (c, tile, shown = false) => {
-    if (wall.classList.contains('solved')) return;
-    const s = (performance.now() - stats.start) / 1000;
-    stats.found = shown ? null : s;
-    tile.classList.add('found');
-    wall.classList.add('solved');
-    sfx.ping();
-    if (!shown && (!visit.best || s < visit.best)) { visit.best = s; store.set('real-lab', visit); }
-    track('lab_found', { seconds: Math.round(s * 10) / 10, misses: stats.misses, shown });
-    const misses = stats.misses ? ` after ${stats.misses} wrong ${stats.misses === 1 ? 'guess' : 'guesses'}` : '';
-    say(shown ? 'There it is.' : `Found it in ${s.toFixed(1)} s${misses}.`,
-      `It had been waiting fourteen minutes for one word from you. With twelve agents, that’s the job: <b>reading terminals to find who needs you.</b>`);
-    const go = h('button', { class: 'btn btn-go', type: 'button', onclick: () => toMap() }, 'See the same twelve in Real →');
-    setAct(go);
-    go.focus({ preventScroll: true });
-  };
-
-  // ------------------------------------------------------------------ beat 2: the Map
-  const board = $('#board');
-  const map = $('#map');
-  const chips = new Map();
-  const buildMap = () => {
-    for (const [sp, s] of Object.entries(SPACES)) {
-      const mine = CHATS.filter((c) => c.sp === sp);
-      const projs = [...new Set(mine.map((c) => c.proj))];
-      const badge = h('span', { class: 'r-badge', hidden: true }, '1');
-      const region = h('section', { class: `region region-${sp}`, style: `--c:${s.color}`, 'aria-label': `${s.name} Space` },
-        h('p', { class: 'r-head' }, h('b', {}, s.name), h('span', {}, `${mine.length} chats`), badge));
-      region._badge = badge;
-      for (const p of projs) {
-        const block = h('div', { class: 'proj' }, h('p', { class: 'p-head' }, p === 'General' ? `${s.dir}/` : p));
-        for (const c of mine.filter((x) => x.proj === p)) {
-          const sr = h('span', { class: 'sr' });
-          const chip = h('button', { class: 'chip', type: 'button', 'data-chat': c.id },
-            h('span', { class: 'dot', 'aria-hidden': 'true' }), h('span', { class: 'c-name' }, c.id), sr,
-            h('span', { class: 'c-age', 'aria-hidden': 'true' }, c.age));
-          chip._sr = sr;
-          chip._region = region;
-          chip.addEventListener('click', () => onChip(c, chip));
-          chips.set(c.id, chip);
-          block.append(chip);
-        }
-        region.append(block);
-      }
-      map.append(region);
-    }
-    CHATS.forEach((c) => setState(c, c.state));
-  };
-  const setState = (c, st, ripple = false) => {
-    c.state = st;
-    const chip = chips.get(c.id);
-    if (!chip) return;
-    chip.className = `chip s-${st}${chip.classList.contains('target') ? ' target' : ''}`;
-    chip._sr.textContent = `, ${where(c)}, ${STATE[st]}`;
-    const waiting = CHATS.filter((x) => x.sp === c.sp && x.state === 'needs').length;
-    chip._region._badge.hidden = !waiting;
-    chip._region._badge.textContent = String(waiting);
-    if (ripple && !still) { chip.classList.remove('ripple'); void chip.offsetWidth; chip.classList.add('ripple'); }
-  };
-
-  const legend = () => h('ul', { class: 'legend', 'aria-label': 'Colours' },
-    h('li', { class: 's-working' }, h('span', { class: 'dot' }), 'working'),
-    h('li', { class: 's-open' }, h('span', { class: 'dot' }), 'done, open'),
-    h('li', { class: 's-needs' }, h('span', { class: 'dot' }), 'needs you'));
-
-  const toMap = async () => {
-    if (beat !== 1) return;
-    const rects = new Map([...tiles].map(([id, t]) => [id, t.tile.getBoundingClientRect()]));
-    setBeat(2);
-    clearInterval(loop);
-    buildMap();
-    say('Same twelve agents, in Real.', small
-      ? 'Your Spaces, their projects, every chat as a chip. <b>Amber needs you.</b> Open it.'
-      : 'Each Space a region, each project a block, every chat a chip. Blue is working, green is done. <b>Amber needs you.</b> Open it.');
-    setAct(legend());
-    if (still) {
-      wall.hidden = true;
-      map.hidden = false;
-    } else {
-      wall.style.opacity = '0';
-      await sleep(260);
-      wall.hidden = true;
-      map.hidden = false;
-      for (const chip of chips.values()) chip.style.opacity = '0';
-      const regions = [...map.children];
-      regions.forEach((r, i) => r.animate([{ opacity: 0, transform: 'scale(0.97)' }, { opacity: 1, transform: 'none' }], { duration: 500, delay: 120 + i * 80, easing: 'ease-out', fill: 'backwards' }));
-      const flights = [];
-      let k = 0;
-      for (const [id, chip] of chips) {
-        const from = rects.get(id);
-        const to = chip.getBoundingClientRect();
-        if (!from) { chip.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 400, delay: 500, fill: 'forwards' }).finished.then(() => { chip.style.opacity = ''; }); continue; }
-        const g = h('div', { class: 'ghost' });
-        document.body.append(g);
-        const box = (r) => ({ left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
-        const a = g.animate([{ ...box(from), borderRadius: '9px', opacity: 1 }, { ...box(to), borderRadius: '8px', opacity: 1 }],
-          { duration: 720, delay: k++ * 28, easing: 'cubic-bezier(0.2, 0.7, 0.1, 1)', fill: 'forwards' });
-        flights.push(a.finished.then(() => {
-          chip.style.opacity = '';
-          g.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, fill: 'forwards' }).finished.then(() => g.remove());
-        }));
-      }
-      await Promise.all(flights);
-    }
-    sfx.ping();
-    chips.get('dark-mode').focus({ preventScroll: true });
-  };
-
-  // a chip's card: what any chat on the Map tells you at a click
-  let card = null;
-  const closeCard = () => { card?.remove(); card = null; };
-  const onChip = (c, chip) => {
-    closeCard();
-    if (beat === 2 && c.state === 'needs' && !panel) return openSession(c, 'answer');
-    if (panel) return;
-    const r = chip.getBoundingClientRect();
-    const b = board.getBoundingClientRect();
-    const last = kind(c.lines.at(-1))[1].trim();
-    card = h('div', { class: 'card', role: 'status' },
-      h('b', {}, c.id), h('small', {}, `${where(c)} · ${AGENT[c.agent]} · ${STATE[c.state]}`), h('p', {}, last));
-    board.append(card);
-    const left = Math.min(r.left - b.left, b.width - 270);
-    card.style.left = `${Math.max(0, left)}px`;
-    card.style.top = `${r.bottom - b.top + 6}px`;
-    clearTimeout(card._t);
-    card._t = setTimeout(closeCard, 3200);
-  };
-  document.addEventListener('click', (e) => { if (card && !e.target.closest('.chip, .card')) closeCard(); });
-
-  // the session panel: the chat opened at its question (answer), or with your words typed in (compose)
-  let panel = null;
-  const closePanel = () => { panel?.remove(); panel = null; };
-  const openSession = (c, mode, text = '') => {
-    closeCard();
-    closePanel();
-    const body = h('div', { class: 's-body' }, c.lines.map((s) => { const [k, t] = kind(s); return h('p', { class: CLS[k] || '' }, t); }));
-    const chip = chips.get(c.id);
-    panel = h('div', { class: 'session', role: 'dialog', 'aria-label': `${c.id}, ${where(c)}` },
-      h('div', { class: 's-head' }, h('span', { class: `dot`, style: `background:var(--${c.state === 'needs' ? 'amber' : c.state === 'open' ? 'green' : 'blue'})` }),
-        h('b', {}, c.id), h('span', {}, `${where(c)} · ${AGENT[c.agent]}`),
-        h('button', { class: 'x', type: 'button', 'aria-label': 'Close', onclick: () => { closePanel(); chip.focus(); } }, '×')),
-      body,
-      h('p', { class: 's-foot' }, 'The chat is the real agent session, the same one your terminal can attach to. Here, sample data.'));
-    if (mode === 'answer') {
-      const opts = c.ask.opts.map((o, i) => h('button', { class: 'opt-btn', type: 'button', onclick: () => answer(c, i, body) }, h('kbd', {}, String(i + 1)), o));
-      body.append(h('div', { class: 's-ask' }, h('p', {}, c.ask.q), opts));
-      board.append(panel);
-      opts[0].focus({ preventScroll: true });
-    } else {
-      const input = h('input', { class: 'pal-in', type: 'text', value: text, 'aria-label': `Message to ${c.id}`, style: 'height:auto;padding:0;font:13px/1.4 var(--mono)' });
-      const send = h('button', { class: 'btn btn-go send', type: 'button' }, 'Send ↵');
-      const go = () => sendTo(c, input.value.trim() || text, body);
-      send.addEventListener('click', go);
-      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
-      body.append(h('div', { class: 's-input' }, h('span', { 'aria-hidden': 'true' }, '>'), input, send));
-      board.append(panel);
-      input.focus({ preventScroll: true });
-      input.setSelectionRange(input.value.length, input.value.length);
-    }
-    if (small) panel.scrollIntoView?.({ block: 'end' });
-  };
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { if (!$('#palette').hidden) return closePalette(); if (panel) { const id = panel.getAttribute('aria-label').split(',')[0]; closePanel(); chips.get(id)?.focus(); } closeCard(); }
-    if (panel && beat === 2 && /^[1-3]$/.test(e.key) && !e.target.matches('input')) panel.querySelectorAll('.opt-btn')[+e.key - 1]?.click();
-  });
-
-  const answer = async (c, i, body) => {
-    if (body._done) return;
-    body._done = true;
-    stats.answered += 1;
-    track('lab_answer', { chat: c.id, option: i + 1 });
-    body.querySelectorAll('.opt-btn').forEach((b, j) => { b.disabled = true; if (j === i) b.classList.add('picked'); });
-    body.append(h('p', { class: 'picked' }, `> ${c.ask.opts[i]}`));
-    sfx.ok();
-    await sleep(500);
-    body.append(h('p', { class: 'tool' }, `⏺ ${c.ask.reply}`));
-    await sleep(900);
-    closePanel();
-    setState(c, 'working', true);
-    c.age = 'now';
-    say('Back to work.', 'You answered it without reading a single terminal. <b>That’s the Map.</b>');
-    chips.get(c.id).focus({ preventScroll: true });
-    await sleep(2400);
-    toPhone();
-  };
-
-  // ------------------------------------------------------------------ beat 3: the phone
-  const PHONE = {
-    chat: 'write-tests',
-    text: '3 tests fail only on CI. Skip them for now, or fix the CI image?',
-    before: ['Added 41 tests for the orders and users endpoints. 38 pass here and on CI.', '3 fail only on CI: the CI image runs Postgres 14, this Mac runs 16.'],
-    opts: ['Fix the CI image', 'Skip them for now', 'Show me the failures'],
-    replies: ['On it: moving the CI image to Postgres 16.', 'Skipped, with a note in the test file pointing to the CI issue.', 'Here they are, with the line each one fails on.'],
-  };
-  let phone = null;
-  const toPhone = async () => {
-    setBeat(3);
-    setAct();
-    say('You step away for coffee.', 'Two minutes later, your phone buzzes.');
-    map.classList.add('away');
-    await sleep(1100);
-    const c = byId[PHONE.chat];
-    setState(c, 'needs', true);
-    const later = new Date(Date.now() + 2 * 60000);
-    const note = h('button', { class: 'note', type: 'button', 'aria-label': `Notification from Real: ${c.id}. ${PHONE.text} Open it.` },
-      h('img', { src: '../icon.svg', width: '34', height: '34', alt: '' }),
-      h('div', {}, h('b', {}, 'write-tests', h('small', {}, 'now')), h('span', {}, PHONE.text)));
-    const screen = h('div', { class: 'ph-screen' }, h('div', { class: 'ph-island' }),
-      h('div', { class: 'ph-lock' },
-        h('div', { class: 'ph-date' }, later.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' })),
-        h('div', { class: 'ph-time' }, hm(later).replace(/\s?[AP]\.?M\.?$/i, '')), note));
-    phone = h('div', { class: 'phone', role: 'region', 'aria-label': 'Your phone' }, screen);
-    (small ? document.body : board).append(phone);
-    sfx.buzz();
-    note.addEventListener('click', () => openPhoneChat(c, screen));
-    note.focus({ preventScroll: true });
-    live.textContent = `Your phone: ${c.id}. ${PHONE.text}`;
-  };
-  const openPhoneChat = (c, screen) => {
-    track('lab_phone_open');
-    const body = h('div', { class: 'pc-body' }, PHONE.before.map((t) => h('p', { class: 'bubble' }, t)), h('p', { class: 'bubble' }, PHONE.text));
-    const opts = PHONE.opts.map((o, i) => h('button', { class: 'opt-btn', type: 'button', onclick: () => phoneAnswer(c, i, body) }, o));
-    body.append(h('div', { class: 'pc-ask' }, opts));
-    screen.append(h('div', { class: 'ph-chat' }, h('div', { class: 'pc-head' }, h('b', {}, c.id), h('span', {}, `${where(c)} · ${AGENT[c.agent]}`)), body));
-    opts[0].focus({ preventScroll: true });
-  };
-  const phoneAnswer = async (c, i, body) => {
-    if (body._done) return;
-    body._done = true;
-    stats.answered += 1;
-    track('lab_answer', { chat: c.id, option: i + 1 });
-    body.querySelector('.pc-ask').remove();
-    body.append(h('p', { class: 'bubble me' }, PHONE.opts[i]));
-    sfx.ok();
-    await sleep(700);
-    body.append(h('p', { class: 'bubble' }, PHONE.replies[i]));
-    setState(c, 'working', true);
-    say('Answered from the coffee line.', 'The session kept running on your Mac; the phone carried your answer, end-to-end encrypted.');
-    await sleep(2600);
-    if (!still) await phone.animate([{ transform: 'none', opacity: 1 }, { transform: 'translateY(60px)', opacity: 0 }], { duration: 380, easing: 'ease-in' }).finished;
-    phone.remove();
-    phone = null;
-    toPalette();
-  };
-
-  // ------------------------------------------------------------------ beat 4: ⌥Space
-  const pal = $('#palette');
-  const palIn = $('#pal-in');
-  const palOut = $('#pal-out');
-  const palTry = $('#pal-try');
-  const TRIES = ['make the pricing page shorter', 'add a rate limit to the login endpoint', 'who needs me?'];
-  let route = null;
-  let lastFocus = null;
-  const toPalette = () => {
-    setBeat(4);
-    map.classList.remove('away');
-    say('Back at your desk, in the middle of an email, an idea.',
-      `Press <kbd>⌥</kbd><kbd>Space</kbd>, as you would over any app on your Mac.${small ? '' : ' Or click the button.'}`);
-    const b = h('button', { class: 'btn btn-go', type: 'button', onclick: () => openPalette() }, '⌥Space');
-    setAct(b);
-    b.focus({ preventScroll: true });
-  };
-  const openPalette = () => {
-    if (beat !== 4 || !pal.hidden || panel) return;
-    lastFocus = document.activeElement;
-    pal.hidden = false;
-    palIn.value = '';
-    palOut.replaceChildren();
-    palTry.replaceChildren(...TRIES.map((t) => h('button', { type: 'button', onclick: () => { palIn.value = t; onType(); palIn.focus(); } }, t)));
-    sfx.whoosh();
-    palIn.focus();
-    track('lab_palette');
-  };
-  const closePalette = () => { pal.hidden = true; lastFocus?.focus?.({ preventScroll: true }); };
-  pal.addEventListener('click', (e) => { if (e.target === pal) closePalette(); });
-  document.addEventListener('keydown', (e) => {
-    if (e.altKey && (e.code === 'Space' || e.key === ' ' || e.key === ' ')) { e.preventDefault(); openPalette(); }
-  });
-  // a focus trap for the palette: Tab stays inside it
-  pal.addEventListener('keydown', (e) => {
-    if (e.key !== 'Tab') return;
-    const f = [...pal.querySelectorAll('input, button')].filter((x) => !x.disabled);
-    if (!f.length) return;
-    const i = f.indexOf(document.activeElement);
-    if (e.shiftKey && i <= 0) { e.preventDefault(); f.at(-1).focus(); } else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
-  });
-  const stem = (w) => w.toLowerCase().replace(/[^a-z0-9]/g, '').replace(/(ing|es|s)$/, '');
-  const onType = () => {
-    const text = palIn.value.trim();
-    const words = text.split(/\s+/).filter(Boolean);
-    route = null;
-    if (!text) return palOut.replaceChildren();
-    if (/who\s+needs\s+me|кому\s+я\s+нуж/i.test(text)) {
-      const w = CHATS.filter((c) => c.state === 'needs');
-      const working = CHATS.filter((c) => c.state === 'working').length;
-      const open = CHATS.filter((c) => c.state === 'open').length;
-      return palOut.replaceChildren(w.length
-        ? h('div', {}, w.map((c) => h('div', { class: 'pal-row' }, h('span', { class: 'dot', style: 'background:var(--amber)' }), c.id, h('small', {}, where(c)))))
-        : h('p', { class: 'pal-note' }, `Nobody is waiting for you right now: ${working} working, ${open} done. That’s the answer you want.`));
-    }
-    const score = (c) => {
-      const keys = new Set(`${c.id.replace(/-/g, ' ')} ${c.keys}`.split(/\s+/).map(stem));
-      return words.reduce((n, w) => n + (stem(w).length > 2 && keys.has(stem(w)) ? 1 : 0), 0);
-    };
-    const ranked = CHATS.map((c) => [c, score(c)]).filter(([, s]) => s > 0).sort((a, b) => b[1] - a[1]);
-    if (words.length < 3) {
-      return palOut.replaceChildren(...ranked.slice(0, 3).map(([c]) => h('div', { class: 'pal-row' }, h('span', { class: `dot`, style: 'background:var(--faint)' }), c.id, h('small', {}, where(c)))),
-        h('p', { class: 'pal-note' }, 'Type three words or more, and Real suggests the chat that already has the context.'));
-    }
-    if (!ranked.length) {
-      return palOut.replaceChildren(h('p', { class: 'pal-note' }, 'No chat in this sample knows about that. Try one of the tasks below.'));
-    }
-    route = ranked[0][0];
-    const row = h('button', { class: 'pal-row on', type: 'button', onclick: () => go() },
-      h('span', { class: 'dot', style: 'background:var(--blue)' }), h('span', {}, '→ ', h('b', {}, route.id), ' ', h('small', {}, where(route))),
-      h('span', { class: 'why' }, 'has the context'), h('span', { class: 'ret', 'aria-hidden': 'true' }, '↵'));
-    palOut.replaceChildren(row, ...ranked.slice(1, 3).map(([c]) => h('div', { class: 'pal-row' }, h('span', { class: 'dot', style: 'background:var(--faint)' }), c.id, h('small', {}, where(c)))));
-  };
-  const go = () => {
-    if (!route) return;
-    const text = palIn.value.trim();
-    const c = route;
-    pal.hidden = true;
-    stats.routed += 1;
-    track('lab_route', { chat: c.id, words: text.split(/\s+/).length });
-    const chip = chips.get(c.id);
-    chip.classList.add('target');
-    map.classList.add('dim-others');
-    setAct();
-    say('Your words, exactly as you typed them.', 'In the chat that already knows the code. Edit them or press <b>Enter</b> to send.');
-    openSession(c, 'compose', text);
-  };
-  palIn.addEventListener('input', onType);
-  palIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
-
-  const sendTo = async (c, text, body) => {
-    if (body._done) return;
-    body._done = true;
-    body.querySelector('.s-input').remove();
-    body.append(h('p', { class: 'picked' }, `> ${text}`));
-    sfx.ok();
-    await sleep(450);
-    body.append(h('p', { class: 'tool' }, '⏺ On it.'));
-    await sleep(800);
-    closePanel();
-    map.classList.remove('dim-others');
-    setState(c, 'working', true);
-    say('Sent.', 'Twelve agents, all of them busy, none of them waiting on you.');
-    await sleep(2200);
-    end();
-  };
-
-  // ------------------------------------------------------------------ the end: the lights come on
-  const endEl = $('#end');
-  const words = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
-  const end = (skipped = false) => {
-    if (beat === 5) return;
-    const secs = Math.round((performance.now() - stats.start) / 1000);
-    clearInterval(loop);
-    closePanel();
-    closeCard();
-    pal.hidden = true;
-    phone?.remove();
-    setBeat(5);
-    beats.forEach((li) => li.classList.add('done'));
-    track(skipped ? 'lab_skip' : 'lab_end', { seconds: secs });
-    $('#end-time').textContent = skipped ? 'One minute' : `${secs} seconds`;
-    const bits = [];
-    if (stats.found != null) bits.push(`found it in ${stats.found.toFixed(1)} s`);
-    if (stats.misses) bits.push(`${stats.misses} wrong ${stats.misses === 1 ? 'guess' : 'guesses'}`);
-    if (stats.answered) bits.push(`answered ${words[stats.answered]} ${stats.answered === 1 ? 'agent' : 'agents'}`);
-    if (stats.routed) bits.push(`routed ${words[stats.routed]} task`);
-    if (bits.length) bits.push('lines of code read: 0');
-    $('#end-stats').textContent = bits.length ? `You: ${bits.join(' · ')}` : '';
-    endEl.hidden = false;
-    $('#skip').hidden = true;
-    document.documentElement.classList.add('lit');
-    document.querySelector('meta[name="theme-color"]').content = '#f6f1e6';
-    sfx.done();
-    scrollTo({ top: 0, behavior: 'instant' });
-    $('#end-h').focus({ preventScroll: true });
-  };
-  $('#skip').addEventListener('click', () => end(true));
-  $('#again').addEventListener('click', () => { track('lab_again'); location.reload(); });
-
-  // downloads, plain version, Homebrew
-  document.addEventListener('click', (e) => {
-    const dl = e.target.closest('[data-dl]');
-    if (dl) track('download_click', { file: dl.dataset.dl, beat });
-    if (e.target.closest('a[href="#plain"]')) track('lab_plain', { beat });
-    const cp = e.target.closest('[data-copy]');
-    if (cp) {
-      navigator.clipboard?.writeText($(`#${cp.dataset.copy}`).textContent).then(() => { cp.textContent = 'Copied'; setTimeout(() => { cp.textContent = 'Copy'; }, 1600); }, () => {});
-      track('brew_copy');
-    }
-  });
-  // reading the plain version counts as reaching it
-  const plain = $('#plain');
-  if ('IntersectionObserver' in window) {
-    const io = new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting)) { track('lab_plain_seen', { beat }); io.disconnect(); } }, { threshold: 0.15 });
-    io.observe(plain);
+  // The chat a copy shows now: the phone layout's title, or the desktop's command center ("dark-mode — Acme").
+  function activeChat(doc) {
+    const m = doc.querySelector('.app.mobile .m-title-main');
+    if (m) return /\bdark-mode\b/.test(m.textContent) ? 'dark-mode' : m.textContent.trim();
+    const cc = doc.querySelector('.command-center .cc-text');
+    return cc ? cc.textContent.split(' — ')[0].trim() : '';
   }
 
-  // leave the tab while an agent waits, and the tab says so, as Real's own badge would; it stops at the end
-  const title = document.title;
-  document.addEventListener('visibilitychange', () => {
-    const waiting = beat >= 1 && beat <= 4 && CHATS.some((c) => c.state === 'needs');
-    document.title = document.hidden && waiting ? '● An agent is waiting for you · Real' : title;
-  });
+  function makeEmbed(name, host, query, chrome, before = null) {
+    const f = d.createElement('iframe');
+    f.className = 'app-frame';
+    f.title = 'Real’s interface with sample data';
+    f.setAttribute('allow', "microphone 'none'; camera 'none'");
+    if (name === 'hero') f.tabIndex = -1;
+    f.src = `${APP}?theme=dark&${query}`;
+    host.insertBefore(f, before); // once and in place: moving an iframe reloads it
+    const e = { name, f, w: null, doc: null, app: null, live: false, timers: [], hooks: {} };
+    e.ready = async (ms) => {
+      const make = await driver();
+      const app = make(f);
+      let timer;
+      await Promise.race([app.ready(ms), new Promise((r, rej) => (timer = setTimeout(() => rej(new Error('timeout')), ms)))]);
+      clearTimeout(timer);
+      Object.assign(e, { app, w: f.contentWindow, doc: f.contentDocument });
+      e.darkId = (e.w.__realDemo && e.w.__realDemo.agentId('dark-mode')) || null;
+      stage(e, chrome);
+      await frames(2);
+      watch(e);
+      e.live = true;
+      return e;
+    };
+    e.note = (text) => e.hooks.note && e.hooks.note(text);
+    e.destroy = () => {
+      e.live = false;
+      e.timers.forEach((t) => clearInterval(t));
+      f.remove();
+    };
+    return e;
+  }
 
-  // ------------------------------------------------------------------ start
-  setBeat(1);
-  setAct(timerEl);
-  requestAnimationFrame(fill);
-  let rt = 0;
-  addEventListener('resize', () => { if (beat === 1) { clearTimeout(rt); rt = setTimeout(fill, 150); } });
-  track('lab_start', { visits: visit.visits, small, still });
+  function stage(e, chrome) {
+    const { doc, w } = e;
+    const st = doc.createElement('style');
+    st.textContent = STAGE_CSS + (chrome === 'mac' ? MAC_CSS : '');
+    doc.head.appendChild(st);
+    const scan = () => {
+      for (const el of doc.querySelectorAll('button:not([data-lab-hide]), a:not([data-lab-hide]), [role="menuitem"]:not([data-lab-hide]), .pal-item:not([data-lab-hide])')) {
+        const t = (el.textContent || '').trim();
+        const ti = el.getAttribute('title') || el.getAttribute('aria-label') || '';
+        if (t === 'Open in VS Code' || /^New chat\b/i.test(t) || /^New chat\b/i.test(ti)) el.setAttribute('data-lab-hide', '');
+      }
+    };
+    scan();
+    new w.MutationObserver(scan).observe(doc.body, { childList: true, subtree: true });
+    const stop = (ev) => {
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+    };
+    w.addEventListener('keydown', (ev) => {
+      // New chat (⌘N) opens a chat whose sample terminal has nothing to show
+      if ((ev.metaKey || ev.ctrlKey) && ev.code === 'KeyN') return stop(ev);
+      const t = ev.target;
+      if (!t || !t.classList || !t.classList.contains('xterm-helper-textarea')) return;
+      if (ev.metaKey || ev.ctrlKey || ev.altKey || ev.isComposing) return;
+      // The sample terminals print a canned reply on Enter: dark-mode's question gets its answer instead (Enter or 1
+      // picks the first option, 2 the second), and the other chats say plainly that they don't run here.
+      const chat = activeChat(doc);
+      if (chat === 'dark-mode' && !sync.answer && /^(Enter|1|2)$/.test(ev.key)) {
+        stop(ev);
+        answerFrom(e, OPTIONS[ev.key === '2' ? 1 : 0]);
+      } else if (ev.key === 'Enter') {
+        stop(ev);
+        e.note(chat === 'dark-mode' ? 'dark-mode has its answer and is on it.' : 'Sample chats don’t run in this page. dark-mode’s question is the one to answer here.');
+      }
+    }, true);
+    // Esc that the app has no use for (nothing open in it) gives the page back
+    let busyAtEsc = false;
+    w.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape') busyAtEsc = !!doc.querySelector(OVERLAYS);
+    }, true);
+    w.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape' && !busyAtEsc && !ev.defaultPrevented && e.hooks.esc) e.hooks.esc();
+    });
+    const touched = () => e.hooks.interact && e.hooks.interact();
+    for (const type of ['pointerdown', 'keydown', 'wheel']) w.addEventListener(type, touched, { capture: true, passive: true });
+  }
+
+  // Every action the sample world is asked for is in __orbitFixtureRequests: the first one is a state change (the
+  // window offers Reset), and a message to dark-mode is its answer (a typed one, or ↓ × n + Enter for option n + 1).
+  function watch(e) {
+    let seen = 0;
+    e.timers.push(setInterval(() => {
+      const reqs = (e.w && e.w.__orbitFixtureRequests) || [];
+      for (; seen < reqs.length; seen++) {
+        const r = reqs[seen];
+        if (r.method === 'GET') continue;
+        if (e.hooks.change) e.hooks.change();
+        if (r.method === 'POST' && e.darkId && r.path === `/api/agents/${e.darkId}/send` && r.body) {
+          const keys = /^((?:\x1b\[B)*)\r$/.exec(r.body.text || '');
+          const label = r.body.submit ? String(r.body.text || '').trim().slice(0, 80) : keys ? OPTIONS[keys[1].length / 3] : '';
+          if (label) onAnswered(label, e.name);
+        }
+      }
+    }, 300));
+  }
+
+  // Claude Code's sample terminal draws itself once; a one-column nudge makes it draw the chat as it is now.
+  function redrawTerminals(e) {
+    if (!e || !e.live) return;
+    for (const el of e.doc.querySelectorAll('.term-container')) {
+      el.style.marginRight = '12px';
+      setTimeout(() => (el.style.marginRight = ''), 260);
+    }
+  }
+
+  // ---------------------------------------------------------------- answer once, every screen updates
+  const sync = { answer: null };
+
+  function answerFrom(e, label) {
+    if (sync.answer) return;
+    sync.answer = { label, source: e.name, at: Date.now() };
+    applyAnswer(e);
+    if (e.name === 'hero') e.note(`Answered: “${label}”. dark-mode is working on it now.`);
+    spread();
+  }
+  function onAnswered(label, source) {
+    if (sync.answer) return;
+    sync.answer = { label, source, at: Date.now() };
+    spread();
+  }
+  // The same session in another copy: the answer goes in, and the chat finishes when the first one does (about 9 s).
+  function applyAnswer(e) {
+    if (!e || !e.live || !e.w.__orbitFixtureType) return;
+    e.w.__orbitFixtureType('dark-mode', sync.answer.label);
+    setTimeout(() => redrawTerminals(e), 150);
+    const left = 9000 - (Date.now() - sync.answer.at);
+    if (left < 300) setTimeout(() => e.w && e.w.__orbitFixtureFinish && e.w.__orbitFixtureFinish('dark-mode'), 300);
+    setTimeout(() => redrawTerminals(e), Math.max(left, 300) + 400);
+  }
+  function spread() {
+    const a = sync.answer;
+    for (const e of [hero.embed, phone.embed]) if (e && e.live && e.name !== a.source) applyAnswer(e);
+    ringsOff();
+    showReset();
+    const n = OPTIONS.indexOf(a.label) + 1;
+    const steps = [];
+    if (!hero.win.classList.contains('live-on')) {
+      const which = isWin ? 'win' : 'mac';
+      steps.push(() => swap($(`.poster-${which}`, hero.screen), `hero-${which}-answered`, [1280, 2560], 'Real with sample data: on the Map, dark-mode in Acme › website is blue now: working.'));
+    }
+    steps.push(() => swap($('.narrow .poster'), 'narrow-answered', [390, 780, 1170], 'Real’s phone layout with sample data: dark-mode is under Working now.'));
+    steps.push(() => answerTerminal(a.label));
+    steps.push(() => swap($('.t-mac .shot'), 'tile-mac-answered', [544, 1088], 'Real on a Mac: dark-mode has its answer and works again; its dot is blue.'));
+    if (n) steps.push(() => swap($('.t-phone .shot'), `tile-phone-answered${n}`, [320, 480], `Real in a phone’s browser: dark-mode answered “${a.label}”, and working.`));
+    steps.forEach((fn, i) => setTimeout(fn, reduce.matches ? 0 : i * 80));
+    caption('.t-term .c2', 'Shows the answer, and the agent at work');
+    caption('.t-mac .c2', 'dark-mode turns blue: working');
+    caption('.t-phone .c2', a.source === 'phone' ? 'Answered here' : 'Shows the answer too');
+    const capL = $('.stage-cap > span');
+    capL.dataset.was ??= capL.innerHTML;
+    capL.innerHTML = '<span class="dot dot-working" aria-hidden="true"></span><b>dark-mode</b> has its answer and is working again.';
+    const note = $('#sync-note');
+    note.innerHTML = '<span class="dot dot-working" aria-hidden="true"></span>' + (a.source === 'phone'
+      ? 'You answered in the phone page. The window at the top and these screens show dark-mode working now: it is one session.'
+      : 'You answered in the window at the top. These screens show dark-mode working too: it is one session.');
+    note.hidden = false;
+    updateDialogText();
+    announce(`dark-mode answered: “${a.label}”. It is working again, on every screen of this page.`);
+  }
+  // A poster cross-fades to its "answered" twin (tools/lab-posters.mjs), made from the same embed.
+  function swap(img, base, widths, alt) {
+    if (!img) return;
+    img.dataset.alt ??= img.alt;
+    const s = d.createElement('img');
+    s.className = 'swap';
+    s.alt = '';
+    s.setAttribute('aria-hidden', 'true');
+    s.sizes = img.sizes || '100vw';
+    s.srcset = widths.map((w) => `${MEDIA}${base}-${w}.webp ${w}w`).join(', ');
+    s.src = `${MEDIA}${base}-${widths[0]}.webp`;
+    s.decoding = 'async';
+    s.onload = () => requestAnimationFrame(() => s.classList.add('on'));
+    img.after(s);
+    img.alt = alt;
+  }
+  function caption(sel, text) {
+    const el = $(sel);
+    el.dataset.was ??= el.innerHTML;
+    el.textContent = text;
+  }
+  // The drawn terminal (the one thing on the page not made from Real): the question answered, the agent at work.
+  function answerTerminal(label) {
+    const pre = $('.t-term pre');
+    pre.dataset.was ??= pre.innerHTML;
+    const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    const lines = pre.dataset.was.split('\n');
+    const keep = lines.slice(0, lines.findIndex((l) => l.includes('╭')));
+    const words = label.split(' ');
+    const wrapped = [];
+    let line = '';
+    for (const w of words) {
+      if ((line + ' ' + w).trim().length > 30) {
+        wrapped.push(line);
+        line = w;
+      } else line = (line + ' ' + w).trim();
+    }
+    wrapped.push(line);
+    const answer = wrapped.map((l, i) => `<span class="p">${i ? '  ' : '&gt; '}</span>${esc(l)}`).join('\n');
+    pre.style.opacity = '0';
+    setTimeout(() => {
+      pre.innerHTML = keep.join('\n').replace(/\n+$/, '') + '\n\n' + answer + '\n\n<span class="wk">✻ Working…</span> <span class="p">(esc to interrupt)</span>';
+      pre.style.opacity = '';
+    }, reduce.matches ? 0 : 120);
+  }
+  function resetAnswered() {
+    sync.answer = null;
+    for (const s of $$('.swap')) s.remove();
+    for (const img of $$('img[data-alt]')) {
+      img.alt = img.dataset.alt;
+      delete img.dataset.alt;
+    }
+    for (const el of $$('[data-was]')) {
+      el.innerHTML = el.dataset.was;
+      delete el.dataset.was;
+    }
+    $('#sync-note').hidden = true;
+    updateDialogText();
+  }
+
+  // ---------------------------------------------------------------- the hero window
+  const hero = {
+    win: $('#hero-win'),
+    screen: $('#hero-screen'),
+    pill: $('#hero-win .live-t'),
+    reset: $('#hero-win .live-reset'),
+    note: $('#hero-win .frame-note'),
+    cap: $('#hero-cap-r'),
+    embed: null,
+    gate: null,
+    gated: true,
+    touched: false,
+  };
+  const rings = () => $$('.ring');
+  function ringsOff() {
+    for (const r of rings()) r.classList.add('off');
+  }
+  function setPill(text) {
+    for (const t of $$('.live-t')) t.textContent = text;
+  }
+  function showReset() {
+    if (!hero.embed && !phone.embed) return;
+    hero.pill.hidden = true;
+    hero.reset.hidden = false;
+  }
+  let noteTimer = 0;
+  function frameNote(text) {
+    hero.note.textContent = text;
+    hero.note.hidden = false;
+    clearTimeout(noteTimer);
+    noteTimer = setTimeout(() => (hero.note.hidden = true), 5000);
+  }
+
+  function heroInit() {
+    new ResizeObserver(() => hero.win.style.setProperty('--k', String(hero.screen.clientWidth / 1280))).observe(hero.screen);
+    // the ring around the waiting chip pulses twice once the window has been on screen for a second
+    const ringIo = new IntersectionObserver((ents) => {
+      if (!ents.some((x) => x.isIntersecting)) return;
+      ringIo.disconnect();
+      if (!reduce.matches) setTimeout(() => rings().forEach((r) => r.classList.add('pulse')), 1000);
+    }, { threshold: 0.4 });
+    ringIo.observe(narrowMq.matches ? $('.narrow .card') : hero.screen);
+    if (narrowMq.matches) return; // a phone: the card's Try it live opens the dialog
+    if (!desktopMq.matches || saveData) {
+      hero.win.classList.add('tap-live');
+      return;
+    }
+    // After load and idle, if the window is on screen; at once when the pointer or the focus reaches it.
+    const go = () => heroLoad();
+    hero.win.addEventListener('pointerenter', go, { once: true });
+    hero.win.addEventListener('focusin', go, { once: true });
+    const later = () => idle(() => {
+      const io = new IntersectionObserver((ents) => {
+        if (ents.some((x) => x.isIntersecting)) {
+          io.disconnect();
+          go();
+        }
+      });
+      io.observe(hero.win);
+    });
+    if (d.readyState === 'complete') later();
+    else addEventListener('load', later, { once: true });
+  }
+
+  async function heroLoad() {
+    if (hero.embed || h.classList.contains('text-only')) return;
+    const e = (hero.embed = makeEmbed('hero', hero.screen, 'view=map', isWin ? 'win' : 'mac', $('.ring', hero.screen)));
+    e.hooks.note = frameNote;
+    e.hooks.interact = heroTouched;
+    e.hooks.change = showReset;
+    e.hooks.esc = () => gate(true);
+    try {
+      await e.ready(8000);
+    } catch {
+      if (hero.embed !== e) return;
+      e.destroy();
+      hero.embed = null;
+      setHeroPill('Sample screenshot');
+      hero.cap.textContent = 'A screenshot of Real’s interface with sample data.';
+      return;
+    }
+    if (hero.embed !== e) return;
+    const r = e.app.rectOf('dark-mode');
+    if (r) setRing($('.ring', hero.screen), r, 1280, 800);
+    if (sync.answer) applyAnswer(e);
+    gate(false);
+    hero.win.classList.add('live-on');
+  }
+  function setHeroPill(text) {
+    hero.pill.textContent = text;
+  }
+  function setRing(el, r, vw, vh) {
+    const pct = (v, of) => `${((100 * v) / of).toFixed(3)}%`;
+    el.style.setProperty('--rx', pct(r.x1, vw));
+    el.style.setProperty('--ry', pct(r.y1, vh));
+    el.style.setProperty('--rw', pct(r.x2 - r.x1, vw));
+    el.style.setProperty('--rh', pct(r.y2 - r.y1, vh));
+  }
+
+  // Until the first click the window is a picture to the wheel (the Map would zoom instead of the page scrolling). The
+  // click that opens it passes through to the app; Esc in the app, a click or the focus elsewhere gives the page back.
+  function gate(focus) {
+    const e = hero.embed;
+    if (!e || !e.live) return;
+    if (!hero.gate) {
+      const g = (hero.gate = d.createElement('button'));
+      g.type = 'button';
+      g.className = 'gate';
+      g.setAttribute('aria-label', 'Use the live app: Real’s interface with sample data');
+      g.addEventListener('click', ungate);
+      hero.screen.insertBefore(g, $('.ring', hero.screen));
+    }
+    hero.gated = true;
+    hero.gate.hidden = false;
+    e.f.tabIndex = -1;
+    setHeroPill('Live · sample data · click to use');
+    if (focus) hero.gate.focus();
+  }
+  function ungate(ev) {
+    const e = hero.embed;
+    hero.gated = false;
+    hero.gate.hidden = true;
+    e.f.tabIndex = 0;
+    heroTouched();
+    if (!hero.pill.hidden) setHeroPill('Live · sample data');
+    if (ev && ev.detail > 0) {
+      // the click goes on to what is under it, as the visitor meant it
+      const fr = e.f.getBoundingClientRect();
+      const k = fr.width / 1280;
+      const x = (ev.clientX - fr.left) / k;
+      const y = (ev.clientY - fr.top) / k;
+      const t = e.doc.elementFromPoint(x, y);
+      if (t) {
+        const o = { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, pointerId: 1, pointerType: 'mouse', isPrimary: true, view: e.w };
+        for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
+          t.dispatchEvent(new (type.startsWith('pointer') ? e.w.PointerEvent : e.w.MouseEvent)(type, { buttons: type.endsWith('down') ? 1 : 0, ...o }));
+        }
+        if (t.focus && /^(INPUT|TEXTAREA|BUTTON|A)$/.test(t.tagName)) t.focus();
+      }
+      e.f.focus({ preventScroll: true });
+    } else {
+      e.f.focus({ preventScroll: true });
+      const first = e.doc.querySelector('.command-center, button, [tabindex="0"]');
+      if (first) first.focus({ preventScroll: true });
+    }
+  }
+  function heroTouched() {
+    if (hero.touched) return;
+    hero.touched = true;
+    ringsOff();
+  }
+  d.addEventListener('pointerdown', (ev) => {
+    if (hero.embed && !hero.gated && !hero.win.contains(ev.target)) gate(false);
+  });
+  d.addEventListener('focusin', (ev) => {
+    if (hero.embed && !hero.gated && ev.target !== hero.embed.f && !hero.win.contains(ev.target)) gate(false);
+  });
+  hero.reset.addEventListener('click', resetAll);
+
+  // Reset: the sample world starts over everywhere (a fresh load of each copy is a fresh world).
+  function resetAll() {
+    resetAnswered();
+    hero.touched = false;
+    for (const r of rings()) r.classList.remove('off', 'pulse');
+    hero.reset.hidden = true;
+    hero.pill.hidden = false;
+    if (phone.embed) {
+      phone.embed.destroy();
+      phone.embed = null;
+      phone.screen.classList.remove('live-on');
+      if (phone.dlg.open) phoneLoad();
+    }
+    if (hero.embed) {
+      hero.embed.destroy();
+      hero.embed = null;
+      hero.win.classList.remove('live-on');
+      if (hero.gate) hero.gate.hidden = true;
+      setHeroPill('Sample data');
+      hero.screen.setAttribute('tabindex', '-1');
+      hero.screen.focus({ preventScroll: true });
+      heroLoad().then(() => {
+        if (d.activeElement === hero.screen && hero.gate && !hero.gate.hidden) hero.gate.focus({ preventScroll: true });
+      });
+    }
+    announce('Reset: dark-mode waits for an answer again.');
+  }
+
+  // ---------------------------------------------------------------- the phone page, live, in a dialog
+  const phone = { dlg: $('#phone-dlg'), screen: $('#pdlg-screen'), embed: null, opener: null };
+
+  function sizePhone() {
+    if (narrowMq.matches) return;
+    const b = 12;
+    const H = Math.min(innerHeight * 0.86, 844 + 2 * b);
+    const s = (H - 2 * b) / 844;
+    const W = 390 * s + 2 * b;
+    const el = $('.pdlg-phone', phone.dlg);
+    el.style.setProperty('--pw', `${W}px`);
+    el.style.setProperty('--ps', String(s));
+    el.style.setProperty('--pr', `${Math.round(0.19 * W)}px`);
+    el.style.setProperty('--pb', `${b}px`);
+    phone.screen.style.height = `${844 * s}px`;
+  }
+  function openPhone(btn, chat) {
+    phone.opener = btn;
+    phone.chat = chat || null;
+    sizePhone();
+    updateDialogText();
+    phone.dlg.showModal();
+    // it grows from the screen it was opened from
+    const from = btn.closest('.tile, .card, .win');
+    const src = from && (from.querySelector('.phone') || from);
+    const el = $('.pdlg-phone', phone.dlg);
+    if (src && !reduce.matches && !narrowMq.matches && el.animate) {
+      const a = src.getBoundingClientRect();
+      const b = el.getBoundingClientRect();
+      if (a.width && b.width) {
+        el.animate([
+          { transformOrigin: '0 0', transform: `translate(${a.left - b.left}px, ${a.top - b.top}px) scale(${a.width / b.width}, ${a.height / b.height})` },
+          { transformOrigin: '0 0', transform: 'none' },
+        ], { duration: 320, easing: 'cubic-bezier(.2,0,0,1)' });
+      }
+    }
+    if (!phone.embed) phoneLoad();
+    else if (phone.embed.live && chat) phone.embed.app.openChat(chat);
+  }
+  async function phoneLoad() {
+    const e = (phone.embed = makeEmbed('phone', phone.screen, 'view=home', null));
+    e.hooks.esc = () => phone.dlg.close();
+    e.hooks.change = showReset;
+    e.hooks.note = (text) => {
+      const hint = $('#pdlg-hint');
+      hint.textContent = text;
+    };
+    try {
+      await e.ready(12000);
+    } catch {
+      if (phone.embed !== e) return;
+      e.destroy();
+      phone.embed = null;
+      $('#pdlg-hint').textContent = 'The live page didn’t load here. This is a picture of it.';
+      return;
+    }
+    if (phone.embed !== e) return;
+    if (sync.answer) applyAnswer(e);
+    if (phone.chat) {
+      e.app.openChat(phone.chat);
+      for (let i = 0; i < 20 && activeChat(e.doc) !== phone.chat; i++) await sleep(50);
+      await sleep(250);
+    }
+    if (phone.embed !== e) return;
+    phone.screen.classList.add('live-on');
+  }
+  function updateDialogText() {
+    const a = sync.answer;
+    const hint = $('#pdlg-hint');
+    const done = $('#pdlg-done');
+    hint.hidden = !!a;
+    done.hidden = !a;
+    if (!a) {
+      hint.innerHTML = phone.chat ? '<b>dark-mode</b> waits for you. Tap an answer.' : 'Tap <b>dark-mode</b> under Needs you, then tap an answer.';
+      return;
+    }
+    done.textContent = '';
+    const p = d.createElement('span');
+    p.textContent = a.source === 'phone'
+      ? `Answered: “${a.label}”. dark-mode works again here, and in the window at the top of the page. `
+      : 'Already answered in the window at the top: this phone shows the same session working. ';
+    const link = d.createElement('a');
+    link.href = '#top';
+    link.textContent = 'See the window';
+    link.addEventListener('click', () => phone.dlg.close());
+    done.append(p, link);
+  }
+  phone.dlg.addEventListener('close', () => {
+    if (phone.opener && phone.opener.isConnected) phone.opener.focus({ preventScroll: true });
+  });
+  phone.dlg.addEventListener('click', (ev) => {
+    if (ev.target === phone.dlg) phone.dlg.close();
+  });
+  $('[data-close]', phone.dlg).addEventListener('click', () => phone.dlg.close());
+  for (const b of $$('[data-open-phone]')) b.addEventListener('click', () => openPhone(b, b.dataset.openPhone));
+  // a tap on the card's waiting chat opens it there, as it would in Real; anywhere else on the card, the list
+  $('.card').addEventListener('click', (ev) => {
+    if (ev.target.closest('button')) return;
+    const r = $('.card .ring').getBoundingClientRect();
+    openPhone($('.card .try'), ev.clientY > r.top && ev.clientY < r.bottom ? 'dark-mode' : '');
+  });
+  addEventListener('resize', () => phone.dlg.open && sizePhone());
+
+  // ---------------------------------------------------------------- keys: a tab list with one frame
+  function keysInit() {
+    const tabs = $$('.k-tab');
+    const panels = tabs.map((t) => $(`#${t.getAttribute('aria-controls')}`));
+    const btn = $('.k-play');
+    const cap = $('#k-cap');
+    const frame = $('.k-frame');
+    let cur = 0;
+    let visible = false;
+    let userPaused = false;
+    const videoOf = (i) => $('video', panels[i]);
+    const label = (v) => {
+      btn.textContent = !v.paused && !v.ended ? 'Pause' : v.ended ? 'Play again' : 'Play';
+    };
+    const start = (v) => {
+      if (!v.getAttribute('src')) v.src = v.dataset.src;
+      const p = v.play();
+      if (p) p.catch(() => {});
+    };
+    for (const [i, p] of panels.entries()) {
+      const v = videoOf(i);
+      if (!v) continue;
+      v.addEventListener('playing', () => p.classList.add('playing'));
+      for (const type of ['play', 'pause', 'ended']) v.addEventListener(type, () => i === cur && label(v));
+    }
+    function playState() {
+      panels.forEach((p, i) => {
+        const v = videoOf(i);
+        if (v && i !== cur && !v.paused) v.pause();
+      });
+      const v = videoOf(cur);
+      btn.hidden = !v;
+      const note = $('.k-note', panels[cur]);
+      cap.textContent = note ? note.textContent : '';
+      if (!v) return;
+      if (visible && !userPaused && !reduce.matches && !narrowMq.matches) start(v);
+      else if (!v.paused) v.pause();
+      label(v);
+    }
+    function select(i, focus) {
+      if (i === cur) return;
+      const old = panels[cur];
+      tabs[cur].setAttribute('aria-selected', 'false');
+      tabs[cur].tabIndex = -1;
+      cur = i;
+      tabs[i].setAttribute('aria-selected', 'true');
+      tabs[i].tabIndex = 0;
+      if (focus) tabs[i].focus();
+      const p = panels[i];
+      p.hidden = false;
+      requestAnimationFrame(() => {
+        p.classList.add('on');
+        old.classList.remove('on');
+      });
+      setTimeout(() => {
+        if (panels[cur] !== old) old.hidden = true;
+      }, reduce.matches ? 0 : 220);
+      userPaused = false;
+      playState();
+    }
+    // a phone: each item has its own square poster; a tap plays its clip there, a second tap pauses it
+    function playSmall(i) {
+      const box = $('.k-sm', tabs[i]);
+      const src = videoOf(i) && videoOf(i).dataset.src;
+      if (!src) return;
+      let v = $('video', box);
+      if (!v) {
+        v = d.createElement('video');
+        v.muted = true;
+        v.playsInline = true;
+        v.setAttribute('playsinline', '');
+        v.setAttribute('aria-hidden', 'true');
+        v.style.objectPosition = getComputedStyle($('img', box)).objectPosition;
+        v.src = src;
+        box.appendChild(v);
+      }
+      for (const o of $$('.k-sm video')) if (o !== v) o.pause();
+      if (v.paused || v.ended) start(v);
+      else v.pause();
+    }
+    tabs.forEach((t, i) => t.addEventListener('click', () => {
+      if (narrowMq.matches) {
+        select(i);
+        playSmall(i);
+      } else select(i);
+    }));
+    $('.k-list').addEventListener('keydown', (ev) => {
+      const i = tabs.indexOf(d.activeElement);
+      if (i < 0) return;
+      const to = { ArrowDown: i + 1, ArrowRight: i + 1, ArrowUp: i - 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[ev.key];
+      if (to === undefined) return;
+      ev.preventDefault();
+      tabs[(to + tabs.length) % tabs.length].focus();
+    });
+    btn.addEventListener('click', () => {
+      const v = videoOf(cur);
+      if (!v) return;
+      if (v.paused || v.ended) {
+        userPaused = false;
+        if (v.ended) v.currentTime = 0;
+        start(v);
+      } else {
+        userPaused = true;
+        v.pause();
+      }
+    });
+    // a clip plays only while its item is selected and the frame at least half on screen
+    new IntersectionObserver((ents) => {
+      visible = ents[ents.length - 1].intersectionRatio >= 0.5;
+      playState();
+    }, { threshold: [0, 0.5, 1] }).observe(frame);
+    playState();
+  }
+
+  // ---------------------------------------------------------------- small things
+  function copyInit() {
+    for (const b of $$('[data-copy]')) {
+      b.addEventListener('click', async () => {
+        let ok = false;
+        try {
+          await navigator.clipboard.writeText(b.dataset.copy);
+          ok = true;
+        } catch {
+          const code = b.parentElement.querySelector('code');
+          if (code) getSelection().selectAllChildren(code);
+        }
+        b.textContent = ok ? 'Copied' : 'Press ⌘C';
+        setTimeout(() => (b.textContent = 'Copy'), 1600);
+      });
+    }
+    const share = $('[data-share]');
+    share.addEventListener('click', async () => {
+      const url = location.href.split('#')[0];
+      if (navigator.share) {
+        try {
+          await navigator.share({ title: 'Real', text: 'Real: all your coding agents, one window. For a Mac or a Windows PC.', url });
+        } catch { /* closed */ }
+        return;
+      }
+      try {
+        await navigator.clipboard.writeText(url);
+        share.textContent = 'Link copied';
+      } catch {
+        share.textContent = url;
+      }
+      setTimeout(() => (share.textContent = 'Share link'), 2000);
+    });
+  }
+  function textOnlyInit() {
+    const set = (on) => {
+      h.classList.toggle('text-only', on);
+      if (on && hero.embed) {
+        hero.embed.destroy();
+        hero.embed = null;
+        hero.win.classList.remove('live-on');
+        if (hero.gate) hero.gate.hidden = true;
+        for (const v of $$('video')) v.pause();
+      }
+      if (!on) heroLoad();
+    };
+    addEventListener('hashchange', () => location.hash === '#text-only' && set(true));
+    $('.to-full').addEventListener('click', () => set(false));
+  }
+  function barInit() {
+    const bar = $('.bar');
+    const on = () => bar.classList.toggle('scrolled', scrollY > 4);
+    addEventListener('scroll', on, { passive: true });
+    on();
+  }
+  // Frames enter once, at 20 % on screen, left to right; text never moves.
+  function revealInit() {
+    if (reduce.matches || !('IntersectionObserver' in window)) return;
+    const groups = [$$('.lineup .tile'), [$('.k-frame')]];
+    h.classList.add('anim');
+    for (const els of groups) {
+      els.forEach((el, i) => {
+        el.classList.add('reveal');
+        el.style.setProperty('--i', String(i));
+      });
+      const io = new IntersectionObserver((ents) => {
+        if (!ents.some((x) => x.isIntersecting)) return;
+        io.disconnect();
+        els.forEach((el) => el.classList.add('in'));
+      }, { threshold: 0.2 });
+      io.observe(els[0].parentElement);
+    }
+  }
+
+  // ---------------------------------------------------------------- posters (site/tools/lab-posters.mjs)
+  // ?poster=1: a bare page that makes one staged copy of the app at its virtual size, so a poster shows exactly what
+  // the live window shows. The script calls window.__labPoster(kind) and screenshots the copy.
+  function posterInit() {
+    h.classList.add('poster-mode');
+    const css = d.createElement('style');
+    css.textContent = 'body>*{display:none!important}body{margin:0}.poster-host{display:block!important;position:fixed;left:0;top:0}' +
+      '.poster-host .app-frame{position:static;opacity:1;transform:none;pointer-events:auto}';
+    d.head.appendChild(css);
+    window.__labPoster = async (kind, opt = {}) => {
+      const narrow = /^(narrow|tile-phone)/.test(kind);
+      const host = d.createElement('div');
+      host.className = 'poster-host';
+      d.body.appendChild(host);
+      const chrome = /^hero-mac|^keys/.test(kind) ? (kind.startsWith('keys') ? null : 'mac') : null;
+      const e = makeEmbed('poster', host, narrow ? 'view=home' : 'view=map', chrome);
+      e.f.style.width = narrow ? '390px' : '1280px';
+      e.f.style.height = narrow ? '844px' : '800px';
+      await e.ready(20000);
+      const w = e.w;
+      const out = {};
+      const settle = () => e.app.settled(8000).catch(() => {});
+      if (/answered/.test(kind) && !/^tile-phone/.test(kind)) {
+        w.__orbitFixtureType('dark-mode', OPTIONS[0]);
+        await sleep(400);
+      }
+      if (kind.startsWith('hero')) {
+        await settle();
+        await sleep(600);
+        const r = e.app.rectOf('dark-mode');
+        if (r) out.ring = { x: +((100 * r.x1) / 1280).toFixed(3), y: +((100 * r.y1) / 800).toFixed(3), w: +((100 * (r.x2 - r.x1)) / 1280).toFixed(3), h: +((100 * (r.y2 - r.y1)) / 800).toFixed(3) };
+      } else if (kind.startsWith('narrow')) {
+        await sleep(900);
+        const row = [...e.doc.querySelectorAll('.app.mobile *')].find((el) => el.children.length && /^dark-mode/.test((el.textContent || '').trim()) && el.getBoundingClientRect().height < 120 && el.getBoundingClientRect().height > 40);
+        if (row) {
+          const b = row.getBoundingClientRect();
+          out.ring = { x: +((100 * b.left) / 390).toFixed(3), y: +((100 * b.top) / 844).toFixed(3), w: +((100 * b.width) / 390).toFixed(3), h: +((100 * b.height) / 844).toFixed(3) };
+        }
+      } else if (kind.startsWith('tile-mac')) {
+        e.app.showSidebar(false);
+        await sleep(300);
+        e.app.openChat('dark-mode');
+        await sleep(1600);
+        if (/answered/.test(kind)) {
+          redrawTerminals(e);
+          await sleep(900);
+        }
+        e.doc.activeElement && e.doc.activeElement.blur();
+      } else if (kind.startsWith('tile-phone')) {
+        e.app.openChat('dark-mode');
+        await sleep(1500);
+        const n = (/answered(\d)/.exec(kind) || [])[1];
+        if (n) out.tap = [...e.doc.querySelectorAll('button, [role="button"]')].filter((b) => (b.textContent || '').includes(OPTIONS[n - 1])).map((b) => {
+          const r = b.getBoundingClientRect();
+          return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        })[0] || null;
+        const sc = [...e.doc.querySelectorAll('*')].filter((el) => el.scrollHeight > el.clientHeight + 20 && /auto|scroll/.test(getComputedStyle(el).overflowY));
+        for (const el of sc) el.scrollTop = el.scrollHeight;
+      } else if (kind.startsWith('keys-find')) {
+        await settle();
+        await e.app.openPalette(opt.query || 'cookie');
+        await sleep(1400);
+      }
+      out.ready = true;
+      return out;
+    };
+  }
+
+  // ---------------------------------------------------------------- start
+  if (POSTER) return posterInit();
+  copyInit();
+  barInit();
+  textOnlyInit();
+  keysInit();
+  revealInit();
+  if (!h.classList.contains('text-only')) heroInit();
 })();
