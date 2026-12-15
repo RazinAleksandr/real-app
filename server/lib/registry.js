@@ -8,7 +8,7 @@ import { accountDirs, accountIdForDir } from './accounts.js';
 import { readTranscript, scanTranscripts } from './transcripts.js';
 import { codexRuntime, codexShort, codexStatus, parseRollout, scanCodex } from './codex.js';
 import { antigravityRuntime, scanAntigravity } from './antigravity.js';
-import { discoverProjects, getSpace, loadSpaces, locate, projectIdIn } from './spaces.js';
+import { discoverProjects, getSpace, loadSpaces, locate, OTHER_SPACE, projectIdIn } from './spaces.js';
 import { guessProject, updateTopics } from './topics.js';
 import { HOME, ORBIT_HOME, REAL_ORBIT_HOME, SMOKE_TEST_HOMES, isUnder, pidAlive, saveState } from './util.js';
 
@@ -77,7 +77,7 @@ export class Registry extends EventEmitter {
       const t0 = Date.now();
       const dirs = accountDirs();
       const [lists, transcripts, codex, antigravity] = await Promise.all([
-        Promise.all(dirs.map((d) => listAgents(d))), scanTranscripts(), scanCodex(accountDirs('codex')), scanAntigravity(this.state.agents),
+        Promise.all(dirs.map((d) => listAgents(d))), scanTranscripts(dirs), scanCodex(accountDirs('codex')), scanAntigravity(this.state.agents),
       ]);
       const keep = new Map();
       dirs.forEach((d, i) => { const k = d || ''; keep.set(k, lists[i] || this.live.get(k) || []); });
@@ -127,12 +127,12 @@ export class Registry extends EventEmitter {
       const f = flags[id] || {};
       // The Space: the folder's, unless the user moved the chat to another one (Move to Space, from any folder).
       const folderLoc = locate(cwd);
-      const moved = typeof f.spaceSet === 'string' && f.spaceSet !== folderLoc.spaceId && !!getSpace(f.spaceSet);
+      const moved = typeof f.spaceSet === 'string' && f.spaceSet !== folderLoc.spaceId && (f.spaceSet === OTHER_SPACE || !!getSpace(f.spaceSet));
       const loc = moved ? { spaceId: f.spaceSet, projectId: null } : folderLoc;
       const short = isCodex ? codexShort(id) : id.slice(0, 8);
       // The account whose service knows the session; plain transcripts belong to none (null).
       const known = kind !== 'transcript';
-      const dir = known ? (configDir !== undefined ? configDir : s?.configDir ?? null) : null;
+      const dir = known ? (configDir !== undefined ? configDir : s?.configDir ?? null) : f.sharedAccount || null;
       // Claude resumed interactively while its id belongs to a job that runs a branch of it names it after that job, and
       // writes the branch's name into its transcript: a branch's name is never this chat's, the one before it counts.
       const own = t?.prevName && branchNames.get(id)?.has(t.name) ? { ...t, name: t.prevName } : t;
@@ -141,13 +141,14 @@ export class Registry extends EventEmitter {
       const runsIn = loc.projectId ? 'project' : 'root';
       let projectId = loc.projectId;
       let projectSource = loc.projectId ? 'folder' : null;
-      if (typeof f.projectSet === 'string' && loc.spaceId !== 'other') {
-        // A copy's old project id (before the copies of one repository were grouped) means their project now.
-        projectId = f.projectSet === GENERAL ? null : projectIdIn(getSpace(loc.spaceId), f.projectSet);
+      // Only a project in this Space can override the folder. Keep the saved choice if a drive is offline.
+      const space = loc.spaceId !== 'other' && (!projectId || typeof f.projectSet === 'string') && getSpace(loc.spaceId);
+      const choice = space && typeof f.projectSet === 'string' && projectIdIn(space, f.projectSet);
+      if (choice === GENERAL || (choice && discoverProjects(space).some(p => p.id === choice))) {
+        projectId = choice === GENERAL ? null : choice;
         projectSource = 'manual';
-      } else if (!projectId && loc.spaceId !== 'other') {
-        const space = getSpace(loc.spaceId);
-        const g = space && guessProject(t?.file, space, discoverProjects(space).map((p) => p.id), displayName);
+      } else if (!projectId && space) {
+        const g = guessProject(t?.file, space, discoverProjects(space).map((p) => p.id), displayName);
         if (g) { projectId = g.projectId; projectSource = 'inferred'; }
       }
       agents.set(id, {
@@ -277,9 +278,15 @@ export class Registry extends EventEmitter {
     if (this.inputs) this.build(...this.inputs);
   }
 
-  updateCodex(proc) {
+  updateCodex(proc, switched = false) {
     const a = proc && this.agents.get(proc.id);
-    if (!a) return this.rebuild();
+    // A resumed terminal has no turn events yet. Keep only the destination chat's own preview.
+    if (a && !proc.info.userCount && a.userCount) {
+      proc.info.lastPrompt ??= a.lastPrompt;
+      proc.info.lastReply ??= a.lastReply;
+      proc.info.userCount = a.userCount;
+    }
+    if (!a || switched) { if (this.inputs) this.build(...this.inputs); return; }
     Object.assign(a, codexStatus(null, proc), {
       lastActive: proc.info.lastActive || a.lastActive,
       lastPrompt: proc.info.lastPrompt || a.lastPrompt,
@@ -402,8 +409,13 @@ export class Registry extends EventEmitter {
     return Object.keys(this.state.links || {}).map((k) => k.split('>'));
   }
 
-  // A chat's name, project, pin and the rest move to its new id (a Codex chat's stand-in id → its real one), or go
-  // with it (to = null).
+  // An unsent Codex draft has no saved thread to keep its name or project for.
+  dropFlags(id) {
+    if (!this.state.agents[id]) return;
+    delete this.state.agents[id];
+    saveState(this.state);
+  }
+
   moveFlags(from, to) {
     const cur = this.state.agents[from];
     if (!cur) return;

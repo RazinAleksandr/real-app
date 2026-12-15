@@ -30,6 +30,8 @@ Antigravity 使用这台电脑上的 Google 账号。每个对话都是原生会
 
 AJournal 按项目保存笔记。直接在笔记里录音：Real 会转写录音，把多个想法拆分成各自的笔记，并附上你说出的项目文件。**Remind Me** 会让笔记回到 Needs you，**Remember This** 保存对话里的原话，**Add to <chat>** 把笔记放进当前对话的消息里。
 
+窗口顶部的光球是 Real 的主动层，在你为某个空间打开之前一直关闭。它会在相关的对话里直接指出看起来被遗忘或做了一半的工作（你欠的回复、出错的工作、下一步、新想法），你回答 **Yes**、**Later** 或 **No**。滑块决定它说多少；没有你的 Yes，什么都不会发送。
+
 ## 安装
 
 ```sh
@@ -49,11 +51,14 @@ brew install --cask razinaleksandr/real/real
 首次运行时 Windows 可能提示“Windows 已保护你的电脑”：点击 **更多信息**，再点击 **仍要运行**。需要已安装并登录的
 [Windows 版 Claude Code](https://docs.anthropic.com/en/docs/claude-code)（如果使用 Codex，也要登录）。
 
+手边没有 Mac？Real 也能运行在 Linux 服务器上（Docker、家用服务器、Coder 工作区），通过浏览器和手机使用：
+[docs/self-hosting.md](docs/self-hosting.md)。
+
 ## 工作方式
 
 ### 空间、项目、对话
 
-空间是你工作的一部分：有自己的根文件夹、自己的 Claude Code 和 Codex 账号，以及自己的 macOS 桌面，浏览器标签页和编辑器都保持你离开时的样子。
+空间是你工作的一部分：有自己的根文件夹、自己的 Claude Code 和 Codex 账号，以及自己的一组 macOS 桌面，浏览器、编辑器和 Finder 窗口都保持你离开时的样子；Close 保存并关闭它们，Enter 把它们恢复。
 空间里的每个文件夹是一个项目，每个对话归入它运行所在的项目。一个仓库的克隆和它的 worktree 算作一个项目，新对话在其中一个副本里运行，所以智能体会读取仓库的 AGENTS.md 和 CLAUDE.md。
 
 <p align="center"><img src="site/static/readme/model-en.webp" width="100%" alt="三列：空间（Acme、Side project、Personal）、Acme 的项目（website、api）以及 website 的对话（dark-mode 在等你，fix-login-bug 已打开）"></p>
@@ -73,6 +78,12 @@ brew install --cask razinaleksandr/real/real
 
 <p align="center"><img src="site/static/readme/session.webp" width="100%" alt="双击 dark-mode 对话，打开它的 Claude Code 会话和其中的问题"></p>
 
+### 同时看多个对话
+
+<kbd>⌘</kbd> <kbd>E</kbd> 打开 Wall：最多 12 个对话并排显示，每个都是实时终端。可以一键放入所有在等你的对话，或某个空间里所有正在工作的对话；
+拖动调整磁贴大小，用 <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>⏎</kbd> 把一个放大到整个窗口再还原，按 <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>I</kbd>
+跳到等待最久的对话。每个空间都有自己的 Wall。
+
 ### Real for iPhone
 
 扫描 Mac 上的二维码，你的空间、对话、地图和 AJournal 就都在手机上了：任何网络都能用，不需要账号。手机和 Mac 之间端到端加密，
@@ -91,7 +102,8 @@ brew install --cask razinaleksandr/real/real
 ## 限制
 
 - 支持 Mac（Apple 芯片，macOS 13.3 或更高版本）和 Windows（Windows 10 1903 或更高版本，或 Windows 11；x64）。
-  Windows 版没有空间窗口（进入和关闭）、VS Code 集成和全局 ⌘K 面板。
+  Windows 版没有空间窗口（进入和关闭）、VS Code 集成和全局 ⌘K 面板。在 Linux 服务器上，Real 运行时没有 Mac 的窗口和
+  VS Code 功能（[docs/self-hosting.md](docs/self-hosting.md)）。
 - 安装 [Antigravity CLI](https://antigravity.google/docs/cli/)（`agy`）后，即可在 **New Chat** 中选择 **Antigravity**。Real 会列出从这里创建的 Antigravity 对话，所有空间共用 CLI 的 Google 账号。
 - 退出 Real 时，Codex 和 Antigravity 会话会停止。之后可以带着原来的对话记录继续。
 - 在其他终端中以交互方式启动的会话，在 Real 中是只读的，直到你在那里输入 `/bg` 把它交给 Real。

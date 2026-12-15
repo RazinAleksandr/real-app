@@ -79,7 +79,7 @@ which the existing `ctx` tool already handles.
   Space-level agent (`projectId: null`). Agents outside every root go to a virtual Space `other` (hidden by default).
 
   **Copies of one repository are one project** (`spaces.js` `groupCopies`), read from Git's files, never by running
-  `git` (discovery runs on every refresh): a folder's `.git` folder is its repository; a worktree's `.git` file says `gitdir: X`, and
+  `git` (the 2 s scan): a folder's `.git` folder is its repository; a worktree's `.git` file says `gitdir: X`, and
   `X/commondir` leads to the shared one. Root folders with one shared git folder are one project, named after the
   clone (the folder whose `.git` is that folder), else the copy on the repository's default branch (its `HEAD`), else
   the first by name; a root folder that holds a bare repository (`api/.git`, its worktrees inside) is itself the
@@ -90,8 +90,21 @@ which the existing `ctx` tool already handles.
   stays. A cwd outside every Space whose repository is a project's (a worktree of the Codex app or Conductor) belongs
   to that project, not to Other. Folders not in Git stay one project each.
 - `~/.config/orbit/state.json` (server-owned):
-  `{ agents: { [sessionId]: { pinned?, archived?, parent?: sessionId, name? /* Codex */ } }, settings: {...}, routerExamples: [...] }`
-- `~/.config/orbit/config.json` (optional): `{ port: 47800, claudeArgs: ["--dangerously-skip-permissions"], codexArgs: ["--dangerously-bypass-approvals-and-sandbox"], activeDays: 21, remote: {enabled:false, token:"...", pushWhen:"away"|"always"} }`
+  `{ agents: { [sessionId]: { pinned?, archived?, parent?: sessionId, name? /* Codex */ } }, settings: {...}, routerExamples: [...], proactive: { spaces: {[spaceId]: level}, projects: {["space/project"]: level}, muted: {[spaceId]: [kind]}, quiet: {from, to} \| null } }`
+- `~/.config/orbit/config.json` (optional): `{ port: 47800, claudeArgs: ["--dangerously-skip-permissions"], codexArgs: ["--dangerously-bypass-approvals-and-sandbox"], activeDays: 21, remote: {enabled:false, token:"...", pushWhen:"away"|"always"}, features: {journalActions: false, sessionSearch: false, proactive: false} }`
+- **Features on hold** (`features` in config.json, `CONFIG_DEFAULTS.features` in `lib/util.js`): built, but off by
+  default while on hold, so a release from `main` ships without them. `true` turns one on (restart the server, or
+  Real.app); `GET /api/health` tells the pages and the iPhone app which are on, and they show only those.
+  - `journalActions`: AJournal captures from chats (⇧⌘J, Remember This…), the entry actions (Work on this, Open
+    conversation, Original message) and reminders. Off: none of them in the UI, `/api/notes/:id/work` answers 404
+    `feature_off`, Real.app schedules no reminder (`journalReminder` `set` answers an error; reminders set before stay,
+    and their notifications still open the entry). Entries saved with a quotation open as ordinary notes.
+  - `sessionSearch`: the chat search ("Chat search": ⌘K, Go to Chat, the iPhone) and the router's history matches.
+    Off: ⌘K and Go to Chat match chat names (and last messages) only, the palette answers "the last chat about X" from
+    the chat list (names, projects, last messages), `/api/agents/search` answers 404 `feature_off` (the iPhone keeps
+    its own matches), and `/api/route` neither searches nor starts the search worker.
+  - `proactive`: the proactive layer (below, "Proactive"). Off: it never starts, every `/api/proactive*` route answers
+    404 `feature_off`, and the page shows no orb, no moment cards and no Proactive menu items.
 - `~/.config/orbit/cache/chat-search.sqlite` (with `-wal`, `-shm`): the chat search index ("Chat search"); it can be
   deleted at any time and is built again on the next search.
 - `~/.config/orbit/push.json` (0600): VAPID keys and the phones subscribed to Web Push.
@@ -102,6 +115,11 @@ which the existing `ctx` tool already handles.
   moved by hand (examples for the classifier). `config.classifyNotes: false` turns automatic placing off. A note's
   reminder (`remindAt`) is kept there too: when it comes the server marks it `reminded` and sends a `reminder` event
   (once; one that came while the server was off is sent when it starts).
+- `~/.config/orbit/boards/<boardId>/` (Boards, `lib/boards.js`): `meta.json` (title, place, `createdAt`, `updatedAt`,
+  `rev`, `imageAt`, `count`), `board.excalidraw` (the drawing in Excalidraw's file format, pictures inside as data URLs;
+  excalidraw.com and Obsidian's Excalidraw open it), `board.png` (its latest picture, drawn by the page: the server
+  cannot draw) and `board.md` (for agents: the place, the picture's path, every word on the board in reading order and
+  the arrows as `"from" → "to"`).
 - `~/.config/orbit/relay.json` (0600): the relay (Use from anywhere): `enabled`, optional `url`, the host secret (its
   SHA-256 is this Mac's id at the relay), this Mac's X25519 key, paired devices `{id, label, hash (SHA-256 of the
   token), created, lastSeen, push?: {token, topic, sandbox, key}}` (`push`: the Real iPhone app's notifications, see
@@ -111,11 +129,18 @@ which the existing `ctx` tool already handles.
 
 ```ts
 Space   = { id, title, root, chromeProfile, folders: string[], projects: Project[],
-            windows: { chromeWindows: number, vscodeOpen: boolean, savedAt } | null,  // from `ctx list --json`
+            windows: SpaceWindows | null,                    // from `ctx list --json`
             savedAt: ISO string | null,      // last snapshot (manual Save, Close or autosave)
             autosave: { everySec: number },  // 0 = autosave off
             account: SpaceAccount,                           // the Claude account (older clients read only this)
             accounts: { claude: SpaceAccount, codex: SpaceAccount, antigravity: SpaceAccount } }
+SpaceWindows = { chromeWindows: number, vscodeOpen: boolean, savedAt,
+            windowCount: number | null,      // the Space's open windows (null from an older ctx)
+            mode: 'desktops' | 'single',     // desktops: Real.app shows the Space on its own desktops (desktops.json)
+            desktops: number[],              // desktop numbers the saved windows are on, [1, 2, 3]; [] for an older snapshot
+            here: number | null,             // the desktop the user is on (open) or was on last (closed), 1-based
+            list: [{ desktop, kind: 'chrome'|'code'|'cursor'|'finder', title, detail, folder?, wid? }],  // as saved
+            need: [{ kind, app, folder, title, files: string[], reason? }] }  // windows Close left open (unsaved changes)
 SpaceAccount = { id, agent: "claude"|"codex"|"antigravity", configDir: string|null, path, label, loggedIn: boolean|null, email, orgId,
             orgName, plan, problem: null|"expired"|"not_installed"|"unavailable" }
 Account = { id: "default"|"codex"|"antigravity"|string, agent, configDir: string|null, isDefault, path, label, loggedIn: boolean|null,
@@ -156,7 +181,9 @@ Agent   = { id: sessionId, short: id8, name, spaceId, projectId: string|null, cw
 `lastActive` is the time of the chat's last message (a prompt, a tool result or a reply; for Codex its response items
 and events), never when its process started: opening (resuming) a chat does not move it up its project. A chat with no
 messages yet counts from its start. A chat created without a project (New chat in General) is marked General by hand
-(`projectSource: "manual"`), so Real never guesses a project for it.
+(`projectSource: "manual"`), so Real never guesses a project for it. A saved project must still exist in the
+chat's Space, including under an alias of a grouped checkout. While it is missing, Real uses the folder and
+the usual project inference. The saved choice takes effect again if the project returns.
 
 Status mapping:
 - Background session: `status:"busy"` gives `working`, unless its session file (`~/.claude/sessions/<pid>.json`) says
@@ -176,7 +203,21 @@ Status mapping:
 
 Auth: requests from loopback with a local Host need no token. Any other request, including a loopback request with
 a foreign Host (DNS rebinding, or `tailscale serve` proxying `https://<mac>.<tailnet>.ts.net`), needs remote to be on
-and the token: header `x-orbit-token`, `?token=` (sets the `orbit_token` cookie) or that cookie.
+and the token: header `x-orbit-token`, `?token=` (sets the `orbit_token` cookie) or that cookie. The cookie is
+HttpOnly, SameSite=Strict, and Secure when the request came over https (`X-Forwarded-Proto: https`, or
+`ORBIT_PUBLIC_URL` is https).
+
+Headless server (`ORBIT_HEADLESS=1`, `server/lib/host.js`, [docs/self-hosting.md](docs/self-hosting.md)): Real on a
+Linux machine, in Docker or in a Coder workspace, used only from browsers and the phone. One listener on `ORBIT_HOST`
+(default 127.0.0.1; the Docker image sets 0.0.0.0 and publishes the port on the host's loopback only). Remote access is
+always on: the token is made on first start (`config.json`) and every request needs it, loopback too (the `orbit` CLI
+sends it from `config.json`); only the relay's own replays (`x-real-relay`) and `/api/health`, `/api/pair` go without
+it. Browsers' `Origin` must equal the request's Host or `ORBIT_PUBLIC_URL` (no localhost exception). `orbit access`
+prints a 6-digit code (the same one `/api/pair` takes) and the `#token=` link. Pages signed in with the token count as
+the owner for the relay (pairing QR, new code); phones that come through the relay never do. Codex signs in with
+`codex login --device-auth`. Without ctx (any server, or a Mac without it) Space windows and Open in VS Code answer
+404 `not_available`, and Space accounts are written to contexts.json directly. Without `ORBIT_HEADLESS` Real behaves as
+on the Mac on any OS.
 
 Typing into a VS Code terminal: each VS Code window's Contexts extension (0.1.6+) keeps `/ws/events?client=vscode`
 open (loopback only; it gets no agent frames). A send to a `live_elsewhere` chat goes to all of them as
@@ -190,19 +231,21 @@ and WebSockets (`/ws/events`, `/ws/term`; `?client=` and `?token=` dropped) are 
 header `x-real-relay: <per-process secret>`. Such requests count as remote (no pairing link, no VS Code channel) and
 work whether or not LAN remote is on.
 
-Phone notifications: on a registry notify (needs input, or done after ≥ 20 s of work) and when a note's reminder comes
-(`{title: "Reminder: <note>", noteId, kind: "reminder", url: "./?note=<id>"}`; a tap opens the note) the server sends
-Web Push to every subscription, and a chat's notification to every Real iPhone app that registered for it (APNs
-through the relay, "iPhone app notifications"; the iPhone app schedules a reminder itself), while remote or the relay
-is on, if nobody has touched the Mac for 2 minutes (`ioreg` HIDIdleTime); `remote.pushWhen: "always"` sends
-regardless.
+Phone notifications: on a registry notify (needs input, or done after ≥ 20 s of work) the server sends Web Push to
+every subscription, and the same notification to every Real iPhone app that registered for it (APNs through the
+relay, "iPhone app notifications"). When a note's reminder comes (`{title: "Reminder: <note>", noteId, kind:
+"reminder", url: "./?note=<id>"}`; a tap opens the note) it sends Web Push only: the iPhone app schedules reminders
+itself. Both while remote or the relay is on, if nobody has touched the Mac for 2 minutes (`ioreg` HIDIdleTime);
+`remote.pushWhen: "always"` sends regardless.
 
 | Method | Path | Body / query | Result |
+| GET | `/api/health` | | public: `{ok, version, scanMs, authed, capabilities: {host: "mac"\|"windows"\|"server", windows, vscode, lan}}`. `windows`/`vscode`: ctx is here (Space windows, Open in VS Code; never on Windows or a server); `lan`: the local network mode. The page hides what is false |
 |---|---|---|---|
 | GET | `/api/spaces` | | `Space[]` |
+| GET | `/api/dirs?path=&hidden=1` | | `{path, home, parent, dirs, truncated}`: the folder picker of a page without Real.app. The names of the folders in `path` (empty: the home folder; `~/…` or a full path), never files; hidden ones only with `hidden=1`; at most 2000. Only the home folder of the user Real runs as and the Spaces' folders: the path is resolved to its real path first, so `..` and links cannot lead outside, and a link inside that points outside is left out. `parent` is null at the top of what may be shown. 400 `bad_path` (relative), `not_a_folder`; 403 `outside_home`, `unreadable`; 404 `not_found` With `&machine=<short>`: the same on that other computer, through it ([Machines](#machines)). |
 | GET | `/api/agents` | `?space=&all=1` | `Agent[]` |
-| GET | `/api/graph` | `?space=` | `{nodes:[{id,type:"space"|"project"|"agent",label,spaceId,projectId,status}], edges:[{source,target,type:"contains"|"delegates"}]}` |
-| POST | `/api/agents` | `{spaceId, projectId|null, name?, prompt?, runIn?: "checkout"\|"project"\|"root", checkout?, agentKind?: "claude"\|"codex"\|"antigravity", account?, persistEmpty?}` | `Agent`: creates a background session in the project folder. `runIn`: `checkout` runs in `checkout`, one of the project's `checkouts` (else 400 `bad_checkout`), the default for a project with copies (its main copy); `project` its folder; `root` the Space root (the chat still belongs to the project, `projectSet`). A Claude chat outside the copies (the Space root, the folder that holds them) starts with `--add-dir <main copy> --settings '{"env":{"CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD":"1"}}'`, so it loads the repository's CLAUDE.md (an environment variable on `claude --bg` does not reach the session; the flags stay in the job's `respawnFlags`, so resume and Branch… keep them; checked live with Claude Code 2.1.346); the prompt then follows `--` (`--add-dir` takes several folders). A copy Claude has not trusted ("Added folder not trusted") starts it without them. Codex has no such option. A chat from history resumed outside its project's copies gets the same flags. `agentKind:"codex"` starts `codex` in a PTY of the server with the Space's Codex account. `agentKind:"antigravity"` starts the Google CLI as described below. `prompt` is optional for all three agents. Codex 0.172.0+ uses a Real-owned app-server per account and the native remote TUI. A new chat receives its real ID before the first message, even without a rollout. Closing an empty chat drops it unless `persistEmpty:true` named and persisted it. `name` is optional: without one the agent names the chat (Claude Code from its first prompt, `claude --bg` without `-n`; Codex its thread name, else its first message, else `codex`), and only a given name is checked (409 `name_taken`). `persistEmpty` needs a name (400 `bad_name`). `account`: an account id of that agent (`GET /api/accounts`) to run this chat on instead of the Space's; unknown or another agent's → 400 `bad_account`. 409 `untrusted` is then answered with `POST /api/trust {path, account}`, which trusts the folder for that account |
+| GET | `/api/graph` | `?space=` | `{nodes:[{id,type:"space"|"project"|"agent",label,spaceId,projectId,status}], edges:[{source,target,type:"contains"|"delegates"|"branches"}]}`. A `branches` edge points from `branchOf` to the new chat when both are in the result. |
+| POST | `/api/agents` | `{spaceId, projectId|null, name?, prompt?, runIn?: "checkout"\|"project"\|"root", checkout?, agentKind?: "claude"\|"codex"\|"antigravity", account?, persistEmpty?}` | `Agent`: creates a background session in the project folder. `runIn`: `checkout` runs in `checkout`, one of the project's `checkouts` (else 400 `bad_checkout`), the default for a project with copies (its main copy); `project` its folder; `root` the Space root (the chat still belongs to the project, `projectSet`). A Claude chat outside the copies (the Space root, the folder that holds them) starts with `--add-dir <main copy> --settings '{"env":{"CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD":"1"}}'`, so it loads the repository's CLAUDE.md (an environment variable on `claude --bg` does not reach the session; the flags stay in the job's `respawnFlags`, so resume and Branch… keep them; checked live with Claude Code 2.1.346); the prompt then follows `--` (`--add-dir` takes several folders). A copy Claude has not trusted ("Added folder not trusted") starts it without them. Codex has no such option. A chat from history resumed outside its project's copies gets the same flags. `agentKind:"codex"` starts `codex` in a PTY of the server with the Space's Codex account. `prompt` is optional for both agents. Codex 0.172.0+ uses a Real-owned app-server per account and the native remote TUI. A new chat receives its real ID before the first message, even without a rollout. Closing an empty chat drops it unless `persistEmpty:true` named and persisted it. `name` is optional: without one the agent names the chat (Claude Code from its first prompt, `claude --bg` without `-n`; Codex its thread name, else its first message, else `codex`), and only a given name is checked (409 `name_taken`). `persistEmpty` needs a name (400 `bad_name`). `account`: an account id of that agent (`GET /api/accounts`) to run this chat on instead of the Space's; unknown or another agent's → 400 `bad_account`. 409 `untrusted` is then answered with `POST /api/trust {path, account}`, which trusts the folder for that account |
 | POST | `/api/agents/:id/branch` | `{name?}` | `Agent`: Branch…, a new running chat with this chat's conversation so far, in the same folder, Space, project and account; the first chat goes on as it was. Claude: `claude --resume <id> --fork-session --bg [-n name]` with the chat's options (a new session id and a new job). Codex: `thread/fork` (`codex app-server`), then `thread/name/set` when named, and the fork runs in a PTY like a resumed chat; Codex keeps the history in the first chat's rollout (`history_base`), so the branch's `/messages` start at the fork (its terminal shows all). No name: the agent's (both keep the first chat's name; a Codex chat without a thread name shows its first message). Its `branchOf` names the first chat. 409 `name_taken`, 409 `nothing_to_branch` (no message yet), 400 `bad_root` (its folder is gone), 409 `untrusted`, 401 `not_signed_in`, 500 `branch_failed` with the agent's own first line, 504 `create_timeout` |
 | POST | `/api/agents/:id/resume` | `{free?: true}` | `Agent`: `claude --resume <id> --bg` (`-n <name>` and `claudeArgs` when no background service knows it). 409 `job_taken` (`other`: the chat its job runs now, `running`) when its job runs another session after `/branch` or `/clear`; with `free: true` (the user confirmed) Real stops and removes that job and starts both under their own ids (SPEC above); 409 `job_not_removed` when Claude refuses to remove the job. 409 `live_elsewhere` (with `pid` for Codex) while it runs in another terminal; 500 `resume_failed` with Claude's own first line in `message` and its output in `output` |
 | POST | `/api/agents/:id/take-over` | | `Agent`: "Move here", only when the user explicitly picks it and confirms. Opening a chat (list, Map, palette, notification) leaves it running in its other terminal. Ends the chat in the terminal it runs in (SIGHUP, then SIGTERM; never SIGKILL) and resumes it in Real under the same id. Claude: the pid in its session file, if its start time still matches (Claude Code records it in UTC). Codex: the `codex` process that holds its rollout open (`lsof`); Codex does not restore its terminal, so the server then writes a reset to that tty (keyboard protocol, focus events, synchronized output off; cursor on). 409 `not_found` (no process to end), `still_running` (it ignored both signals) |
@@ -212,18 +255,27 @@ regardless.
 | GET | `/api/files` | `path` · `token` off this Mac | the file, read-only, for a page without Real.app (a browser, the phone) and for the Markdown and HTML viewer. Only inside a Space's folders, except for Real's own page on this Mac (loopback and not `Sec-Fetch-Site: cross-site`/`same-site`), which may read any file Quick Look could show: 403 `outside_space`, 404 `not_found`, 413 `too_large` (over 30 MB). Images, PDF, audio and video go out as themselves, other text as `text/plain` (never HTML), anything else as a download; always `nosniff`, `no-store` and a sandboxing CSP, so nothing in a file runs on Real's origin |
 | POST | `/api/files/vscode` | `{path, line?, col?}` | `{ok}`: `code --goto path:line:col` (VS Code opens it in the window that has its folder). Loopback only: 403 `local_only`; the same Space check as `/api/files`; 400 `no_vscode` |
 | GET | `/api/agents/:id/commands` | | what "/" lists in the chat (`server/lib/commands.js`): `{commands: [{name, description, kind: builtin\|command\|skill\|prompt, source: builtin\|user\|project\|<plugin>\|claude.ai, args}]}`, `name` without the slash. Claude: custom commands (`.claude/commands` of the chat's folder up to its git root, then the account's `<config>/commands`; a subfolder only groups) and skills (`SKILL.md` folders, the same places; `user-invocable: false` left out), the commands and skills of the plugins enabled in `settings.json` (the account's or the project's) as `<plugin>:<name>`, skills synced from claude.ai as `anthropic-skills:<name>`, then the built-in commands. `<config>` is the chat's account. Codex: `<CODEX_HOME>/prompts/*.md` as `prompts:<name>`, then its built-in commands. `description` and `args` come from the front matter (`description`, `argument-hint`), else the first line. Read-only, cached 5 s |
-| GET | `/api/agents/:id/messages` | `limit` · `after=<cursor>` · `before=<msgId>` | the chat view: `{agentId, agentKind, sendVia, reason, live, messages, cursor, hasMore, reset?}` (Codex: from its rollout file). `live: {detail}` while a Claude Code chat works: the `detail` line of its background job's `jobs/<id>/state.json` ("Running npm test", at most 140 characters), else null; Claude Code writes a reply to the transcript only when a block of it is complete, so this is what shows in between. `Msg = {id, role: user\|assistant\|tool\|question, ts, text?, tool?: {name, title, status, output?}, question?: {header, text, multiSelect, options}}`. Read from the transcript: ids are record byte offsets (`m<offset>[.<block>]`), `cursor` is a byte offset, `after` also returns tool messages whose result just arrived, `reset` when the cursor is past the end. Older pages (`before`) return `cursor: null` |
+| GET | `/api/shares/turns` | `id` | completed native turns, newest first, and the chat’s project repository or `null` |
+| POST | `/api/shares/prepare` | `{id, turn, repository?}` | previews the selected cutoff. An omitted or null repository shares only the conversation. An explicit repository captures its current working copy in a short-lived review. There are no background turn snapshots |
+| GET | `/api/shares/destination` | | the separate handoff remote last used on this Mac |
+| POST | `/api/shares/publish` | `{token, selected, remote}` | publishes the reviewed snapshot on a new `real-handoffs/<uuid>` branch in the handoff repository. Returns a `realhandoff://` link identifying the commit with a decryption key in the fragment |
+| POST | `/api/shares/open-link` | `{link, remote}` | fetches the matching branch through the recipient's configured Git transport, verifies the pinned commit, decrypts and inspects the native handoff. Import uses the same endpoint as file shares |
+| POST | `/api/shares/export` | `{token, selected}` | saves a reviewed `.realshare` to Downloads. A file with a Git checkpoint uses format version 1. Version 2 with `workspace: null` contains only the native session and portable settings |
+| POST | `/api/shares/inspect` | `{handoff}` | validates a local handoff and reports the harness and any repository requirement |
+| POST | `/api/shares/import` | `{handoff, repository?, requestId, destination?: {spaceId, projectId?}}` | restores an independent native session in a private working folder. Placement uses the selected Space and project, or follows the folder when omitted. Codex restores inherited history in its original history mode under a new thread ID in the receiving account. A code handoff can use a local clone or its recorded project remote. Personal instructions and permission settings are excluded. Imported chats and their branches use the receiving account with explicit permission prompts. All sharing endpoints are local-only |
+| GET | `/api/agents/:id/messages` | `limit` · `after=<cursor>` · `before=<msgId>` | the chat view: `{agentId, agentKind, sendVia, reason, live, messages, cursor, hasMore, reset?}` (Codex: from its rollout file). `live: {detail}` while a Claude Code chat works: the `detail` line of its background job's `jobs/<id>/state.json` ("Running npm test", at most 140 characters), else null; Claude Code writes a reply to the transcript only when a block of it is complete, so this is what shows in between. `Msg = {id, role: user\|assistant\|tool\|question, ts, text?, tool?: {name, title, status, output?}, question?: {header, text, multiSelect, options}}`. Message IDs are record byte offsets (`m<offset>[.<block>]`). Pass the opaque `cursor` back unchanged. `after` includes tool messages whose result just arrived. A rewind or a cursor past the end causes a `reset`. Older pages (`before`) return `cursor: null` |
 | PATCH | `/api/agents/:id` | `{name?, pinned?, archived?, projectId?, parent?, spaceId?}` | `Agent`. `name` sets a persistent Real display name for Claude or Codex. Whitespace is trimmed. A blank name returns 400 `bad_name` and a name in use by another unarchived chat in this Space returns 409 `name_taken`. `spaceId`: Move to Space, any chat from any folder (it keeps its folder and account); `"auto"` or its folder's Space goes back; `other` or an unknown Space → 400. Moving clears its manual project. `archived:true` stops a running chat first (`claude stop`, or the Codex process Real started); if it can't be stopped → 502 `stop_failed` and nothing changes. `archived:false` starts nothing |
-| POST | `/api/agents/search` | `{q, latest?, includeOther?, prefix?, limit?}` | Chat search: `{results: [{agent, nameRanges, snippet: {text, ranges, role: user\|assistant, at, msg} \| null}], indexing: {done, total} \| null}`, best first, up to `limit` (20, at most 50). `q` (up to 500 characters, else 400 `bad_query`) is matched against every chat's name, project and Space and against the prompts and replies of every local Claude and Codex chat, older ones included; the Other Space only with `includeOther`. `prefix`: the last word may be the start of a word (typing). `latest`: the newest chat that has every word first. `ranges` are `[start, end)` in UTF-16 units of `agent.name` and `snippet.text` (the passage that matched, about 180 characters, `…` where cut). `indexing` while the first pass over the history is still running: the answer covers what is read so far; ask again. An empty `q` only brings the index up to date (the palette does it when it opens). How it works: "Chat search" below |
+| POST | `/api/agents/search` | `{q, latest?, includeOther?, prefix?, limit?}` | Chat search: `{results: [{agent, nameRanges, snippet: {text, ranges, role: user\|assistant, at, msg} \| null}], indexing: {done, total} \| null}`, best first, up to `limit` (20, at most 50). On hold: 404 `feature_off` unless `features.sessionSearch`. `q` (up to 500 characters, else 400 `bad_query`) is matched against every chat's name, project and Space and against the prompts and replies of every local Claude and Codex chat, older ones included; the Other Space only with `includeOther`. `prefix`: the last word may be the start of a word (typing). `latest`: the newest chat that has every word first. `ranges` are `[start, end)` in UTF-16 units of `agent.name` and `snippet.text` (the passage that matched, about 180 characters, `…` where cut). `indexing` while the first pass over the history is still running: the answer covers what is read so far; ask again. An empty `q` only brings the index up to date (the palette does it when it opens). How it works: "Chat search" below |
 | POST | `/api/route` | `{text, spaceId?, agentId?}` | `{target: {kind:"agent", id} | {kind:"new", spaceId, projectId, name}, alternatives: [agentId], confidence: 0..1, reason}`. A question about the whole Space goes to its most recent General chat |
 | POST | `/api/route/feedback` | `{text, chosenId}` | `{ok}`: stored as a router example |
 | GET | `/api/agents/:id/messages?at=<messageId>` | Exact transcript record | Returns the matching message in the normal page shape. A missing turn gives an empty page. |
-| GET | `/api/notes` | `space` (`unsorted` = none) · `project` (`general` = none) · `chat` (id or id8) · `cwd` · `q` · `limit` | `{notes: Note[], total}`, newest first; `chat`: the notes of that chat's project (or its Space's General). `Note = {id, title, text, createdAt, updatedAt, spaceId, projectId, placedBy: "user"\|"auto"\|null, placing, reason, confidence, mdPath, attachments: [{name, kind: image\|audio\|file, mime, size, addedAt, path, voice?, excerpt?, projectPath?}], source?: {agentId, quote, messageId?, role?}, remindAt?, reminded?, work?: {agentId, at}, topic?, recording?, suggestedFiles?: {scope, paths}}`. `q` also searches a note's quote and what its recordings said |
-| POST | `/api/notes` | `{id?, source?, title?, text, spaceId?, projectId?, agentId?, within?, context?: {spaceId, agentId}, createdAt?, remindAt?}` | `Note`. An optional client UUID makes offline replays idempotent. `source`: words kept from a chat (Remember This), `{agentId, quote, messageId?, role?}` (a terminal selection has no message id); no quote → 400 `bad_source`, a bad id → 400 `bad_note_id`. `remindAt` (ms): Remind Me; not a time → 400 `bad_reminder`. `createdAt` (ms, in the past): when it was written, for a note the iPhone app kept while the Mac was away. No place and some words: `placing: true`, then haiku (`claude -p --model haiku`, JSON schema, no tools, like `/api/route`) picks the Space and project from the Spaces, their projects, the recent chats (as hints of what each project is about) and the user's own moves; on failure a word match, else the `context` Space, else none. The result comes as a `note` event. No place and no words (a recording to come): the note goes where the user was (`context`) and keeps `placeLater`, so it is placed by what the recording says. `within: spaceId` (written in that Space's journal): the note is in that Space at once and Auto picks only among its projects, else its General; an unknown Space or `other` → 400 `bad_place` |
+| GET | `/api/notes` | `space` (`unsorted` = none) · `project` (`general` = none) · `chat` (id or id8) · `cwd` · `q` · `limit` | `{notes: Note[], total}`, newest first; `chat`: the notes of that chat's project (or its Space's General). `Note = {id, title, text, createdAt, updatedAt, spaceId, projectId, placedBy: "user"\|"auto"\|null, placing, reason, confidence, mdPath, attachments: [{name, kind: image\|audio\|file, mime, size, addedAt, path, voice?, excerpt?, projectPath?}], source?: {agentId, quote, messageId?, role?}, remindAt?, reminded?, work?: {agentId, at}, topic?, recording?, suggestedFiles?: {scope, paths}, fileRequests?: FileRequest[]}`, `FileRequest = {id, kind: file\|screenshot, said, status: attached\|choose\|missing\|dismissed, picked, attached, candidates: [{from: project\|desktop\|downloads\|documents\|screenshots, name, where, size, mtime, path?}]}` (`path` only for a project file; `attached`: the attachment's name). `q` also searches a note's quote and what its recordings said |
+| POST | `/api/notes` | `{id?, source?, title?, text, spaceId?, projectId?, agentId?, within?, context?: {spaceId, agentId}, createdAt?, remindAt?, writing?}` | `Note`. An optional client UUID makes offline replays idempotent. `source`: words kept from a chat (Remember This), `{agentId, quote, messageId?, role?}` (a terminal selection has no message id); no quote → 400 `bad_source`, a bad id → 400 `bad_note_id`. `remindAt` (ms): Remind Me; not a time → 400 `bad_reminder`. `createdAt` (ms, in the past): when it was written, for a note the iPhone app kept while the Mac was away. No place and some words: `placing: true`, then haiku (`claude -p --model haiku`, JSON schema, no tools, like `/api/route`) picks the Space and project from the Spaces, their projects, the recent chats (as hints of what each project is about) and the user's own moves; on failure a word match, else the `context` Space, else none. The result comes as a `note` event. No place and no words (a recording to come): the note goes where the user was (`context`) and keeps `placeLater`, so it is placed by what the recording says. `writing: true` (the page saves a note while it is typed): no haiku yet, the note goes where the user was, and the page asks `POST /api/notes/:id/place` when it is done, so it is placed by its whole words. `within: spaceId` (written in that Space's journal): the note is in that Space at once and Auto picks only among its projects, else its General; an unknown Space or `other` → 400 `bad_place` |
 | GET · PATCH · DELETE | `/api/notes/:id` | PATCH `{title?, text?, spaceId?, projectId?, agentId?, remindAt?}` | `Note`; a place set by hand is `placedBy: "user"` and teaches the classifier. A note belongs to a project, never to one chat: `agentId` stands for that chat's Space and project and is not kept. 400 `bad_place`. `remindAt`: a new time (Later) or `null` (Done, Remove Reminder); either clears `reminded`. 400 `bad_reminder` |
-| GET | `/api/notes/:id/work` | | `{matches: [chat id]}`: Add to Chat…, the chats of the note's project that fit it best (the chat it quotes first; ties stay choices) |
+| GET | `/api/notes/:id/work` | | `{matches: [chat id]}`: Add to Chat…, the chats of the note's project that fit it best (the chat it quotes first; ties stay choices). On hold (`features.journalActions`): off, both `/work` routes and setting `remindAt` answer 404 `feature_off` (clearing one still works) |
 | POST | `/api/notes/:id/work` | `{agentId}` | `Note` with `work: {agentId, at}`: the page attached the note to that chat's message (nothing is sent). An unknown chat → 400 `bad_chat` |
 | POST | `/api/notes/:id/suggested-files` | `{path}` | `Note`: attaches one of the project files its recording mentions (`suggestedFiles`), copied. A repeat returns the existing attachment; a file not suggested → 400 `bad_voice_topic`, one that changed into a link → 409 `voice_file_changed` |
+| POST | `/api/notes/:id/file-requests/:rid` | `{pick}` \| `{attachment}` \| `{dismiss: true}` | `Note`: answers a file the speaker asked for. `pick`: another of its `candidates`, copied in (the file attached for this request alone leaves the note); `attachment`: a file the user added to the note (Choose File…); `dismiss`: none. Removing the attached file dismisses it too. 404 `not_found`, 400 `bad_voice_topic`, 409 `voice_file_changed` (the file is gone) |
 | POST · DELETE | `/api/notes/:id/voice` | POST `{name}` \| `{name, entries: [{id, title, topic, text, files, selectedProjectFiles?}]}` \| `{name, keep: true}` · DELETE `?name=` | `Note` (the one with the recording). `{name}`: transcribe the recording (again: one not transcribed, stopped or failed; the words heard are kept). `entries`: Split, each chosen idea a note with its part of the audio (`excerpt.m4a`, `recording`), the files the speaker asked for and the mentioned project files as `suggestedFiles`; the idea with the note's own id fills this note (offered only for a blank note); safe to retry. `keep`: Keep One Note; a blank note takes a headline and every idea's words. Both answer the offer (`voice.kept`). DELETE: Stop transcribing (`voice.status: "stopped"`). 400 `bad_voice_topic`, 409 `voice_busy` (a split being saved), 409 `voice_file_changed` |
 | POST | `/api/notes/:id/place` | `{context?}` | `Note` with `placing: true`: place it again automatically |
 | POST | `/api/notes/:id/for-chat` | `{text?}` | `{noteId, path, chatPath, excerpt}`: the note as a file to attach to a chat's message. Without `text`, `note.md` written again (so it is current); with `text` (words selected in the note), `excerpts/<sha256 of the words, 12 hex>.md`. `chatPath` is the path with `~` for the home folder. Empty `text` → 400 `empty_excerpt`; over 100,000 characters → 413 `too_large` |
@@ -231,34 +283,61 @@ regardless.
 | POST | `/api/notes/:id/files/import` | `{path}` | `Note`: copies a file of the Mac in (Real.app's Finder drop). Loopback only: 403 `local_only` |
 | GET | `/api/notes/:id/files/:name` | `?token=` for `<img>`/`<audio>` | the file, with its type and Range support (Safari plays audio by ranges) |
 | DELETE | `/api/notes/:id/files/:name` | | `Note` |
-| POST | `/api/spaces` | `{title, root}` | `{space: Space, created}`: New Space. Writes `{title, folders: [root]}` to contexts.json (created if missing; never rewritten when it does not parse, 500 `bad_config`), id = slug of the title (else of the folder), unique. Creates the folder when missing (`created: true`). 400 `title_required`, `bad_title` (> 60), `bad_root` (not a full or `~` path), `too_broad` (`/`, the home folder or above), `not_a_folder`; 409 `exists` (already a Space's root, with `spaceId`), `title_exists` (name taken, with `spaceId`; trimmed, Unicode-normalized and case-insensitive; Other is reserved). Rescans, so the folder's chats leave Other; broadcasts `{type:"spaces"}` |
+| GET | `/api/boards` | `space` (`unsorted` = none) · `project` (`general` = none) · `cwd` | `{boards: Board[]}`, newest change first. `Board = {id, title, spaceId, projectId, createdAt, updatedAt, rev, imageAt, count, hasImage, scenePath, imagePath, mdPath}` (no drawing) |
+| POST | `/api/boards` | `{title?, spaceId?, projectId?, scene?}` (≤ 20 MB) | `Board` with `scene`. `scene` is an Excalidraw scene (`{elements: [...], files?}`; an imported `.excalidraw` file); none: an empty one. 400 `bad_scene`, `bad_place`; 413 `too_large` (over 20,000 elements, a title over 200 characters) |
+| GET | `/api/boards/:ref` | `ref`: id or exact title | `Board` with `scene`; 404 `not_found`, 409 `ambiguous` (two boards of that title) |
+| PATCH | `/api/boards/:id` | `{title?, spaceId?, projectId?, scene?, by?}` (≤ 20 MB) | `Board`, `rev` + 1. The page sends the scene's elements after a pause in the edits (its pictures go apart, below), with `by` (its own random id) so it can tell its own saves from others' in the `board` events. The server keeps the pictures the elements use, adds any `scene.files` brings (an older page), drops one nothing has used for 10 minutes, and answers `missingFiles: [fileId]` for pictures the elements use that it has not got (the page sends them again) |
+| POST | `/api/boards/:id/files` | `{files: {fileId: {mimeType, dataURL, created}}}` (≤ 20 MB) | `{ok, files: [fileId]}`: pictures of the drawing, each sent once when it is pasted or dropped, kept in `board.excalidraw`'s `files` (only `data:` URLs). `rev` unchanged, no event; 400 `bad_files` |
+| DELETE | `/api/boards/:id` | | `{ok}`: the board's folder is removed |
+| PUT · GET | `/api/boards/:id/image` | PUT: the PNG as the body (≤ 30 MB); GET: `?token=` | PUT: `Board` with `imageAt` (`rev` unchanged); GET: the PNG, 404 before the first one |
+| POST | `/api/boards/:ref/notes` | `{texts: [string] \| text, to?, color?}` | `Board` with `added` (ids): sticky notes from an agent (`orbit sticky`), in a column right of the drawing; `to`: an arrow to each from the element whose label (or text) says it, 404 `not_found` when none does. At most 40 at once |
+| POST | `/api/spaces` | `{title, root, machine?}` | `{space: Space, created}`: New Space. Writes `{title, folders: [root]}` to contexts.json (created if missing; never rewritten when it does not parse, 500 `bad_config`), id = slug of the title (else of the folder), unique. Creates the folder when missing (`created: true`). 400 `title_required`, `bad_title` (> 60), `bad_root` (not a full or `~` path), `too_broad` (`/`, the home folder or above), `not_a_folder`; 409 `exists` (already a Space's root, with `spaceId`), `title_exists` (name taken, with `spaceId`; trimmed, Unicode-normalized and case-insensitive; Other is reserved). Rescans, so the folder's chats leave Other; broadcasts `{type:"spaces"}` With `machine` (an other computer's short id, New Space's Where): made on that computer, `space.id` is `<id>~<m>`, its errors come back as they are; 404 `unknown_machine`, 503 `machine_offline`. |
 | PATCH | `/api/spaces/:id` | `{title}` | `{space: Space}`: Rename Space. Changes only the title in contexts.json; id, folders, accounts, projects, chats and window snapshots stay. Same name validation as creation; the current Space is excluded from duplicate checks. 400 `title_required`, `bad_title`; 409 `title_exists`; 404 `not_found` (including Other). Refreshes and broadcasts `{type:"spaces"}` |
 | DELETE | `/api/spaces/:id` | | `{ok}`: Remove Space: deletes the entry from contexts.json (Real and ctx forget it). The folder, files, chats and ctx snapshots stay; its chats go back to Other. 404 `not_found` |
-| GET | `/api/folder` | `path` | `{path, exists, repository, holdsCopies, copies: [[name]]}`: what the folder would be as a Space's folder, for the New Space dialog. `repository`: it is a Git repository or inside one (its `src`, `docs` would be projects); `holdsCopies`: it holds a bare repository, or all its folders are copies of one (the Space would be one project); `copies`: groups of its folders that are copies of one repository, the project's first. Reads files only |
+| GET | `/api/folder` | `path`, `machine?` | `{path, exists, repository, holdsCopies, copies: [[name]]}`: what the folder would be as a Space's folder, for the New Space dialog. `repository`: it is a Git repository or inside one (its `src`, `docs` would be projects); `holdsCopies`: it holds a bare repository, or all its folders are copies of one (the Space would be one project); `copies`: groups of its folders that are copies of one repository, the project's first. Reads files only With `machine`: checked on that computer. |
 | POST | `/api/spaces/:id/projects` | `{name}` | `{project: {id, title, path}}`: New Project, a new folder `<root>/<name>`. 400 `name_required`, `bad_name` (`/`, `\`, `:`, a leading dot, > 80), `no_root`; 409 `exists` |
-| POST | `/api/spaces/:id/windows/:action` | action = `open`/`close`/`save`/`focus` | `{ok, output}`: runs `ctx <action> <id>`. Without `ctx` (Real for Windows): 404 `not_available`, as is `POST /api/agents/:id/vscode` |
+| POST | `/api/spaces/:id/windows/:action` | action = `open`/`close`/`save`/`focus`/`autosave`; `open` takes `{desktop?}` | `{ok, output}`: runs `ctx <action> <id>`. `open` with `desktop: n` opens only the windows saved on the Space's desktop n (Real.app opens one desktop at a time). `close` runs `ctx close --json` and answers `{ok, output, need}` (falls back to plain `ctx close` with an older ctx); `autosave` saves only when something changed (Real.app sends it when the Space's windows change). 404 `not_available` without ctx |
+| POST | `/api/spaces/:id/windows/window/:action` | action = `show`/`close`; `{folder, save?}` | `{ok, output, need?}`: one VS Code or Cursor window that Close left open (`ctx show-window` / `ctx close-window [--save]`). 400 `bad_folder`; 404 `not_available` without ctx |
 | GET | `/api/usage` | `?refresh=1` | `{accounts: [{id, agent, label, plan, spaces, loggedIn, limits: {source: "claude"\|"last turn"\|"antigravity", asOf, available, signedOut?, error?, fiveHour: {pct, resetsAt}\|null, week, more: [{label, pct, resetsAt}]}, today, week}], scannedAt, scanMs, priced}`. Claude: limits from Claude Code's `get_usage` control request (`claude -p --input-format stream-json`, no user settings, no MCP, no saved session; at most once a minute per account); `today`/`week` = `{cost (USD at API prices from Claude Code's price table), tokens, unpricedTokens, models}`. Codex: limits from the newest `token_count` event of its rollouts; `today`/`week` = `{input, cached, output, reasoning, tokens, models}`. Transcripts are read incrementally; totals per file and day in `ORBIT_HOME/usage-cache.json` (counts only). One card per signed-in account, for every account (used by a Space or not): config dirs logged in with the same email and organization id (say, two Spaces with their own login to one team) are one entry, another organization of the same login is a card of its own; its limits asked once, its totals added up, with `ids` and `parts: [{id, path, spaces, today: {cost, tokens}, week}]` (what each config dir used) |
 | GET | `/api/remote` | | `{enabled, urls: string[], token, qrSvg, pair: {code, expiresAt}\|null, tailscale: {installed, running, dnsName, httpsUrl}}`. URLs: the `tailscale serve` https address first, then Tailscale and Wi-Fi IPs; VPN tunnels (utun, ppp) are left out |
-| POST | `/api/remote` | `{enabled}` | same: also listens on 0.0.0.0, with token auth |
+| POST | `/api/remote` | `{enabled}` | same: also listens on 0.0.0.0, with token auth. 409 `headless` on a server (always on) |
 | POST | `/api/pair` | `{code}` | public, only while remote is on: the 6-digit code from the Remote panel → `{token}` + cookie. A code lives 10 min, works once, dies after 5 wrong tries (401 `bad_code`, 410 `code_expired`). Needed because an iPhone Home Screen app does not share storage with Safari |
-| GET | `/api/relay` | | `{enabled, url, status: off\|unconfigured\|connecting\|online\|offline, error, devices: [{id, label, created, lastSeen, online, push}], pair: {link, qrSvg, expiresAt}\|null}`. `pair` (the one-time QR link, 10 min) only for pages on this Mac |
+| GET | `/api/relay` | | `{enabled, url, status: off\|unconfigured\|connecting\|online\|offline, error, devices: [{id, label, created, lastSeen, online, push}], pair: {link, qrSvg, expiresAt}\|null}`. `pair` (the one-time QR link, 10 min) only for pages on this Mac Connect iPhone… shows it; opening that dialog turns the relay on first (`POST /api/relay`). |
 | POST | `/api/relay` | `{enabled}` | same; on: a fresh pairing code and the link to the relay |
-| POST | `/api/relay/pair` | | a new pairing code (this Mac only, else 403 `local_only`) |
+| POST | `/api/relay/pair` | | a new pairing code (this Mac only, or a signed-in page on a headless server; else 403 `local_only`) |
 | DELETE | `/api/relay/devices/:id` | | removes a paired phone and closes its sessions |
+| GET | `/api/machines` | | `[{id, short, name, ssh, status: connecting\|online\|offline\|failed, error, lastSeen, version}]`: the other machines in this Real ([Machines](#machines)); no tokens |
+| POST | `/api/machines` | `{link, name?}` | pairs with another Real from the link `orbit pair` printed there → the machine. This Mac only (403 `local_only`); 400 `bad_link`, `own_machine` (this Real's own link), `offer_expired`/`bad_secret` (a used or old link), `too_many_devices`; 504 `machine_unreachable`. The same machine again replaces its token |
+| GET | `/api/machines/hosts` | | `[{host, hostName, user, machine}]`: the concrete `Host` names of `~/.ssh/config` (and its `Include`s; no patterns, no Git hosting such as github.com), `machine` the id of the machine connected from it. This Mac only |
+| POST | `/api/machines/connect` | `{host, name?}` | Connect a Server: over SSH to `host` (an alias or `user@host`), runs `orbit pair --json` there and pairs from that link (as `POST /api/machines`, `ssh: host`). This Mac only; 400 `bad_host`, `ssh_unknown_host`, `ssh_host_key`; 401 `ssh_auth`; 404 `no_real` (with `docs`); 409 `several_users` (with `users`); 502 `ssh_failed`, `no_invite`; 504 `ssh_timeout`; then the errors of `POST /api/machines` |
+| PATCH | `/api/machines/:id` | `{name}` | renames it here (400 `bad_name`); this Mac only |
+| DELETE | `/api/machines/:id` | | forgets it here and, if it answers, removes this Real from its devices; its Spaces and chats leave the lists. This Mac only |
+| GET | `/api/m/:short/files?path=` | | a file of that machine's chat, through it, as `/api/files` there (inside its Spaces only), with the same sandbox headers |
 | GET | `/api/push` | | `{publicKey, subscriptions}` (VAPID) |
 | POST | `/api/push/subscribe` | `{subscription, label}` | stores a `PushSubscription` (https endpoint + keys) |
 | POST | `/api/push/unsubscribe` | `{endpoint}` | |
 | POST | `/api/push/test` | `{endpoint?}` | `{sent, failed, removed}`; 404/410 from the push service drops the subscription. With `endpoint`: that Web Push subscription; from the iPhone app (through the relay): that phone; from the Mac: every subscription and every iPhone app |
 | POST | `/api/push/apns` | `{token, topic, sandbox, key}` | the Real iPhone app turns on its notifications: its APNs device token (hex), its bundle id, `sandbox` for a development build, and a 32-byte key (base64) the notifications are sealed with. Only a phone through the relay (403 `relay_only`); 400 `bad_push_registration` |
 | DELETE | `/api/push/apns` | | that phone turns them off (also when it forgets the Mac) |
-| GET | `/api/health` | | `{ok, version, capabilities: {host, windows, vscode, lan}}`: `host` is `mac` or `windows` (Real for Windows); `windows` (Space windows: Enter/Close, autosave) and `vscode` (Open in VS Code) need `ctx`, so they are false on Windows and the UI hides them |
+| GET | `/api/health` | | `{ok, version, features: {journalActions, sessionSearch, proactive}}`: `features` says which features on hold are on |
+| GET | `/api/proactive` | | `{spaces, projects, muted, quiet, moments, today, looking, learned}`: the levels, the kinds muted per Space, quiet hours, the moments shown, back later or answered in the last 7 days (newest first), today's looks and their cost per Space, the Spaces being looked at now, what each Space's kinds have taught it. 404 `feature_off` when `features.proactive` is false |
+| PUT | `/api/proactive/level` | `{spaceId, projectId?, level}` | `level` is `off` \| `light` \| `medium` \| `high`; a project's `null` follows its Space (400 `bad_level`). Kept in state.json; broadcasts `{type:'proactive', proactive}`. Returns the snapshot |
+| PUT | `/api/proactive/quiet` | `{quiet: {from, to} \| null}` | Quiet hours, whole hours 0–23 (`from > to` spans midnight); `null` turns them off (400 `bad_quiet`) |
+| POST | `/api/proactive/unmute` | `{spaceId, kind}` | Takes back a "No more like this": the kind is proposed in the Space again |
+| POST | `/api/proactive/run` | `{spaceId}` | One judge call for that Space now (400 `bad_space`), past the 20-minute gap; the gate still decides what is shown. `{moments, costUsd, model, silentReason}` or `{skipped}` |
+| POST | `/api/proactive/moments/:id/yes` | `{edit?, started?}` | The Yes. `{action: 'send'\|'draft'\|'new_chat', agentId, spaceId, projectId, draft, name, moment}`. `send`: the server sends the draft into the chat (as `/api/agents/:id/send` with submit). It becomes `draft` (nothing sent; the page types it into the chat's field) with `edit: true`, for a moment about the user's own answer, or when the chat waits on its own question. `new_chat` (an idea) only answers the plan and the moment keeps waiting; the New chat form sends Yes again with `started` (the new chat's id) once it created the chat, which takes the idea and makes that chat the one that asks for its rating. 409 `chat_working` while the chat works (only Edit First then), 409 `answered`, 404 `not_found` |
+| POST | `/api/proactive/moments/:id/later` | `{until?}` | Back at `until` (ms, within 30 days; 400 `bad_time`), default in 3 hours, moved past quiet hours. A second Later on the same moment counts as a soft no |
+| POST | `/api/proactive/moments/:id/no` | `{reason?, comment?}` | `reason`: `done` (already done), `not_useful` (default), `mute` (no more of this kind in this Space) (400 `bad_reason`). Not shown again for 14 days; the comment goes to the Space's profile the judge reads |
+| POST | `/api/proactive/moments/:id/seen` | | The card was on screen (an unanswered seen moment is a weak no when it expires) |
+| POST | `/api/proactive/moments/:id/closed` | | Its notification was closed unopened (a weak "not now") |
+| POST | `/api/proactive/moments/:id/feedback` | `{rating?: 0–5, comment?}` | 400 `bad_rating`. Kept on the moment and in the log; a comment goes to the Space's profile |
 | GET | `/api/star` | | `{starred: true\|false\|null, url}`: `gh api user/starred/RazinAleksandr/real-app` with the user's own GitHub CLI (`ORBIT_GH_BIN`); null when gh is missing or signed out. The UI asks only right before it would show the "Enjoying Real?" card |
 | POST | `/api/star` | | `{ok, url}`: `gh api -X PUT user/starred/…`, only on the user's click (the card, or Settings → About) |
 | GET | `/api/accounts` | | `{accounts: Account[], loginChanges: LoginChange[]}`: Claude and Codex accounts plus the shared Google account when `agy` is installed. Claude and Codex use cached `claude auth status` / `codex login status` (refreshed every 5 min in the background). `loginChanges`: Claude account folders now signed in to another login than the one Real knows (below) |
 | POST | `/api/accounts/login-changes/:id/keep` | | `{ok}`: the new login is that folder's login from now on (`account_login_resolved`); settled already → 404 `not_found` |
 | PUT | `/api/spaces/:id/account` | `{account: "default"\|"<accountId>"\|"new", agent?: "claude"\|"codex"}` | `{ok, account}`: Claude runs `ctx account` (without `ctx`, on Windows, the server writes `claude_config_dir` in contexts.json itself; `new`: `~/.claude-accounts/<space>` with the shared settings linked to `~/.claude`); Codex writes `codex_home` in contexts.json (`new`: `~/.codex-accounts/<space>`, with config.toml, AGENTS.md, skills, plugins, prompts and rules linked to `~/.codex`); broadcasts `{type:"spaces"}` |
-| POST | `/api/accounts/:id/login` | `{email?, sso?, agent?}` | `{loginId, accountId, account}`: `claude auth login`, `codex login` (one at a time on its fixed local port) or `agy login` in a PTY with that account. On an account that is already signed in (Sign In Again…) the login is done when the saved login changes or the CLI exits 0; a failed or cancelled one leaves the old login. `:id` = `new` adds an account (Add Account…): a new folder `account-<n>` in `~/.claude-accounts` (`agent:"codex"`: `~/.codex-accounts`), with the shared items linked like `ctx account --new`, signed in from scratch; no other folder or login is touched, and the browser's sign-in page picks the organization. If that sign-in fails or is cancelled the folder is removed again and `{type:"spaces"}` is broadcast. 400 `bad_agent`, `not_installed` |
-| GET | `/api/logins/:loginId` | | `{state: starting\|waiting\|done\|failed\|cancelled, url, needsCode, output, account}` |
+| POST | `/api/accounts/:id/login` | `{email?, sso?, agent?}` | `{loginId, accountId, account}`: `agy login`, `claude auth login` (or `codex login`, one at a time: it listens on a fixed local port) in a PTY with that account. On an account that is already signed in (Sign In Again…) the login is done when the saved login changes or the CLI exits 0; a failed or cancelled one leaves the old login. `:id` = `new` adds an account (Add Account…): a new folder `account-<n>` in `~/.claude-accounts` (`agent:"codex"`: `~/.codex-accounts`), with the shared items linked like `ctx account --new`, signed in from scratch; no other folder or login is touched, and the browser's sign-in page picks the organization. If that sign-in fails or is cancelled the folder is removed again and `{type:"spaces"}` is broadcast. 400 `bad_agent`, `not_installed` |
+| GET | `/api/logins/:loginId` | | `{state: starting\|waiting\|done\|failed\|cancelled, url, needsCode, deviceCode, output, account}`. `deviceCode`: the one-time code of `codex login --device-auth` (headless server), to type on `url` |
 | POST | `/api/logins/:loginId/code` | `{code}` | `{ok}`: types the code into the login |
 | DELETE | `/api/logins/:loginId` | | `{ok}`: cancels |
 
@@ -296,7 +375,11 @@ and `session_index.jsonl` of every Codex account (sub-agent and `codex exec` ses
 needs_input / idle from app-server events while Real runs it. Only a successful root `turn/completed` produces a
 Finished notification, deduplicated by `turnId`. An early idle snapshot, child turn, interruption, failure, stale scan
 or lost connection cannot produce Finished. Lost connections and imported external history have `unknown` activity.
-Active metadata comes from protocol events; bounded rollout reads are for imported history, not live status.
+Active metadata comes from protocol events. The Chat view and imported history read the latest rollout for each
+thread. After a rewind, `<thread>_<segment>.jsonl` continues that thread. Its `history_base` retains only the bytes
+up to `end_byte_offset` in a previous segment of the same thread and account. A fork starts its own Chat view.
+Its direct parent comes from `forkedFromId` or `forked_from_id`, even when the history points to a segment.
+Before sending input, Real waits for the Codex prompt and 700 ms of quiet text. Cursor redraws do not restart the wait.
 The shared backend starts lazily and exits after its last Real session. Stopping a chat interrupts only that thread.
 Real talks to it, and its native terminals talk to Real, over Unix sockets in a private temporary folder; on Windows,
 where Node has no Unix sockets, over `ws://127.0.0.1:<port>` with a random token each (Codex's capability token for the
@@ -318,7 +401,8 @@ so a resume does not repeat it; the job keeps it in `respawnFlags`, so a known r
 Branch… keep it; a chat from history gets it when it resumes). Codex gets `-c developer_instructions="…"` on start
 and resume (Codex writes them into the rollout once, and again only when they change); its TUI on `--remote` does not
 pass `-c` to the app-server, so the gateway sets `developerInstructions` in the TUI's `thread/start`, `thread/resume`
-and `thread/fork`. Left out when `claudeArgs`
+and `thread/fork` for the launch thread. Switching to another thread does not inject the first project's brief.
+Left out when `claudeArgs`
 set a system prompt (`--append-system-prompt[-file]`, `--system-prompt[-file]`) or the Codex account's `config.toml`
 sets `developer_instructions` (an override would replace them). Checked live (Claude Code 2.1.346, codex-cli
 0.155.1): asked from the Space root to clone a repository and set up `main` and `deploy`, both agents put the copies
@@ -334,8 +418,14 @@ WebSocket:
   and diff), and `{"type":"notify","agentId","kind":"needs_input"|"done","name"}` on transitions working→needs_input and working→idle/done for Claude. Codex notifications follow protocol events and include `turnId`.
   `{"type":"note","note":Note}` when a note is made, changed or placed; `{"type":"note","id","deleted":true}` when one is deleted;
   `{"type":"reminder","note":Note}` when a note's reminder comes (the page shows a toast, Real.app a notification).
-  `{"type":"agent_renamed","from","to"}` when the native Codex terminal switches threads (`/new`, `/resume`): name, project, pin and the rest move with it, the PTY and its terminals stay; a client moves what
-  shows `from` (a tab, the open chat, Back, Recent) to `to` and renames it in its list until the next `agents`.
+  `{"type":"board","board":Board & {by, sceneChanged}}` when a board is made, renamed, moved or saved (`by`: the saving
+  page's id, `"agent"` for `orbit sticky`); `{"type":"board","id","deleted":true}` when one is deleted. An open board
+  takes another page's or an agent's drawing when it has no unsaved change of its own.
+  `{"type":"agent_renamed","from","to","reuse"?:true}` when the native Codex terminal switches threads
+  (`/new`, `/resume`, `/fork`). The open tab follows the terminal. With `reuse` the destination already has a
+  terminal and the old socket closes. Each saved chat keeps its ID, name, pin, location and history. A new
+  fork inherits the source's logical Space and project and records its direct parent. If Codex resolves a symlink
+  on the fork, Real keeps the source's path after confirming both paths lead to the same folder.
   `{"type":"account_login_changed","change":LoginChange}` when a Claude account folder is signed in to another login
   outside Real (Claude's `/login` in a chat signs in the chat's folder, for every Space and chat on it).
   `LoginChange = {id, accountId, label, spaces: [spaceId], from: {email, orgId, orgName}, to: {…}}`. The server keeps
@@ -344,6 +434,77 @@ WebSocket:
   known login). `{"type":"account_login_resolved","id"}` when it is settled: Keep, or the old login back. The UI shows
   a change once (ids seen kept in localStorage) as a toast that stays until a button is used: "Sign in to <old> again"
   opens Sign In Again for that folder, Keep calls the endpoint above.
+  `{"type":"machines"}` when another machine is added, removed, renamed, or goes online or offline: clients reload
+  `GET /api/machines`.
+
+### <a id="machines"></a>Machines: other computers' Real in this one (`server/lib/machines.js`)
+
+Real on another computer (a server, a Coder workspace, another Mac) shows here next to this Real's Spaces. This server
+pairs with it through the relay as an ordinary device, with the link `orbit pair` prints there: the same Noise NK session against the key in the link, then its device token, as a phone. So the
+other machine trusts it as much as a phone: it cannot make pairing codes there, reads files only inside that
+machine's Spaces, and is removed there like a phone ("Real on <this Mac>" in its devices). The relay sees only
+ciphertext; nothing new is trusted. The tokens are in `ORBIT_HOME/machines.json` (mode 0600:
+`{machines: [{id: hostId, name, relay, key, token, device, ssh, addedAt, lastSeen}]}`); the client is
+`server/lib/relay-client.js`, the one the relay web app uses.
+
+- **Add Computer (`server/lib/ssh.js`).** The usual way in: pick a host of `~/.ssh/config` or type `user@host`,
+  and this server fetches the link itself. It runs `ssh -T -o BatchMode=yes -o ConnectTimeout=10 <host> sh -c '…'` as
+  the user, with the user's keys and agent and known hosts: no password is asked for or kept, an unknown host key is
+  refused (accept it once with `ssh <host>` in Terminal), and the host must be a plain name (no option, no shell). On
+  the host the script runs `orbit pair --json` (on `PATH` or `~/.local/bin/orbit`); signed in as root, where Real runs
+  as an ordinary user, it runs the one `/home/*/.local/bin/orbit` there as its owner (`su - <user>`), and several such
+  accounts → 409 `several_users` (connect as one of them). An `orbit` older than `--json` prints `Link: …`, which works
+  the same. No `orbit` → 404 `no_real`. The link is one-time, as with `orbit pair`, travels on SSH's stdout and is
+  never logged or shown; the machine is named after the host and keeps it (`ssh`). Real in Docker or a Coder
+  workspace without SSH: paste the link `orbit pair` printed there instead (`POST /api/machines`).
+- **Ids.** A Space or chat of another machine is `<id>~<m>`, `m` the first 8 characters of its hostId, and has
+  `machine: m`; this machine's ids never change. Rewritten: a Space's `id`; a chat's `id`, `spaceId`, `folderSpaceId`,
+  `parent`, `branchOf`; `agentId` wherever it names a chat (a page of messages, `notify`), `agent_renamed.from/to`.
+  Project ids, paths and accounts stay that machine's. Its chats outside every Space keep `spaceId: "other"` and show
+  in this Real's Other; its own Other is not listed.
+- **Lists.** `GET /api/spaces` and `GET /api/agents` add each machine's last lists (kept while it is offline);
+  `?all=1` asks the online ones again. `/ws/events` sends one `agents` list for all machines. `/api/graph`,
+  `/api/notes`, `/api/usage`, `/api/accounts`, search and the router stay this machine's for now.
+- **Routing.** `/api/agents/<id>~<m>[/…]`, `/api/spaces/<id>~<m>[/…]`, `GET /api/agents?space=<id>~<m>`,
+  `POST /api/agents {spaceId: "<id>~<m>"}`, and New Space's Where (`POST /api/spaces {machine: m}`,
+  `GET /api/dirs?machine=m`, `GET /api/folder?machine=m`) go to machine m with the suffix taken off its ids (body included) and the
+  answer's ids rewritten; its errors come back as they are. A chat cannot move to another machine's Space (400
+  `other_machine`). A machine that is not online → 503 `machine_offline`; an unknown short id → 404
+  `unknown_machine`. `/ws/term?agent=<id>~<m>` opens that machine's `/ws/term` through the session and passes frames
+  both ways as they are; offline it closes at once with 4503.
+- **Events.** One `/ws/events` per online machine: its `agents` replace its part of the list, `spaces` reloads its
+  Spaces, `agent_renamed` and `notify` pass on with rewritten ids. A `notify` shows in this Real's windows and as this
+  Mac's notification; phones hear from that machine directly (pair them with it), not twice through this one.
+- **States.** `online`; `connecting`; `offline` (its Real is not on the relay, or the relay is out of reach after two
+  tries; `lastSeen` is when it was last online); `failed` (it removed this Real: pair again). The session reconnects
+  with a backoff; once ready, the lists are read again and the events reopened.
+- **UI.** The user-facing word is **Computer** (Add Computer…, Settings → Computers, "Where: This Mac / grace"); the
+  code keeps `machine`. **Add Computer…** is next to New Space… and Connect iPhone…: in the menu of the activity bar's +,
+  New Space's Where, its Spaces' context menu, the start panel and home screen before the first Space, the home
+  screen's New Space card and the palette (Computers: Add Computer…; not on the phone's web page). Its dialog lists the
+  SSH hosts (a connected one says Connected), a `user@host` field, the error of the last try (no Real there: a link to
+  the self-hosting docs) and "Paste a link instead" for hosts without SSH. Connected, the dialog closes: a computer
+  with Spaces opens its first one; one without Spaces (or one added from Where) opens New Space with Where set to it.
+  **New Space → Where**: This Mac ("This computer" on a server's page), then each computer by name; one that is not
+  online is greyed with its state ("grace · offline") and cannot be picked; then Add Computer… (Esc there comes back
+  to New Space with its name). Picking a computer clears the folder; Choose… then opens the folder browser on that
+  computer (`GET /api/dirs?machine=`, also in Real.app), the folder check asks it, and the suggestions are its chats'
+  folders. Settings → Computers lists the computers (a status dot, the state, its Real version), with Rename… (in
+  place), Remove (a second click confirms), Add Computer… and Connect iPhone….
+  A Space of another machine has a small globe on its activity bar tile, coloured by the machine's state (online
+  green, connecting blue, offline grey), and its machine's name in grey after its title in the sidebar header, on its
+  home card and in the activity bar's tooltip; offline, the activity bar dims it and the name reads "Homelab · Offline, last seen 5m ago". Its chats get no Open
+  in VS Code; its Space's windows and account chips are that machine's (not opened or changed here); a file link
+  opens read-only through `/api/m/<m>/files` (no Quick Look, Finder or VS Code: the file is not on this Mac). Fixtures:
+  `?fixtures=1&machines=1` adds Homelab with the Space Lab; its SSH hosts are homelab (connected), build-box (connects
+  with no Space, so New Space opens on it; its home has `~/projects/api`) and gpu (no Real); any pairing link adds
+  the offline "Build box".
+- **Connect iPhone…** (`PhoneDialog.jsx`, in the + menu, Settings → Computers and the palette; also on a server's own
+  page): the one place with the pairing QR of Real for iPhone. Opening it turns the relay on if it is off (the
+  Remote panel's Use from anywhere, the same switch), then shows the QR, its countdown, the copy-link button and the
+  paired phones with Remove (the Remote panel's `RelaySection`). The iPhone and the phone web page name it: "On your
+  Mac: + → Connect iPhone…".
+- **Federation is one step.** A machine's own machines are not listed here, and `/api/m/` is not passed on.
 
 ## Chat search (`server/lib/history-*.js`)
 
@@ -355,7 +516,11 @@ WebSocket:
   from before the branch.
 - **Index**: `ORBIT_HOME/cache/chat-search.sqlite`, SQLite FTS5 through `node:sqlite` (Node 22, no native module):
   per message its stems and, for words of four letters or more, a consonant key per alphabet (`lat`, `cyr`) so a
-  loanword matches in the other alphabet (*скриншот* / *screenshot*, *деплой* / *deploy*). A transcript is read from
+  loanword matches in the other alphabet (*скриншот* / *screenshot*, *деплой* / *deployed*). The key drops the
+  endings of both languages (English plural, *-ed*, *-ing*; Russian case endings, *-ировать*, *-инг*: *тестирование* /
+  *tested*, *мониторинг* / *monitoring*) and spells English the way Russian borrows it (*-tion* / *-ция*, a final
+  *-ce* / *-с*, *dg* / *дж*: *интеграция*, *интерфейс*, *бюджет*); *ц* is a sound of its own, so *-ция* does not meet
+  every *-к*. A transcript is read from
   the byte offset where the last pass stopped, through one 1 MB buffer; a record still being written waits for its
   newline; a file that was replaced or cut is read again; one that is gone leaves the index. A record over 4 MB is
   skipped, and images are cut out of a record before it is parsed. The format version is in `user_version`: another
@@ -369,7 +534,10 @@ WebSocket:
 - **Words** (`history-text.js`): case, *ё* and accents folded; light Russian and English stemming (endings, plurals;
   a stem of five letters or more also matches longer words); words that only say "search" (*where, chat, find, где,
   чат, найди*, …) are dropped; a short list of common work words in Russian and English stands for each other
-  (*ссылка* / *link*, *файл* / *file*, *почта* / *mail*). With `prefix`, the last word may be the start of a word (of a hyphenated one, its last part: *write-te* finds
+  (*ссылка* / *link*, *файл* / *file*, *почта* / *mail*), with the words of software work a key cannot join: short
+  loanwords (*лог* / *log*, *баг*, *кэш*, *пуш*, *фича*, *ревью*) and Russian terms (*выкатить* / *deploy*, *откат* /
+  *rollback*, *окружение* / *environment*); a word of the list is found in its other forms too, either way
+  (*деплоя*, *кэшировать*; *deployment*, *caching*). With `prefix`, the last word may be the start of a word (of a hyphenated one, its last part: *write-te* finds
   *write-tests*).
 - **Ranking** (`history-rank.js`, the same code in the fixture world): the sum of two shares of the query, each from 0
   to 1, rarer words weighing more: what the chat is about (BM25F over the chat as one document: a word of its name
@@ -385,7 +553,21 @@ WebSocket:
 `orbit send <name|id> "text"` (submits) · `orbit tail <name|id>` (= `claude logs`) · `orbit spaces`.
 `orbit notes [--space S] [--project P|general] [--chat NAME|ID] [--all] [--search T] [--json]`: the Journal notes about
 the place (by default the cwd's Space and project; `--chat`: that chat's project), with attachment paths ·
-`orbit note "text" [--space] [--project] [--chat]` (`--chat`: into that chat's project).
+`orbit note "text" [--space] [--project] [--chat] [--attach FILE]...` (`--chat`: into that chat's project; `--attach`: copies files
+into it) · `orbit note --to ID --attach FILE...` (files into a note). With them any chat is the journal's assistant: asked
+"put the invoice files of project X in a note" or "collect this week's notes on real-app", it reads and writes notes ·
+`orbit boards [--space S] [--project P|general] [--all] [--json]`: the boards of the place (by default the cwd's) ·
+`orbit board <id|title> [--json]`: its `board.md` (words in reading order, arrows, the picture's path), `--json` the
+Excalidraw scene · `orbit sticky <id|title> "text" ["text"…] [--to LABEL]`: sticky notes onto it. ·
+`orbit access [--url U]`: a 6-digit sign-in code and the `#token=` link (`--url` or `ORBIT_PUBLIC_URL` as its base) ·
+`orbit pair [--json]`: turns the relay on (`POST /api/relay`) and prints a fresh pairing link (`POST /api/relay/pair`): a
+terminal QR code, the link under it (`Link: …`) and "Scan with Real on your iPhone: Add Computer → Scan." (in an SSH
+app on the iPhone itself: copy the link, Add Computer → Paste Link), for a server without a Mac, or to paste in Add
+Computer… in Real on a Mac; `--json` prints only `{link, expiresAt, relay}` (what Add Computer reads over SSH) ·
+`orbit serve`: Real as a server in this terminal (`ORBIT_HEADLESS=1`). A server's first start with nothing paired
+(headless, no device on the relay) turns the relay on and prints the same text to its log (`docker compose logs`,
+`journalctl --user -u real`, `orbit serve`); later starts print nothing (`server/lib/pair-text.js`).
+The CLI sends the token from `config.json` (or `ORBIT_TOKEN`); a headless server wants it from loopback too.
 These are thin HTTP clients of the server. Any chat can use them when asked ("start a chat in alpha for …").
 
 ## UI (web/, served by the server from web/dist)
@@ -393,8 +575,10 @@ These are thin HTTP clients of the server. Any chat can use them when asked ("st
 VS Code-like, dense, professional. Dark and light themes; light is close to Solarized Light, which the user uses in VS Code.
 
 - **Activity bar** (left, 48px): one badge per Space (initials tinted with the Space's colour, plus a counter of agents needing input), a dashed **+** (New Space),
-  then Map, Inbox and Remote/Settings. Right-click a Space: Open, Open Beside, New Space…, Remove Space….
-- **New Space dialog**: Folder (typed, or Choose… in Real.app: the native picker over the bridge), the folders where chats in
+  then AJournal, Map, Board, Inbox and Remote/Settings. Right-click a Space: Open, Open Beside, New Space…, Remove Space….
+- **New Space dialog**: Folder (typed, or Choose…: in Real.app the native picker over the bridge; in a browser a folder
+  browser in the dialog, `FolderBrowser.jsx` over `GET /api/dirs`: the current folder, `..` up, a click opens a folder,
+  Show hidden folders, Use This Folder; Esc closes only the browser), the folders where chats in
   Other ran as one-click suggestions (`suggestSpaceFolders`: a chat in `~/work/acme/api` suggests `~/work/acme`; never the
   home folder), and Name (from the folder until typed). Create → `POST /api/spaces`; the server's refusal shows in the dialog.
   Under the folder: "The folder that holds your projects." and, 250 ms after typing stops,
@@ -430,7 +614,7 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     screen.
   - Kept in `localStorage` (`orbit.gettingStarted`: `{view: tour|list|closed|done|off, done: [...], collapsed}`; the
     fixture worlds use `orbit.gettingStartedFixtures`, so a demo never marks the real one).
-- **Sidebar** (resizable): the selected Space. A header carries **Enter** (primary), **Close** and a Save icon, plus a state line ("Open · Chrome 2 · VS Code · saved 12s ago"). In Orbit.app Enter/Close go through the native shell (desktops, see APP.md); in a browser they call the windows API. There is also a
+- **Sidebar** (resizable): the selected Space. A header carries **Enter** (primary), **Close** and a Save icon, plus a state line ("3 desktops · 7 windows · saved 12s ago"; "Open · Chrome 2 · VS Code" for a Space saved before desktops; "1 window needs you" in amber after a Close that left windows with unsaved changes open, which opens the need-you dialog: Show, Save All and Close, Done). Above Projects, a **Windows** section lists the Space's saved windows by desktop (*Desktop n*, *here* with the Space's accent dot on the current one; one desktop: no desktop rows), each with a line icon by kind and a grey detail ("14 tabs · Atlas roadmap", "VS Code · 9 files · 2 Claude chats", "Finder · ~/work/atlas"). In Real.app a click shows the window; the context menu has Show Window, Go to Desktop n, Remove from Space. A window the user moves onto a Space desktop gives the toast "X is now in Space" with Undo. In Orbit.app Enter/Close go through the native shell (desktops, see APP.md); in a browser they call the windows API. There is also a
   "…" menu (New Chat, New Project…, windows, Accounts…, Show on Map, Remove Space…). No "+" in the header:
   a chat starts where it lands. Sections:
   - Projects (A–Z, ignoring case, by default; the ↑↓ button by the section's "+" is a menu Recent activity / Name /
@@ -459,7 +643,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   account of the chosen agent, an **Account** list (the Space's first, marked "(<Space>'s)"; signed-out ones say so)
   runs this one chat on another account (`account`); otherwise a line names the account.
   The desktop form accepts an empty name and first prompt. Signed-in Claude, Codex and Antigravity open their regular terminals immediately. A signed-out Claude account saves its draft
-  in the window until the first message starts the session. An unnamed chat gets a name from its first prompt when
+  in the window until the first message starts the session. The narrow window has no tabs to keep a draft in: there
+  Create asks for the account's sign-in at once (the server's 401 `not_signed_in`), then starts the chat and opens it. An unnamed chat gets a name from its first prompt when
   available, or “New chat”, with a numeric suffix when needed.
 - **Home** (an empty editor group, or the Home tab from the Real mark in the title bar): the start keys in one row, then
   **Needs you**, the Inbox as cards (newest first, up to six: status, name, Needs you / Finished, two lines of the last
@@ -469,14 +654,22 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   the cards in a wide editor and under them in a narrow one. Before the first Space it is the welcome: the mark, the
   start keys and the guide.
 - **AJournal** (`web/src/components/Journal.jsx`; ⌘J or the activity bar's book; the phone's book button): a pane at
-  the right of the editor, like the Inbox: its head (AJournal, Search, New Note, Close), **which notes** as segments
+  the right of the editor, like the Inbox. Opened, it takes the keyboard (the open note, else the first note: Enter
+  opens it with the keyboard in it, Esc closes it back to its row); closed, the keyboard goes back where it was. Toasts
+  stand beside the pane, never over its Add to; on the phone they drop from the top, clear of the tab bar and the
+  message field. It speaks the iPhone AJournal's language (`ios/Real/JournalView.swift`, and the narrow window), sized
+  for the pane: the grouped background, cards, the iPhone's type. Its parts: its head (the large title AJournal with
+  how many notes under it; Search, New Note and Close as round glass buttons, the first two in the tint), **which
+  notes** as iOS segments
   (the focused chat's project with its Space's General, which it opens on; its Space; All; with no chat in focus, the
   selected Space and All), then the notes whose reminder came (**Reminders**, amber), then the rest in groups whose
   order never depends on the chat in focus: in All by Space (the activity bar's order, Unsorted last; a Space's head
   is its colour, name and count), then in each Space by project (name order, General last); in a Space or the chat's
-  project, by project the same way. Each group stands apart: its head is a band of its own that stays on top while
-  its notes scroll (a project's under its Space's), its notes sit inside a line of the Space's colour (amber for
-  Reminders), and a gap parts one Space from the next. The chevron folds a Space or a project (only the chevron),
+  project, by project the same way. The groups are the iPhone's sections: a Space's head is bold, with its colour's
+  dot; a project's head is the smaller grey one under it; each head stays on top while its notes scroll (a project's
+  under its Space's); a group's notes sit on a card (radius 16, separators from the text), and Reminders' head is
+  amber. An open note is the iPhone's too: the date and round Remind Me, More and Done (in the tint) on top, the title
+  large, Attach, the mic and the place capsule at the foot, Add to above them. The chevron folds a Space or a project (only the chevron),
   kept on this device with the sidebar's folds (`collapsed`, keys `notes:s:<space>` and `notes:p:<space>/<project>`);
   all open at first. A head's name shows only that Space or project: a line under the segments names it, with ‹ All
   to go back. One project, or a search: by day. A row is the title (or first line) with when it was written on the
@@ -487,7 +680,16 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   A row's menu: Open, Add to <chat in focus>, Add to Another Chat… (Add to Chat… with no chat in focus), Mark Done /
   Remind Me…, Copy Text, Place Automatically (both read a note's quote too), Delete… (last, in red). On the phone the list is the AJournal screen, opened on
   the Space it was opened from, with the menu "which notes" and the place on each row.
-- **A note** opens over the list (full screen on the phone): ‹ Back (Esc, ⌘↵: it is kept, like Notes), the place menu
+- **A note** opens over the list (full screen on the phone): ‹ Back (Esc, ⌘↵: it is kept, like Notes). What is being
+  written reaches the server as it is typed (0.6 s after typing stops, at least every 2 s while it goes on, and at once
+  on `pagehide` or when the page hides, with `keepalive`; when Real quits, which tells the page nothing, the app's
+  `orbitApp.saveAll()` saves the words before the server stops: `onBeforeQuit` in `web/src/app.js`), one save after
+  another; a new note's first save makes it (`writing: true`), a new note set to Auto is placed when it is done, and
+  More → Discard Note deletes a new note already saved. It is also kept on the device as it is typed
+  (`orbit.noteDraft`, 0.25 s after typing stops and at least every second; dropped once a save lands), for a server
+  that does not answer: the next start saves it and says so (Open). A copy whose words the server has already (the
+  page went before the answer came back) is dropped without a word; a new note set to Auto is placed then. Its menus, dialogs and
+  toasts open above it (layers: note 200, picture 300, Go to Chat 350, dialog 400, toasts 450, menu 500). The place menu
   (Auto, the Spaces, a Space's Auto, General and projects; keys: ↓ opens, ← → levels, Esc closes only the menu), then
   Remind Me, Attach, the mic and More. The body: when it was written and the reminder's chip; a due reminder's bar
   (Later, Done); the quote with its chat (Open Chat) when it keeps a chat's words; the chat it was added to; the
@@ -502,15 +704,19 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   in the card ("3 ideas in this recording": their headlines, editable, a check each, their times): Split into N Notes
   makes a note of each, Keep One Note leaves it whole. A blank note takes the first idea ("this note"), or all of them
   with Keep One Note; with one idea it is filled in at once. A note made from an idea says "Part of a longer
-  recording" (Open It).
-- **Remind Me** (the clock in the note, or a row's menu): In 1 Hour, Tonight (before 8 PM), Tomorrow, Next Week, Pick
-  a Date & Time… (a field in the note), Remove Reminder. When it comes the note is in Needs you (Inbox, Home, the
-  phone's home) and at the top of AJournal until Done; Later sets another time.
+  recording" (Open It), and keeps when it was said (the recording's start plus the passage's place in it), not when it
+  was split.
+- **Remind Me** (the clock in the note, or a row's menu): In 1 Hour, Tonight (5 AM to 8 PM), Tomorrow (9 AM; before
+  5 AM the night is still yesterday's, so this morning), Next Week, Pick a Date & Time… (a field in the note), Remove
+  Reminder. When it comes the note is in Needs you (Inbox, Home, the phone's home) and at the top of AJournal until
+  Done, all at once with the toast (the server's `reminded` counts as due); Later sets another time.
 - **Remember This** (⇧⌘J on a terminal selection, Ctrl+Shift+J elsewhere; the Chat view's menu on a message): a new
   note in the chat's project with the words as its quote; you add a title or words, Remind Me, and close it to keep
   it (Discard Note in More drops it). Nothing is saved without a selection.
 - **Add to <chat>**: the note goes into that chat's message as an attachment (nothing is sent), and the note records
-  where it went. On the Mac it is the note's main action for the chat in focus: the open note's button, the row's
+  where it went. A note already in the message is not added again ("Already in the message to <chat>"): the Chat
+  view's attachments, or in the terminal a reference pasted since the last Enter that is still on the input rows. Its
+  chip is drawn again when the terminal reflows (a resize, the sidebar). On the Mac it is the note's main action for the chat in focus: the open note's button, the row's
   button on hover, the row's menu, or a row dragged into a chat's terminal or Chat view. **Add to Another Chat…**
   (**Add to Chat…** with no chat in focus, and on the phone) lists the chats: the ones of the note's project Real
   matches to it, the rest of its project's, New Chat in <project>…, its Space's, then the rest (not the chat in focus);
@@ -522,17 +728,30 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   only, so a right-click's release over it does not open it under its menu. On the Map a chat's tooltip hides while
   its menu is open.
 - Voice attachments carry `voice.status` (queued, processing, publishing, ready, stopped, error), timed `passages`, the
-  recording's `title` and its ideas (`entries`, each with `spokenFiles` and `projectFiles`). FFmpeg normalizes the
+  recording's `title` and its ideas (`entries`, each with `spokenFiles`, `projectFiles` and `requests`). FFmpeg normalizes the
   recording on the Mac. Real first tries Codex Voice over WebRTC with an ephemeral thread and the signed-in ChatGPT
   account. It then tries a Codex model advertising audio input, the configured OpenAI file transcription API, and
   local Whisper. Hosted transcription sends audio clips and keeps their original time offsets. The default Codex
   account or Claude Code receives numbered passages and the names of the original attachments. A retry reuses the
   saved transcript. Queued and interrupted jobs resume after a server restart. Notes recorded with the earlier Record
   ideas button (`dictation`) load as ordinary notes.
-- For each idea, the Mac matches spoken words to filenames in the note's project. A filename the speaker asks to
-  attach, and only one file has it, is copied to that idea's note; others are suggestions. A note made from an idea
+- For each idea, the Mac matches spoken words to filenames in the note's project (mentions become `suggestedFiles`).
+  What the speaker asks to attach becomes a request (`requestedFiles`, `requestedScreenshots` from the drafting
+  agent; a name not said in the idea's passage is dropped), looked up by name only (`lib/voice-requests.js`): in the
+  project, then the Desktop, Downloads and Documents (one folder level down), and a screenshot among the newest in
+  the folder macOS saves them to (`com.apple.screencapture location`, else the Desktop). One file with the name in
+  the project, else one in those folders, is attached (`attached`, the others found to swap to); two with the name
+  or only near names wait for a pick (`choose`); nothing found is `missing`. A screenshot takes the newest one taken
+  by the end of the recording (it may be transcribed later); the later ones are offered after the others. Files are
+  read only when attached: a regular file inside one of those folders, no link out of it, 30 MB at most. The note
+  shows the requests under its recording (**Asked for in the recording**: found ones grey with where they came from
+  and **N more** to swap; **Pick** and **Choose File…** in amber; × for none), the split offer shows each idea's as
+  chips, and a list row has an amber paperclip mark while one needs a pick or a file. A note made from an idea
   has a `topic` label, a `recording` reference (original note ID, filename, time range in seconds, quotation), its
   own AAC excerpt and its files. The transcript and topic labels are searchable.
+- **On hold** (`features.journalActions` in config.json): Remember This (⇧⌘J, a message's menu, the iPhone's), Remind
+  Me and Add to Chat. Off, the page, the phone page and the iPhone app show none of them and no reminders in Needs
+  you; notes saved with them stay ordinary notes.
 - **Editor area**: tabs, one per open agent (an xterm.js terminal attached over `/ws/term`, fit addon, true colours), plus the Map.
   Within a single Space, **Open to the Side** moves an existing chat tab to the opposite group or focuses it there.
   Moving the last tab keeps both groups visible by swapping with the destination’s active tab, or showing the Map
@@ -581,19 +800,105 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   preview and a file-read error. An explicit Mac Open action still hands the file to its app.
   The tab shows a status dot and the name (its tooltip names the agent). Closing a tab only detaches. Split into 2 columns (drag a tab, or Cmd+\).
   A link the program marks (OSC 8) opens on click with `window.open` (in Real.app, the default browser), without xterm's confirm. A click on a terminal link is consumed by Real so a mouse-aware terminal program cannot open it a second time.
+- **Board tab** (the easel in the activity bar; palette: Open Board, Boards: New Board): a whiteboard, a small
+  Excalidraw drawn in SVG by `components/Board.jsx` over the model in `board.js` (no Excalidraw dependency: 15 kB
+  gzipped, lazy-loaded). It shows the board last opened on this Space's screen (`boardBySpace` in localStorage), else
+  the Space's newest; none: an empty page with New Board. It stays mounted while its tab is open (undo and the view
+  survive tab switches). The head: the boards menu (New Board, this Space's boards, then the others with their place),
+  the title (edited in place), the place (a quick pick of Spaces and projects), **Add to Chat**, **Save as Note**, ⋯
+  (Copy as PNG; Show in Finder in Real.app, Save as .excalidraw / PNG / SVG in a browser; Open .excalidraw File… as a
+  new board; Move to…; Delete Board…). Floating: the tools (Select V/1, Hand H or Space, Rectangle R/2, Diamond D/3,
+  Ellipse O/4, Arrow A/5, Line L/6, Pen P/7, Text T/8, Sticky note S/9, Picture I, Eraser E/0), a properties panel
+  for the selection or the tool (stroke colour, fill, width, solid or dashed, text size S/M/L/XL, font plain / hand /
+  code, layer, duplicate, delete), and undo/redo with the zoom (−, %, +, fit ⇧1).
+  - Elements are Excalidraw's (rectangle, ellipse, diamond, arrow, line, freedraw, text, image), with a shape's label
+    as a bound text and arrows bound to shapes at their ends; a sticky note is a filled rectangle with a label and
+    `customData.real = "sticky"`. Drag draws; a click makes a shape of the usual size; Shift keeps squares and 15°
+    angles; an arrow ending on a shape binds to it and follows it when it moves. Double-click: edit a text or a shape's
+    label, or write on empty canvas; Enter edits the selection's text. Click, Shift-click, drag a marquee; ⌥-drag
+    moves a copy; arrows nudge (Shift ×10); ⌘D duplicates; ⌘Z / ⇧⌘Z; Delete. The wheel pans, ⌘ or a pinch zooms.
+    ⌘C/⌘X/⌘V use Excalidraw's clipboard format (they paste into excalidraw.com and back); a pasted picture or a file
+    dropped (Finder in Real.app) is kept inside the board, at most 1600 px a side.
+  - The ink keeps its light colours (they are what the PNG and the file hold); the dark theme shows it through
+    `invert(93%) hue-rotate(180deg)`, as Excalidraw does, and turns pictures back with an SVG filter.
+  - Saving: the elements 0.7 s after the last change (`PATCH`), the picture 2.5 s after (`PUT …/image`), and both
+    when the tab closes. A pasted or dropped picture goes once, at once (`POST …/files`), so the saves stay small.
+    Leaving the page (`pagehide`, `beforeunload`, `visibilitychange` to hidden: ⌘R, a closed window, another app in
+    front) keeps a copy in `localStorage` (`orbit.boardDraft.<id>`: the elements, any picture not on the server yet
+    when there is room for it, and the `rev` they were drawn on) and sends the elements at once with `keepalive`. A save
+    too big for `keepalive` (64 KB) is not sent while the page goes: the reload would cut it off (WebKit reports that
+    as an access control error), and the copy covers it. The next load takes the copy (and saves it) only while the
+    server's board is still at that `rev`; otherwise the copy goes. When Real quits (⌘Q, which gives the page no
+    `pagehide`) the app calls `orbitApp.saveAll()` first (APP.md), and the board saves its elements, its pictures and
+    then its picture for agents.
+  - **Add to Chat**: the selection (with the arrows between its elements) or the whole board as a PNG (uploaded like a
+    pasted picture), into the input of the chat on screen beside the board, else of a chat picked from the open tabs
+    and the Space's recent chats. The chat opens beside the board; the text says the board's name and the path of its
+    `board.md` (and `orbit board <id>`). Nothing is sent. **Save as Note**: an AJournal note in the board's place, its
+    title the board's, its text the words and arrows, the PNG attached.
 - **Map tab** (home, Cmd+G): cytoscape with a deterministic layout. Spaces are accent regions, projects and General are blocks.
   Each block lists its chats by `lastActive`, newest first in reading order: the newest ~6 (4 in General, fewer in small blocks)
   are labelled chips (name clipped to ~18 characters, age, a house when `runsIn` is `root`); older chats are dots (size =
   log(`userCount`), opacity = recency, name on hover or zoom). When activity changes, chats glide to their new place.
   Status: open (idle and attachable) = steady green with a halo, `live_elsewhere` = the same with an outline, working = blue
   blinking on a 1.2 s cycle, needs input = amber blinking faster, failed = red, not running = grey ring;
-  dashed `delegates` edges (a chat that started another one). One shared clock drives every blinking dot (sidebar, tabs, status bar, mobile, Map); it stops while
+  dashed `delegates` edges show delegation. A solid `branches` arrow points from each visible source to its branch.
+  The tooltip names the source and the card opens it through *Branched from*. One shared clock drives every blinking dot (sidebar, tabs, status bar, mobile, Map); it stops while
   the page is hidden and with reduced motion. Click a region to zoom (breadcrumb, Esc
   steps out), hover for a tooltip, click a chat for a card (Open, Open to the Side, Open in VS Code, Move to project, Pin,
-  Send), double-click opens. Search and Today/Week/Month/All chips filter. Dragging a root chat onto a project reassigns it.
+  Send), double-click opens. Search and Today/Week/Month/All chips filter (the phone page and the narrow window: one
+  menu, Today / 7 days / 30 days / All time, as on the iPhone). Dragging a root chat onto a project reassigns it.
   The last prompt and reply in chat details render Markdown, including lists, code blocks and links. Compact previews
   keep inline formatting and show link labels inside the row that opens the chat.
   Live updates move only what changed.
+- **Wall tab** (`web/src/components/Wall.jsx`; Cmd+E, Ctrl+Shift+E off the Mac (Ctrl+E is the end of the line in
+  a terminal), the activity bar's Wall under the Map, *Open Wall* in Cmd+K): up
+  to 12 chats of any Space side by side, each tile its chat's live terminal, for watching and driving many at once. A
+  tab of the Space's screen like the Map, kept mounted while open, one Wall per Space.
+  - **Adding**: *Add to Wall* in a chat's menu (sidebar, Map, tab; *Show on Wall* when it is there), ⌥⏎ on a chat in
+    Cmd+K, a chat dragged from the sidebar onto a tile (it goes before it), the empty Wall or the activity bar's Wall
+    button, *Add Chat…* (a list of the chats not on it, the ones that need you first), or **Fill**: *Everything That
+    Needs Me* (every Space), *Working in <Space>* (working and needs input), *Running in <Space>* (every running chat),
+    *Chats Open as Tabs*; each list orders needs input, then working, then the rest, newest first, and takes the first
+    12 (a toast says how many were left out). Fill replaces the tiles and has Undo. More than 12: a toast, nothing
+    added.
+  - **Layout**: an auto grid in reading order, 1 to 4 columns chosen to keep tiles as large and as close to a
+    terminal's shape as the window allows (no tile narrower than 300 px; the last row's last tile takes what is left of
+    it); Columns Auto/1–4 in the Wall's bar. The gaps between columns and rows drag to resize (double-click: equal);
+    below 150 px a row stops shrinking and the Wall scrolls. A tile's title bar drags onto another tile to swap them.
+    Tiles never move by themselves: a status change does not re-sort them.
+  - **A tile**: a status stripe on top and a title bar with the status dot, name, `Space / project` (when the tile is
+    wide enough), *Needs input* (amber; the tile is framed amber) or *Finished* (green outline: a turn ended since you
+    last looked at it; focusing the tile clears it, as opening its tab does), Terminal | Chat, Zoom, "…" (the chat's
+    menu) and ×. The view switch and buttons show on the focused tile and under the pointer. Chat view is the same
+    Chat view as on the phone (transcript and message field; smaller in a tile under 300 px high, so messages stay in
+    view). A chat that is not running shows its Resume panel.
+  - **Focus and keys**: one tile has the focus and gets the keys, as a tab does. Its frame is the strongest grey
+    (`--fg-strong`), a waiting tile's too: that one keeps its amber title bar and *Needs input*. A click, Cmd+1–9
+    (tile N; 9 is the last; the numbers show while Cmd is held, the tabs then show none), Cmd+Alt+arrows (the next
+    tile that way) move it. The framed tile always has the keys: after a menu or a dialog opened from the Wall, a
+    click on a title bar or the Wall's bar, a swap, or Cmd+N of the tile already framed, they go back to it. In Chat
+    view they go to its message field; a tile with nothing to type in takes them from the others. A field outside the
+    Wall (the filter, a note) keeps its keys until a tile is chosen.
+    Cmd+Shift+I goes to the chat that has waited longest for input, then the next (round, so a skipped one does not
+    keep coming back); away from the Wall it opens that chat as a tab. Zoom (Cmd+Shift+Enter, the tile's button, or a
+    double-click on its title bar): the tile fills the Wall and its terminal is resized like tmux's zoom; the bar
+    shows every chat as a chip (amber when waiting; a click zooms that one; they wrap to more rows, so none is out of
+    view) and *All Tiles*. Cmd+1–9, the arrows and
+    Cmd+Shift+I walk the zoom. Text size A−/A+ (9–18 px, `wallFontSize` in Settings) applies to the Wall's terminals
+    only.
+  - **Terminal sharing**: a chat has one terminal (`TermSession`); a tile and its tab can both show the chat, the
+    terminal in one at a time (the last one opened). The other says "<name> is on view in another place" with Show
+    Here. The connection stays while a tab or an open Wall holds the chat; removing a tile or closing the Wall closes
+    it when nothing else holds the chat. Hidden tiles (a zoom, the Wall's tab in the background) keep their
+    connection and are not drawn (xterm pauses rendering off screen).
+  - **Kept** per Space in `localStorage` `orbit.walls` (`{[spaceId]: {tiles, cols, colSizes, rowSizes, zoom, focus,
+    views}}`), with the tabs. **Layouts** (the bar's Layouts menu): *Save Layout As…* (a name; the tiles, columns,
+    sizes and views), the saved ones (open on any Space's Wall, keeping only chats that still exist), *Delete a
+    Layout…* (with Undo); `orbit.wallLayouts`, at most 30. Clear (the trash button) empties the Wall with Undo; the
+    chats keep running. No input goes to more than one chat at a time: there is no broadcast.
+  - The tab shows *Wall* and, in amber, how many of its chats need input. Not in the narrow layout (the phone has its
+    chat screen's **Next**, the next chat that needs input); Real for Windows has it through the same web UI.
 - **Command bar** (Cmd+K, VS Code palette style): what is typed searches chats, projects, Spaces and commands.
   - **Chats** is one list from the chat search (`/api/agents/search` with `prefix`, 60 ms after a key): chat names and
     the conversations of every local chat, older ones too, best first, each with its Space / project, its age and,
@@ -608,6 +913,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     top suggestion and 3 alternatives, the Chats list under it.
   - Enter = **jump**: open the agent tab and type the text without submitting.
   - Cmd+Enter = send and submit in the background (toast plus notification later).
+  - The chat search is on hold (`features.sessionSearch`): off, the Chats list matches names only and "the last chat
+    about X" is answered from the chat list.
   - Choosing a non-top suggestion posts `/api/route/feedback`.
   - Questions are answered in place, never routed (`questions.js`, English and Russian): *who needs me?*, *what was
     done today?*, and *the last chat about X* / *chat where we …*, which searches X with `latest` (or by relevance for
@@ -625,8 +932,9 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
 - **Status bar**: "N open · N working · N need input", remote on/off, current Space, Map.
 - **Space header**: "Windows: … · saved 12s ago" from `savedAt` (nothing when the field is missing).
 - **Orbit.app**: one native window; Spaces switch in place (an earlier per-Space window mode was removed at the user's request).
-- **Keys**: Cmd+K palette · Cmd+1..9 tabs · Cmd+W close tab · Cmd+N new chat in the current project · Cmd+G map · Cmd+I inbox.
-- **Mobile** (< 768px): one column (Spaces, then agents, then the agent). The agent opens as a **chat** (`web/src/components/Chat.jsx`),
+- **Keys**: Cmd+K palette · Cmd+1..9 tabs (on the Wall: its tiles) · Cmd+W close tab · Cmd+N new chat in the current project · Cmd+G map · Cmd+E Wall · Cmd+Shift+I next chat that needs input · Cmd+I inbox.
+- **Mobile** (< 768px): one column laid out as the iPhone app (*Phone navigation* below): a tab bar, then Home → a
+  Space → a project → the chat. A chat has a **Chat** view (`web/src/components/Chat.jsx`),
   built only from `GET /api/agents/:id/messages`, so it works for every chat (background, asleep, open in VS Code) and later
   for other agents: user bubbles; assistant markdown (markdown-it, no raw HTML, links in a new tab, code blocks scroll
   sideways); tool steps as one-line rows (icon, name, title, ✓/✗, tap for the output), consecutive ones folded into
@@ -639,8 +947,10 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   the transcript has it (or 20 s); errors show under it (`live_elsewhere`/`not_reachable`: open it on the Mac; `not_signed_in`:
   the sign-in dialog). A key row behind ⌨︎ (Esc, ↑, ↓, Enter, Tab, Shift+Tab, Ctrl+C) sends raw keys (`submit:false`), because
   phone keyboards lack them. The header says status · project · where it runs (`sendVia`: background, asleep — will wake on
-  send, open in VS Code, or read-only, which disables the composer with `reason`). A Chat | Terminal toggle keeps the xterm
-  (with its own key row and input) for attachable chats. Finder files dropped on the chat view (Real.app, `data-path-drop`)
+  send, open in VS Code, or read-only, which disables the composer with `reason`). A Terminal | Chat switch keeps the xterm
+  (with its own key row and input) for attachable chats: a chat opens in Terminal, as on the iPhone, and the last pick
+  is kept for the next chat (`localStorage` `orbit.chatMode`); a chat that is not attachable shows Chat. Finder files
+  dropped on the chat view (Real.app, `data-path-drop`)
   and images or copied files pasted into its composer (saved with `POST /api/uploads`) are attachments, as are AJournal
   notes (the book button, or Add to chat in AJournal): cards in a row above the message (a picture's preview, else an
   icon, a name and a line such as "Note · 2 images"; × takes one off). Send puts their references before the words
@@ -672,23 +982,35 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   - *A project's row* (phone, narrow window, iPhone app): the name (semibold; dimmed without chats), under it the newest
     chat and its age ("atlas-main · 2m"); on the right an amber count of chats that need input and a blue one of chats
     that work (each only when > 0), the number of live chats in grey, and a chevron that turns when the project is open.
-    Its chats follow it, indented.
-  - *Folding*: a tap on a project's row folds it. Kept on the device (the web uses the sidebar's `collapsed` keys `p:<space>/<project>` and `sec:<space>:chats`,
-    so a project folded in the narrow window is folded in the sidebar too). New activity does not unfold it.
-  - *Home* (`MobileHome`): chips All + `visibleSpaces` (badge: the Space's needs_input count; kept in `localStorage`
+    Its chats follow it, indented. On the phone page and in the narrow window it starts with a folder (a tray for
+    General), and a tap opens the project's chats on a screen of its own (*A project's screen* below).
+  - *Folding*: on the phone page and in the narrow window a Space's sections (Now, Active, Older) fold by a tap on
+    their header, kept on the device (`localStorage` `orbit.spaceFolds`: `<space>/<section>` tokens, listed = folded
+    for Now and Active, = open for Older, which starts folded). In the sidebar a tap on a project's row folds it (the
+    `collapsed` keys `p:<space>/<project>` and `sec:<space>:chats`). New activity does not unfold either.
+  - *Tab bar* (the phone page and the narrow window, as the iPhone's): floating at the bottom, **Spaces** (badge: the
+    chats that need input), **AJournal**, **Map**, and **Search** on its own (Go to Chat's lists on a screen of its own,
+    without a chat: Needs you and Recent; typing searches the same way; a pick opens the chat and Back returns to
+    Search with its query, results and place; picking the tab puts the cursor in its field); not shown in a chat. Spaces keeps where it
+    was (a Space, a project) while another tab is open; a tap on the open tab goes back to its first screen. The screens
+    have the iPhone's bar: round buttons, a large title that shrinks into the bar once the list scrolls under it
+    (`MobileBars.jsx`), inset grouped cards, the system font; the colours are the app's dark and light themes.
+  - *Home* (`MobileHome`): the large title **Real** with "N working · N waiting", a pencil (New chat in the chip's Space,
+    else the first one). Chips All + `visibleSpaces` (badge: the Space's needs_input count; kept in `localStorage`
     `orbit.mobileSpace`) narrow the list in place. Then every chat that is not archived, by `liveGroup()`: **Needs you**
     (`lastActive` ascending: the longest waiting first, so it holds still), **Working**, **Open** (idle and attachable,
     live_elsewhere, failed) and **Recent** (the 5 newest asleep), newest first; each shows 8 rows, then "Show N more";
     an empty group is not shown. Rows: dot, name, Space › project (only the project, or General, while one Space's chip
     is on), the last reply or prompt (green "Finished ·" after a
-    `done` notify, until the chat is opened), age. Then the Space rows, then This device (push for a phone's browser; not in Real.app, whose narrow window
+    `done` notify, until the chat is opened), age. Then the Space cards (initials on the Space's colour, chats ·
+    projects, the counts, its newest chat), then This device (push for a phone's browser; not in Real.app, whose narrow window
     shows this page with a mouse: there the chips wrap instead of scrolling sideways and rows highlight on hover).
   - *Rows hold still* (`web/src/components/stable.js`): while a list is touched or scrolled and 2 s after, every project
     and every chat
     keeps its group and place (a new one goes to the end of its group); its dot and text change in place. Then the new
     order slides in (FLIP, 220 ms; none with reduced motion).
   - *Go to Chat* (`web/src/components/Switcher.jsx`; the iPhone's is below in "iPhone app switcher"): a tap on a chat's
-    title (its name with a chevron), the search button on Home, touch and hold on a chat's Back, or ⌘K (also the
+    title (its name with a chevron), the Search tab, touch and hold on a chat's Back, or ⌘K (also the
     app's own ⌘K, which asks for the palette) opens a full-screen sheet. Before typing: **Back to <the chat before>**
     (the one this chat was opened from, else the last one opened on this device), the chat's project's other chats as
     its project shows them, **Needs you** (the longest waiting first), **Recent** (the last 8 opened on this device,
@@ -698,7 +1020,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     as Cmd+K) puts its chats first, conversations and older chats included, each with the passage that matched in
     place of the last message; up to 50; Enter opens the first. A pick opens on top of the
     current chat (`mobile.trail`); one already on the way back is returned to, so Back walks back through the chats
-    before, then to the Space. Next to the Chat | Terminal switch a **Next** chip shows while another chat needs input
+    before, then to the screen the first one was opened from (`mobile.back`: its project, a Space or Home). Next to the
+    Terminal | Chat switch a **Next** chip shows while another chat needs input
     and opens the longest waiting one the same way. No new tabs or screens.
   - *New Space* (decided 2026-12-10, simplified the same day to match the desktop): a **+** in the header of Home's
     Spaces section (with no Spaces, a New Space button in the empty Home) opens a sheet: **Name**, **Folder**. The
@@ -708,16 +1031,29 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     iPhone's `NewSpace.suggestions`): a tap puts the folder in, and its name when Name is empty. **Create** posts
     `POST /api/spaces {title, root}`; a refusal shows in the sheet in the server's words (with `exists`, also **Open
     <Space>**). On success the new Space opens, and nothing else.
-  - *New project*: a Space's screen has a **Projects** header with a **+** (when the Space has a root). It puts a name
-    field at the top of Projects, as the sidebar's New Project: **Create** or Return posts `POST /api/spaces/:id/projects
+  - *New project*: Active's header in a Space has ↑↓ and a **+** (when the Space has a root). The **+** puts a name
+    field at the top of Active, as the sidebar's New Project: **Create** or Return posts `POST /api/spaces/:id/projects
     {name}`; ✕, Esc or an empty name puts it away; a refusal shows under the field in the server's words. On success
-    the project stands in the list open, with a **New chat** row in it; nothing opens. A Space with a root and no
-    projects also shows a **New project** row under the header.
-  - *Projects in a Space*: the ones with chats in the order of *Projects* above, then the empty ones (in
-    `space.projects`, no chats) A–Z, General last. An empty project starts folded (the sidebar's `isCol(key, true)`) and its header folds and opens
-    it like any other; open, it shows a **New chat** row. There is no "Show N empty projects".
+    the project stays in Active while the screen is open; nothing opens. A Space with a root and no projects also shows
+    a **New project** row in Active.
+  - *A Space's screen* (`MobileSpace`): the large title (the Space, its folder under it), a pencil (New chat in General),
+    Show on Map, and … (Rename Space…). **Find a project** filters by name (every word, `matchChat`), over Active, Older
+    and General ("No projects match" when none). Without a query: **Now** (its chats that need input, the longest
+    waiting first, then the working ones, newest first; each names its project), **Active**, **Older** and **General**
+    by `spaceRows()` in `lib.js` (the same cases as the iPhone's `ChatOrder.spaceRows`, checked in the web smoke test):
+    Active holds the projects, in the order of *Projects* above, with a chat active in the last 14 days, and the ones
+    made on this screen; when none has one, the three with the newest chats, titled **Recent**. Older holds the rest
+    (the quiet ones, then the empty ones A–Z). General shows when it has chats. There is no "Show N empty projects".
+  - *A project's screen* (`MobileProject`): the large title (the project or General, the Space under it), a pencil,
+    then **New chat** and the chats in *Chat order*; Back returns to the Space.
+  - *New chat in a project* (the web phone page and the narrow window): a project's screen (and General's) starts with
+    a **New chat** row, and its pencil does the same; its row in the Space ends with a **+** (as in the sidebar); a long
+    press on the row (a right click in the narrow window) opens its menu: **New Chat in <project>**, Show on Map, Copy
+    Path. Each opens the New chat screen with that project (General: none) chosen. A Space's pencil starts a chat in
+    its General, so a new Space's first chat can start there. Not in Other (`space.virtual`).
   - On the web phone page and the narrow window these are `MobileCreate.jsx` (`NewSpaceScreen`, `NewProjectField`,
-    `NewChatScreen`: the sidebar's New chat form as a screen of its own) and `MobileSpace` in `Mobile.jsx`; the folder
+    `NewChatScreen`: the sidebar's New chat form as a screen of its own, with a Space picker when there are several)
+    and `MobileSpace` / `MobileProject` in `Mobile.jsx`; the folder
     rule is `defaultSpaceFolder` / `folderSlug` in `lib.js`. New Space there shows no toast: the new Space's screen
     opens. While a list is held (`useStableGroups`), a new project's group still shows at once in its place.
   - *"/" in a chat's message* (`Chat.jsx` `SlashList`, the iPhone's `SlashList`): "/" (or "$" for a Codex skill)
@@ -741,16 +1077,28 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   reply or prompt (green "Finished ·" after a working → open change the phone saw, until opened), age. Then the Space
   cards, with room under the last one for the floating tab bar. The order is held while touched, as below.
 - **iPhone app lists** (`ios/Real/SpacesView.swift`, rules in `ios/RealKit/Sources/RealKit/Navigation.swift`
-  `ChatOrder`, the same as the web phone page, checked by `realkit-check`): a Space lists its projects as rows in one
-  inset grouped section (*A project's row* above; the order of the ↑↓ menu, `ChatOrder.ProjectSort`, Recent activity
-  by default), General last, with room under the last row for the floating tab bar. In a project: pinned chats first (in the order pinned, by `pinnedAt`; pins without it first, by name), then by
+  `ChatOrder`, the same as the web phone page, checked by `realkit-check`): a Space (`SpaceView`) shows **Now** first: its chats
+  that need you (the longest waiting first), then the working ones (the newest first), each with its project after the
+  name (under it at the accessibility text sizes); no such chats, no section. Then the projects in sections, as Slack
+  and Linear group channels: **Active** (a chat in the last 14 days; when none moved lately, **Recent**: the 3 with
+  the newest chats; a project made on this screen stays), **Older** (the rest and the empty ones; `ChatOrder.spaceRows`)
+  and General last, on its own. Each section's header is a button: a chevron before the name, then how many rows; a
+  tap folds or opens it, animated. Older starts folded, the others open; this iPhone remembers each change per Space
+  (`UserDefaults` `spaceFolds`, one `<space>/<section>` per line for the sections that differ from their default).
+  Active's header ends with the ↑↓ menu (`ChatOrder.ProjectSort`, Recent activity by default) and + (New project);
+  at the accessibility text sizes they go under the name. A project's row, as Files lists folders: a folder icon (a
+  tray for General), the name (bold while a chat in it needs you or works; long names cut in the middle), its newest
+  chat and when; then an amber dot with how many need you, a blue one with how many work, and how many chats it has
+  (under the name at the accessibility text sizes). Empty projects are dimmed. **Find a project**, always above the
+  list, matches every word of the name (`ChatOrder.match`) in all sections, folded ones too, and shows the hits as one
+  list without sections; none: "No projects match". Rows and headers are a whole number of points high, so the
+  separators stay put (a fractional height left a hairline under a section's first row). A project's row opens its
+  chats on a screen of its own (`ProjectView`, `Route.project`). Both lists leave room under the last row for the floating tab bar. In a project: pinned chats first (in the order pinned, by `pinnedAt`; pins without it first, by name), then by
   `lastActive`; asleep chats (dormant, or idle and not attachable: a grey dot) older than 2 days behind "Show N older"
-  (a project left empty shows its 3 newest). A tap on a project's row folds it (`UserDefaults` `collapsedProjects`), and new
-  activity does not unfold it. While a list is touched or
+  (a project left empty shows its 3 newest). While a list is touched or
   scrolled and 2 s after (`onScrollPhaseChange`), its order is held: rows show the live status in place, and the new
   order comes in animated. New Space (`NewSpaceSheet` in `ios/Real/NewSpaceView.swift`, folder rules in `NewSpace`),
-  New project (`NewProjectField`) and the projects' order and folding (`ChatOrder.spaceProjects`, `ChatOrder.folded`;
-  `UserDefaults` `collapsedProjects` and `openedProjects`) as in "Phone navigation"; in the demo they change only the
+  New project (`NewProjectField`) and the projects' order (`ChatOrder.spaceProjects`) as in "Phone navigation"; in the demo they change only the
   demo, with the server's messages (`AppModel.demoCheck`). New chat's *Runs in* for a project with `checkouts` lists
   them ("atlas-main · main", the main one first), *Project folder* when that is not one, *Space folder*; the default is
   the choice last made in that project (`UserDefaults` `newChatRunIn.<space>/<project>`), else the main copy; it sends
@@ -788,7 +1136,12 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   caret. While the terminal is open the composer types into it
   (a paste, bracketed when multi-line, then Enter 60 ms later; while `claude attach` still wakes the session, through
   `/send` instead), otherwise `/send`. Typing "/" lists `GET /api/agents/:id/commands` above the composer, names that
-  start with the text first; a tap fills in "/name ", nothing is sent until Send.
+  start with the text first; a tap fills in "/name ", nothing is sent until Send. Photos, files and AJournal notes
+  (the book button: the notes of the chat's project and its Space's General) are cards above the field; Send puts
+  them in first, each its own bracketed paste, as "Notes into a chat" describes: a note's file from
+  `POST /api/notes/:id/for-chat` as `@~/…/note.md` (Codex: the path) with a space after it, then its pictures' paths
+  (`ChatAttachment.steps`). A user message shows what it carries as chips (`RealKit/MessageAttachments`, as web
+  `splitMessage`).
   The Chat view polls every 0.7 s while the chat works (else 1.5 s). Under the last message, the typing dots and
   `live.detail` ("Running npm test"). The agent's newest message, when it arrives alone while the view is open, comes
   out in whole words at 40 characters a second or faster, within 0.5 s, as Happy and Telegram show a reply arriving
@@ -796,11 +1149,6 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   links. A long press on a message lifts it (your bubble as itself, the agent's text on a rounded card) with
   **Copy** (the Markdown), **Select Text** (a sheet with a read-only text view: any part can be selected; inline
   Markdown as fonts, code fences dropped) and **Share**.
-  Photos, files and AJournal notes (the book button: the notes of the chat's project and its Space's General) are cards above the field; Send puts
-  them in first, each its own bracketed paste, as "Notes into a chat" describes: a note's file from
-  `POST /api/notes/:id/for-chat` as `@~/…/note.md` (Codex: the path) with a space after it, then its pictures' paths
-  (`ChatAttachment.steps`). A user message shows what it carries as chips (`RealKit/MessageAttachments`, as web
-  `splitMessage`).
 - **iPhone app file links** (`ios/RealKit/Sources/RealKit/FileLinks.swift`, `ios/Real/FileViewer.swift`): in the Chat
   view the agent's messages get the links of web `filelinks.js`, by the same rules (`FileLinks.findPaths`, `pickHits`,
   `hrefPath`, `namedFolders`; the blocks split as `MarkdownText` draws them, `MarkdownBlock`): a path with a `/` or a
@@ -815,23 +1163,107 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   off. A file outside every Space says to open it on the Mac; the Mac's refusals (`outside_space`, `not_found`,
   `too_large`) show in its words. The demo has its own files (`Fixtures.fileLinks`, `Fixtures.file`: the
   atlas-streaming chat).
+- <a id="iphone-machines"></a>**iPhone app: several machines** (`ios/Real/Machines.swift`, `MachinesView.swift`,
+  `RealKit/Machines.swift`): the app keeps one pairing per machine (a Mac, Real on a server, a Coder workspace), each
+  its own relay session, in the Keychain (`app.real.pairing`/`machines`: `[{pairing, nickname}]`; the single pairing
+  of earlier versions moves there). Their Spaces and chats are one list: the first machine's ids stay as they are, the
+  others' get `~` + the first 8 characters of their hostId (`research~HoMeLaB0`, the form a Mac hub will use), which
+  the app strips before calling that machine; an item a hub passes on (`machine` set) is dropped when the phone is
+  paired with that machine itself. With more than one machine a Space card and a chat row name the machine in grey,
+  a machine that is offline dims its Spaces and chats, the Space's subtitle is "machine · folder", and the home's is
+  "N computers" or "N of M computers online". The banner shows only when no machine answers. The menu at the top right
+  lists the computers with their state; **Computers…** renames (a nickname on this iPhone) and removes them
+  (unregisters its notifications there), **Add Computer…** is the pairing screen with **Scan QR Code** and **Paste
+  Link** (the link `orbit pair` prints, for an SSH app on this iPhone that cannot scan its own screen; on a Mac:
+  + → Connect iPhone…). New Space asks Where; New chat's Space list names each Space's machine. AJournal stays the first machine's. A machine that
+  removed this iPhone stays listed with the reason while others remain; the only one goes back to pairing as before.
+  Debug: `-RealFixtureMachines YES` puts Research on "homelab" and Personal on an offline "coder-ws"; `-RealRoute
+  machines` opens Computers…, `-RealRoute add-computer` Add Computer…; `-RealPair "<link> <link>"` pairs several.
 - <a id="iphone-notifications"></a>**iPhone app notifications** (`ios/Real/Notifications.swift`, `ios/RealNotify/`,
   `RealKit/Push.swift`, `server/lib/relay.js`, `relay/src/apns.js`): the same notifications as Web Push (a chat needs
   input, or is done after ≥ 20 s of work; only while nobody is at the Mac unless `pushWhen: "always"`). Once paired and
   connected, the app asks iOS for permission (the first time only), registers with Apple and sends the Mac its device
   token and a key of its own (32 random bytes in the Keychain, shared with the extension, this device only):
-  `POST /api/push/apns`. The Mac seals `{t: title, b: text, a: chat id, k: kind}` with that key (ChaCha20-Poly1305,
+  `POST /api/push/apns` (to every paired machine). The Mac seals `{t: title, b: text, a: chat id, k: kind, h: hostId}` with that key (ChaCha20-Poly1305,
   nonce ‖ ciphertext ‖ tag, base64) and posts `{token, topic, sandbox, e}` to the relay's `POST /relay/push` with its
   host secret. The relay holds the APNs key (secrets `APNS_KEY`, `APNS_KEY_ID`, `APNS_TEAM_ID`; `APNS_TOPICS`: the
   bundle ids it sends for), signs an ES256 token and sends Apple the alert "Real: A chat is waiting for you" with
   `mutable-content` and `e`. So the relay and Apple see only that text, the token and the timing; the chat's name and
   text are opened on the phone by the Notification Service Extension (`RealNotify`), which also groups by chat. If it
-  can't (no key), the generic alert shows. A tap opens the chat in the Spaces tab. Apple's 410 (the app is gone, or the
+  can't (no key), the generic alert shows. A tap opens the chat in the Spaces tab, on the machine `h` names. Apple's 410 (the app is gone, or the
   token is not for this app) makes the Mac forget the token. Forget Mac turns notifications off on the Mac and deletes
-  the key. A relay without the APNs secrets answers 501 `push_not_configured` and the Mac logs it once.
+  the key (removing one of several machines unregisters only there). A relay without the APNs secrets answers 501 `push_not_configured` and the Mac logs it once.
+
+## Proactive
+
+A background layer that, where the user turned it on, notices work worth coming back to (a question the user owes, work
+left broken or half-done, the next step after finished work, an idea for new work) and proposes it as a **moment** in
+the chat it is about. There is no assistant chat and no orchestrator chat: one entry point (the orb), and each moment
+lives in its target chat, or opens the New chat form in its project. Nothing is sent without the user's Yes. Code:
+`server/lib/brain.js` (detector, gate, learning, the Brain), `server/lib/brain-io.js` (the judge call, the Space's
+digest), `web/src/components/Proactive.jsx` (the orb, its panel, the card). In `deploy` it sits behind
+`features.proactive`; the server answers 404 `feature_off` and the page shows no orb when it is off.
+
+- **Levels**, per Space and per project (`state.proactive`; a project follows its Space unless it has its own; none is
+  off). Set from the orb's panel (a slider per Space), the Space's menu (Proactive: …, opens the panel) and the
+  project's menu (a quick pick with "Like the Space"), or `PUT /api/proactive/level`. A level decides which kinds can
+  come up, how many a day, which of them may notify and how often the judge looks; it never lets anything be sent
+  without the Yes.
+
+  | Level | Kinds | Moments a day | Notifies | Looks a day |
+  |---|---|---|---|---|
+  | off | none | 0 | none | 0 |
+  | light | `owed`, `unfinished` | 2 | none | 4 |
+  | medium | + `next_step` | 4 | `owed`, 2 h apart | 8 |
+  | high | + `idea`, a look every morning | 8 | all but `idea`, 45 min apart | 16 |
+
+- **1. Detector** (no model), on every `agents` and `notify` event and once a minute: a chat in `needs_input` for an
+  hour or more (`waiting`), a `failed` chat, a turn that ended after 2 minutes of work or more (`finished`), a reply
+  that hit a usage limit (`limit`), a chat silent for 18 hours to 10 days whose last reply leaves something open
+  (`quiet`). Each signal once. Signals of a Space wait 3 minutes for more (30 at most) and past quiet hours, then one
+  judge call.
+- **2. Judge**: one call per Space, at most one every 20 minutes and the level's looks a day, skipped when the Space's
+  account is over 80 % of its 5-hour window. Claude haiku with the Space's account: `claude -p --model haiku
+  --output-format json --json-schema … --no-session-persistence --strict-mcp-config --tools ''
+  --settings '{"disableAllHooks":true}'`, in `ORBIT_HOME/brain/judge`; a Space whose Claude account is signed out uses
+  its Codex account (`codex exec --ephemeral --sandbox read-only`, the cheapest model). It reads only: the signals in
+  words, the last turns of the Space's chats active in the last 7 days (at most 20), their status, git facts per
+  project (branch, uncommitted files, commits not pushed, commits of the week), up to 12 AJournal notes (reminders
+  first, with their time), its recent moments and the answers, the Space's profile (the user's words). The prompt names
+  the kinds the level allows. It answers 0–3 moments `{kind, chat, project, title, why, evidence, draft, confidence}`
+  (one per chat) and why it kept quiet. About $0.002–0.004 a call.
+- **3. Gate** (no model), for each moment, in order: the level (off, kind not in it), a kind the user muted in the
+  Space, older than 3 days, the chat gone or archived, the chat moved on since the look (resolved), "no" to the same
+  thing in the last 14 days, the same thing shown, snoozed or accepted in the last 3 days, a kind the answers taught is
+  useless (6+ answers averaging under 0.15); then a working chat, quiet hours (default 22:00–9:00) and the daily cap
+  make it wait. A delivered moment notifies only if its level lets that kind notify, the gap since the last
+  notification passed, and the answers have not taught that the kind is not worth a notification (4+ under 0.35).
+- **4. Delivery**: the moment shows in the orb (title bar; the phone's home top bar), as a card in its chat (over the
+  top right of the terminal, which keeps its size; above the phone's chat) and as a mark on the chat's row. A moment
+  that notifies goes as `{type:'suggestion', suggestion}` over `/ws/events` (Real.app posts a macOS notification; a
+  browser tab with desktop notifications on shows one), Web Push and APNs to the phones (`url: ./?suggestion=<id>`). The
+  click calls `orbitApp.openSuggestion(id)` / opens `?suggestion=<id>`: the moment's chat with its card, or the panel on
+  an idea. The orb counts the moments of every Space; its panel shows one Space at a time (its chips count what waits
+  in each and it opens on one where something waits). In a low window the card scrolls so the chat's input stays clear.
+  Every change broadcasts `{type:'proactive', proactive}`.
+- **5. The answer**: **Yes** (`send`: the server sends the draft into the chat; `draft`: typed into the chat's field
+  for the user to finish, used for `owed`, a draft with "…", Edit First, and a chat waiting on its own question;
+  `new_chat`: the New chat form with the first message; the idea counts as taken only when the user creates the chat,
+  Cancel leaves it waiting), **Later** (in 1 hour, this evening, tomorrow morning; never inside quiet hours: it comes
+  back when they end), **No** (already done, not useful, no more like this). After a Yes the chat shows "How useful?"
+  0–5 with a comment. A moment unanswered for 3 days expires; a chat that moved on resolves it; one its level no longer
+  allows (the Space or project turned off or down, its kind muted) is dropped at once, so the orb stops counting it.
+- **6. Memory**, in `ORBIT_HOME/brain/`: `moments.json` (the last 500: `pending` → `shown` → `accepted` \| `dismissed` \|
+  `snoozed` (back to `pending` at its time) \| `resolved` \| `expired` \| `dropped`; answer, rating, comment;
+  `suggestions.json` of the first version is migrated), `learning.json` (a Beta(a, b) per Space and kind, prior 3/3,
+  fading to it with a 3-week half-life: accepted 1, Later 0.5, a second Later 0.3, already done 0.3, closed unopened
+  0.25, seen and unanswered 0.2, not useful or muted 0; a rating 4–5 1, 2–3 0.5, 0–1 0), `today.json` (looks and cost
+  per Space), `profile-<space>.md` (the user's words, read by the judge) and `log.jsonl` (each decision: `level`,
+  `skip`, `judge` with cost and why it kept quiet, `gate`, `outcome`, `feedback`).
 
 ## Non-goals for v1
 
-Multi-machine federation (later through Remote Control or a second Orbit server). The phone chat view reads transcripts and types into the real session, it is not a separate chat backend; Codex rollouts go through their own parser into the same message shape.
+Machines in a Mac's Real beyond the [MVP](#machines): Journal, Usage, Map and search across machines, a phone that
+reaches an always-on machine without the Mac (the iPhone app pairs with each machine itself, [above](#iphone-machines)). The phone chat view reads transcripts and types into the real session, it is not a separate chat backend; Codex rollouts go through their own parser into the same message shape.
 
 Codex folder trust uses the same explicit confirmation as Claude. A pre-thread trust prompt returns 409 `untrusted` with `agent:"codex"`; `POST /api/trust` with `agentKind:"codex"` writes trust through Codex config/value/write for the selected account.

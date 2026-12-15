@@ -5,15 +5,16 @@ import CryptoKit
 import Foundation
 import Security
 
-/// What a notification says, once opened: title, text, the chat it is about (nil for a test) and its kind
-/// (needs_input · done · test).
+/// What a notification says, once opened: title, text, the chat it is about (nil for a test), its kind
+/// (needs_input · done · test) and the machine that sent it (its hostId; nil from an older Real).
 public struct PushMessage: Decodable, Sendable, Equatable {
   public let t: String
   public let b: String
   public let a: String?
   public let k: String?
+  public let h: String?
 
-  public init(t: String, b: String, a: String?, k: String?) { (self.t, self.b, self.a, self.k) = (t, b, a, k) }
+  public init(t: String, b: String, a: String?, k: String?, h: String? = nil) { (self.t, self.b, self.a, self.k, self.h) = (t, b, a, k, h) }
 }
 
 public enum PushBox {
@@ -23,12 +24,12 @@ public enum PushBox {
     return try JSONDecoder().decode(PushMessage.self, from: plain)
   }
 
-  /// The chat a notification is about: the id the extension put in, or the sealed payload opened here (when the
-  /// extension did not run).
-  public static func chat(_ userInfo: [AnyHashable: Any], key: Data?) -> String? {
-    if let id = userInfo["agentId"] as? String { return id }
-    guard let e = userInfo["e"] as? String, let key else { return nil }
-    return (try? open(e, key: key))?.a
+  /// The chat a notification is about, and the machine it is on (its hostId): what the extension put in, or the
+  /// sealed payload opened here (when the extension did not run).
+  public static func chat(_ userInfo: [AnyHashable: Any], key: Data?) -> (id: String, host: String?)? {
+    if let id = userInfo["agentId"] as? String { return (id, userInfo["hostId"] as? String) }
+    guard let e = userInfo["e"] as? String, let key, let m = try? open(e, key: key), let id = m.a else { return nil }
+    return (id, m.h)
   }
 
   /// The device token as APNs and the Mac write it.

@@ -3,20 +3,46 @@
 import Foundation
 
 struct Health: Decodable, Sendable {
+    struct Features: Decodable, Sendable { let journalActions: Bool; let sessionSearch: Bool }
     let ok: Bool
     let version: String?
+    /// The features on hold that the server has on (config.json "features").
+    let features: Features?
 }
 
 struct Space: Decodable, Sendable, Identifiable, Equatable {
     struct Windows: Decodable, Sendable, Equatable {
+        /// One window of the Space as the sidebar lists it; `desktop` is 1, 2, … within the Space.
+        struct Item: Decodable, Sendable, Equatable {
+            let desktop: Int
+            let kind: String
+            let title: String
+            let wid: Int?
+        }
+
         let chromeWindows: Int
         let vscodeOpen: Bool
         let savedAt: String?
+        /// Open windows of the Space (nil from an older server).
+        let windowCount: Int?
+        /// "desktops" while Real.app shows the Space on its own desktops, else "single".
+        let mode: String
+        /// Desktop numbers the saved windows are on, e.g. [1, 2, 3]; empty for an older snapshot.
+        let desktops: [Int]
+        /// The desktop the user was on last (open: now), 1-based.
+        let here: Int?
+        let list: [Item]
 
-        init(chromeWindows: Int, vscodeOpen: Bool, savedAt: String?) {
+        init(chromeWindows: Int, vscodeOpen: Bool, savedAt: String?, windowCount: Int? = nil, mode: String = "single",
+             desktops: [Int] = [], here: Int? = nil, list: [Item] = []) {
             self.chromeWindows = chromeWindows
             self.vscodeOpen = vscodeOpen
             self.savedAt = savedAt
+            self.windowCount = windowCount
+            self.mode = mode
+            self.desktops = desktops
+            self.here = here
+            self.list = list
         }
 
         init(from decoder: Decoder) throws {
@@ -24,9 +50,14 @@ struct Space: Decodable, Sendable, Identifiable, Equatable {
             chromeWindows = (try? c.decodeIfPresent(Int.self, forKey: .chromeWindows)) ?? 0
             vscodeOpen = (try? c.decodeIfPresent(Bool.self, forKey: .vscodeOpen)) ?? false
             savedAt = try? c.decodeIfPresent(String.self, forKey: .savedAt)
+            windowCount = try? c.decodeIfPresent(Int.self, forKey: .windowCount)
+            mode = (try? c.decodeIfPresent(String.self, forKey: .mode)) ?? "single"
+            desktops = (try? c.decodeIfPresent([Int].self, forKey: .desktops)) ?? []
+            here = try? c.decodeIfPresent(Int.self, forKey: .here)
+            list = ((try? c.decodeIfPresent([Lossy<Item>].self, forKey: .list)) ?? []).compactMap(\.value)
         }
 
-        private enum CodingKeys: String, CodingKey { case chromeWindows, vscodeOpen, savedAt }
+        private enum CodingKeys: String, CodingKey { case chromeWindows, vscodeOpen, savedAt, windowCount, mode, desktops, here, list }
     }
 
     let id: String
@@ -35,13 +66,21 @@ struct Space: Decodable, Sendable, Identifiable, Equatable {
     let savedAt: String?
     /// The server's catch-all Space ("other") for agents outside every root.
     let isVirtual: Bool
+    /// The Space's folder, on its machine.
+    let root: String?
+    /// The short id of the machine the Space is on, nil for this Mac's own (a connected server's Spaces are listed
+    /// too). Its windows are not on this Mac, so it has no Enter or Close.
+    let machine: String?
 
-    init(id: String, title: String, windows: Windows?, savedAt: String?, isVirtual: Bool = false) {
+    init(id: String, title: String, windows: Windows?, savedAt: String?, isVirtual: Bool = false,
+         root: String? = nil, machine: String? = nil) {
         self.id = id
         self.title = title
         self.windows = windows
         self.savedAt = savedAt
         self.isVirtual = isVirtual
+        self.root = root
+        self.machine = machine
     }
 
     init(from decoder: Decoder) throws {
@@ -51,19 +90,46 @@ struct Space: Decodable, Sendable, Identifiable, Equatable {
         windows = try? c.decodeIfPresent(Windows.self, forKey: .windows)
         savedAt = try? c.decodeIfPresent(String.self, forKey: .savedAt)
         isVirtual = (try? c.decodeIfPresent(Bool.self, forKey: .isVirtual)) ?? false
+        root = try? c.decodeIfPresent(String.self, forKey: .root)
+        machine = try? c.decodeIfPresent(String.self, forKey: .machine)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, windows, savedAt
+        case id, title, windows, savedAt, root, machine
         case isVirtual = "virtual"
     }
 
+    var isRemote: Bool { machine != nil }
+
     var hasOpenWindows: Bool {
         guard let windows else { return false }
-        return windows.chromeWindows > 0 || windows.vscodeOpen
+        return (windows.windowCount ?? 0) > 0 || windows.chromeWindows > 0 || windows.vscodeOpen
     }
 
     var lastSaved: Date? { ISODate.parse(savedAt ?? windows?.savedAt) }
+}
+
+/// Another machine this server is connected to (`GET /api/machines`); its Spaces carry its `short` id.
+struct Machine: Decodable, Sendable, Equatable {
+    let short: String
+    let name: String
+    /// online, connecting, offline or failed ("removed there").
+    let status: String
+
+    init(short: String, name: String, status: String) {
+        self.short = short
+        self.name = name
+        self.status = status
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        short = try c.decode(String.self, forKey: .short)
+        name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? short
+        status = (try? c.decodeIfPresent(String.self, forKey: .status)) ?? "offline"
+    }
+
+    private enum CodingKeys: String, CodingKey { case short, name, status }
 }
 
 struct Agent: Decodable, Sendable, Identifiable, Equatable {
@@ -142,6 +208,14 @@ struct AgentNotice: Decodable, Sendable, Equatable {
 }
 
 /// A frame from /ws/events.
+/// A moment of the proactive layer that its level lets interrupt: a notification whose click opens the moment's
+/// chat with its card (the page asks the server where it is). `why` is the line under the title.
+struct SuggestionNotice: Decodable, Sendable, Equatable {
+    let id: String
+    let title: String
+    let why: String?
+}
+
 enum ServerEvent: Sendable, Equatable {
     case agents([Agent])
     case notify(AgentNotice)
@@ -149,6 +223,7 @@ enum ServerEvent: Sendable, Equatable {
     case reminder(NoteReminder)
     /// A note changed (its reminder may be done): its id and whether its reminder is still due.
     case note(id: String, due: Bool)
+    case suggestion(SuggestionNotice)
 
     /// Decodes one frame; nil for unknown frame types or malformed JSON.
     static func decode(_ data: Data) -> ServerEvent? {
@@ -160,6 +235,7 @@ enum ServerEvent: Sendable, Equatable {
             let note: Note?
             let id: String?
         }
+        struct SuggestionFrame: Decodable { let suggestion: SuggestionNotice }
         let decoder = JSONDecoder()
         guard let envelope = try? decoder.decode(Envelope.self, from: data) else { return nil }
         switch envelope.type {
@@ -173,6 +249,8 @@ enum ServerEvent: Sendable, Equatable {
             guard let frame = try? decoder.decode(NoteFrame.self, from: data), let id = frame.note?.id ?? frame.id else { return nil }
             let due = frame.note.map { $0.remindAt != nil && $0.remindAt == $0.reminded } ?? false
             return .note(id: id, due: due)
+        case "suggestion":
+            return (try? decoder.decode(SuggestionFrame.self, from: data)).map { .suggestion($0.suggestion) }
         default:
             return nil
         }

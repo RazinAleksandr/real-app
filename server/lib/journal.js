@@ -19,6 +19,7 @@ import { EventEmitter } from 'node:events';
 import { CLAUDE_BIN, HOME, HttpError, ORBIT_HOME, readJson, relTime, run, writeJsonAtomic } from './util.js';
 import { OTHER_SPACE, discoverProjects, getSpace, loadSpaces, locate } from './spaces.js';
 import { MAX_UPLOAD, uploadName, writeBody } from './uploads.js';
+import { requestView } from './voice-requests.js';
 
 export const JOURNAL_DIR = path.join(ORBIT_HOME, 'journal');
 const EXAMPLES_FILE = path.join(JOURNAL_DIR, 'examples.json');
@@ -31,7 +32,6 @@ const noteWords = (n) => [n.title, n.topic, n.text, n.source?.quote, n.recording
 const EXCERPTS = 'excerpts';
 // A path as a chat shows it: ~/… under the home folder, so the reference stays short in the message.
 const tilde = (p) => (p.startsWith(HOME + path.sep) ? '~' + p.slice(HOME.length) : p);
-const clientId = (id) => typeof id === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
 const MAX_CHATS = 120;
 const MAX_EXAMPLES = 40;
 // A reminder is a time in ms; one far ahead waits in steps, so a sleeping Mac or a changed clock is caught up.
@@ -68,6 +68,7 @@ const clip = (s, n) => {
   return t.length > n ? t.slice(0, n - 1) + '…' : t;
 };
 const newId = () => `${Date.now().toString(36)}${crypto.randomBytes(3).toString('hex')}`;
+const clientId = (id) => typeof id === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
 const validId = (id) => typeof id === 'string' && (/^[a-z0-9]{8,24}$/.test(id) || clientId(id));
 const words = (s) => String(s || '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 3);
 
@@ -115,6 +116,7 @@ export class Journal extends EventEmitter {
       title: n.title || '',
       mdPath: path.join(dir, 'note.md'),
       attachments: n.attachments.map((f) => ({ ...f, path: path.join(dir, f.name) })),
+      ...(n.fileRequests && { fileRequests: n.fileRequests.map(requestView) }),
     };
   }
 
@@ -271,7 +273,7 @@ export class Journal extends EventEmitter {
   // within: a Space the note goes in for sure (written in that Space's journal); Real picks the project in it.
   // createdAt: when it was written, for a note a phone kept while the Mac was away (a time in the past; else now).
   // source: words kept from a chat ({ agentId, quote, messageId?, role? }); remindAt: a reminder (ms).
-  create({ id, source, title = '', text = '', spaceId, projectId, agentId, within, context, createdAt, remindAt } = {}) {
+  create({ id, source, title = '', text = '', spaceId, projectId, agentId, within, context, createdAt, remindAt, writing = false } = {}) {
     if (id !== undefined && !clientId(id)) throw new HttpError(400, { error: 'bad_note_id', message: 'Use a UUID for an offline entry.' });
     if (id && this.notes.has(id)) return this.view(this.require(id));
     if (source && !(typeof source.agentId === 'string' && source.agentId.length > 0 && source.agentId.length <= 160 &&
@@ -290,7 +292,9 @@ export class Journal extends EventEmitter {
     const now = Date.now();
     const written = Number.isFinite(createdAt) && createdAt > Date.UTC(2020, 0, 1) && createdAt < now ? createdAt : now;
     const words = !!(title || text.trim() || source);
-    const auto = !place.spaceId && words && this.config.classifyNotes !== false;
+    // writing: the page saves a note while it is still being typed; it is placed by its whole words when it is done (the
+    // page's Place), not by its first ones, and meanwhile it stays where the user was.
+    const auto = !place.spaceId && words && !writing && this.config.classifyNotes !== false;
     const quote = source && { agentId: source.agentId, quote: source.quote, ...(source.messageId && { messageId: source.messageId }), ...(source.role && { role: source.role }) };
     const n = {
       id: id ?? newId(), ...(quote && { source: quote }), title, text, createdAt: written, updatedAt: now, ...place, ...(inSpace ? { spaceId: inSpace.id } : {}),
@@ -380,7 +384,9 @@ export class Journal extends EventEmitter {
     const n = this.require(id);
     if (!n.attachments.some((f) => f.name === name)) throw new HttpError(404, { error: 'not_found', message: 'no such attachment' });
     fs.rmSync(path.join(this.dir(n.id), name), { force: true });
-    const next = { ...n, attachments: n.attachments.filter((f) => f.name !== name), updatedAt: Date.now() };
+    // A file the speaker asked for, removed: the request is answered with none.
+    const fileRequests = n.fileRequests?.map((r) => (r.attached === name ? { ...r, status: 'dismissed', picked: null, attached: null } : r));
+    const next = { ...n, attachments: n.attachments.filter((f) => f.name !== name), ...(fileRequests && { fileRequests }), updatedAt: Date.now() };
     this.save(next);
     return this.view(next);
   }

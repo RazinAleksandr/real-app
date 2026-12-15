@@ -42,13 +42,27 @@ function projectRows() {
   return rows.slice(first, general < 0 ? undefined : general);
 }
 
+// On the phone: what each step points at.
+function mobileTarget(step) {
+  if (step === 'space') return $('.m-new-space');
+  if (step === 'chat') return $('.m-new-chat-row') || $('.m-project-row') || $('.m-space-row');
+  if (step === 'map') return $('.m-tab[data-tab="map"]');
+  return null;
+}
+
+// A long Home can hold the phone's target below the tab bar: it is scrolled into view (once a step, so the list can
+// still be scrolled). False while there is no target yet.
+function bringIntoView(step) {
+  const el = mobileTarget(step);
+  if (!el) return false;
+  const r = el.getBoundingClientRect();
+  const bottom = $('.m-tabbar')?.getBoundingClientRect().top ?? window.innerHeight;
+  if (el.closest('.m-scroll') && (r.top < 0 || r.bottom > bottom)) el.scrollIntoView({ block: 'center' });
+  return true;
+}
+
 function target(step, st) {
-  if (st.isMobile) {
-    if (step === 'space') return rectOf([$('.m-new-space')]);
-    if (step === 'chat') return rectOf([$('.m-new-chat-row')]) || rectOf([$('.m-project-row')]) || rectOf([$('.m-space-row')]);
-    if (step === 'map') return rectOf([$('.m-mode')]);
-    return null;
-  }
+  if (st.isMobile) return rectOf([mobileTarget(step)]);
   if (step === 'space') return rectOf([$('.ns-dialog')]) || rectOf([$('.start-actions')]) || rectOf([$('.ab-add')]);
   if (step === 'project' || (step === 'chat' && !st.newForm)) return rectOf(projectRows()) || rectOf([$('.tree .row-add')]);
   if (step === 'chat') return rectOf([$('.new-form')]);
@@ -287,12 +301,16 @@ function Spotlight({ step, steps, st, helpOpen, deps }) {
 
   // Follow the target as the layout moves (a form opening, a list growing, the window resizing).
   const [spot, setSpot] = useState(null);
+  const brought = useRef(null); // the phone's step whose target was scrolled into view
   useEffect(() => {
     if (hidden) return undefined;
-    const measure = () => setSpot((old) => {
-      const r = target(step, getState());
-      return sameRect(old, r) ? old : r;
-    });
+    const measure = () => {
+      if (isMobile && brought.current !== step && bringIntoView(step)) brought.current = step;
+      setSpot((old) => {
+        const r = target(step, getState());
+        return sameRect(old, r) ? old : r;
+      });
+    };
     measure();
     const t = setInterval(measure, 120);
     window.addEventListener('resize', measure);

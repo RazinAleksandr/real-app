@@ -119,3 +119,21 @@ export function splitMessage(text) {
   if (last < rest.length) parts.push(rest.slice(last));
   return { chips, parts };
 }
+
+// What is attached to a chat's message in its Chat view, kept until it is sent (a pasted picture's preview lives only
+// as long as the page). AJournal reads it so a note is not attached twice.
+const attachKey = (id) => `orbit.chatAttach.${id}`;
+export function readAttached(id) {
+  try {
+    const list = JSON.parse(localStorage.getItem(attachKey(id)) || '[]');
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+export function saveAttached(id, items) {
+  try {
+    if (items.length) localStorage.setItem(attachKey(id), JSON.stringify(items.map(({ thumb, ...it }) => (thumb && !thumb.startsWith('blob:') ? { ...it, thumb } : it))));
+    else localStorage.removeItem(attachKey(id));
+  } catch {}
+}
