@@ -30,6 +30,7 @@ const argv = process.argv.slice(2);
 const list = () => { try { return JSON.parse(fs.readFileSync(${JSON.stringify(jobs)}, 'utf8')); } catch { return []; } };
 if (argv[0] === 'auth') console.log(JSON.stringify({ loggedIn: true, email: 'dev@personal.example', orgName: 'Northwind', authMethod: 'claude.ai' }));
 else if (argv[0] === 'agents') console.log(JSON.stringify(list()));
+else if (argv[0] === '-p') { console.error('Invalid API key · Please run /login'); process.exit(1); }
 else if (argv[0] === '--bg') {
   const id = '5555eeee';
   fs.writeFileSync(${JSON.stringify(jobs)}, JSON.stringify([...list(), { id, sessionId: id + '-0000-4000-8000-000000000001', kind: 'background', pid: ${process.pid}, cwd: process.cwd(), name: 'first-task', status: 'idle', startedAt: Date.now() }]));
@@ -98,6 +99,12 @@ try {
     assert.equal((await space()).accounts.claude.problem, 'not_installed');
   });
   await test('a new chat says how to install it, not that no session id came back', async () => saysHow(await create()));
+  const routed = async () => (await call('POST', '/api/route', { text: 'add a discount to the shop', spaceId: 'demo' })).body;
+  await test('⌘K suggests a new chat and says why Claude did not choose, not how the call failed', async () => {
+    const r = await routed();
+    assert.deepEqual([r.target.kind, r.target.spaceId, r.confidence], ['new', 'demo', 0], JSON.stringify(r));
+    assert.equal(r.reason, 'No suggestion from Claude: Claude Code is not installed.');
+  });
   await test('Sign in and Add Account say it too, and leave no account folder behind', async () => {
     saysHow(await call('POST', '/api/accounts/default/login', {}));
     saysHow(await call('POST', '/api/accounts/new/login', { agent: 'claude' }));
@@ -114,6 +121,9 @@ try {
     assert.equal((await claude()).problem, null);
     assert.equal((await space()).accounts.claude.email, 'dev@personal.example');
     await until(() => spacesEvents > before, 'a {type:"spaces"} event', 2000);
+  });
+  await test('⌘K with a Claude that gives no answer (here: signed out): its raw error is not shown either', async () => {
+    assert.equal((await routed()).reason, 'No suggestion from Claude: it did not answer.');
   });
   await test('… and the new chat starts', async () => {
     const r = await create();

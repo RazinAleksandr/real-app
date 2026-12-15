@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { accountById, createFromForm, openChatDraft, closeNewForm, openAgent, errorToast, defaultRunIn, rememberRunIn, defaultRunInCopy, rememberRunInCopy, defaultAgentKind, rememberAgentKind } from '../state.js';
+import { accountById, createFromForm, openChatDraft, closeNewForm, openAgent, errorToast, defaultRunIn, rememberRunIn, defaultRunInCopy, rememberRunInCopy, newChatKind, rememberAgentKind } from '../state.js';
 import { MOD, cx, isSignedOut, rootLabel, projectFolderLabel, shortPath, spaceAccount, notInstalled, claudeInstall, AGENT_KINDS, AGENT_NAMES } from '../lib.js';
 import { Spinner } from './common.jsx';
 import { AgentMark, InstallClaude, NewChatAccount } from './Accounts.jsx';
@@ -16,11 +16,8 @@ export default function NewAgentForm({ form, space }) {
   const kinds = AGENT_KINDS.filter(k => k === 'claude' || spaceAccount(space, k));
   const offerAgents = kinds.length > 1;
   const missingCli = k => notInstalled(spaceAccount(space, k));
-  // The agent picked here, else the Space's last one. One that is not installed gives way to one that is, also when
-  // that changes while the form is open.
   const [pickedKind, setPickedKind] = useState(null);
-  const wanted = pickedKind || defaultAgentKind(space.id);
-  const agentKind = kinds.includes(wanted) && !missingCli(wanted) ? wanted : kinds.find(k => !missingCli(k)) || 'claude';
+  const agentKind = newChatKind(space, pickedKind); // follows an install while the form is open
   const isCodex = agentKind === 'codex';
   // The account picked for this chat, per agent; unset = the Space's.
   const [picked, setPicked] = useState({});

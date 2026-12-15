@@ -487,6 +487,10 @@ try {
     const first = await change(page, other);
     expect(first, 'no fixture hook');
     await page.waitForSelector(toastSel, { timeout: 4000 });
+    // The server tells of the new state too: the Space header follows, and the question stays one.
+    await page.waitForFunction(([sel, e]) => document.querySelector(sel)?.innerText.includes(e), [chip, other.email]);
+    await wait(300);
+    expect((await page.locator(toastSel).count()) === 1, 'the change was asked twice');
     expect((await page.locator(`${toastSel} .toast-text`).innerText()).includes('/login in a chat'), 'toast text');
     await page.locator(`${toastSel} button:has-text("Sign in to Northwind again")`).click();
     await page.waitForSelector('.sign-in h3:has-text("Sign in to Claude for Northwind")');
@@ -3273,6 +3277,91 @@ try {
       await p.waitForSelector('.tour-card:has-text("Give an agent its first task")');
       await p.waitForSelector('.new-form .install-cli');
       expect((await p.locator('.tour-card button:has-text("Sign In…")').count()) === 0, 'the tour offers to sign in');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('a new chat from ⌘K or ⌥Space starts the agent New Chat would: the installed one, and the one this Space used last', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'dark' });
+    const installed = (p, kind, on) => p.evaluate(([k, v]) => globalThis.__orbitFixtureInstalled(k, v), [kind, on]);
+    const made = (p) => p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'POST' && r.path === '/api/agents').map((r) => r.body));
+    // → the body of the POST that this request, sent with `key`, made
+    const send = async (p, text, key) => {
+      const n = (await made(p)).length;
+      if (!(await p.locator('.pal-input').count())) await p.keyboard.press('Meta+k');
+      await p.fill('.pal-input', text);
+      await p.waitForSelector('.pal-item.route.top.sel:has-text("New chat")');
+      await p.waitForFunction(() => !document.querySelector('.pal-section-title .spinner'));
+      await p.keyboard.press(key);
+      await p.waitForFunction((k) => globalThis.__orbitFixtureRequests.filter((r) => r.method === 'POST' && r.path === '/api/agents').length > k, n);
+      return (await made(p)).pop();
+    };
+    try {
+      const p = await ctx.newPage();
+      watch(p);
+      await p.addInitScript(() => localStorage.setItem('orbit.selectedSpace', '"research"'));
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.home');
+      let body = await send(p, 'haiku databases poem', 'Meta+Enter');
+      expect(!body.agentKind, `with both installed: ${JSON.stringify(body)}`);
+      await installed(p, 'claude', false);
+      body = await send(p, 'limerick compilers verse', 'Meta+Enter');
+      expect(body.agentKind === 'codex' && body.prompt === 'limerick compilers verse', `only Codex, sent: ${JSON.stringify(body)}`);
+      await p.waitForSelector('.toast:has-text("Created")');
+      body = await send(p, 'sonnet parsers stanza', 'Enter');
+      expect(body.agentKind === 'codex' && !body.prompt, `only Codex, opened: ${JSON.stringify(body)}`);
+      await p.waitForSelector('.tab.active:has-text("sonnet")');
+      // Both installed, Codex picked here last time: New Chat starts with it, and so does a request.
+      await installed(p, 'claude', true);
+      await p.evaluate(() => localStorage.setItem('orbit.agentKind', '{"research":"codex"}'));
+      body = await send(p, 'ballad linkers chorus', 'Meta+Enter');
+      expect(body.agentKind === 'codex', `Codex used last: ${JSON.stringify(body)}`);
+      await p.evaluate(() => localStorage.removeItem('orbit.agentKind'));
+
+      // The ⌥Space palette is a page of its own; it loads the Spaces again each time it shows.
+      const q = await ctx.newPage();
+      watch(q);
+      await q.addInitScript(() => localStorage.setItem('orbit.selectedSpace', '"research"'));
+      await q.goto(`http://127.0.0.1:${PORT}/?palette=1&fixtures=1`);
+      await q.waitForSelector('.palette.panel .pal-input:not([disabled])');
+      await installed(q, 'claude', false);
+      await q.evaluate(() => window.dispatchEvent(new Event('blur')));
+      await wait(400);
+      await q.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await wait(400);
+      body = await send(q, 'limerick compilers verse', 'Meta+Enter');
+      expect(body.agentKind === 'codex', `⌥Space: ${JSON.stringify(body)}`);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('a sign-in state found while the page loads, before its events connect, shows without a reload', async () => {
+    const ctx = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 1280, height: 800 } });
+    const account = (agent, st) => ({ id: agent === 'codex' ? 'codex' : 'default', agent, configDir: null, isDefault: true, label: 'Default', loggedIn: null, email: null, orgName: null, problem: null, spaces: ['home'], ...st });
+    let asked = 0;
+    try {
+      // The server sent its "spaces" event before this socket opened, so none comes.
+      await ctx.routeWebSocket(/\/ws\/events/, (ws) => ws.send(JSON.stringify({ type: 'agents', agents: [] })));
+      await ctx.route('**/api/**', (route) => {
+        const u = new URL(route.request().url());
+        const json = (body) => route.fulfill({ json: body });
+        if (u.pathname === '/api/health') return json({ ok: true });
+        if (u.pathname === '/api/agents' || u.pathname === '/api/notes') return json([]);
+        const checked = u.pathname === '/api/spaces' ? asked++ > 0 : true;
+        const claude = account('claude', checked ? { loggedIn: true, email: 'dev@personal.example', orgName: 'Northwind', label: 'Northwind' } : {});
+        const codex = account('codex', checked ? { loggedIn: false, problem: 'not_installed' } : {});
+        if (u.pathname === '/api/spaces') return json([{ id: 'home', title: 'Home', root: '/Users/dev/home', projects: [], account: claude, accounts: { claude, codex } }]);
+        if (u.pathname === '/api/accounts') return json({ accounts: [claude, codex], loginChanges: [] });
+        return json({});
+      });
+      const p = await ctx.newPage();
+      watch(p);
+      await p.goto(`http://127.0.0.1:${PORT}/`);
+      await p.waitForSelector('.space-meta .acct-chip[data-agent="claude"]:has-text("dev@personal.example")');
+      await p.waitForSelector('.space-meta .acct-chip[data-agent="codex"]', { state: 'detached' });
+      expect((await p.locator('.acct-chip.unchecked').count()) === 0, 'an account still counts as not checked');
     } finally {
       await ctx.close();
     }
