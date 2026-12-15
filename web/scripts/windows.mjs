@@ -40,12 +40,12 @@ export async function keepsKeyboard(url, open, box, { narrow = false, back = nar
     const at = () =>
       p.evaluate((b) => {
         const a = document.activeElement;
-        // on a button filled with the accent the ring has to differ from the fill (3:1)
+        // on a button filled with the accent (or the narrow window's tint) the ring has to differ from the fill (3:1)
         const shows = (el) => {
           const c = getComputedStyle(el);
           const rgb = (s) => s.match(/[\d.]+/g).slice(0, 3).map(Number);
-          const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
-          const filled = `#${rgb(c.backgroundColor).map((x) => x.toString(16).padStart(2, '0')).join('')}` === accent && !/, 0\)$/.test(c.backgroundColor);
+          const blues = ['--accent', '--m-tint'].map((v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim());
+          const filled = blues.includes(`#${rgb(c.backgroundColor).map((x) => x.toString(16).padStart(2, '0')).join('')}`) && !/, 0\)$/.test(c.backgroundColor);
           if (!filled || parseFloat(c.outlineOffset) >= 0) return true;
           const light = (s) => rgb(s).map((x) => x / 255).map((x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)).reduce((l, x, i) => l + x * [0.2126, 0.7152, 0.0722][i], 0);
           const [hi, lo] = [light(c.outlineColor), light(c.backgroundColor)].sort((x, y) => y - x);
