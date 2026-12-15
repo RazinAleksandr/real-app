@@ -120,7 +120,8 @@ export async function keepsKeyboard(url, open, box, { narrow = false, back = nar
   }
 }
 
-// The narrow window: ⌘K over a note being written, a chat picked in Go to Chat. The chat shows, the note is in the list.
+// The narrow window: ⌘K over a note being written, or a file, a chat picked in Go to Chat. The chat shows, the note is in
+// the list.
 export async function picksOverNote(url) {
   const toJournal = async (p) => {
     const button = p.locator('.m-journal-btn, [data-tab="journal"]');
@@ -152,6 +153,19 @@ export async function picksOverNote(url) {
       if (!title.includes('atlas-main')) throw new Error(`${name}: the screen shows ${title}`);
       await toJournal(p);
       await p.waitForSelector('.m-journal :text("Ask about the cache")').catch(() => { throw new Error(`${name}: the note lost its words`); });
+      // over a file, with the mouse: Enter would press the file's own Close as the keyboard goes back to it
+      await p.goto(url);
+      await p.click('.m-row-name:has-text("atlas-evals")');
+      const seg = p.locator('.m-seg-btn:has-text("Chat")');
+      await p.waitForSelector('.m-seg-btn, .c-md');
+      if (await seg.count()) await seg.click();
+      await p.click('.c-md a.file-link:text-is("README.md")');
+      await p.waitForSelector('.fv');
+      await p.keyboard.press('Meta+k');
+      await p.waitForFunction(() => document.activeElement?.closest('.m-switcher'));
+      await p.keyboard.type('atlas-main');
+      await p.click('.m-switcher .m-row-name:has-text("atlas-main")');
+      await p.waitForFunction(() => !document.querySelector('.fv'), null, { timeout: 1500 }).catch(() => { throw new Error(`${name}: the chat opened under the file`); });
     } finally {
       await ctx.close();
     }

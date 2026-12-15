@@ -155,6 +155,7 @@ export function Switcher() {
   const hits = new Map(found && found.q === text ? found.results.map((r) => [r.agent.id, r]) : []);
   const pick = (id) => {
     if (sw?.over) closeNoteSheet(); // the chat shows, not the note over it; the note saves its words as it closes
+    if (sw?.over) setState({ fileView: null }); // nor a file over it
     if (id === currentId) closeSwitcher();
     else {
       if (!agentById(id) && hits.has(id)) rememberHistoryAgent(hits.get(id).agent); // an older chat, outside the list
