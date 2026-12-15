@@ -785,6 +785,78 @@ try {
     }
   });
 
+  await check('Sample world: Open in VS Code on a chat says it is open there, with no error', async () => {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&demo=simple`);
+      await p.locator('.row-agent:has-text("write-tests")').first().click({ button: 'right' });
+      await p.click('.cm-item:has-text("Open in VS Code")');
+      await p.locator('.toast', { hasText: /write-tests is open in VS Code|failed/ }).first().waitFor();
+      const toasts = (await p.locator('.toast').allInnerTexts()).join(' | ');
+      expect(/write-tests is open in VS Code/.test(toasts) && !/failed|No fixture/.test(toasts), `toasts: ${toasts}`);
+    } finally { await p.close(); }
+  });
+
+  await check('Sample world: a new chat without a first message starts with an empty terminal', async () => {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    try {
+      for (const world of ['&demo=simple', '']) {
+        await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1${world}`);
+        await p.click(`.ab-space[data-space="${world ? 'side' : 'research'}"]`);
+        await p.locator('.row-agent').first().click();
+        await p.keyboard.press('Meta+n');
+        await p.waitForSelector('.new-form textarea');
+        await p.click('.new-form textarea');
+        await p.keyboard.press('Meta+Enter');
+        await p.waitForSelector('.new-form', { state: 'detached' });
+        const made = await p.evaluate(() => globalThis.__orbitFixtureRequests.filter((r) => r.method === 'POST' && r.path === '/api/agents').pop());
+        expect(made && !made.body.prompt, `create body: ${JSON.stringify(made?.body)}`);
+        await p.waitForFunction(() => /Welcome to Claude Code[\s\S]*bypass permissions/.test(document.querySelector('.group .xterm-rows')?.textContent || ''));
+        const text = await p.locator('.group .xterm-rows').first().innerText();
+        expect(!/\bnull\b/.test(text), `the terminal${world || ' (fixtures)'} shows: ${text.split('\n').find((l) => /null/.test(l))}`);
+      }
+    } finally { await p.close(); }
+  });
+
+  await check('Sample world: replies in the terminal (Claude Code, Codex) and in the Chat view have no "(fixtures)" in them', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const m = await ctx.newPage();
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    try {
+      // the Chat view first: its chat finishes 9 s after the message, while the terminals are checked
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await m.click('.m-row:has(.m-space-badge):has-text("Research")');
+      await m.click('.m-row:has-text("voice-wakeword")');
+      await m.click('.m-seg-btn:has-text("Chat")');
+      await m.waitForSelector('.c-chat .c-user');
+      await m.evaluate(() => window.__orbitFixtureType('voice-wakeword', 'And the docs?'));
+      await m.locator('.c-list', { hasText: 'Got it. In a live session Claude would now work on this.' }).waitFor();
+
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      for (const [space, name, agent] of [['northwind', 'atlas-main', 'Claude Code'], ['personal', 'brewfile-cleanup', 'Codex']]) {
+        if (space !== 'northwind') await p.click(`.ab-space[data-space="${space}"]`); // open at the start; a click would fold it
+        await p.locator(`.row-agent:has-text("${name}")`).first().click();
+        await p.waitForSelector(`.tab.active:has-text("${name}")`);
+        const screen = () => p.locator('.group .xterm-rows').first().innerText().then((t) => t.replace(/\s+/g, ' '));
+        const shows = async (text) => {
+          for (let i = 0; i < 60 && !(await screen()).includes(text); i++) await wait(100);
+          expect((await screen()).includes(text), `${name}'s terminal has no "${text}": ${(await screen()).slice(-300)}`);
+        };
+        await shows(agent === 'Codex' ? 'Ask Codex to do anything' : 'bypass permissions on'); // connected: it takes keys
+        await p.click('.group .xterm-screen');
+        await p.keyboard.type('hello');
+        await p.keyboard.press('Enter');
+        await shows(`Got it. In a live session ${agent} would`);
+        expect(!(await screen()).includes('(fixtures)'), `${name}'s terminal: ${(await screen()).match(/.{0,20}\(fixtures\).{0,40}/)?.[0]}`);
+      }
+      await m.locator('.c-list', { hasText: 'Done. In a live session' }).waitFor({ timeout: 12000 });
+      expect(!/\(fixtures\)/.test(await m.locator('.c-list').innerText()), 'the Chat view has "(fixtures)"');
+    } finally {
+      await p.close();
+      await ctx.close();
+    }
+  });
+
   await check('Branch… on the phone and in a narrow window: the chat\'s menu has it', async () => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     const m = await ctx.newPage();
@@ -2231,7 +2303,7 @@ try {
         await a.waitForFunction(() => document.querySelector('.group .xterm-rows')?.textContent.includes('check the eval diff first'), null, { timeout: 6000 });
         await wait(500);
         const t = await a.evaluate(() => document.querySelector('.group .xterm-rows').textContent);
-        expect(!t.includes('(fixtures) Got it'), 'the draft was submitted');
+        expect(!t.includes('Got it. In a live session'), 'the draft was submitted');
       });
 
       await check('app: orbitApp.selectSpace, openMap and openPalette', async () => {
