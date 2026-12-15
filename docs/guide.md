@@ -30,7 +30,7 @@ Everything the app does, screen by screen. For a short tour, see the [README](..
 - **How Real works** (on the start screen and in Help, the "?" at the top right) has **Take the tour** and **Show
   checklist**, to see either again. Show checklist always brings the list back, even after × or with every step done
   (then it shows 5 of 5 and stays until you close it). Real remembers the steps between launches.
-- The narrow window has three steps: Space, chat, Map. The iPhone app has its own short tour (see
+- On a phone the page has three steps: Space, chat, Map. The iPhone app has its own short tour (see
   [Real for iPhone](#real-for-iphone)).
 
 ## Main screen and settings
@@ -88,7 +88,7 @@ watch a batch of agents and answer the ones that wait.
   A− / A+ sets the text size of the Wall's terminals. The trash button clears the Wall (Undo); the chats keep running.
 - A chat opened as a tab too shows its terminal in one place at a time; the other place has **Show Here**.
 
-The Wall is for a wide window. On the phone, the chat screen's **Next** goes to the next chat that needs you.
+In a narrow window the Wall shows as many columns as fit, at least one. On the phone, the chat screen's **Next** goes to the next chat that needs you.
 
 ## Sidebar and chats
 
@@ -131,7 +131,7 @@ The Wall is for a wide window. On the phone, the chat screen's **Next** goes to 
   [Lay out your folders](#lay-out-your-folders)). The name is optional: left empty, the agent names the chat
   (Claude Code and Codex from your first message), and you can rename it later. Leave the first prompt empty to start
   writing in the chat.
-  Codex and Antigravity open their regular terminals in a new Real tab, ready for your first message. A signed-out Claude account keeps a draft until you send. In a narrow window, Create asks you to sign in first and then opens the chat. The choice is remembered per Space. With no Space yet, ⌘N
+  Codex and Antigravity open their regular terminals in a new Real tab, ready for your first message. A signed-out Claude account keeps a draft until you send. On a phone, Create asks you to sign in first and then opens the chat. The choice is remembered per Space. With no Space yet, ⌘N
   opens New Space.
 - **Google Antigravity** uses the [Antigravity CLI](https://antigravity.google/docs/cli/) on the computer running Real.
   Install `agy`, press **⌘N**, select **Antigravity**, choose a project and press **Create**. You can leave both
@@ -646,15 +646,15 @@ Every Space starts at **Off**: nothing is looked at until you pick a level. `"fe
   bottom with **Spaces** (how many chats need you), **AJournal**, **Map** and **Search**. Each chat has two views:
   **Terminal** (the real session with a key row: Esc, Enter, ↑ ↓, Tab, ⇧Tab, ^C) and **Chat** (messages, steps and
   questions you answer with a tap). A chat opens in Terminal, as on the iPhone; the view you pick last is kept for
-  the next chat. While a chat works, the dots in Chat say what it does now ("Running npm test"). The same page shows
-  in a Real window narrower than 768 px, and in a wide one when you switch to it (next section).
+  the next chat. While a chat works, the dots in Chat say what it does now ("Running npm test"). On a computer
+  the mobile layout has the same list (next section).
 - **Home**: every chat that is alive, by what it needs: **Needs you** (the longest waiting first), **Working**,
   **Open**, then **Recent** (the last five that went to sleep; opening one wakes it), then the Spaces. Each row: the
   status dot, the name, Space › project, the last thing that happened and when. The chips on top (**All**, Northwind,
   Research…) narrow the list to one Space and show how many of its chats need you (then a row names only the project);
   the phone remembers the chip.
   While your finger is on the list the chats keep their places; the new order comes once you let go.
-- **From chat to chat**: tap a chat's title (or **Search** in the tab bar, or ⌘K in a narrow window) for **Go to Chat**:
+- **From chat to chat**: tap a chat's title (or **Search** in the tab bar) for **Go to Chat**:
   back to the chat you had open before, the other chats of its project, the ones that need you and the ones you
   opened last; type to search Space, project and chat names together ("northwind atlas pass") and what was said in
   every chat, older ones too, with the line that matched. **Next** beside Chat | Terminal opens the chat waiting
@@ -676,7 +676,7 @@ Every Space starts at **Off**: nothing is looked at until you pick a level. `"fe
   opens. **+** next to *Active* in a Space puts a name field at the top; the new project stays in Active while you are
   there; tap it for its **New chat** row. Projects without chats wait in *Older*.
 - **New chat in a project**: tap **+** at the end of the project's row, **New chat** at the top of its chats or the
-  pencil at the top, or touch and hold the project (right-click in a narrow window) and choose **New Chat in
+  pencil at the top, or touch and hold the project (right-click with a mouse) and choose **New Chat in
   <project>**. The New chat screen opens with that project chosen. The pencil at the top of a Space starts one in its
   General, also in a Space with no chats yet.
 - On your own network instead of the relay: Remote → **Local network and Tailscale** → **Allow on this network**. Real
@@ -686,21 +686,34 @@ Every Space starts at **Off**: nothing is looked at until you pick a level. `"fe
 - Push notifications need https (`tailscale serve --bg 47800`) and, on iPhone, Real added to the Home Screen: then
   Home → This device → Notifications → Turn on.
 
-### The mobile layout on an iPad or a monitor
+### The mobile layout on a computer
 
-Real shows the mobile layout by itself in a narrow window. You can also turn it on in a wide one, on a monitor or in an
-iPad's browser: **Settings → Appearance → Layout → Mobile**, or ⌘K and **Switch to Mobile Layout**, or on the Mac
-**View → Mobile Layout**. To come back: ⌘K and **Switch to Desktop Layout**, the same row in **This device** at the end
-of the Spaces screen, or the View menu. Each device remembers its choice.
+The same Real with less on screen: one list of chats with large rows, and one open chat. It reads well in a wide window
+and in a narrow one, and everything the desktop has is there.
 
-- Your chats, Search and AJournal are on the left, the open chat or note on the right. The Map takes the whole window.
+**The switch right after Real**, at the top left, turns it on and off. So do **Settings → Appearance → Layout**, ⌘K →
+**Switch to Mobile Layout**, and on the Mac **View → Mobile Layout**. Each device remembers its choice. In a window
+narrower than 768 px the desktop does not fit, so the mobile layout is always on there and the switch waits for a wider
+window. You can switch at any moment: the chat, what you are typing, a recording and your place in the text stay.
+
+- **The list** is on the left: every chat by what it needs, then your Spaces. The chips on top narrow it to one Space.
+  Open a Space for its projects, its windows and its archived chats; **…** has everything the Space's menu has. The chat
+  that is open is always marked in the list.
+- **Drag a chat** onto a project, a Space or a Space's chip to move it there.
 - **Hide List** (the button at the top left of a chat, or ⌘B) gives the chat the whole window; the same button brings
-  the list back. Drag the list's edge to make it wider or narrower.
-- A chat's AJournal button shows the project's notes beside the chat when the window is at least 1280 px wide, otherwise
-  in place of the list.
-- The open chat, what you have typed and the place you were reading stay when you switch, turn the iPad or make the
-  window narrow.
-- The Wall (⌘E) needs the desktop layout: the mobile one shows one chat at a time.
+  the list back. Drag the list's edge to make it wider or narrower. When there is no room for both, the list opens over
+  the chat.
+- **The terminal** is the terminal: click a chat and type. **Chat**, next to it, shows the same chat as messages. When it
+  asks for something only keys can answer, the button there takes you to the terminal. An iPad without a mouse has Esc,
+  Enter and the arrows under the terminal.
+- **The chat's name** at the top lists everything open here, as the tabs do. **Next** opens the chat waiting longest for
+  you.
+- **AJournal** opens on the right, beside the chat or the Map. In a narrow window it covers the window; × closes it. The
+  book button at the top of a chat opens the notes that chat can use.
+- **The Wall and boards** take the list's place when the window has no room for two columns beside it; ⌘B brings the list
+  back over them. Drag a chat onto **Wall** to add it.
+- **The bar with Chats, AJournal, Map, Board, Wall, Inbox, Remote, Usage and Settings** is on the left; in a narrow window
+  it is at the bottom, with the last three under **More**.
 
 ## Keyboard shortcuts
 

@@ -121,6 +121,7 @@ function matchesQuery(a, q, space) {
 }
 
 export default function MapView({ visible, mobile = false }) {
+  const small = useApp((s) => s.narrow) || mobile; // no room for the legend, the hints and a row of time windows
   const wrapRef = useRef(null);
   const containerRef = useRef(null);
   const overlayRef = useRef(null);
@@ -161,7 +162,7 @@ export default function MapView({ visible, mobile = false }) {
   const [ready, setReady] = useState(false);
 
   const live = useRef({});
-  live.current = { range, query, focus, picked, mobile, theme, visible };
+  live.current = { range, query, focus, picked, mobile, small, theme, visible };
 
   // ------------------------------------------------------------------ overlay (HTML region labels)
 
@@ -228,8 +229,8 @@ export default function MapView({ visible, mobile = false }) {
 
   // Room left for the overlays: toolbar on top, legend and hints at the bottom, the card on the right.
   const padding = (tight) => {
-    if (live.current.mobile && getState().mobileWide) return { t: 78, r: 16, b: live.current.picked ? 200 : 92, l: 16 }; // a wide one is as tall as its Map: clear of the capsules and the tab bar
     if (live.current.mobile) return { t: 50, r: 10, b: live.current.picked ? 200 : 12, l: 10 };
+    if (live.current.small) return { t: 108, r: 10, b: live.current.picked ? 260 : 12, l: 10 }; // two rows of tools; the card at the bottom
     const side = tight ? 36 : 28;
     return { t: 74, r: live.current.picked ? 356 : side, b: 66, l: side };
   };
@@ -1114,7 +1115,7 @@ export default function MapView({ visible, mobile = false }) {
               {q && <span className="map-search-count">{matchCount}</span>}
             </div>
           )}
-          {mobile ? (
+          {small ? (
             <button
               type="button"
               className="map-range-menu"
@@ -1125,7 +1126,10 @@ export default function MapView({ visible, mobile = false }) {
                 openContextMenu(
                   r.right - 160,
                   r.bottom + 4,
-                  RANGES.map(([k, , t]) => ({ label: RANGE_TITLES[k], hint: t, checked: range === k, run: () => setRange(k) })),
+                  [
+                    ...RANGES.map(([k, , t]) => ({ label: RANGE_TITLES[k], hint: t, checked: range === k, run: () => setRange(k) })),
+                    ...(mobile ? [] : [{ separator: true }, { label: 'Older Chats Too', checked: showAll, run: () => updateSettings({ showAll: !showAll }) }]),
+                  ],
                 );
               }}
             >
@@ -1154,9 +1158,9 @@ export default function MapView({ visible, mobile = false }) {
         </div>
       </div>
 
-      {!mobile && <Legend />}
+      {!small && <Legend />}
 
-      {!mobile && !pickedAgent && !focus.regionId && (
+      {!small && !pickedAgent && !focus.regionId && (
         <Hints
           open={hintsOpen}
           setOpen={(v) => {
@@ -1421,6 +1425,7 @@ function Tooltip({ agent: a, space, hover, wrap }) {
 
 function ChatCard({ agent: a, space, mobile, onClose }) {
   const source = branchSource(a);
+  const narrow = useApp((s) => s.narrow);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const movable = canMoveProject(a);
@@ -1443,7 +1448,7 @@ function ChatCard({ agent: a, space, mobile, onClose }) {
     if (ok) setText('');
   };
   return (
-    <aside className={cx('map-card', mobile && 'sheet')} aria-label={`${a.name} details`}>
+    <aside className={cx('map-card', (mobile || narrow) && 'sheet')} aria-label={`${a.name} details`}>
       <div className="mc-head">
         <StatusDot agent={a} />
         <span className="mc-name" title={a.name}>

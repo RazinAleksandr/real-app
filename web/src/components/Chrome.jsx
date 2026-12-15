@@ -1,5 +1,5 @@
 import Icon from '../icons.jsx';
-import { useApp, counts, openPalette, showSidebarView, activeAgent, inboxItems, reminderNotes, openMapAt, openTab, remoteAccess } from '../state.js';
+import { useApp, counts, openPalette, showSidebarView, activeAgent, inboxItems, reminderNotes, openMapAt, openTab, remoteAccess, switchLayout } from '../state.js';
 import { appHost } from '../app.js';
 import { MOD, cx, STATUS_LABEL } from '../lib.js';
 import { StatusDot } from './common.jsx';
@@ -12,12 +12,14 @@ export function TitleBar() {
   const space = useApp((s) => s.spaces.find((sp) => sp.id === s.selectedSpaceId) || null);
   const agent = useApp(activeAgent);
   const windows = appHost() === 'windows';
+  const simple = useApp((s) => s.simple);
   return (
     <header className="titlebar">
       <div className="titlebar-left">
         <button type="button" className="brand" onClick={() => openTab('home')} title="Home: the start keys and the guide" aria-label={windows ? 'Home' : undefined}>
           {windows ? <Icon name="home" /> : <><img className="brand-mark" src={`${import.meta.env.BASE_URL}icon.svg`} alt="" />Real</>}
         </button>
+        <LayoutSwitch />
       </div>
       {/* a press keeps the keyboard where it is, so the palette can give it back */}
       <button type="button" className="command-center" onMouseDown={(e) => e.preventDefault()} onClick={() => openPalette()} title={`Command palette (${MOD}K)`}>
@@ -26,10 +28,45 @@ export function TitleBar() {
         <span className="cc-kbd">{MOD}K</span>
       </button>
       <div className="titlebar-right">
+        {simple && <Offline />}
         <OrbButton />
         <HelpButton />
       </div>
     </header>
+  );
+}
+
+// The mobile layout, on and off, always in this place. A press leaves the keyboard where it is: a switch in the middle of
+// typing goes on in the same terminal.
+function LayoutSwitch() {
+  const on = useApp((s) => s.simple);
+  const narrow = useApp((s) => s.narrow);
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      aria-disabled={narrow || undefined}
+      aria-label="Mobile layout"
+      className={cx('layout-switch', on && 'on')}
+      title={narrow ? 'Mobile layout: this window is too narrow for the desktop one. Make it wider to switch.' : on ? 'Mobile layout is on. Click for the desktop layout.' : 'Mobile layout: the same Real, simpler'}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={() => !narrow && switchLayout()}
+    >
+      <span className="layout-switch-knob" />
+    </button>
+  );
+}
+
+// The mobile layout has no status bar: a lost connection shows here.
+function Offline() {
+  const fixtures = useApp((s) => s.fixtures);
+  const events = useApp((s) => s.events);
+  if (fixtures || events === 'open') return null;
+  return (
+    <span className="tb-offline" title="Live updates disconnected; retrying">
+      {events === 'connecting' ? 'Connecting…' : 'Disconnected, retrying'}
+    </span>
   );
 }
 

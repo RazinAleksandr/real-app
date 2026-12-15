@@ -319,7 +319,7 @@ function useRows() {
         section: 'appearance',
         id: 'layout',
         label: 'Layout',
-        desc: `Automatic: desktop in a wide window, mobile in a narrow one. Mobile: the phone's layout in a wide window too, your chats on the left and the open one on the right. Switch to Desktop Layout in ${MOD}K brings you back.`,
+        desc: 'Automatic: desktop in a wide window, mobile in a narrow one. Mobile: the simpler layout in a wide window too, your chats in one list and the open one beside it, without tabs. The switch at the top left, after Real, does the same.',
         keywords: 'mobile phone ipad tablet touch desktop mode switch narrow wide',
         modified: s.layout !== 'auto',
         reset: () => resetSettings(['layout']),

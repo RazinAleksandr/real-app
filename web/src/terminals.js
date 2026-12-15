@@ -55,7 +55,7 @@ const THEMES = {
 
 function currentFontSize() {
   const s = getState();
-  return s.isMobile && !s.mobileWide ? 12 : s.settings.fontSize || 13;
+  return s.isMobile ? 12 : s.settings.fontSize || 13;
 }
 
 // The xterm options that come from Settings (Terminal section).
