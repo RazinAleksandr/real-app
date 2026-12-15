@@ -1915,7 +1915,7 @@ function demoTranscript(agent, w, cols) {
     L.push('');
   }
   if (agent.lastReply && !(agent.answered && agent.status === 'working')) L.push(...said(agent.lastReply, w), '');
-  if (agent.status === 'working') L.push(`${ORANGE}✻${RESET} ${AMBER}Working…${RESET} ${GREY}(${agent.answered ? '2s' : '12s'} · esc to interrupt)${RESET}`, '');
+  if (agent.status === 'working') L.push(`${ORANGE}✻${RESET} Working… ${GREY}(${agent.answered ? '2s' : '12s'} · esc to interrupt)${RESET}`, '');
   return L;
 }
 
