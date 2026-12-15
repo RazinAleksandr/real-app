@@ -374,22 +374,16 @@ General). A note belongs to the project, not to one chat: every chat of the proj
 the activity bar opens AJournal on the right, beside the chat, with the keyboard in it: ↑ ↓ go from note to note, Enter
 opens one, Esc closes it, ⌘J again goes back to where you were.
 
-- **The list** opens on the notes of the chat in focus: its project's and its Space's General. Above the list, three
-  segments: the chat's project, its Space, **All**. Notes whose reminder has come are first, under **Reminders**; the
-  rest are grouped, always in the same order whichever chat you are in: in **All** by Space (in the order of the
-  activity bar, each with its colour and a count), then by project inside it (by name, General last). It looks like
-  AJournal on the iPhone: a large title, round buttons, and each project's notes on a card. The chevron folds a Space or a project (Real remembers it); click a
-  name to see only that Space or project (**‹ All** goes back). Each note is its title with when you wrote it, and one line of its words. 🔍
-  searches every note, including quotes and what recordings said. On the phone page the name above the list is
-  a menu: All Notes, each Space and its projects, Unsorted.
-- **In the iPhone app** AJournal opens on your Spaces: a row with all of them (a pale one has no notes yet), then a card
-  for each Space with notes, in its colour, with its projects: the project's newest photo, its last note and how many it
-  has. Notes without a Space are in **Unsorted**, the last card. Tap a project for its notes, a Space's name for all of
-  its notes, **All** for everything; the chevron folds a Space.
-  Reminders that came are above the Spaces (tap the circle when one is done), and one line says how many weeks in a row
-  you have written. Projects stand in the same order as on the Spaces tab. The round **+** writes a note in the place
-  you are in; a note's **…** (or hold the note) has Add to Chat, Remind Me, Move and Delete.
-- **New note**: the pencil. Write a title and the text; Back (‹), Esc or ⌘↵ keeps it, like Notes. **More → Discard
+- **The first screen** shows your Spaces, the same on the computer, the iPhone and the phone's page. Each Space with notes
+  is a card in its colour, with its projects: the last picture, the last note and how many there are. Click a Space or a
+  project to see its notes as large cards, with their pictures and recordings; Back (‹, Esc) returns. The chevron folds a
+  Space. Cards and projects keep their order: a new note moves nothing.
+- **The row of marks** above the cards has every Space, also the ones without notes (pale), **All**, and on the computer
+  **This Chat**: the notes the open chat can use, its project's and its Space's General.
+- **Reminders** that came are on top: the circle marks one done.
+- **Search** looks in every note, including quotes and what recordings said; inside a Space or a project, in its notes.
+- Opened again, AJournal is where you left it: the same page and the same note.
+- **New note**: the **+**; it goes into the Space or project on screen. Write a title and the text; Back (‹), Esc or ⌘↵ keeps it, like Notes. **More → Discard
   Note** throws a new one away.
 - **Nothing you write is lost**: a note is saved as you type, so a reload, a closed window or quitting Real does not
   lose it. A new note set to Auto finds its place when you finish it, from all its words. If Real could not reach its
@@ -453,9 +447,8 @@ opens one, Esc closes it, ⌘J again goes back to where you were.
   notes themselves (`orbit notes`, `orbit note "…" --attach file`), so any chat can do journal work for you: "put the
   invoice files from project X in a note", "collect this week's notes on real-app".
 - Files from Finder dropped on the list start a new note with them, or go into the note under the pointer.
-- On the phone: the AJournal tab lists your notes under a large title, a card for each day; the filter button picks a
-  Space or a project, the pencil writes a note, a tap opens one full screen (Remind Me, More and Done at the top;
-  Attach, the mic and where it goes at the bottom). The book button at the top of a chat opens its project's notes. In
+- On the phone: the AJournal tab opens on your Spaces; a tap opens a note full screen (Remind Me, More and Done at the
+  top; Attach, the mic and where it goes at the bottom). The book button at the top of a chat opens its project's notes. In
   a chat, the book button next to the input lists the notes of its project and of its Space's General; a tap attaches
   one to your message, as a card above it (× takes it off). Recording needs https (Tailscale); keyboard dictation
   works anywhere.

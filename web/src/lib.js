@@ -135,6 +135,34 @@ export function spaceRows(projects, chats, now = Date.now(), keep = new Set()) {
 // Projects are found by place, so they keep it: A–Z, ignoring case.
 export const byTitle = (x, y) => x.localeCompare(y, undefined, { sensitivity: 'base' });
 
+// Where a Space's notes are, for AJournal's home: its projects with notes in `order` (the Spaces tab's, taken when
+// AJournal opens), then projects that order does not have, by name; General (null) last. The same rules as the iPhone
+// app (RealKit JournalHome.places).
+export function notePlaces(notes, order, title) {
+  const used = new Set(notes.map((n) => n.projectId).filter(Boolean));
+  const known = order.filter((p) => used.has(p));
+  const rest = [...used].filter((p) => !known.includes(p)).sort((x, y) => title(x).localeCompare(title(y), undefined, { numeric: true, sensitivity: 'base' }));
+  return [...known, ...rest, ...(notes.some((n) => !n.projectId) ? [null] : [])];
+}
+
+// AJournal's line of insights, from when its notes were written: weeks in a row (Monday first) with a note, up to this
+// week, or to last week while this one has none yet; this year's notes and the days they were written on (RealKit
+// JournalHome.insights).
+export function journalInsights(dates, now = Date.now()) {
+  const day = (ms) => new Date(ms).setHours(0, 0, 0, 0);
+  const week = (ms, back = 0) => {
+    const d = new Date(day(ms));
+    d.setDate(d.getDate() - ((d.getDay() + 6) % 7) - back * 7);
+    return d.getTime();
+  };
+  const seen = new Set(dates.map((ms) => week(ms)));
+  let at = seen.has(week(now)) ? 0 : 1;
+  let weeks = 0;
+  for (; seen.has(week(now, at)); at++) weeks++;
+  const year = dates.filter((ms) => new Date(ms).getFullYear() === new Date(now).getFullYear());
+  return { weeks, year: year.length, days: new Set(year.map(day)).size };
+}
+
 // How a Space lists its projects (the ↑↓ menu by Projects). Each device remembers its choice, one for the sidebar
 // (default Name: a project keeps its place) and one for the phone and the narrow window (default Recent activity).
 export const PROJECT_SORTS = [

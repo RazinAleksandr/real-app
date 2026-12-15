@@ -24,11 +24,12 @@ import { agentMenuItems, copy } from '../menus.js';
 import { StatusDot, useNow, Spinner } from './common.jsx';
 import { AgentView } from './Editor.jsx';
 import { ChatView, useChat, viaLabel, KEYS, readDraft, saveDraft } from './Chat.jsx';
-import { NotesList, NoteSheet, noteMenuItems, placeParts, summaryOf, whenLabel } from './Journal.jsx';
+import { NoteSheet, noteMenuItems, placeParts, summaryOf, whenLabel } from './Journal.jsx';
 import { useStableGroups, useFlip } from './stable.js';
 import { Switcher, openSwitcher, switchTo, backFromChat, noteOpened, nextWaiting } from './Switcher.jsx';
 import { NewSpaceScreen, NewProjectField, NewChatScreen, openNewSpaceScreen } from './MobileCreate.jsx';
-import { NavBar, LargeTitle, Round, useScrolled } from './MobileBars.jsx';
+import { NavBar, LargeTitle, Round, useHold, useScrolled } from './MobileBars.jsx';
+import { JournalHome } from './JournalHome.jsx';
 import { ChatMoment, Orb, ProactivePanel, useOrbState } from './Proactive.jsx';
 
 const MapView = lazy(() => import('./MapView.jsx'));
@@ -50,7 +51,10 @@ export function goTab(tab, first = false) {
   const from = tabOf(m.screen);
   if (tab === from || first) {
     if (tab === 'spaces') go({ screen: 'home', spaceId: null, projectId: null });
-    if (tab === 'journal') setJournalAt(null);
+    if (tab === 'journal') {
+      setJournalAt(null);
+      go({ journalFrom: 'home' });
+    }
     if (tab === 'search') go({ searchFocus: Date.now() });
     return;
   }
@@ -114,7 +118,7 @@ export default function Mobile() {
         {beside && (
           <div key="notes" className="m-notes">
             <div className="m-screen m-journal">
-              <NotesList mobile onClose={() => toggleMobileNotes(false)} />
+              <JournalHome onClose={() => toggleMobileNotes(false)} />
             </div>
             <NoteSheet />
           </div>
@@ -256,54 +260,9 @@ function MobileJournal() {
   const back = m.journalFrom === 'agent' && m.agentId ? () => (wide ? goTab('spaces') : go({ screen: 'agent' })) : null;
   return (
     <div className="m-screen m-journal">
-      <NotesList mobile onBack={back} />
+      <JournalHome onBack={back} />
     </div>
   );
-}
-
-// Touch and hold (or a right click in the Mac's narrow window) opens `menu()`; the click that ends a hold does nothing.
-function useHold(menu) {
-  const hold = useRef(null); // {timer, x, y} while a press may become a long press
-  const held = useRef(false); // the press opened the menu: its click is not a tap
-  const cancel = () => {
-    clearTimeout(hold.current?.timer);
-    hold.current = null;
-  };
-  return {
-    tapped: () => {
-      if (!held.current) return true;
-      held.current = false;
-      return false;
-    },
-    props: {
-      onPointerDown: (e) => {
-        if (e.button !== 0) return;
-        held.current = false;
-        const { clientX: x, clientY: y } = e;
-        hold.current = {
-          x,
-          y,
-          timer: setTimeout(() => {
-            held.current = true;
-            hold.current = null;
-            openContextMenu(x, y, menu());
-          }, 450),
-        };
-      },
-      onPointerMove: (e) => hold.current && Math.hypot(e.clientX - hold.current.x, e.clientY - hold.current.y) > 8 && cancel(),
-      onPointerUp: cancel,
-      onPointerLeave: cancel,
-      onPointerCancel: cancel,
-      // no mouse click after a long press on a touch screen
-      onTouchEnd: (e) => held.current && e.preventDefault(),
-      onContextMenu: (e) => {
-        e.preventDefault();
-        cancel();
-        if (held.current) return; // the long press already opened it (Android sends both)
-        openContextMenu(e.clientX, e.clientY, menu());
-      },
-    },
-  };
 }
 
 // A Space's place on a row: its colour, then "Space › project" (only the project when one Space's chip is on).
