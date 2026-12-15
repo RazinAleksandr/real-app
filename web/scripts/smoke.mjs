@@ -1318,6 +1318,93 @@ try {
     } finally { await p.close(); }
   });
 
+  await check('palette (features=sessionSearch): chats that come a moment later never take the place of the selected row: a command, one picked with the keys; what only resembles the words gives way to the best answer', async () => {
+    const p = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    p.setDefaultTimeout(5000);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&features=sessionSearch`);
+      await p.waitForSelector('.row-agent');
+      const rows = () => p.locator('.pal-item .pal-label').allInnerTexts();
+      const selected = () => p.locator('.pal-item.sel .pal-label').innerText();
+      const open = async () => {
+        await p.keyboard.press('Meta+k');
+        await p.waitForFunction(() => document.activeElement?.matches('.pal-input'));
+      };
+      const settled = () => p.waitForFunction(() => !document.querySelector('.pal-section-title .spinner'));
+      const type = async (text) => {
+        await p.keyboard.press('Meta+a');
+        await p.keyboard.insertText(text);
+      };
+      // a command whose name has the words, first at once: a chat where they were said comes above it
+      await open();
+      await type('settings');
+      await p.waitForSelector('.pal-item.sel:has-text("Open Settings")');
+      await settled();
+      expect((await rows()).indexOf('Open Settings') > 0, `no chat came above the command: ${await rows()}`);
+      expect((await selected()) === 'Open Settings', `selected after the search: ${await selected()}`);
+      // the same when the chats of the letters before are still there
+      await type('theme');
+      await settled();
+      await p.keyboard.type(' l');
+      expect((await selected()) === 'Theme: Light (Solarized)', `selected as you type on: ${await selected()} of ${await rows()}`);
+      await settled();
+      expect((await selected()) === 'Theme: Light (Solarized)', `selected after it: ${await selected()} of ${await rows()}`);
+      // picked with the keys, before the chats come
+      await type('theme');
+      await p.keyboard.press('ArrowDown');
+      const before = await rows();
+      const chosen = await selected();
+      await settled();
+      expect((await rows()).length > before.length && (await selected()) === chosen && chosen !== before[0], `picked ${chosen} of ${before}, then ${await selected()} of ${await rows()}`);
+      // what only resembles it: the best answer is selected
+      await type('root');
+      const loose = await selected();
+      await settled();
+      expect((await selected()) === (await rows())[0] && (await selected()) !== loose, `root: ${await selected()} of ${await rows()} (was ${loose})`);
+      await type('Switch to');
+      await settled();
+      expect((await rows()).length > 1 && (await selected()) === 'Switch to Mobile Layout', `Switch to: ${await selected()} of ${await rows()}`);
+      // Enter runs it
+      await type('settings');
+      await settled();
+      await p.keyboard.press('Enter');
+      await p.waitForSelector('.tab.active:has-text("Settings")');
+    } finally { await p.close(); }
+  });
+
+  await check('palette (features=sessionSearch): the whole name of a command is that command, in any case and with spaces around it: first, selected, run by Enter, nothing routed; a word more and it is a request again', async () => {
+    const p = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    p.setDefaultTimeout(5000);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&features=sessionSearch`);
+      await p.click('.row-agent:has-text("atlas-main")');
+      await p.click('.row-agent:has-text("ledger-perf")');
+      await p.waitForFunction(() => document.querySelectorAll('.tab').length === 2);
+      const routed = () => p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.path === '/api/route').map((r) => r.body.text));
+      const top = () => p.evaluate(() => ({ row: document.querySelector('.pal-item').innerText.split('\n')[0], selected: document.querySelector('.pal-item').classList.contains('sel'), send: document.querySelectorAll('.pal-item.route, .pal-item.route-pending').length }));
+      await p.keyboard.press('Meta+k');
+      await p.waitForFunction(() => document.activeElement?.matches('.pal-input'));
+      for (const name of ['Switch to Mobile Layout', 'Spaces: New Space', 'projects: new project in northwind…', '  close ALL tabs ']) {
+        await p.keyboard.press('Meta+a');
+        await p.keyboard.insertText(name);
+        for (const wait of [0, 900]) { // at once, and after the search and the router would have answered
+          await p.waitForTimeout(wait);
+          const t = await top();
+          expect(t.row.replace('…', '').toLowerCase() === name.trim().replace('…', '').toLowerCase() && t.selected && !t.send, `"${name}" after ${wait} ms: ${JSON.stringify(t)}`);
+        }
+      }
+      expect(!(await routed()).length, `routed: ${await routed()}`);
+      await p.keyboard.press('Enter');
+      await p.waitForFunction(() => !document.querySelector('.tab'));
+      // more than the name is a request, as before
+      await p.keyboard.press('Meta+k');
+      await p.waitForFunction(() => document.activeElement?.matches('.pal-input'));
+      await p.keyboard.insertText('close all tabs now');
+      await p.waitForFunction(() => (globalThis.__orbitFixtureRequests || []).some((r) => r.path === '/api/route' && r.body.text === 'close all tabs now'));
+      expect(await p.evaluate(() => document.querySelector('.pal-section-title').textContent.startsWith('Send to')), 'a request does not start with Send to');
+    } finally { await p.close(); }
+  });
+
   // The proactive layer (on hold: features=proactive): one orb, its panel with the level slider, the moment card in its
   // chat (Yes / Later / No).
   const proactivePage = async (q = '', opts = { viewport: { width: 1440, height: 900 } }) => {
