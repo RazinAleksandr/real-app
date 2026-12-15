@@ -49,11 +49,14 @@ brew install --cask razinaleksandr/real/real
 首次运行时 Windows 可能提示“Windows 已保护你的电脑”：点击 **更多信息**，再点击 **仍要运行**。需要已安装并登录的
 [Windows 版 Claude Code](https://docs.anthropic.com/en/docs/claude-code)（如果使用 Codex，也要登录）。
 
+手边没有 Mac？Real 也能运行在 Linux 服务器上（Docker、家用服务器、Coder 工作区），通过浏览器和手机使用：
+[docs/self-hosting.md](docs/self-hosting.md)。
+
 ## 工作方式
 
 ### 空间、项目、对话
 
-空间是你工作的一部分：有自己的根文件夹、自己的 Claude Code 和 Codex 账号，以及自己的 macOS 桌面，浏览器标签页和编辑器都保持你离开时的样子。
+空间是你工作的一部分：有自己的根文件夹、自己的 Claude Code 和 Codex 账号，以及自己的一组 macOS 桌面，浏览器、编辑器和 Finder 窗口都保持你离开时的样子；Close 保存并关闭它们，Enter 把它们恢复。
 空间里的每个文件夹是一个项目，每个对话归入它运行所在的项目。一个仓库的克隆和它的 worktree 算作一个项目，新对话在其中一个副本里运行，所以智能体会读取仓库的 AGENTS.md 和 CLAUDE.md。
 
 <p align="center"><img src="site/static/readme/model-en.webp" width="100%" alt="三列：空间（Acme、Side project、Personal）、Acme 的项目（website、api）以及 website 的对话（dark-mode 在等你，fix-login-bug 已打开）"></p>
@@ -97,7 +100,8 @@ brew install --cask razinaleksandr/real/real
 ## 限制
 
 - 支持 Mac（Apple 芯片，macOS 13.3 或更高版本）和 Windows（Windows 10 1903 或更高版本，或 Windows 11；x64）。
-  Windows 版没有空间窗口（进入和关闭）、VS Code 集成和全局 ⌘K 面板。
+  Windows 版没有空间窗口（进入和关闭）、VS Code 集成和全局 ⌘K 面板。在 Linux 服务器上，Real 运行时没有 Mac 的窗口和
+  VS Code 功能（[docs/self-hosting.md](docs/self-hosting.md)）。
 - 已验证的智能体是 Claude Code 和 Codex。Codex 对话暂时不能在 VS Code 中打开，并且会在 Real 退出时停止（再次打开时继续）。
 - 在其他终端中以交互方式启动的会话，在 Real 中是只读的，直到你在那里输入 `/bg` 把它交给 Real。
 - 没有客户端连接的 Claude Code 后台会话大约一小时后会停止。它们显示为休眠，在你打开或发送消息时继续。

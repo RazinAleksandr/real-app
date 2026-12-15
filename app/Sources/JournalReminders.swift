@@ -58,8 +58,14 @@ enum JournalReminders {
     static func register() {
         let actions = [UNNotificationAction(identifier: later, title: "Remind Me in 1 Hour"),
                        UNNotificationAction(identifier: done, title: "Done")]
-        let c = UNNotificationCategory(identifier: category, actions: actions, intentIdentifiers: [])
-        UNUserNotificationCenter.current().setNotificationCategories([c])
+        var categories: Set = [UNNotificationCategory(identifier: category, actions: actions, intentIdentifiers: [])]
+        #if os(macOS)
+        // A suggestion of the proactive brain (the Mac only; the iPhone app shares this file): closing it unopened is a
+        // signal too, so the close is reported.
+        categories.insert(UNNotificationCategory(identifier: NotificationController.suggestionCategory, actions: [],
+                                                 intentIdentifiers: [], options: [.customDismissAction]))
+        #endif
+        UNUserNotificationCenter.current().setNotificationCategories(categories)
     }
 
     /// Asks once to show notifications (the iPhone, when the first reminder is set).

@@ -24,13 +24,18 @@ const { startFakeApns } = await import(path.join(repo, 'server', 'test', 'fake-a
 const apple = await startFakeApns();
 const relay = process.env.RELAY_TEST_URL ? { url: process.env.RELAY_TEST_URL.replace(/\/+$/, ''), close: async () => {} } : await startDevRelay({ apns: apple.relay });
 
-const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'real-ios-e2e-'));
+// its real path: the stand-in `claude` sees /private/var/… as its folder, the server the path it was given
+const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'real-ios-e2e-')));
 const home = path.join(TMP, 'orbit');
 fs.mkdirSync(home);
-fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ port: PORT, activeDays: 1, remote: { enabled: false }, classifyNotes: false }));
+// The Journal checks use Work on this, on hold (off by default): this scratch Mac turns it on, as the owner would.
+fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ port: PORT, activeDays: 1, remote: { enabled: false }, classifyNotes: false,
+  features: { journalActions: true } }));
 fs.writeFileSync(path.join(TMP, 'contexts.json'), JSON.stringify({ contexts: {} }));
 // A stand-in `claude` in a scratch HOME, so the scratch Mac sees no real chats: one running background chat
-// ("e2e-term"), whose `claude attach` prints its size and ⏺ lines for what it is typed and for a resize.
+// ("e2e-term"), whose `claude attach` prints its size and ⏺ lines for what it is typed and for a resize. `claude --bg`
+// refuses a folder it has not trusted ("workspace not trusted", as Claude Code does); `claude` alone there asks "Do you
+// trust the files in this folder?" and Down, Enter records it in ~/.claude.json, as POST /api/trust answers it.
 const WORK = path.join(TMP, 'work');
 fs.mkdirSync(WORK);
 const transcriptDir = path.join(TMP, '.claude', 'projects', WORK.replace(/[^a-zA-Z0-9]/g, '-'));
@@ -44,13 +49,49 @@ if (simulator) {
   fs.writeFileSync(path.join(transcriptDir, sourceId + '.jsonl'), [...prompts, reply].map((m) => JSON.stringify(m)).join('\n') + '\n');
 }
 const FAKE = path.join(TMP, 'claude');
+const STARTED = path.join(TMP, 'started.json');
 fs.writeFileSync(
   FAKE,
   `#!/usr/bin/env node
-const [cmd] = process.argv.slice(2);
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const args = process.argv.slice(2);
+const [cmd] = args;
+const TRUST = path.join(os.homedir(), '.claude.json');
+const STARTED = ${JSON.stringify(STARTED)};
+const read = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
+const trusted = () => !!(read(TRUST, {}).projects || {})[process.cwd()]?.hasTrustDialogAccepted;
 if (cmd === 'agents') {
   console.log(JSON.stringify([{ sessionId: '0e2e0000-0000-4000-8000-000000000001', id: 'e2ejob01', kind: 'background', pid: process.ppid,
-    cwd: ${JSON.stringify(WORK)}, status: 'idle', name: 'e2e-term', startedAt: Date.now() }]));
+    cwd: ${JSON.stringify(WORK)}, status: 'idle', name: 'e2e-term', startedAt: Date.now() }, ...read(STARTED, [])]));
+} else if (args.includes('--bg')) {
+  if (!trusted()) {
+    console.error('Error: workspace not trusted. Run claude in this folder first and accept the trust dialog.');
+    process.exit(1);
+  }
+  const list = read(STARTED, []);
+  const id = 'e2e0000' + (list.length + 2);
+  const name = args.includes('-n') ? args[args.indexOf('-n') + 1] : id;
+  list.push({ sessionId: id.slice(0, 8) + '-0000-4000-8000-000000000000', id, kind: 'background', pid: process.ppid, cwd: process.cwd(), status: 'idle', name, startedAt: Date.now() });
+  fs.writeFileSync(STARTED, JSON.stringify(list));
+  console.log('backgrounded \u00b7 ' + id);
+} else if (args.length === 0) {
+  process.stdout.write('Do you trust the files in this folder?\\r\\n\\u276f 1. No, exit\\r\\n  2. Yes, I trust this folder\\r\\n');
+  let down = false;
+  process.stdin.setRawMode(true);
+  process.stdin.on('data', (d) => {
+    const s = String(d);
+    if (s.includes('\\x03')) process.exit(0);
+    if (s.includes('\\x1b[B')) down = true;
+    if (s.includes('\\r') && down) {
+      const cfg = read(TRUST, {});
+      cfg.projects = { ...cfg.projects, [process.cwd()]: { hasTrustDialogAccepted: true } };
+      fs.writeFileSync(TRUST, JSON.stringify(cfg));
+      process.stdout.write('\\r\\n? for shortcuts\\r\\n');
+    }
+  });
+  process.on('SIGHUP', () => process.exit(0));
 } else if (cmd === 'attach') {
   const size = () => process.stdout.columns + 'x' + process.stdout.rows;
   process.stdout.write('\\x1b[32m\\u23fa\\x1b[0m attached ' + size() + '\\r\\n\\u276f ');
@@ -86,6 +127,28 @@ const server = spawn(process.execPath, ['index.js'], {
   },
 });
 
+// A second machine for the same phone: Real as a headless server (its own scratch HOME and token), on the same relay.
+const PORT_B = PORT + 1;
+const TOKEN_B = 'b'.repeat(64);
+const homeB = path.join(TMP, 'server');
+fs.mkdirSync(path.join(homeB, 'orbit'), { recursive: true });
+fs.writeFileSync(path.join(homeB, 'orbit', 'config.json'), JSON.stringify({ port: PORT_B, activeDays: 1, remote: { enabled: true, token: TOKEN_B }, classifyNotes: false }));
+fs.writeFileSync(path.join(homeB, 'contexts.json'), JSON.stringify({ contexts: {} }));
+const startServerB = () =>
+  spawn(process.execPath, ['index.js'], {
+    cwd: path.join(repo, 'server'),
+    stdio: 'ignore',
+    env: {
+      ...env, HOME: homeB, ORBIT_HEADLESS: '1', ORBIT_HOST: '127.0.0.1', ORBIT_CLAUDE_BIN: FAKE, ORBIT_CODEX_BIN: path.join(TMP, 'no-codex'),
+      ORBIT_HOME: path.join(homeB, 'orbit'), ORBIT_CONTEXTS_FILE: path.join(homeB, 'contexts.json'), ORBIT_PORT: String(PORT_B),
+      ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1', ORBIT_RELAY_URL: relay.url,
+    },
+  });
+let serverB = startServerB();
+const apiB = async (method, p, body) =>
+  (await fetch(`http://127.0.0.1:${PORT_B}${p}`, { method, headers: { 'content-type': 'application/json', 'x-orbit-token': TOKEN_B }, body: body ? JSON.stringify(body) : undefined })).json();
+const stopB = () => new Promise((r) => (serverB.exitCode !== null ? r() : (serverB.on('exit', r), serverB.kill('SIGTERM'))));
+
 let code = 1;
 try {
   for (let i = 0; i < 60; i++) {
@@ -102,12 +165,38 @@ try {
     else await sleep(150);
   }
   if (!link) throw new Error('the scratch Mac did not get online at the relay');
-  const test = simulator
-    ? spawn('xcodebuild', ['-project', 'Real.xcodeproj', '-scheme', 'Real', '-destination', 'id=' + simulator,
-      '-derivedDataPath', '.build/Journal', '-parallel-testing-enabled', 'NO',
-      '-only-testing:JournalTests/JournalOfflineTests/testDisconnectedQuoteThroughPairedMac', 'test'],
-      { cwd: path.join(repo, 'ios'), stdio: 'inherit', env: { ...env, TEST_RUNNER_JOURNAL_TEST_OFFER: link } })
-    : spawn(path.join(pkg, '.build', 'debug', 'realkit-check'), ['e2e', link], { stdio: 'inherit' });
+  // On a simulator: the Journal's offline test (xcodebuild); else the Swift client, with a second machine
+  let test;
+  if (simulator) {
+    test = spawn('xcodebuild', ['-project', 'Real.xcodeproj', '-scheme', 'Real', '-destination', 'id=' + simulator,
+        '-derivedDataPath', '.build/Journal', '-parallel-testing-enabled', 'NO',
+        '-only-testing:JournalTests/JournalOfflineTests/testDisconnectedQuoteThroughPairedMac', 'test'],
+        { cwd: path.join(repo, 'ios'), stdio: 'inherit', env: { ...env, TEST_RUNNER_JOURNAL_TEST_OFFER: link } });
+  } else {
+    await apiB('POST', '/api/relay', { enabled: true });
+    let linkB = null;
+    for (let i = 0; i < 80 && !linkB; i++) {
+      try {
+        const r = await apiB('GET', '/api/relay');
+        if (r.status === 'online') linkB = r.pair?.link;
+      } catch {}
+      if (!linkB) await sleep(150);
+    }
+    if (!linkB) throw new Error('the headless server did not get online at the relay');
+    const swift = (test = spawn(path.join(pkg, '.build', 'debug', 'realkit-check'), ['e2e', link, linkB], { stdio: ['ignore', 'pipe', 'inherit'] }));
+    // "@@ stop-server" / "@@ start-server" from the Swift side: the second machine goes away and comes back
+    let out = '';
+    swift.stdout.on('data', async (d) => {
+      process.stdout.write(d);
+      out += d;
+      const lines = out.split('\n');
+      out = lines.pop();
+      for (const l of lines) {
+        if (l === '@@ stop-server') await stopB();
+        if (l === '@@ start-server' && swift.exitCode === null) serverB = startServerB();
+      }
+    });
+  }
   code = await new Promise((r) => test.on('exit', r));
   const devices = (await api('GET', '/api/relay')).devices || [];
   const ok = devices.length === 1 && devices[0].label === 'iPhone';
@@ -124,6 +213,7 @@ try {
   console.log(`FAIL  ${e.message}`);
   code = 1;
 } finally {
+  await stopB();
   server.kill('SIGTERM');
   await new Promise((r) => (server.exitCode !== null ? r() : server.on('exit', r)));
   await relay.close();

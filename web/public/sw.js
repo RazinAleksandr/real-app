@@ -1,6 +1,7 @@
 // Real's service worker: only Web Push (no fetch handler, no offline cache).
 // Payload from the server: { title, body, agentId, kind: 'needs_input'|'done'|'test', url: './?agent=<id>' }, or a
-// note's reminder: { title, body, noteId, kind: 'reminder', url: './?note=<id>' }
+// suggestion of the proactive brain: { title, body, kind: 'suggestion', suggestionId, url: './?suggestion=<id>' }; a
+// note's reminder: { title, body, noteId, kind: 'reminder', url: './?note=<id>' }.
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
@@ -16,8 +17,8 @@ self.addEventListener('push', (event) => {
   event.waitUntil(
     self.registration.showNotification(data.title || 'Real', {
       body: data.body || '',
-      tag: data.agentId || (data.noteId && `note-${data.noteId}`) || data.kind || 'real',
-      data: { url, agentId: data.agentId || null, noteId: data.noteId || null },
+      tag: data.suggestionId ? `suggestion-${data.suggestionId}` : data.agentId || (data.noteId && `note-${data.noteId}`) || data.kind || 'real',
+      data: { url, agentId: data.agentId || null, suggestionId: data.suggestionId || null, noteId: data.noteId || null },
       icon: 'icon-192.png',
       badge: 'icon-192.png',
     }),
@@ -27,14 +28,15 @@ self.addEventListener('push', (event) => {
 // Tap: focus an open Real window and ask it to open the agent (or the note); else open a new one at its URL.
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const { url = './', agentId = null, noteId = null } = event.notification.data || {};
+  const { url = './', agentId = null, suggestionId = null, noteId = null } = event.notification.data || {};
   event.waitUntil(
     (async () => {
       const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
       const win = wins.find((c) => new URL(c.url).origin === self.location.origin && !/[?&]palette=1/.test(c.url));
       if (win) {
-        if (agentId) win.postMessage({ type: 'open-agent', agentId });
-        if (noteId) win.postMessage({ type: 'open-note', noteId });
+        if (suggestionId) win.postMessage({ type: 'open-suggestion', suggestionId });
+        else if (agentId) win.postMessage({ type: 'open-agent', agentId });
+        else if (noteId) win.postMessage({ type: 'open-note', noteId });
         return win.focus();
       }
       return self.clients.openWindow(new URL(url, self.registration.scope).href);

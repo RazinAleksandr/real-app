@@ -23,6 +23,8 @@ final class AppState {
 
     var server: ServerController.State = .checking { didSet { changed() } }
     private(set) var spaces: [Space] = []
+    /// The connected machines, for the names of their Spaces (fetched only while a Space of one is listed).
+    private(set) var machines: [Machine] = []
     private(set) var spacesError: String?
     private(set) var agents: [Agent] = []
     private(set) var spacePhases: [String: SpacePhase] = [:]
@@ -42,12 +44,18 @@ final class AppState {
     }
 
     func spaceTitle(_ id: String?) -> String? {
-        guard let id else { return nil }
-        return spaces.first { $0.id == id }?.title
+        guard let id, let space = spaces.first(where: { $0.id == id }) else { return nil }
+        guard let machine = space.machine else { return space.title }
+        return "\(space.title) · \(machines.first { $0.short == machine }?.name ?? machine)"
     }
 
-    func setSpaces(_ spaces: [Space]) {
+    func isRemoteSpace(_ id: String) -> Bool {
+        spaces.first { $0.id == id }?.isRemote ?? false
+    }
+
+    func setSpaces(_ spaces: [Space], machines: [Machine] = []) {
         self.spaces = spaces
+        self.machines = machines
         spacesError = nil
         changed()
     }

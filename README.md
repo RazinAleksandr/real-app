@@ -53,12 +53,15 @@ user, without administrator rights, and Real updates itself. The installer is no
 [Claude Code for Windows](https://docs.anthropic.com/en/docs/claude-code) installed and signed in (Codex too, if
 you use it).
 
+No Mac at hand? Real also runs on a Linux server (Docker, a homelab, a Coder workspace) and you use it from a browser
+and the phone: [docs/self-hosting.md](docs/self-hosting.md).
+
 ## How it works
 
 ### Spaces, projects, chats
 
 A Space is a part of your work with its own root folder, its own Claude Code and Codex accounts, and its own macOS
-desktop with the browser tabs and editor you left there. Every folder inside it is a project, and every chat lands
+desktops with the browser, editor and Finder windows you left there; Close saves them, Enter brings them back. Every folder inside it is a project, and every chat lands
 in the project it runs in. A clone and its worktrees are one project, and a new chat runs in one of its copies, so the
 agent reads the repository's AGENTS.md and CLAUDE.md.
 
@@ -109,7 +112,8 @@ privacy and network, FAQ), [use cases](https://real-agents.dev/use-cases/), and
 ## Limits
 
 - Mac (Apple silicon, macOS 13.3 or later) and Windows (10 version 1903 or later, or 11; x64). On Windows there are
-  no Space windows (Enter and Close), no VS Code integration and no global ⌘K panel.
+  no Space windows (Enter and Close), no VS Code integration and no global ⌘K panel. On a Linux server Real runs
+  without the Mac's windows and VS Code features ([docs/self-hosting.md](docs/self-hosting.md)).
 - Claude Code and Codex are the agents it is checked with. Codex chats don't open in VS Code yet, and stop when Real
   quits (they resume when you open them).
 - Sessions started interactively in another terminal are read-only in Real until you hand them over with `/bg`.

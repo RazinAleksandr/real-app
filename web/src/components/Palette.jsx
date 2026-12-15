@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
-import { api } from '../api.js';
+import { api, RELAY_MODE } from '../api.js';
 import {
   useApp, getState, setState, closePalette, openAgent, showSidebarView, toggleSplit, toggleSidebar,
   setRemote, setTheme, refresh, closeActiveTab, closeAllTabs, closeOtherTabs, newAgentHere, openNewForm, selectSpace, toggleCollapsed,
   agentById, rememberHistoryAgent, activeAgent, createAgent, sendToAgent, deliverText, toast, errorToast, visibleSpaces,
-  openMapAt, syncTheme, openSettings, openUsage, openQuickPick, openSpaceBeside, spacesSideBySide, closeSpaceSide,
-  openNewSpace, openRenameSpace, openNewProject, removeSpace, openAddAccount,
+  openMapAt, openBoard, createBoard, syncTheme, openSettings, openUsage, openQuickPick, openSpaceBeside, spacesSideBySide, closeSpaceSide,
+  openNewSpace, openRenameSpace, openNewProject, removeSpace, openAddAccount, featureOn,
+  openConnectServer,
+  openConnectPhone,
   focusedSpaceId, activeTabKey, wallOf, wallPresets, fillWall, openWall, addToWall, loadWallLayout, toggleWallZoom, clearWall, nextNeedsInput,
 } from '../state.js';
 import { queueInput, peekSession, jumpToAgent } from '../terminals.js';
@@ -158,6 +160,8 @@ function buildCommands(s) {
     { id: 'new-agent', label: 'New Chat in Current Project', kbd: `${MOD}N`, run: newAgentHere },
     { id: 'new-space', label: 'Spaces: New Space…', run: () => openNewSpace() },
     { id: 'map', label: 'Open Map', kbd: `${MOD}G`, run: () => openMapAt() },
+    { id: 'board', label: 'Open Board', run: () => openBoard() },
+    { id: 'board-new', label: 'Boards: New Board', run: () => createBoard({ title: 'Untitled board', spaceId: sp && !sp.virtual ? sp.id : null }).catch((e) => errorToast(e, 'Could not make a board')) },
     { id: 'inbox', label: 'Show Inbox', kbd: `${MOD}I`, run: () => showSidebarView('inbox', { toggle: false }) },
     { id: 'split', label: 'Move Tab to Other Group', kbd: `${MOD}\\`, run: toggleSplit },
     { id: 'close', label: 'Close Tab', kbd: `${MOD}W`, run: closeActiveTab },
@@ -165,6 +169,7 @@ function buildCommands(s) {
     { id: 'close-all', label: 'Close All Tabs', kbd: CLOSE_ALL_KBD, run: () => closeAllTabs() },
     { id: 'sidebar', label: 'Toggle Sidebar', kbd: `${MOD}B`, run: toggleSidebar },
   ];
+  if (!RELAY_MODE) cmds.splice(2, 0, { id: 'connect-server', label: 'Computers: Add Computer…', run: () => openConnectServer() }, { id: 'connect-phone', label: 'Computers: Connect iPhone…', run: () => openConnectPhone() });
   // Two Spaces side by side (⌥-click a Space in the left bar).
   const beside = spacesSideBySide(s);
   const others = visibleSpaces(s).filter((x) => !(beside || [s.selectedSpaceId]).includes(x.id));
@@ -251,13 +256,15 @@ function PaletteInner({ initial, panel = false, onDone }) {
   const showOther = useApp((s) => s.settings.showOther);
   const spaceId = useApp((s) => s.selectedSpaceId);
   const remote = useApp((s) => s.remote);
+  // On hold: the chat search runs only with config.json "features": {"sessionSearch": true}; off, names only.
+  const searchOn = useApp((s) => featureOn('sessionSearch', s));
 
   const trimmed = text.trim();
   const isCommand = trimmed.startsWith('>');
   const query = isCommand ? trimmed.slice(1).trim() : trimmed;
   const words = query.split(/\s+/).filter(Boolean);
   // "who needs me?", "what was done today?", "open the last chat about X": answered here, never routed
-  const question = useMemo(() => (isCommand ? null : parseQuestion(query)), [isCommand, query]);
+  const question = useMemo(() => (isCommand ? null : parseQuestion(query, { history: searchOn })), [isCommand, query, searchOn]);
   const routeEligible = !isCommand && !question && (words.length >= 3 || query.length >= 24);
   const routeKey = `${spaceId}|${query}`;
   // Whatever is typed searches chat names and conversations ("the last chat about X" too, newest first); the last
@@ -266,7 +273,7 @@ function PaletteInner({ initial, panel = false, onDone }) {
   const searchText = isCommand || (question && !about) ? '' : about ? question.topic : query;
   const searchLatest = !!(about && question.latest);
   const searchPrefix = !about && !/\s$/.test(text);
-  const searchKey = searchText ? `${showOther ? 1 : 0}${searchLatest ? 1 : 0}${searchPrefix ? 1 : 0}|${searchText}` : '';
+  const searchKey = searchOn && searchText ? `${showOther ? 1 : 0}${searchLatest ? 1 : 0}${searchPrefix ? 1 : 0}|${searchText}` : '';
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -276,8 +283,8 @@ function PaletteInner({ initial, panel = false, onDone }) {
 
   // Opening the palette brings the search index up to date, so the first search finds it ready.
   useEffect(() => {
-    api.searchChats({ q: '' }).catch(() => {});
-  }, []);
+    if (searchOn) api.searchChats({ q: '' }).catch(() => {});
+  }, [searchOn]);
 
   useEffect(() => {
     if (!searchKey) return undefined;
@@ -344,20 +351,20 @@ function PaletteInner({ initial, panel = false, onDone }) {
       });
 
     if (question) {
-      const ans = about
+      const ans = about && searchOn
         ? {
             title: question.latest ? `Last chat about “${question.topic}”` : `Chats about “${question.topic}”`,
             items: foundItems(shown),
             empty: hits ? hits.error || `No chat mentions “${question.topic}”.` : 'Searching chats…',
           }
-        : answerQuestion(question, live);
+        : answerQuestion(question, live, { spaceTitle });
       out.push({
         title: ans.title,
         empty: ans.empty,
         answer: true,
-        loading: about && !hits,
+        loading: about && searchOn && !hits,
         hint: about ? searchHint : null,
-        items: about ? ans.items : ans.items.map(({ agent: a, detail }) => ({ type: 'agent', agent: a, key: `q:${a.id}`, sub: spaceTitle(a.spaceId), detail })),
+        items: about && searchOn ? ans.items : ans.items.map(({ agent: a, detail }) => ({ type: 'agent', agent: a, key: `q:${a.id}`, sub: spaceTitle(a.spaceId), detail })),
       });
       return out;
     }
@@ -437,7 +444,8 @@ function PaletteInner({ initial, panel = false, onDone }) {
     const ag = [...(shown ? foundItems(shown) : []), ...byName]
       .filter((item) => !seen.has(item.agent.id) && seen.add(item.agent.id))
       .slice(0, routeEligible ? 5 : 8);
-    if (ag.length || !hits) out.push({ title: 'Chats', items: ag, loading: !hits, hint: searchHint, empty: 'Searching chats…' });
+    const waiting = searchOn && !hits;
+    if (ag.length || waiting) out.push({ title: 'Chats', items: ag, loading: waiting, hint: searchHint, empty: 'Searching chats…' });
 
     const projects = [];
     for (const sp of spaces) {
@@ -469,7 +477,7 @@ function PaletteInner({ initial, panel = false, onDone }) {
       .map(({ c }) => ({ type: 'command', cmd: c, key: `c:${c.id}` }));
     if (cmds.length) out.push({ title: 'Commands', items: cmds });
     return out;
-  }, [agents, spaces, showOther, route, routeEligible, isCommand, query, question, spaceId, remote, panel, found, searchKey]);
+  }, [agents, spaces, showOther, route, routeEligible, isCommand, query, question, spaceId, remote, panel, found, searchKey, searchOn]);
 
   const flat = useMemo(() => sections.flatMap((s) => s.items), [sections]);
   const selIndex = Math.min(sel, Math.max(0, flat.length - 1));

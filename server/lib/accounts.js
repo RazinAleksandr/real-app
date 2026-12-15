@@ -21,7 +21,7 @@ import {
 } from './util.js';
 import { getSpace, loadSpaces, OTHER_SPACE } from './spaces.js';
 import { spawnPty } from './pty.js';
-import { hasCtx } from './host.js';
+import { HEADLESS, hasCtx } from './host.js';
 import { IS_WINDOWS } from './launch.js';
 
 const STATUS_TTL_MS = 5 * 60 * 1000;
@@ -352,7 +352,7 @@ function newAccountDir(kind) {
   return dir;
 }
 
-// The same as `ctx account` where there is no ctx (Windows): a Space's own Claude folder is
+// The same as `ctx account` where there is no ctx (a server, Windows): a Space's own Claude folder is
 // ~/.claude-accounts/<space>, set up like an added account; contexts.json gets its claude_config_dir.
 async function setClaudeAccountDirect(space, choice) {
   let dir;
@@ -410,6 +410,7 @@ function loginView(l) {
     state: l.state,
     url: l.url,
     needsCode: l.needsCode,
+    deviceCode: l.deviceCode || null,
     output: l.output.slice(-2000),
     account: l.state === 'done' ? getAccount(l.accountId) : null,
   };
@@ -443,7 +444,9 @@ export function startLogin(accountIdArg, { email, sso, agent } = {}) {
   let env;
   if (kind === 'codex') {
     if (acc.configDir) fs.mkdirSync(acc.configDir, { recursive: true, mode: 0o700 });
-    args = ['login'];
+    // `codex login` finishes through a page on localhost:1455, which a browser on another machine cannot reach: a
+    // server signs in with a one-time code typed on OpenAI's page instead.
+    args = HEADLESS ? ['login', '--device-auth'] : ['login'];
     env = codexEnv(acc.configDir);
   } else {
     args = ['auth', 'login'];
@@ -464,6 +467,9 @@ export function startLogin(accountIdArg, { email, sso, agent } = {}) {
     if (urls?.length) l.url = urls[urls.length - 1];
     if (l.state === 'starting') l.state = 'waiting';
     if (kind === 'claude' && /paste|enter (the )?code|authorization code/i.test(l.output.slice(-600))) l.needsCode = true;
+    // codex login --device-auth: "Enter this one-time code … XXXX-XXXXX"
+    const dc = kind === 'codex' && /one-time code[^\n]*\n\s*([A-Z0-9]{4,}-[A-Z0-9]{4,})/.exec(l.output);
+    if (dc) l.deviceCode = dc[1];
   });
   l.pty.onExit(async ({ exitCode } = {}) => {
     l.pty = null;

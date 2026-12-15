@@ -18,6 +18,7 @@ import { StatusDot, Spinner, IconButton } from './common.jsx';
 
 const MapView = lazy(() => import('./MapView.jsx'));
 const WallPane = lazy(() => import('./Wall.jsx'));
+const BoardPane = lazy(() => import('./Board.jsx'));
 
 const DND = 'application/x-orbit-tab';
 
@@ -165,6 +166,7 @@ function EditorGroup({ gi, group, active, count, pair, accent, flex, foldedPeer 
   const hasMap = group.tabs.includes('map');
   const hasWall = group.tabs.includes('wall'); // kept mounted while its tab is open: its terminals stay attached
   const selectedSpaceId = useApp((s) => s.selectedSpaceId);
+  const hasBoard = group.tabs.includes('board'); // kept mounted while its tab is open: its undo and view survive tab switches
 
   const onDragOver = (e) => {
     if (!e.dataTransfer.types.includes(DND)) return;
@@ -214,7 +216,14 @@ function EditorGroup({ gi, group, active, count, pair, accent, flex, foldedPeer 
             </Suspense>
           </div>
         )}
-        {group.active && group.active !== 'map' && group.active !== 'wall' && (
+        {hasBoard && (
+          <div className="tab-pane" style={{ display: group.active === 'board' ? 'flex' : 'none' }}>
+            <Suspense fallback={<div className="pane-empty"><Spinner /></div>}>
+              <BoardPane spaceId={group.space} />
+            </Suspense>
+          </div>
+        )}
+        {group.active && group.active !== 'map' && group.active !== 'board' && group.active !== 'wall' && (
           <div className="tab-pane" key={group.active}>
             {group.active.startsWith('draft:') && <FirstMessage tab={group.active} active={active} />}
             {group.active.startsWith('agent:') ? <AgentView id={group.active.slice(6)} active={active} /> : null}
@@ -265,6 +274,7 @@ function tabInfo(key, agents, historyAgents, spaceId) {
       title: `Wall: several chats at once (${WALL_KBD.open})${needs ? `\n${needs} need${needs === 1 ? 's' : ''} input` : ''}`,
     };
   }
+  if (key === 'board') return { label: 'Board', icon: <Icon name="board" size={14} className="tab-icon" /> };
   if (key === 'settings') return { label: 'Settings', icon: <Icon name="settings" size={14} className="tab-icon" /> };
   if (key === 'usage') return { label: 'Usage', icon: <Icon name="gauge" size={14} className="tab-icon" /> };
   if (key === 'home') return { label: 'Home', icon: <Icon name="home" size={14} className="tab-icon" /> };
