@@ -5380,6 +5380,12 @@ try {
       const seg = p.locator('.m-seg-btn:has-text("Chat")'); // where a chat opens in Terminal
       if (await seg.count()) await seg.click();
     };
+    const back = async (p, to) => { // a chat's Back goes to its Space first, or right to Home
+      for (let i = 0; i < 2 && !(await p.locator(to).count()); i++) {
+        await p.click('.m-top .m-back[aria-label="Back"]');
+        await p.waitForSelector(`${to}, .m-project-row`);
+      }
+    };
     const windows = [
       ['New Space', command('new space', 'New Space…'), '.ns-dialog'],
       ['New Space from "+"', async (p) => {
@@ -5425,18 +5431,17 @@ try {
       }, '.jn-viewer', { back: '.jn-sheet' }],
       ['narrow window: Go to Chat', (p) => p.keyboard.press('Meta+k'), '.m-switcher', { narrow: true }],
       ['narrow window: New Space', async (p) => {
-        await p.click('.m-top .m-back[aria-label="Back"]'); // the Space
-        await p.waitForSelector('.m-journal-btn');
-        await p.click('.m-top .m-back[aria-label="Back"]'); // Home
+        await back(p, '.m-new-space');
         await p.click('.m-new-space');
       }, '.m-create', { narrow: true }],
       ['narrow window: New Chat', async (p) => {
-        await p.click('.m-top .m-back[aria-label="Back"]');
+        await back(p, '.m-project-row, .m-compose');
+        if (await p.locator('.m-compose').count()) return p.click('.m-compose');
         await p.click('.m-project-row:has-text("design-system")'); // no chats: folded until tapped
         await p.click('.m-new-chat-row');
       }, '.m-new-chat', { narrow: true }],
       ['narrow window: a note', async (p) => {
-        await p.click('.m-top .m-back[aria-label="Back"]');
+        await back(p, '.m-journal-btn');
         await p.click('.m-journal-btn');
         await p.locator('.m-journal button[aria-label="New Note"]').first().click();
       }, '.jn-sheet', { narrow: true }],
