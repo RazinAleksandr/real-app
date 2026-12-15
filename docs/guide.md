@@ -151,7 +151,8 @@ The palette also answers questions in English and Russian.
 - *what was done today?* / *что сделано сегодня?*: every chat active since midnight with its last reply.
 - *open the last chat about billing* / *последний чат про биллинг*: the chats that mention it, the newest first.
 
-Esc (or ⌘K again) closes it, and you go on typing where you were: in a note, in *Filter chats* or in the chat.
+Esc (or ⌘K again) closes it, and you go on typing where you were: in a note, in *Filter chats* or in the chat. Other
+windows do the same; while one is open, Tab and ⇧Tab move between its fields and buttons.
 
 The same palette opens over any app with ⌥Space.
 

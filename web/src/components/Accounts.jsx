@@ -13,6 +13,7 @@ import {
   AGENT_KINDS, AGENT_NAMES, AGENT_SHORT,
 } from '../lib.js';
 import { Spinner } from './common.jsx';
+import { useFocusReturn } from '../focus.js';
 
 // Sidebar Space header: "Claude · user@fabrikam.example · Fabrikam" and "Codex · user@…" (click: change the account).
 // Signed out: an amber "Claude · Sign in" that starts the sign-in. No Codex CLI: no Codex chip.
@@ -191,6 +192,8 @@ function AccountDialogInner({ spaceId, kind, setKind }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const listRef = useRef(null);
+  const box = useRef(null);
+  useFocusReturn(box);
 
   useEffect(() => {
     listRef.current?.querySelector('[aria-checked="true"]')?.focus();
@@ -247,7 +250,7 @@ function AccountDialogInner({ spaceId, kind, setKind }) {
 
   return (
     <div className="modal-backdrop" onKeyDown={onKey} onMouseDown={(e) => e.target === e.currentTarget && closeAccountDialog()}>
-      <div className="modal acct-dialog" role="dialog" aria-labelledby="acct-title">
+      <div ref={box} className="modal acct-dialog" role="dialog" aria-labelledby="acct-title">
         <h3 id="acct-title">Accounts for {space.title}</h3>
         {hasCodex && (
           <div className="seg acct-agents" role="tablist" aria-label="Coding agent">
@@ -383,6 +386,8 @@ function SignInInner({ si }) {
   const startRef = useRef(null);
   const codeRef = useRef(null);
   const cancelRef = useRef(null);
+  const box = useRef(null);
+  useFocusReturn(box);
 
   const account = status?.account || known || started;
   const state = status?.state || null;
@@ -514,7 +519,7 @@ function SignInInner({ si }) {
 
   return (
     <div className="modal-backdrop" onKeyDown={onKey} onMouseDown={(e) => e.target === e.currentTarget && phase !== 'waiting' && cancel()}>
-      <div className="modal sign-in" role="dialog" aria-labelledby="si-title" data-phase={phase}>
+      <div ref={box} className="modal sign-in" role="dialog" aria-labelledby="si-title" data-phase={phase}>
         <h3 id="si-title">
           {isNew ? `Add a ${AGENT_SHORT[kind]} account` : `Sign in to ${AGENT_SHORT[kind]}${space ? ` for ${space.title}` : ''}`}
         </h3>

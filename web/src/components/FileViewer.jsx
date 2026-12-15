@@ -6,6 +6,7 @@ import { useApp, setState } from '../state.js';
 import { api, fileText, fileUrl, fileBlob, RELAY_MODE, isFixtures } from '../api.js';
 import { isApp, post } from '../app.js';
 import { openInVscode, openFileLink, isHtml } from '../filelinks.js';
+import { stepInside } from '../focus.js';
 // The frame has its own opaque origin. Only the viewer’s keyboard handler gets a fresh script nonce.
 // The file supplies markup and inline styles; its scripts, form submissions and network requests are disabled.
 function htmlPreview(text) {
@@ -26,6 +27,9 @@ function htmlPreview(text) {
       if (close || raw) {
         event.preventDefault();
         parent.postMessage(close ? 'real:preview:close' : 'real:preview:raw', '*');
+      } else if (key === 'tab' && !event.metaKey && !event.ctrlKey) {
+        event.preventDefault(); // its links lead nowhere: Tab goes on in the viewer
+        parent.postMessage(event.shiftKey ? 'real:preview:back' : 'real:preview:next', '*');
       }
     });
     addEventListener('click', event => {
@@ -221,6 +225,7 @@ function Viewer({ view: request }) {
     const handle = e => {
       if (!frame.current || e.source !== frame.current.contentWindow) return;
       if (e.data === 'real:preview:close') closeFileView();
+      if (e.data === 'real:preview:next' || e.data === 'real:preview:back') stepInside(e.data === 'real:preview:back');
       if (e.data === 'real:preview:raw') {
         setModeState('raw');
         close.current?.focus();

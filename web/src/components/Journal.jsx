@@ -14,6 +14,7 @@ import {
 import { api, noteFileUrl } from '../api.js';
 import { cx, MOD, isMac, projectTitle, spaceAccent, relTime, initials } from '../lib.js';
 import { Spinner, useNow } from './common.jsx';
+import { useFocusReturn } from '../focus.js';
 import { peekSession, jumpToAgent } from '../terminals.js';
 import { noteItems, excerptItem, messageWith } from '../attachments.js';
 
@@ -793,6 +794,10 @@ function RecordingCard({ note, file, src, start, onRemove, onAddText, text }) {
 
 // Full-size pictures over everything; arrows and Esc.
 export function ImageViewer({ viewer, onClose }) {
+  const box = useRef(null);
+  const close = useRef(null);
+  useFocusReturn(box);
+  useEffect(() => close.current?.focus(), []);
   const [i, setI] = useState(viewer.index);
   const list = viewer.images;
   useEffect(() => {
@@ -809,7 +814,7 @@ export function ImageViewer({ viewer, onClose }) {
   }, [list.length, onClose]);
   const im = list[i];
   return (
-    <div className="jn-viewer" onClick={onClose} role="dialog" aria-label={im.name}>
+    <div ref={box} className="jn-viewer" onClick={onClose} role="dialog" aria-label={im.name}>
       <img src={im.src} alt={im.name} onClick={(e) => e.stopPropagation()} />
       <div className="jn-viewer-bar" onClick={(e) => e.stopPropagation()}>
         <span>{im.name}</span>
@@ -818,7 +823,7 @@ export function ImageViewer({ viewer, onClose }) {
             {i + 1} of {list.length}
           </span>
         )}
-        <button type="button" className="jn-viewer-close" onClick={onClose} aria-label="Close">
+        <button type="button" className="jn-viewer-close" ref={close} onClick={onClose} aria-label="Close">
           <Icon name="close" size={14} />
         </button>
       </div>
@@ -2131,6 +2136,10 @@ export function useNotesFor(agent) {
 // The chat composer's Notes (phone): the notes of this chat's project and of its Space's General; a tap puts one in
 // the message.
 export function ChatNotesSheet({ agent, onPick, onClose }) {
+  const box = useRef(null);
+  const close = useRef(null);
+  useFocusReturn(box);
+  useEffect(() => close.current?.focus(), []);
   const notes = useApp((s) => s.notes);
   const agents = useApp((s) => s.agents);
   const spaces = useApp((s) => s.spaces);
@@ -2143,9 +2152,9 @@ export function ChatNotesSheet({ agent, onPick, onClose }) {
   ].filter(([t, l]) => t && l.length);
   const total = groups.reduce((x, [, l]) => x + l.length, 0);
   return (
-    <div className="jn-sheet jn-picker" role="dialog" aria-label="Notes">
+    <div ref={box} className="jn-sheet jn-picker" role="dialog" aria-label="Notes" onKeyDown={(e) => e.key === 'Escape' && (e.preventDefault(), e.stopPropagation(), onClose())}>
       <header className="m-top">
-        <button type="button" className="m-back" aria-label="Close" onClick={onClose}>
+        <button type="button" className="m-back" aria-label="Close" ref={close} onClick={onClose}>
           <Icon name="close" size={18} />
         </button>
         <div className="m-title">
