@@ -32,11 +32,17 @@ function shim() {
   if (theme !== 'dark' && theme !== 'light') theme = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
   document.documentElement.dataset.theme = theme;
   try {
-    // Fresh on every load: no tabs, Space or settings kept from an earlier visit (the page shares this origin's storage).
-    for (var i = localStorage.length - 1; i >= 0; i--) {
-      var k = localStorage.key(i);
-      if (k && k.indexOf('orbit.') === 0) localStorage.removeItem(k);
-    }
+    // Each copy has its own storage, in memory: fresh on every load, nothing left on this origin, and several copies on
+    // one page don't read or clear each other's tabs.
+    var kept = new Map();
+    Object.defineProperty(window, 'localStorage', { configurable: true, value: {
+      getItem: function (k) { return kept.has(String(k)) ? kept.get(String(k)) : null; },
+      setItem: function (k, v) { kept.set(String(k), String(v)); },
+      removeItem: function (k) { kept.delete(String(k)); },
+      clear: function () { kept.clear(); },
+      key: function (i) { return Array.from(kept.keys())[i] || null; },
+      get length() { return kept.size; },
+    } });
     localStorage.setItem('orbit.theme', JSON.stringify(theme));
     if ((q.get('view') || 'map') === 'map') localStorage.setItem('orbit.groups@home', JSON.stringify([{ tabs: ['map'], active: 'map' }]));
   } catch (e) { /* storage off: the app starts on its defaults */ }
@@ -45,6 +51,12 @@ function shim() {
   // own lists. This runs before the app, which scrolls its active tab into view as it starts.
   if (window.parent !== window) {
     window.__labQuiet = true;
+    // Safari stops animation frames in an iframe that is off the screen, and the app needs them to start and to draw
+    // the Map: it takes the page's own.
+    window.requestAnimationFrame = function (fn) { return window.parent.requestAnimationFrame(function () { fn(performance.now()); }); };
+    window.cancelAnimationFrame = function (id) { window.parent.cancelAnimationFrame(id); };
+    // os=mac: the copy in the Mac frame has a Mac's keys on every visitor's computer
+    if (q.get('os') === 'mac') Object.defineProperty(Navigator.prototype, 'platform', { configurable: true, get: function () { return 'MacIntel'; } });
     var focus = HTMLElement.prototype.focus;
     HTMLElement.prototype.focus = function () {
       if (!window.__labQuiet) focus.call(this, { preventScroll: true });

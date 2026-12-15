@@ -559,7 +559,7 @@ async function buildLab() {
     win: WIN,
     gh: GH,
     ld: JSON.stringify({
-      '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: 'Real', description: t.description,
+      '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: 'Real', description: /<meta name="description" content="([^"]+)"/.exec(html)[1],
       applicationCategory: 'DeveloperApplication', operatingSystem: 'macOS 13.3 or later (Apple silicon), Windows 10 (1903 or later) or 11 (x64)',
       softwareVersion: VERSION, license: 'https://opensource.org/licenses/MIT', isAccessibleForFree: true,
       offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' }, sameAs: [REPO], url: siteUrl,

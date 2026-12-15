@@ -109,12 +109,12 @@
         <p class="sh-p">A chat in Real is the agent’s own Claude Code or Codex session. Open it in Real, attach to it from a terminal, or answer it from your phone, on any network, end-to-end encrypted, with no account.</p>
       </div>
       <div class="sync" id="sync">
-        <p id="sync-t" role="status"><b>dark-mode is still waiting.</b> <span class="if-live">Click an answer on the iPhone, or click into the Mac and press 1 or 2.</span><span class="if-poster">Tap an answer on the iPhone.</span></p>
+        <p id="sync-t"><b>dark-mode is still waiting.</b> <span class="if-live">Click an answer on the iPhone, or click into the Mac and press 1 or 2.</span><span class="if-poster">Tap an answer on the iPhone.</span></p>
         <button class="btn btn-sm" type="button" data-reset hidden>Start over</button>
       </div>
       <div class="duo" id="duo">
         <figure class="scr s-mac">
-          <figcaption><b>Real on a Mac or a PC</b><span class="state" data-state="needs"><i aria-hidden="true"></i><span data-needs="needs you" data-working="working" data-done="done">needs you</span></span></figcaption>
+          <figcaption><b>Real on a Mac</b><span class="state" data-state="needs"><i aria-hidden="true"></i><span data-needs="needs you" data-working="working" data-done="done">needs you</span></span></figcaption>
           <div class="mac-d frame" id="duo-mac"><div class="screen">
             <img class="poster" src="../media/lab/duo-mac-828.webp" srcset="../media/lab/duo-mac-828.webp 828w, ../media/lab/duo-mac-1656.webp 1656w" sizes="(max-width: 767px) 460px, (max-width: 1023px) calc(100vw - 64px), 828px" width="1104" height="672" loading="lazy" alt="Real on a Mac: the sidebar with Acme’s projects, and the dark-mode tab with its Claude Code session, which asks whether dark mode should follow the system setting.">
           </div><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span></div>
@@ -129,7 +129,7 @@
 <b>❯ 1. Yes, follow the system</b>
   2. No, start in light mode</pre>
           </div>
-          <figcaption class="sr">Any terminal: claude attach opens the same Claude Code session, codex resume the same Codex one.</figcaption>
+          <figcaption class="sr">Any terminal: claude attach opens the same Claude Code session; codex resume continues a Codex one.</figcaption>
         </figure>
         <figure class="scr s-ios">
           <figcaption><b>Real for iPhone</b><span>{{iphoneStatus}}</span></figcaption>
@@ -142,7 +142,7 @@
           </div></div>
         </figure>
       </div>
-      <p class="duo-note" id="duo-note"><span class="if-live">The Mac is live. </span>The iPhone’s pictures are the native app’s own screens. All on sample data.</p>
+      <p class="duo-note" id="duo-note"><span class="if-live">The Mac is live. </span>The iPhone’s pictures are the native app’s own screens, and the terminal is drawn. All on sample data.</p>
       <button class="btn btn-sm reset-narrow" type="button" data-reset hidden>Start over</button>
 
       <h3 class="where-h">Where Real runs</h3>
@@ -166,7 +166,7 @@
           <button class="k-tab" type="button" role="tab" id="kt-route" aria-controls="kp-route" aria-selected="true" data-k="route">
             <span class="caps"><kbd>⌥</kbd><kbd>Space</kbd></span>
             <span class="k-t">Route a task <span class="k-os">(Mac)</span></span>
-            <span class="k-d"><span>Over any app, type the task: Real suggests the chat that has the context and passes your words as they are.</span></span>
+            <span class="k-d"><span>Over any app, type the task: Real suggests the chat that has the context and passes your words as they are.<span class="only-narrow"> In the picture a keyword match stands in for the router.</span></span></span>
             <span class="k-sm" aria-hidden="true"><img src="../media/palette.webp" width="1280" height="800" loading="lazy" alt="" style="--fx:30%;--fy:50%"></span>
           </button>
           <button class="k-tab" type="button" role="tab" id="kt-find" aria-controls="kp-find" aria-selected="false" tabindex="-1" data-k="find">
@@ -209,7 +209,7 @@
               <figcaption class="sr">Remember This, in AJournal.</figcaption>
             </figure></div>
           </div>
-          <p class="k-ctl"><button class="k-play" type="button" hidden>Pause</button><span class="k-cap" id="k-cap"></span></p>
+          <p class="k-ctl"><button class="k-play" type="button" hidden>Pause</button><span class="k-cap" id="k-cap">Recorded on sample data, where a keyword match stands in for the router. In Real, Claude haiku on your default account picks the chat.</span></p>
         </div>
       </div>
     </div>
@@ -225,9 +225,9 @@
         <div><dt>Accounts</dt><dd>None for Real. Each Space can sign in to its own Claude and Codex accounts.</dd></div>
         <div><dt>Privacy</dt><dd>No analytics in the app. Its server listens on 127.0.0.1, and Remote is off until you turn it on.</dd></div>
         <div><dt>Network</dt><dd>The phone reaches the Mac through the Real relay, end-to-end encrypted (Noise NK), or over Wi‑Fi and Tailscale. You can host the relay yourself.</dd></div>
-        <div><dt>Notifications</dt><dd>On the iPhone they are sealed by your Mac: the relay and Apple carry only “A chat is waiting for you”.</dd></div>
+        <div><dt>Notifications</dt><dd>The iPhone app’s are sealed by your Mac: the relay and Apple carry only “A chat is waiting for you”. An app you build yourself gets none through the public relay.</dd></div>
         <div><dt>Not included</dt><dd>No code editor, diff review or pull-request flow, on purpose. No cloud sandboxes: the agents run on your computer. No Linux desktop app; a Linux server is in the works.</dd></div>
-        <div><dt>Source</dt><dd>Free and open source, <a href="{{licenseUrl}}" rel="license noopener">MIT</a>: <a href="{{repo}}" rel="noopener">{{repoShort}}</a></dd></div>
+        <div><dt>Source</dt><dd>Free and open source, <a href="{{licenseUrl}}" rel="license noopener">MIT</a>: <a href="{{repo}}" rel="noopener">{{repoShort}}</a>. The Mac app also bundles <code>ctx</code>, whose sources aren’t public yet.</dd></div>
       </dl>
     </div>
   </section>
