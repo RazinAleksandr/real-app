@@ -6351,7 +6351,8 @@ try {
       } finally {
         await ctx.close();
       }
-    });
+    }
+  });
   await check('Real.app: the window has one bar: an empty place in it moves the window, its buttons do not; nothing overlaps in a narrow window', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 }, colorScheme: 'dark' });
     await ctx.addInitScript(() => {
