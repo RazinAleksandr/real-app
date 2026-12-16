@@ -2424,8 +2424,8 @@ mark.match {
   width: 380px;
   max-width: calc(100vw - 24px);
 }
-/* Never over what you act on next: beside the AJournal pane (its Add to <chat> is at its foot), and on the phone at
-   the top, as iOS drops a banner, clear of the tab bar and the message field. */
+/* Never over what you act on next: beside the AJournal pane (its Add to <chat> is at its foot), and on the phone, or
+   when the pane covers a narrow window, at the top, as iOS drops a banner, clear of the tab bar and the message field. */
 .app.journal-open .toasts {
   right: calc(360px + 12px);
 }
@@ -2434,21 +2434,14 @@ mark.match {
     right: calc(320px + 12px);
   }
 }
-.app.mobile .toasts {
+.app.mobile .toasts,
+.app.narrow.journal-open .toasts {
   top: calc(env(safe-area-inset-top, 0px) + 64px); /* under the bar and a note's round buttons (Done, Remind Me, More) */
   bottom: auto;
   left: 12px;
   right: 12px;
   width: auto;
   max-width: none;
-}
-/* A wide mobile window: under the chat's bar, clear of Terminal | Chat, Next, the message field and the tab bar. */
-.app.mobile.wide .toasts {
-  top: calc(env(safe-area-inset-top, 0px) + 106px);
-  bottom: auto;
-  left: auto;
-  right: 14px;
-  width: 360px;
 }
 .toast {
   display: flex;
@@ -3695,126 +3688,548 @@ button.sb-item:hover {
   }
 }
 
-/* A narrow window shows one screen: its frame takes no part in the layout. A wide one in the mobile layout (Settings →
-   Appearance → Layout) stands them side by side: the list with its tab bar, the open chat or note, and from 1280 px
-   the chat's notes. The Map takes the whole window. */
-.m-frame,
-.m-list,
-.m-detail {
-  display: contents;
+/* ---------------------------------------------------------------- the mobile layout on a computer (Simple.jsx)
+   The desktop with less around it: the activity bar with names, one list of chats in larger type and without frames, one
+   bar over the open chat. A narrow window shows the list or the chat, with the activity bar at the bottom. */
+
+.layout-switch {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  margin-left: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fg-muted);
+  cursor: pointer;
 }
-.m-frame.wide {
-  display: flex;
-  height: 100%;
-  min-height: 0;
+.ls-side {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  opacity: 0.6;
+  transition: opacity 0.15s;
 }
-.wide > .m-list,
-.wide > .m-detail,
-.wide > .m-notes {
-  position: relative;
+.layout-switch:not(.on) .ls-desktop,
+.layout-switch.on .ls-phone {
+  color: var(--fg);
+  opacity: 1;
+}
+.layout-switch:not([aria-disabled]) .ls-side:hover {
+  opacity: 1;
+}
+.ls-track {
+  width: 28px;
+  height: 16px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--border-strong);
+  transition: background 0.15s;
+}
+.ls-knob {
   display: block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.15s;
+}
+.layout-switch.on .ls-track {
+  background: var(--accent);
+}
+.layout-switch.on .ls-knob {
+  transform: translateX(12px);
+}
+.layout-switch[aria-disabled] {
+  cursor: default;
+}
+.layout-switch[aria-disabled] .ls-track {
+  opacity: 0.5;
+}
+.titlebar-left {
+  display: flex;
+  align-items: center;
   min-width: 0;
-  height: 100%;
 }
-.wide > .m-list {
-  flex: none;
-  width: var(--list-w, clamp(320px, 33vw, 480px));
-  max-width: 50vw;
+.tb-offline {
+  margin-right: 10px;
+  font-size: 12px;
+  white-space: nowrap;
+  color: var(--status-failed);
 }
-.wide > .m-list.full {
-  width: 100%;
-  max-width: none;
+
+.simple .activity-bar {
+  width: 64px;
+  padding: 4px 0;
 }
-.wide > .m-detail {
-  flex: 1;
-  background: var(--bg-editor);
+.simple .ab-item {
+  width: 56px;
+  height: 50px;
+  margin-bottom: 2px;
+  flex-direction: column;
+  gap: 3px;
+  border-radius: 8px;
 }
-.has-list > .m-detail,
-.wide > .m-notes {
-  border-left: 0.5px solid var(--m-sep);
+.app.simple .ab-item {
+  color: var(--fg-muted); /* a name is read, not only seen: the light theme's faint grey is for icons */
 }
-.wide > .m-notes {
-  flex: none;
-  width: 360px;
-  background: var(--m-bg);
+.simple .ab-item:hover {
+  background: var(--bg-hover);
 }
-.wide .m-tabbar,
-.wide .jn-sheet {
-  position: absolute;
+.app.simple .ab-item.active,
+.app.simple .ab-item.active-tab {
+  background: var(--bg-active);
+  color: var(--fg-strong);
 }
-.wide .m-list.full .m-tabbar {
-  left: 50%;
-  right: auto;
-  width: 412px;
-  margin-left: -206px;
-}
-.wide .jn-sheet {
-  z-index: 40;
-}
-.wide .m-list :is(.m-row-chev, .m-row-home .m-chev) {
+.simple .ab-item.active::before {
   display: none;
 }
-.wide :is(.m-row, .jh-note).open {
-  background: color-mix(in srgb, var(--m-tint) 22%, var(--m-card));
+.ab-label {
+  font-size: 10.5px;
+  line-height: 12px;
 }
-.m-capsule-btn.on {
-  color: var(--m-tint);
+.simple .ab-badge {
+  right: 8px;
+  bottom: auto;
+  top: 3px;
 }
-.wide .map-card.sheet {
-  right: auto;
-  left: 50%;
-  bottom: 90px;
-  width: 420px;
-  margin-left: -210px;
+.simple .ab-on {
+  right: 15px;
+  bottom: auto;
+  top: 8px;
+}
+.simple :is(.ab-add, .ab-sep, .ab-more) {
+  display: none;
+}
+
+/* the list */
+.simple .main {
+  position: relative;
+}
+.s-list {
+  position: relative;
+  flex: 0 1 auto;
+  min-width: 280px;
+  background: var(--bg-sidebar);
+  border-right: 1px solid var(--border);
+}
+.simple .editor {
+  min-width: 0;
+}
+.s-list:not(.over) ~ .editor {
+  min-width: 480px;
+}
+.s-list.over {
+  position: absolute;
+  z-index: 30;
+  top: 0;
+  bottom: 0;
+  left: 64px;
+  max-width: calc(100% - 64px);
+  box-shadow: 6px 0 24px var(--shadow);
+}
+.s-list-dim {
+  position: absolute;
+  z-index: 29;
+  inset: 0 0 0 64px;
+}
+.s-list .m-screen {
+  background: none;
+}
+.s-list .m-top {
+  display: flex;
+  min-height: 44px;
+  padding: 0 8px 0 16px;
+  gap: 6px;
+  background: none;
+}
+.s-list .m-top:has(.m-back) {
+  padding-left: 8px;
+}
+.s-list .m-top .m-title {
+  flex: 1;
+  text-align: left;
+  opacity: 1;
+}
+.s-list .m-title-main {
+  justify-content: flex-start;
+}
+.s-list .m-nav-side {
+  gap: 2px;
+}
+.s-list .m-round {
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  color: var(--fg-muted);
+}
+.s-list .m-round:hover {
+  color: var(--fg-strong);
+  background: var(--bg-hover);
+}
+.s-list .m-scroll {
+  padding: 4px 0 16px;
+}
+.s-list .m-chips {
+  position: sticky; /* the filter stays in reach as the list scrolls */
+  top: -4px;
+  z-index: 2;
+  flex-wrap: wrap;
+  padding: 4px 16px 6px;
+  gap: 6px;
+  overflow: hidden;
+  background: var(--bg-sidebar);
+}
+.s-list .m-home .m-row {
+  scroll-margin: 76px 0 12px;
+}
+.s-list .m-chip.off {
+  position: absolute; /* keeps its width, so what fits is known without showing it */
+  visibility: hidden;
+}
+.s-list .m-chip-more {
+  color: var(--fg-muted);
+}
+.s-list .chat-drop,
+.s-list .chat-drop:hover {
+  background: var(--list-sel-bg);
+  box-shadow: inset 0 0 0 1px var(--focus);
+}
+.s-list .space-windows {
+  margin: 0 8px;
+}
+.s-list .m-chip {
+  max-width: 138px;
+  height: 28px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+.s-list .m-find {
+  height: 32px;
+  margin: 2px 12px 6px;
+  font-size: 13px;
+}
+.s-list .m-find input {
+  font-size: 13px;
+}
+.s-list .m-section {
+  margin: 14px 16px 4px;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--fg-muted);
+}
+.s-list .m-fold-head {
+  margin: 10px 12px 2px 12px;
+}
+.s-list .m-fold-btn {
+  min-height: 28px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.s-list .m-section-plus {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  color: var(--fg-muted);
+}
+.s-list .m-section-plus:hover:not(:disabled) {
+  color: var(--fg-strong);
+  background: var(--bg-hover);
+}
+.s-list .m-card {
+  margin: 0 8px;
+  border-radius: 0;
+  background: none;
+}
+.s-list .m-card > * + *::before {
+  display: none;
+}
+.s-list :is(.m-row, .m-project-head, .m-more) {
+  border-radius: 8px;
+  background: none;
+}
+.s-list .m-row {
+  gap: 10px;
+  padding: 7px 8px;
+}
+.s-list .m-project-row {
+  gap: 10px;
+  min-height: 48px;
+  padding: 5px 8px;
+}
+.s-list .m-project-icon {
+  width: 18px;
+  height: 18px;
+}
+.s-list .m-project-add {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  color: var(--fg-muted);
+}
+.s-list .m-row .dot {
+  width: 8px;
+  height: 8px;
+  margin-top: 6px;
+}
+.s-list .m-row-main {
+  gap: 1px;
+}
+.s-list .m-row-name,
+.s-list .m-group-title {
+  font-size: 15px;
+  line-height: 20px;
+}
+.s-list :is(.m-row-sub, .m-row-project, .m-project-sub) {
+  font-size: 13px;
+  line-height: 18px;
+}
+.s-list .m-row-time {
+  font-size: 12px;
+}
+.s-list .m-space-row {
+  margin: 0 8px;
+  width: calc(100% - 16px);
+}
+.s-list :is(.m-row-chev, .m-chev, .m-group-chev) {
+  display: none;
+}
+.s-list .m-row.open,
+.s-list .m-row.open:hover {
+  background: var(--list-sel-bg);
+}
+
+/* the bar over what is open */
+.s-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-editor);
+}
+.s-btn {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--fg-muted);
+}
+.s-btn:hover,
+.s-btn[aria-pressed='true'] {
+  color: var(--fg-strong);
+  background: var(--bg-hover);
+}
+.s-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 4px;
+  text-align: left;
+  color: var(--fg);
+}
+.s-title .dot,
+.s-title > .icon {
+  flex: none;
+}
+.s-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--fg-strong);
+}
+.s-chev {
+  color: var(--fg-faint);
+}
+.s-sub {
+  flex: 0 100 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--fg-muted);
+}
+.s-seg {
+  flex: none;
+  display: flex;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--m-fill);
+}
+.s-seg-btn {
+  height: 24px;
+  padding: 0 11px;
+  border-radius: 5px;
+  font-size: 13px;
+  color: var(--fg-muted);
+}
+.s-seg-btn.on {
+  color: var(--fg-strong);
+  background: var(--m-seg-on);
+}
+.s-next {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--fg);
+}
+.s-next:hover {
+  background: var(--bg-hover);
+}
+.s-chat {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 /* lines of text stay readable on a monitor; the terminal takes the width it has */
-.wide .m-detail .c-list {
+.s-chat .c-list {
   padding-inline: max(20px, calc((100% - 760px) / 2));
 }
-.wide .m-detail .c-composer {
+.s-chat .c-composer {
   padding-inline: max(16px, calc((100% - 780px) / 2));
 }
-.wide .m-detail .jn-sheet > * {
-  padding-inline: max(20px, calc((100% - 760px) / 2));
-}
-.m-nothing {
+/* nothing open */
+.s-empty {
   height: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 0 32px;
-  text-align: center;
-  font-size: 15px;
-  line-height: 20px;
+  gap: 12px;
   color: var(--fg-muted);
 }
-.m-nothing svg {
-  margin-bottom: 8px;
-  color: var(--fg-faint);
+.s-empty p {
+  margin: 0;
+  font-size: 15px;
 }
-.m-nothing-title {
-  font-size: 20px;
-  font-weight: 600;
-  line-height: 26px;
-  color: var(--fg-strong);
+.s-empty :is(.btn, .link) {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
-.m-nothing p {
+/* the Map in a narrow window: its place on the first row, the search and the time window on the second */
+.narrow .map-tools {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.narrow .map-search-box {
+  flex: 1;
+  min-width: 0;
+}
+.narrow .map-range-menu {
+  height: 22px;
+  padding: 0 6px;
+  font-size: 12px;
+}
+/* New chat: a window in the middle */
+.simple .m-switcher {
+  inset: max(24px, 8vh) auto auto 50%;
+  width: min(560px, calc(100vw - 32px));
+  height: auto;
+  max-height: 84vh;
+  margin-left: calc(min(560px, 100vw - 32px) / -2);
+  border-radius: 12px;
+  outline: 1px solid var(--m-sep);
+  overflow: auto;
+}
+
+/* a narrow window: one thing at a time, over the whole width */
+.narrow .titlebar {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 10px;
+}
+.narrow .cc-kbd {
+  display: none;
+}
+.narrow .main {
+  flex-direction: column-reverse;
+}
+.narrow .editor {
+  flex: 1;
+  min-height: 0;
+}
+.narrow .activity-bar {
+  position: relative;
+  z-index: 31;
+  width: auto;
+  padding: 3px 6px;
+  border-top: 1px solid var(--border);
+}
+.narrow .ab-top {
+  flex-direction: row;
+  justify-content: space-between;
+}
+.narrow .ab-item {
+  flex: 1;
+  max-width: 72px;
+  height: 44px;
   margin: 0;
 }
-.m-nothing-btn {
-  height: 40px;
-  margin-top: 14px;
-  padding: 0 20px;
+.narrow .ab-bottom {
+  display: none;
+}
+.narrow .ab-more {
+  display: flex;
+}
+.narrow .ab-badge {
+  right: calc(50% - 20px);
+}
+.narrow .s-list.over {
+  left: 0;
+  bottom: 51px;
+  width: auto !important;
+  right: 0;
+  max-width: none;
   border: 0;
-  border-radius: 20px;
-  background: var(--m-fill);
-  color: var(--m-tint);
-  font: inherit;
-  font-size: 16px;
-  font-weight: 500;
-  cursor: pointer;
+  box-shadow: none;
+}
+/* Under an open chat's bar, as on the phone: never over its prompt or message field. With the navigation at the foot,
+   right above it: the top is the first row of what is open. */
+.app.narrow .toasts {
+  top: 84px;
+  bottom: auto;
+  left: 12px;
+  right: 12px;
+  width: auto;
+  max-width: none;
+}
+.app.narrow:not(.journal-open):has(.activity-bar) .toasts {
+  top: auto;
+  bottom: 60px;
+}
+.narrow .journal-panel {
+  position: absolute;
+  z-index: 40;
+  inset: 0;
+  width: auto;
+  border-left: 0;
 }
 
 /* Go to Chat (Switcher.jsx) and the create sheets (MobileCreate.jsx): a sheet over the page */
@@ -3827,21 +4242,6 @@ button.sb-item:hover {
   border-radius: 14px 14px 0 0;
   background: var(--m-bg);
   box-shadow: 0 0 0 100vmax var(--m-dim);
-}
-.app.wide .m-switcher {
-  inset: max(24px, 8vh) auto auto 50%;
-  width: min(600px, calc(100vw - 48px));
-  height: min(760px, 84vh);
-  margin-left: calc(min(600px, 100vw - 48px) / -2);
-  border-radius: 22px;
-  outline: 1px solid var(--m-sep);
-}
-/* a press beside the sheet stays on it (MobileBars.jsx pressBeside), not on what is under the dimming */
-.app.wide .m-switcher::before {
-  content: '';
-  position: fixed;
-  inset: 0;
-  z-index: -1;
 }
 .m-switcher-top {
   flex: none;
@@ -7986,7 +8386,7 @@ a.jn-asked-name:hover {
 .jh-body {
   width: 100cqi; /* the whole width: the scroll bar stands in the margin, both sides of a card stay equal */
 }
-:is(.journal-panel, .m-notes) .jh .jn-scroll {
+.journal-panel .jh .jn-scroll {
   padding-bottom: 92px; /* the pane has no tab bar */
 }
 .jh .m-find {
@@ -8009,7 +8409,7 @@ a.jn-asked-name:hover {
   color: #fff;
   cursor: pointer;
 }
-:is(.journal-panel, .m-notes) .jh-new {
+.journal-panel .jh-new {
   bottom: 20px;
 }
 .jh-new:active {
@@ -8850,9 +9250,6 @@ a.jn-asked-name:hover {
   box-shadow: var(--m-glass-shadow);
   font-size: 15px;
 }
-.wide .jn-m-foot .jn-place-btn {
-  max-width: 100%; /* of the note's column, not of the window */
-}
 .jn-m-foot .jn-menu {
   top: auto;
   bottom: calc(100% + 8px);
@@ -9544,6 +9941,7 @@ a.jn-asked-name:hover {
   animation: tour-card-in 0.22s ease-out;
 }
 .gs.mobile { left: 12px; right: 12px; width: auto; bottom: calc(86px + env(safe-area-inset-bottom)); border-radius: 16px; font-size: 14px; } /* above the tab bar */
+.narrow .gs.mobile { left: 8px; right: 8px; bottom: 64px; border-radius: 10px; font-size: 13px; }
 .gs-head { display: flex; align-items: center; padding: 6px 6px 4px 4px; }
 .gs-fold { flex: 1; display: flex; align-items: center; gap: 8px; padding: 4px 8px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; cursor: pointer; text-align: left; }
 .gs-fold:hover { background: var(--bg-hover); }

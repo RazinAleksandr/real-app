@@ -163,7 +163,9 @@ function buildCommands(s) {
     { id: 'close-others', label: 'Close Other Tabs', run: () => { const st = getState(); const g = st.groups[st.activeGroup]; if (g?.active) closeOtherTabs(st.activeGroup, g.active); } },
     { id: 'close-all', label: 'Close All Tabs', kbd: CLOSE_ALL_KBD, run: () => closeAllTabs() },
     { id: 'sidebar', label: 'Toggle Sidebar', kbd: `${MOD}B`, run: toggleSidebar },
-  ];
+    // a narrow window has no room for the other one
+    !s.narrow && !s.isMobile && { id: 'layout', label: s.simple ? 'Switch to Desktop Layout' : 'Switch to Mobile Layout', run: switchLayout },
+  ].filter(Boolean);
   // Two Spaces side by side (⌥-click a Space in the left bar).
   const beside = spacesSideBySide(s);
   const others = visibleSpaces(s).filter((x) => !(beside || [s.selectedSpaceId]).includes(x.id));
@@ -206,7 +208,6 @@ function buildCommands(s) {
     { id: 'theme-d', label: 'Theme: Dark', run: () => setTheme('dark') },
     { id: 'theme-l', label: 'Theme: Light (Solarized)', run: () => setTheme('light') },
     { id: 'theme-s', label: 'Theme: Follow System', run: () => setTheme('system') },
-    { id: 'layout', label: 'Switch to Mobile Layout', run: switchLayout },
     { id: 'settings', label: 'Open Settings', kbd: `${MOD},`, run: () => openSettings() },
     { id: 'usage', label: 'Open Usage (Limits and Cost)', run: () => openUsage() },
     { id: 'add-account', label: 'Add Account… (Claude or Codex)', run: () => openAddAccount('claude') },

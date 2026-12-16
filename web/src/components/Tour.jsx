@@ -5,7 +5,7 @@
 //   every step is done or it is closed with ×.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
-import { useApp, getState, realSpaces, openSignIn, openNewSpace, openNewForm, newAgentHere, openMapAt, openPalette } from '../state.js';
+import { useApp, getState, realSpaces, openSignIn, openNewSpace, openNewForm, newAgentHere, openMapAt, openPalette, activeTabKey, listShown } from '../state.js';
 import { isApp } from '../app.js';
 import { MOD, cx, spaceAccount, isSignedOut, projectTitle } from '../lib.js';
 import {
@@ -33,8 +33,11 @@ const rectOf = (els) => {
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
 
-// The project rows of the sidebar and their chats, down to the General section.
+// The project rows of the sidebar and their chats, down to the General section; in the mobile layout's list, the
+// projects of the Space on screen.
 function projectRows() {
+  const list = $$('.s-list .m-fold[data-section="active"] .m-project-head, .s-list .m-fold[data-section="older"] .m-project-head');
+  if (list.length) return list;
   const rows = $$('.tree .row');
   const first = rows.findIndex((r) => r.classList.contains('row-project'));
   if (first < 0) return [];
@@ -63,8 +66,8 @@ function bringIntoView(step) {
 
 function target(step, st) {
   if (st.isMobile) return rectOf([mobileTarget(step)]);
-  if (step === 'space') return rectOf([$('.ns-dialog')]) || rectOf([$('.start-actions')]) || rectOf([$('.ab-add')]);
-  if (step === 'project' || (step === 'chat' && !st.newForm)) return rectOf(projectRows()) || rectOf([$('.tree .row-add')]);
+  if (step === 'space') return rectOf([$('.ns-dialog')]) || rectOf([$('.start-actions')]) || rectOf([$('.ab-add')]) || rectOf([$('.s-list .m-new-space')]);
+  if (step === 'project' || (step === 'chat' && !st.newForm)) return rectOf(projectRows()) || rectOf([$('.tree .row-add')]) || rectOf([$('.s-list .m-compose')]);
   if (step === 'chat') return rectOf([$('.new-form')]);
   if (step === 'map') return rectOf([$('.ab-map')]);
   if (step === 'palette') return rectOf([$('.command-center')]);
@@ -219,8 +222,9 @@ function covered(st, step, helpOpen) {
   if (helpOpen || st.signIn || st.accountDialog || st.dialog || st.quickPick || st.contextMenu || st.fileView || st.whatsNew) return true;
   if (st.palette && step !== 'palette') return true;
   if (st.spaceDialog && step !== 'space') return true;
-  // the narrow window's New Space and New chat are screens of their own: they speak for themselves
+  // the phone's New Space and New chat are screens of their own, as is a narrow window's chat: they speak for themselves
   if (st.isMobile && (st.mobile.newSpace || st.newForm || st.mobile.screen === 'agent')) return true;
+  if (st.narrow && (st.newForm || (/^(agent|draft):/.test(activeTabKey(st) || '') && !listShown(st)))) return true;
   return false;
 }
 
@@ -294,6 +298,7 @@ export default function Tour() {
 
 function Spotlight({ step, steps, st, helpOpen, deps }) {
   const isMobile = st.isMobile;
+  const small = isMobile || st.narrow; // no room at the sides of anything
   const hidden = covered(st, step, helpOpen);
 
   // Follow the target as the layout moves (a form opening, a list growing, the window resizing).
@@ -323,7 +328,7 @@ function Spotlight({ step, steps, st, helpOpen, deps }) {
   useLayoutEffect(() => {
     if (hidden || !card.current) return;
     const r = card.current.getBoundingClientRect();
-    const p = place(spot, { width: r.width, height: r.height }, isMobile);
+    const p = place(spot, { width: r.width, height: r.height }, small);
     setPos((old) => (old && old.left === p.left && old.top === p.top && old.side === p.side && old.arrow === p.arrow ? old : p));
   });
 
@@ -365,7 +370,7 @@ function Spotlight({ step, steps, st, helpOpen, deps }) {
       <div
         ref={card}
         key={step}
-        className={cx('tour-card', isMobile && 'mobile', pos ? `side-${pos.side}` : 'measuring')}
+        className={cx('tour-card', small && 'mobile', pos ? `side-${pos.side}` : 'measuring')}
         role="dialog"
         aria-label={`Tour: ${c.title}`}
         style={pos ? { left: pos.left, top: pos.top, '--arrow': `${pos.arrow || 0}px` } : undefined}
@@ -390,14 +395,14 @@ function Spotlight({ step, steps, st, helpOpen, deps }) {
   );
 }
 
-// On the Mac the list sits at the foot of the sidebar, where it covers no chat's terminal and no card of the start
+// On the Mac the list sits at the foot of the sidebar (or of the mobile layout's list), where it covers no chat's terminal and no card of the start
 // screen; with the sidebar hidden, next to the activity bar.
 function useDock(mobile) {
   const [dock, setDock] = useState(null);
   useEffect(() => {
     if (mobile) return undefined;
     const measure = () => {
-      const side = $('.sidebar')?.getBoundingClientRect();
+      const side = $('.sidebar, .s-list')?.getBoundingClientRect();
       const bar = $('.activity-bar')?.getBoundingClientRect();
       const d = side && side.width >= 240 ? { left: side.left + 8, width: side.width - 16 } : { left: (bar?.right || 0) + 8, width: 280 };
       setDock((old) => (old && old.left === d.left && old.width === d.width ? old : d));
@@ -415,9 +420,10 @@ function useDock(mobile) {
 
 function Checklist({ step, steps, rec, st }) {
   const n = steps.filter((s) => rec.done.includes(s)).length;
-  const dock = useDock(st.isMobile);
+  const small = st.isMobile || st.narrow;
+  const dock = useDock(small);
   return (
-    <section className={cx('gs', st.isMobile && 'mobile', rec.collapsed && 'collapsed')} style={dock} aria-label="Get started">
+    <section className={cx('gs', small && 'mobile', rec.collapsed && 'collapsed')} style={dock} aria-label="Get started">
       <div className="gs-head">
         <button type="button" className="gs-fold" onClick={() => foldChecklist(!rec.collapsed)} aria-expanded={!rec.collapsed} title={rec.collapsed ? 'Show the steps' : 'Fold the list'}>
           <span className="gs-title">Get started</span>

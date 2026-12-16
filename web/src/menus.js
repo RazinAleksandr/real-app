@@ -2,9 +2,10 @@
 
 import {
   openAgent, openRenameChat, openBranchChat, patchAgent, archiveAgent, stopAgent, resumeAgent, takeOverAgent, openInVscode, openNewForm, toast, toggleCollapsed,
-  getState, openQuickPick, assignProject, assignSpace, openMapAt,
+  getState, openQuickPick, assignProject, assignSpace, openMapAt, openNewProject, openRenameSpace, removeSpace, openAccountDialog, refresh, errorToast,
 } from './state.js';
-import { hostCaps, runsInOf, rootLabel, projectFolderLabel, projectTitle, shortPath } from './lib.js';
+import { enterSpace, closeSpace, saveSpace, isBusyOp } from './app.js';
+import { MOD, hasWindows, windowsOpen, hostCaps, runsInOf, rootLabel, projectFolderLabel, projectTitle, shortPath } from './lib.js';
 
 export function copy(text, label = 'Copied') {
   const done = () => toast({ kind: 'info', title: label, body: text, timeout: 2500, mono: true });
@@ -147,4 +148,28 @@ export function projectMenuItems(space, project, collapsedKey, isCollapsed) {
     { separator: true },
     { label: 'Copy Path', run: () => copy(project.path, 'Path copied') },
   ];
+}
+
+// A Space's menu: the sidebar's header, the mobile layout's list.
+export function spaceMenuItems(space) {
+  const st = getState();
+  const withWindows = hasWindows(space);
+  const busy = isBusyOp(st.spaceOps[space.id]);
+  const last = st.lastProject?.spaceId === space.id ? st.lastProject.projectId : null;
+  return [
+    { label: 'New Chat', kbd: `${MOD}N`, run: () => openNewForm({ spaceId: space.id, projectId: last }) },
+    !space.virtual && space.root && { label: 'New Project…', run: () => openNewProject(space.id) },
+    withWindows && { separator: true },
+    withWindows && { label: 'Enter Space', run: () => enterSpace(space.id), disabled: busy },
+    withWindows && { label: 'Close Space', run: () => closeSpace(space.id), disabled: busy || windowsOpen(space) === false },
+    withWindows && { label: 'Save Windows Now', run: () => saveSpace(space.id), disabled: busy || windowsOpen(space) === false },
+    { separator: true },
+    space.account && { label: 'Accounts…', run: () => openAccountDialog(space.id) },
+    { label: 'Show on Map', run: () => openMapAt(space.id) },
+    { label: 'Copy Root Path', run: () => copy(space.root || '', 'Path copied'), disabled: !space.root },
+    { label: 'Refresh', run: () => refresh().catch((e) => errorToast(e)) },
+    !space.virtual && { separator: true },
+    !space.virtual && { label: 'Rename Space…', run: () => openRenameSpace(space.id) },
+    !space.virtual && { label: 'Remove Space…', run: () => removeSpace(space.id) },
+  ].filter(Boolean);
 }

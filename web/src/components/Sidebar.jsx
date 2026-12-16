@@ -15,7 +15,8 @@ import {
   AGENT_DND, sortChats, splitOlder, sortProjects,
 } from '../lib.js';
 import { enterSpace, closeSpace, saveSpace, isBusyOp, isApp } from '../app.js';
-import { agentMenuItems, projectMenuItems, copy, canMoveProject } from '../menus.js';
+import { agentMenuItems, projectMenuItems, spaceMenuItems, copy } from '../menus.js';
+import { dragAgent, endDrag, takesChat, dropChat } from './drag.js';
 import { StatusDot, useNow, Spinner, IconButton, Kbd } from './common.jsx';
 import NewAgentForm from './NewAgentForm.jsx';
 import { AccountChip, ChatAgentMark } from './Accounts.jsx';
@@ -92,19 +93,6 @@ export function RootMark({ agent, space }) {
       <Icon name="home" size={11} />
     </span>
   );
-}
-
-// A chat dragged onto a Space in the left bar moves there (Move to Space); onto a project of its Space in the sidebar
-// (its header or one of its chats) or onto General, it moves there (Move to Project). A drag over a row cannot read
-// what is dragged, so the chat is kept here until the drag ends.
-let dragged = null;
-function dragAgent(e, a) {
-  e.dataTransfer.setData(AGENT_DND, a.id);
-  e.dataTransfer.effectAllowed = 'move';
-  dragged = a.id;
-}
-function endDrag() {
-  dragged = null;
 }
 
 // The project a sidebar row takes a dropped chat into: a project header, General's header, a chat's project.
@@ -294,11 +282,7 @@ function SpaceView() {
   const dropProps = (r) => {
     const target = dropProject(r);
     if (target === undefined) return {};
-    const takes = (e) => {
-      if (!e.dataTransfer.types.includes(AGENT_DND)) return false;
-      const a = getState().agents.find((x) => x.id === dragged);
-      return !!a && a.spaceId === space.id && canMoveProject(a) && (a.projectId || null) !== target;
-    };
+    const takes = (e) => takesChat(e, space.id, target);
     return {
       onDragOver: (e) => {
         if (!takes(e)) return;
@@ -309,10 +293,7 @@ function SpaceView() {
       onDragLeave: () => setDropOn((k) => (k === r.key ? null : k)),
       onDrop: (e) => {
         setDropOn(null);
-        if (!takes(e)) return;
-        e.preventDefault();
-        assignProject(dragged, target);
-        endDrag();
+        if (takes(e)) dropChat(e, target);
       },
     };
   };
@@ -330,23 +311,7 @@ function SpaceView() {
 
   const withWindows = hasWindows(space);
   const busy = isBusyOp(op);
-  const spaceMenu = (x, y) =>
-    openContextMenu(x, y, [
-      { label: 'New Chat', kbd: `${MOD}N`, run: () => add(getState().lastProject?.spaceId === space.id ? getState().lastProject.projectId : null) },
-      !space.virtual && space.root && { label: 'New Project…', run: () => openNewProject(space.id) },
-      withWindows && { separator: true },
-      withWindows && { label: 'Enter Space', run: () => enterSpace(space.id), disabled: busy },
-      withWindows && { label: 'Close Space', run: () => closeSpace(space.id), disabled: busy || windowsOpen(space) === false },
-      withWindows && { label: 'Save Windows Now', run: () => saveSpace(space.id), disabled: busy || windowsOpen(space) === false },
-      { separator: true },
-      space.account && { label: 'Accounts…', run: () => openAccountDialog(space.id) },
-      { label: 'Show on Map', run: () => openMapAt(space.id) },
-      { label: 'Copy Root Path', run: () => copy(space.root || '', 'Path copied'), disabled: !space.root },
-      { label: 'Refresh', run: () => refresh().catch((e) => errorToast(e)) },
-      !space.virtual && { separator: true },
-      !space.virtual && { label: 'Rename Space…', run: () => openRenameSpace(space.id) },
-      !space.virtual && { label: 'Remove Space…', run: () => removeSpace(space.id) },
-    ]);
+  const spaceMenu = (x, y) => openContextMenu(x, y, spaceMenuItems(space));
 
   const depthOf = (r) => (r.type === 'section' ? 0 : r.type === 'project' ? 1 : r.depth);
 
@@ -713,7 +678,7 @@ function NewProjectRow({ space }) {
 
 // Window state and the Space actions: "Open · Chrome 2 · VS Code · saved 12s ago", then Enter / Close / Save.
 // While Orbit.app (or the server) enters or closes the Space, the line shows the progress instead.
-function SpaceWindows({ space, op }) {
+export function SpaceWindows({ space, op }) {
   const open = windowsOpen(space);
   const busy = isBusyOp(op);
   const app = isApp();
@@ -795,7 +760,7 @@ function SavedAgo({ space }) {
   );
 }
 
-function InboxView() {
+export function InboxView() {
   const agents = useApp((s) => s.agents);
   const done = useApp((s) => s.done);
   const notes = useApp((s) => s.notes);
