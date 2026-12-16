@@ -21,7 +21,7 @@ const T = {
   en: {
     hero: ['Stop reading code.<br>Talk to your agents', 'The place you share with <b>Claude Code</b> and <b>Codex</b>: a map of who is on what, and a journal you both read. For people who run many sessions at once.', 'done'],
     task: ['Type a task.<br>Real knows which agent to ask.', 'Press ⌘K and write it in your own words. Real picks the chat that already has the context, even if it stopped days ago.'],
-    two: ['Two clients. Two Claude accounts.<br>One computer.', 'Every client is a Space: its own folder and its own Claude Code and Codex sign-ins, all active at once.'],
+    two: ['Two clients. <nobr>Two Claude accounts.</nobr><br>One computer.', 'Every client is a Space: its own folder and its own Claude Code and Codex sign-ins, all active at once.'],
     answer: ['Answer on your phone.<br>Your terminal already has it.', 'A chat in Real is the agent’s own session, not a copy of it.', 'Real for iPhone: soon in the App Store'],
     say: ['Say it once.<br>You and your agents both have it.', 'Talk on the way home. Real writes it down, offers a note for each idea and keeps them in the project they are about.'],
     end: ['That was one day.<br>Yours can start now', 'In the next version', 'A board you both write on, and Proactive, which points at work left halfway.'],
@@ -29,15 +29,15 @@ const T = {
   ru: {
     hero: ['Хватит читать код.<br>Говорите с агентами', 'Общее место для вас, <b>Claude Code</b> и <b>Codex</b>: карта, на которой видно, кто чем занят, и журнал, который читаете вы и агенты. Для тех, кто ведёт много сессий сразу.', 'готово'],
     task: ['Напишите задачу.<br>Real знает, кому её отдать.', 'Нажмите ⌘K и напишите своими словами. Real выберет чат, где уже есть контекст, даже если он остановился несколько дней назад.'],
-    two: ['Два клиента. Два аккаунта Claude.<br>Один компьютер.', 'У каждого клиента своё пространство: отдельная папка и свои входы в Claude Code и Codex, все активны сразу.'],
+    two: ['Два клиента. <nobr>Два аккаунта Claude.</nobr><br>Один компьютер.', 'У каждого клиента своё пространство: отдельная папка и свои входы в Claude Code и Codex, все активны сразу.'],
     answer: ['Ответьте с телефона.<br>В терминале ответ уже есть.', 'Чат в Real — сама сессия агента, а не её копия.', 'Real для iPhone: скоро в App Store'],
     say: ['Скажите один раз.<br>Запись будет и&nbsp;у&nbsp;вас, и&nbsp;у&nbsp;агентов.', 'Наговорите по дороге домой. Real запишет, предложит заметку на каждую мысль и положит их в нужный проект.'],
-    end: ['Это был один день.<br>Ваш может начаться сейчас', 'В следующей версии', 'Доска, на которой вы пишете вместе с агентом, и Proactive, который напомнит о работе, брошенной на полпути.'],
+    end: ['Это был один день.<br>Ваш может <nobr>начаться сейчас</nobr>', 'В следующей версии', 'Доска, на которой вы пишете вместе с агентом, и Proactive, который напомнит о работе, брошенной на полпути.'],
   },
   'zh-CN': {
     hero: ['别再读代码了。<br>和你的智能体对话', '你与 <b>Claude Code</b>、<b>Codex</b> 共用的地方：一张地图，看清谁在做什么；一本日志，你和智能体都能读。适合同时运行许多会话的人。', '已完成'],
     task: ['写下任务。<br>Real 知道该交给谁。', '按 ⌘K，用自己的话写下来。Real 会选出已经有上下文的对话，哪怕它几天前就停了。'],
-    two: ['两个客户。两个 Claude 账号。<br>一台电脑。', '每个客户是一个空间：有自己的文件夹，也有自己的 Claude Code 和 Codex 登录，全部同时可用。'],
+    two: ['两个客户。<nobr>两个 Claude 账号。</nobr><br>一台电脑。', '每个客户是一个空间：有自己的文件夹，也有自己的 Claude Code 和 Codex 登录，全部同时可用。'],
     answer: ['在手机上回答。<br>终端里已经有了。', 'Real 里的对话就是智能体自己的会话，不是副本。', 'Real for iPhone：即将上架 App Store'],
     say: ['说一次。<br>你和智能体都有了。', '在回家路上说出来。Real 会记下来，为每个想法提供一条笔记，并放进相关的项目。'],
     end: ['这就是一天。<br>你的一天现在开始', '下一个版本', '一块你和智能体都能写的白板，以及 Proactive：它会指出做到一半的工作。'],
@@ -52,7 +52,8 @@ const css = (c, phone) => `
 * { box-sizing: border-box; margin: 0; }
 html, body { background: transparent; }
 #s { position: relative; width: ${phone ? 390 : 860}px; padding-right: ${phone ? 26 : 44}px; color: ${c.fg}; font: 400 ${phone ? '17px/25px' : '18px/27px'} BlinkMacSystemFont, 'PingFang SC', sans-serif; -webkit-font-smoothing: antialiased; display: flow-root; }
-h2 { text-wrap: balance; font: 600 ${phone ? '28px/33px' : '42px/47px'} BlinkMacSystemFont, 'PingFang SC', sans-serif; letter-spacing: -.034em; }
+h2 span { display: block; text-wrap: balance; }
+h2 { font: 600 ${phone ? '28px/33px' : '42px/47px'} BlinkMacSystemFont, 'PingFang SC', sans-serif; letter-spacing: -.034em; }
 h2.big { text-wrap: wrap; font-size: ${phone ? 41 : 70}px; line-height: ${phone ? 44 : 74}px; letter-spacing: -.045em; }
 html[lang=ru] h2.big { font-size: ${phone ? 35 : 66}px; line-height: ${phone ? 40 : 72}px; }
 html[lang=ru] h2 { font-size: ${phone ? 27 : 40}px; line-height: ${phone ? 32 : 46}px; }
@@ -76,6 +77,9 @@ const MAP = [812, 346], TASK = [680, 327], CHAT = [620, 400], NOTE = [360, 420],
 
 // Each slice: its markup and its thread. loops: what the thread goes round on its
 // way down the right margin; through: one way round both; split: one thread in, one for each row, one out.
+// Each line of a heading is balanced on its own, so a phone never leaves one word alone.
+const lines = (t) => t.split('<br>').map((l) => `<span>${l}</span>`).join('');
+
 const SLICES = {
   hero: (t, P) => ({
     html: `<h2 class="big" style="padding-top:${P ? 6 : 10}px">${t[0]}<i id="dot"></i></h2><p style="margin-top:${P ? 14 : 20}px">${t[1]}</p>
@@ -84,25 +88,25 @@ const SLICES = {
     hero: ['map', [56, 274, 220, 31], [370, 384]],
   }),
   task: (t, P) => ({
-    html: `<div style="height:${P ? 34 : 56}px"></div><div class="t">09:20</div><h2>${t[0]}</h2><p style="margin:14px 0 ${P ? 22 : 30}px">${t[1]}</p>${win('task', TASK, P ? [0, 0, 372, 256] : [0, 0, 680, 327], P ? 356 : 816).html}<div style="height:${P ? 30 : 48}px"></div>`,
+    html: `<div style="height:${P ? 34 : 56}px"></div><div class="t">09:20</div><h2>${lines(t[0])}</h2><p style="margin:14px 0 ${P ? 22 : 30}px">${t[1]}</p>${win('task', TASK, P ? [0, 0, 372, 256] : [0, 0, 680, 327], P ? 356 : 816).html}<div style="height:${P ? 30 : 48}px"></div>`,
     loops: [['task', [6, 64, 669, 47]]],
   }),
   two: (t, P) => ({
-    html: `<div style="height:${P ? 24 : 44}px"></div><div class="t">11:30</div><h2>${t[0]}</h2><p style="margin:14px 0 ${P ? 22 : 30}px">${t[1]}</p>
+    html: `<div style="height:${P ? 24 : 44}px"></div><div class="t">11:30</div><h2>${lines(t[0])}</h2><p style="margin:14px 0 ${P ? 22 : 30}px">${t[1]}</p>
       <div style="display:flex;gap:${P ? 18 : 28}px;flex-direction:${P ? 'column' : 'row'}">${win('acme', SPACE, [0, 0, 290, P ? 138 : 306], P ? 350 : 394).html}${win('side', SPACE, [0, 0, 290, P ? 138 : 306], P ? 350 : 394).html}</div><div style="height:${P ? 30 : 48}px"></div>`,
     loops: P ? [['acme', [20, 55, 220, 22]], ['side', [20, 55, 176, 22]]] : [['acme', [20, 55, 220, 22]]],
   }),
   answer: (t, P) => {
     const phone = (w) => `<div class="ph" id="ph" style="width:${w}px;height:${Math.round((w - 14) * 2.175) + 14}px;`;
-    const text = `<div style="height:${P ? 24 : 44}px"></div><div class="t">13:10</div><h2>${t[0]}</h2><p style="margin:14px 0 4px">${t[1]}</p><p class="s">${t[2]}</p>`;
+    const text = `<div style="height:${P ? 24 : 44}px"></div><div class="t">13:10</div><h2>${lines(t[0])}</h2><p style="margin:14px 0 4px">${t[1]}</p><p class="s">${t[2]}</p>`;
     return P
       ? { html: `${text}<div style="position:relative;height:452px;margin-top:22px;-webkit-mask-image:linear-gradient(transparent,#000 90px);overflow:hidden">${phone(290)}left:22px;bottom:1px;box-shadow:none"><img src="$iphone$"></div></div><div style="height:18px"></div>${win('chat', CHAT, [8, 246, 424, 152], 356).html}<div style="height:30px"></div>`, loops: [['ph', [0.075, 0.708, 0.845, 0.077]], ['chat', [26, 348, 226, 19]]], tap: ['ph', [0.8, 0.746]] }
-      : { html: `${text}<div style="position:relative;height:560px;margin-top:30px"><div style="position:absolute;left:0;top:14px">${win('chat', CHAT, [0, 0, 560, 400], 600).html}</div>${phone(252)}right:6px;top:0;"><img src="$iphone$"></div></div><div style="height:40px"></div>`, through: [['ph', [0.075, 0.708, 0.845, 0.077]], ['chat', [26, 348, 226, 19]]], tap: ['ph', [0.8, 0.746]] };
+      : { html: `${text}<div style="position:relative;height:536px;margin-top:30px"><div style="position:absolute;left:0;top:14px">${win('chat', CHAT, [0, 0, 560, 400], 600).html}</div>${phone(252)}right:6px;top:0;"><img src="$iphone$"></div></div><div style="height:26px"></div>`, through: [['ph', [0.075, 0.708, 0.845, 0.077]], ['chat', [26, 348, 226, 19]]], tap: ['ph', [0.8, 0.746]] };
   },
   say: (t, P) => {
     const w = win('note', NOTE, P ? [0, 40, 360, 372] : [0, 0, 360, 412], P ? 350 : 384).html;
-    const text = `<div class="t">18:40</div><h2>${t[0]}</h2><p style="margin:14px 0 22px">${t[1]}</p>`;
-    return { html: P ? `<div style="height:24px"></div>${text}${w}<div style="height:30px"></div>` : `<div style="height:44px"></div><div style="display:flex;justify-content:space-between;align-items:center;gap:28px"><div style="flex:1">${text}</div><div style="flex:none">${w}</div></div><div style="height:48px"></div>`, split: ['note', [26, 201, 290, 26], [[27, 287, 306, 22], [27, 313, 306, 22], [27, 339, 306, 22]]] };
+    const text = `<div class="t">18:40</div><h2>${lines(t[0])}</h2><p style="margin:14px 0 22px">${t[1]}</p>`;
+    return { html: P ? `<div style="height:24px"></div>${text}${w}<div style="height:30px"></div>` : `<div style="height:14px"></div><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:28px"><div style="flex:1;padding-top:34px">${text}</div><div style="flex:none">${w}</div></div><div style="height:48px"></div>`, split: ['note', [26, 201, 290, 26], [[27, 287, 306, 22], [27, 313, 306, 22], [27, 339, 306, 22]]] };
   },
   end: (t, P) => ({
     html: `<div style="height:${P ? 30 : 62}px"></div><h2 class="big" style="${P ? '' : 'font-size:58px;line-height:64px'}">${t[0]}<i id="dot"></i></h2><div style="height:${P ? 44 : 60}px"></div><div id="next" style="padding-left:30px"><span class="nx">${t[1]}</span><p style="margin-top:10px">${t[2]}</p></div><div style="height:12px"></div>`,
@@ -196,7 +200,7 @@ for (const lang of list('lang', Object.keys(T))) {
     const r = await p.evaluate(route, { s, phone });
     await p.screenshot({ path: `${tmp}.png`, omitBackground: true, clip: { x: 0, y: 0, width: W, height: r.H }, fullPage: true });
     execFileSync('cwebp', ['-quiet', '-q', '84', '-alpha_q', '90', '-m', '6', `${tmp}.png`, '-o', `${tmp}.webp`]);
-    const out = svg(r, W, c, (await readFile(`${tmp}.webp`)).toString('base64'), T[lang][name][0].replace('<br>', ' ').replaceAll('&nbsp;', ' '));
+    const out = svg(r, W, c, (await readFile(`${tmp}.webp`)).toString('base64'), T[lang][name][0].replace('<br>', ' ').replace(/<[^>]+>/g, '').replaceAll('&nbsp;', ' '));
     await writeFile(path.join(assets, lang, `${name}-${theme}${phone ? '-phone' : ''}.svg`), out);
     total += out.length;
     await p.close();
