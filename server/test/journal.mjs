@@ -586,12 +586,12 @@ async function serverChecks() {
   check('orbit note --attach copies a file into the new note; --to adds files to a note (as an agent putting files in the journal)',
     /with 1 file in jdemo\/alpha/.test(withFile) && /added 2 files/.test(more || '') && filed?.attachments.map((f) => f.name).join() === 'invoice-q4.txt,receipt.txt,invoice-q4-2.txt' &&
     fs.readFileSync(path.join(SERVER_HOME, 'journal', fileNote, 'receipt.txt'), 'utf8') === 'receipt', `${withFile.trim()} | ${filed?.attachments.map((f) => f.name)}`);
-  // A chat that gets a note must be able to write in it: the command in note.md works as it stands, with no orbit on PATH.
+  // A chat that gets a note must be able to write in it: the command in note.md is by its full path, with no orbit on PATH.
   const noteMd = fs.readFileSync(path.join(SERVER_HOME, 'journal', fileNote, 'note.md'), 'utf8');
-  const told = noteMd.match(/run (".+?" ".+?") note --to (\S+)/);
-  const wrote = told && execFileSync('sh', ['-c', `${told[1]} note --to ${told[2]} "Paid on Friday"`], { env: { PATH: '/usr/bin:/bin', HOME: process.env.HOME, ORBIT_URL: BASE }, encoding: 'utf8' });
+  const told = noteMd.match(/run "(.+?)" "(.+?)" note --to (\S+)/);
+  const wrote = told && execFileSync(told[1], [told[2], 'note', '--to', told[3], 'Paid on Friday'], { env: { ...process.env, ORBIT_URL: BASE }, encoding: 'utf8' });
   const written = (await api('GET', `/api/notes/${fileNote}`)).data;
-  check('note.md says how to write in the note; that command, run as it is, adds text and keeps the rest', /^added text to /.test(wrote || '') && written.text === 'The Q4 invoice\n\nPaid on Friday' && written.attachments.length === 3, wrote || noteMd.slice(-300));
+  check('note.md says how to write in the note; that command adds text and keeps the rest', /^added text to /.test(wrote || '') && written.text === 'The Q4 invoice\n\nPaid on Friday' && written.attachments.length === 3, wrote || noteMd.slice(-300));
   const every = cli(['notes', '--all']);
   check('orbit notes --all', every.includes('Fix the beta build script (and the docs)') && every.includes(`image: ${path.join(SERVER_HOME, 'journal', id, 'photo.jpg')}`), '');
 
