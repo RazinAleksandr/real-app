@@ -1,4 +1,4 @@
-// The windows in the READMEs' pictures: pieces of Real's web UI on sample data, dark and light, into demo/assets/readme/shots/.
+// The windows in the READMEs' pictures: pieces of Real's web UI on sample data, in the light theme, into demo/assets/readme/shots/.
 //   node demo/readme/shots.mjs <url of a built web UI>       then: node demo/readme/make.mjs
 // The UI is the released version's; its small sample world (?demo=simple) must have the note "On the way home". 0.9.1 had
 // no notes there, so for it they were copied from web/src/fixtures.js of the next version. The iPhone's screen is the
@@ -16,14 +16,14 @@ const url = process.argv[2] || 'http://127.0.0.1:47830/';
 const STILL = '*,*::before,*::after{animation-duration:.001s!important;animation-iteration-count:1!important;transition:none!important;caret-color:transparent!important}';
 
 const b = await chromium.launch();
-for (const theme of ['dark', 'light']) {
+for (const theme of ['light']) {
   const c = await b.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2.5 });
   await c.addInitScript((t) => localStorage.setItem('orbit.theme', JSON.stringify(t)), theme);
   const p = await c.newPage();
   await p.clock.install({ time: new Date(2026, 11, 15, 18, 54) });
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const shot = async (name, x, y, width, height) => {
-    const png = path.join(out, `${name}-${theme}.png`);
+    const png = path.join(out, `${name}.png`);
     await p.screenshot({ path: png, clip: { x, y, width, height } });
     execFileSync('cwebp', ['-quiet', '-q', '90', '-m', '6', png, '-o', png.replace('.png', '.webp')]);
     await rm(png);
