@@ -1,7 +1,7 @@
 // The READMEs' pictures: one day with your agents along one blue thread, in slices that stand one under another without a
-// gap, so the thread runs through all of them. One SVG per language, slice, theme and size (a wide one and a phone's):
-//   node demo/readme/make.mjs [--lang en,ru,zh-CN] [--only hero,task,...]     → demo/assets/readme/<lang>/<slice>-<theme>[-phone].svg
-// The words and the windows (demo/assets/readme/shots/, from shots.mjs) become one transparent picture inside the SVG; the
+// gap, so the thread runs through all of them. One SVG per language, slice and size (a wide one and a phone's):
+//   node demo/readme/make.mjs [--lang en,ru,zh-CN] [--only hero,task,...]     → demo/assets/readme/<lang>/<slice>[-phone].svg
+// The words and the windows (demo/assets/readme/shots/, from shots.mjs) become one picture inside the SVG; the
 // thread over it is drawn and moves. GitHub shows an SVG as a picture: its animation runs, scripts and outside files don't.
 // Needs web/node_modules (Playwright), cwebp and a Mac (the words are set in the system font, as on the website).
 import { createRequire } from 'node:module';
@@ -43,15 +43,16 @@ const T = {
     end: ['这就是一天。<br>你的一天现在开始', '下一个版本', '一块你和智能体都能写的白板，以及 Proactive：它会指出做到一半的工作。'],
   },
 };
-const THEME = {
-  dark: { fg: '#f0f6fc', fg2: '#9198a1', fg3: '#6e7681', blue: '#3794ff', line: 'rgba(240,246,252,.16)', shadow: '0 18px 50px rgba(1,4,9,.55)', green: '#3fb950', pill: '#151b23', edge: '#30363d' },
-  light: { fg: '#1f2328', fg2: '#59636e', fg3: '#818b98', blue: '#0969da', line: 'rgba(31,35,40,.16)', shadow: '0 16px 40px rgba(31,35,40,.14)', green: '#1a7f37', pill: '#ffffff', edge: '#d1d9e0' },
-};
+// One look for every page, on its own white paper. A picture can't tell GitHub's theme: with a light theme at night on a
+// dark Mac, prefers-color-scheme says dark over a white page, and white words on it can't be read.
+const C = { fg: '#1f2328', fg2: '#59636e', fg3: '#818b98', blue: '#0969da', line: 'rgba(31,35,40,.16)', shadow: '0 16px 40px rgba(31,35,40,.14)', green: '#1a7f37', pill: '#ffffff', edge: '#d1d9e0' };
+const PAD = { wide: 24, phone: 14 };
 
+const width = (phone) => (phone ? 390 + PAD.phone : 860 + PAD.wide);
 const css = (c, phone) => `
 * { box-sizing: border-box; margin: 0; }
 html, body { background: transparent; }
-#s { position: relative; width: ${phone ? 390 : 860}px; padding-right: ${phone ? 26 : 44}px; color: ${c.fg}; font: 400 ${phone ? '17px/25px' : '18px/27px'} BlinkMacSystemFont, 'PingFang SC', sans-serif; -webkit-font-smoothing: antialiased; display: flow-root; }
+#s { position: relative; width: ${width(phone)}px; padding: 0 ${phone ? 26 : 44}px 0 ${phone ? PAD.phone : PAD.wide}px; color: ${c.fg}; font: 400 ${phone ? '17px/25px' : '18px/27px'} BlinkMacSystemFont, 'PingFang SC', sans-serif; -webkit-font-smoothing: antialiased; display: flow-root; }
 h2 span { display: block; text-wrap: balance; }
 h2 { font: 600 ${phone ? '28px/33px' : '42px/47px'} BlinkMacSystemFont, 'PingFang SC', sans-serif; letter-spacing: -.034em; }
 h2.big { text-wrap: wrap; font-size: ${phone ? 41 : 70}px; line-height: ${phone ? 44 : 74}px; letter-spacing: -.045em; }
@@ -82,7 +83,7 @@ const lines = (t) => t.split('<br>').map((l) => `<span>${l}</span>`).join('');
 
 const SLICES = {
   hero: (t, P) => ({
-    html: `<h2 class="big" style="padding-top:${P ? 6 : 10}px">${t[0]}<i id="dot"></i></h2><p style="margin-top:${P ? 14 : 20}px">${t[1]}</p>
+    html: `<h2 class="big" style="padding-top:${P ? 16 : 22}px">${t[0]}<i id="dot"></i></h2><p style="margin-top:${P ? 14 : 20}px">${t[1]}</p>
       <div style="margin-top:${P ? 34 : 46}px">${win('map', MAP, P ? [16, 4, 330, 338] : [0, 0, 812, 346], P ? 364 : 816).html}</div>
       <div class="pill" style="right:${P ? 27 : 120}px;bottom:0">✓ fix-login-bug · ${t[2]}</div><div style="height:${P ? 48 : 56}px"></div>`,
     hero: ['map', [56, 274, 220, 31], [370, 384]],
@@ -161,20 +162,28 @@ function route({ s, phone }) {
   } else if (s.end) {
     const d = dot(), n = document.querySelector('#next').getBoundingClientRect(), y = n.y - (phone ? 20 : 26);
     out.paths.push(round(phone ? [[rail, 0], [rail, 34], [d[0] > rail - 20 ? rail : rail, d[1]], d] : [[rail, 0], [rail, d[1]], d]));
-    out.dash = round([[d[0], d[1] + 10], [d[0], y], [8, y], [8, n.bottom - 8]]);
+    const left = n.x + 8;
+    out.dash = round([[d[0], d[1] + 10], [d[0], y], [left, y], [left, n.bottom - 8]]);
     out.dots.push(d);
-    out.open = [8, n.bottom - 8];
+    out.open = [left, n.bottom - 8];
   }
   if (s.tap) { const r = at(...s.tap); out.tap = [r.x, r.y]; }
   return out;
 }
 
-function svg({ H, paths, dots, dash, open, tap, draw, pill }, W, c, data, alt) {
+// The paper: the first picture is a sheet of its own, the others stand together as one.
+const paper = (name, W, H) => {
+  const t = name === 'hero' || name === 'task' ? 14 : 0, b = name === 'hero' || name === 'end' ? 14 : 0;
+  return `<path fill="#fff" d="M0 ${t}Q0 0 ${t} 0H${W - t}Q${W} 0 ${W} ${t}V${H - b}Q${W} ${H} ${W - b} ${H}H${b}Q0 ${H} 0 ${H - b}Z"/>`;
+};
+
+function svg({ H, paths, dots, dash, open, tap, draw, pill }, W, c, data, alt, name) {
   const main = paths[0];
   const len = (d) => { let L = 0, p; for (const m of d.matchAll(/([MLQ])([\d.-]+) ([\d.-]+)(?: ([\d.-]+) ([\d.-]+))?/g)) { const q = m[1] === 'Q' ? [+m[4], +m[5]] : [+m[2], +m[3]]; if (p) L += Math.hypot(q[0] - p[0], q[1] - p[1]); p = q; } return L; };
   const L = Math.ceil(len(main)) + 20, dur = (L / 210).toFixed(1), start = draw ? 2.4 : 0;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${alt}">
 <style>.l{fill:none;stroke:${c.blue};stroke-width:2;stroke-linecap:round}.g{stroke-width:7;stroke-opacity:.16}${draw ? `.d{stroke-dasharray:${L};animation:d 2.4s cubic-bezier(.4,0,.3,1)}@keyframes d{from{stroke-dashoffset:${L}}to{stroke-dashoffset:0}}` : ''}@media (prefers-reduced-motion:reduce){.m{display:none}.d{animation:none}}</style>
+${paper(name, W, H)}
 <image href="data:image/webp;base64,${data}" width="${W}" height="${H}"/><!-- privacy-check: allow (the picture's bytes; short private patterns turn up in base64 by chance) -->
 ${paths.map((d, i) => `<path class="l g${i ? '' : ' d'}" d="${d}"/><path class="l${i ? '' : ' d'}" d="${d}"/>`).join('\n')}
 ${dash ? `<path class="l" style="stroke-dasharray:1 7;stroke-opacity:.8" d="${dash}"/><circle cx="${open[0]}" cy="${open[1]}" r="4" fill="none" stroke="${c.blue}" stroke-width="2"/>` : ''}
@@ -191,17 +200,17 @@ const uri = async (f) => `data:image/webp;base64,${(await readFile(path.join(ass
 let total = 0;
 for (const lang of list('lang', Object.keys(T))) {
   await mkdir(path.join(assets, lang), { recursive: true });
-  for (const name of list('only', Object.keys(SLICES))) for (const theme of ['dark', 'light']) for (const phone of [false, true]) {
-    const c = THEME[theme], s = SLICES[name](T[lang][name], phone), W = phone ? 390 : 860;
+  for (const name of list('only', Object.keys(SLICES))) for (const phone of [false, true]) {
+    const c = C, s = SLICES[name](T[lang][name], phone), W = width(phone);
     let html = s.html;
-    for (const f of new Set([...html.matchAll(/\$(\w+)\$/g)].map((m) => m[1]))) html = html.replaceAll(`$${f}$`, await uri(f === 'iphone' ? f : `${f}-${theme}`));
+    for (const f of new Set([...html.matchAll(/\$(\w+)\$/g)].map((m) => m[1]))) html = html.replaceAll(`$${f}$`, await uri(f));
     const p = await b.newPage({ viewport: { width: W, height: 900 }, deviceScaleFactor: 2 });
     await p.setContent(`<!doctype html><html lang="${lang}"><meta charset="utf-8"><style>${css(c, phone)}</style><div id="s">${html}</div>`, { waitUntil: 'load' });
     const r = await p.evaluate(route, { s, phone });
     await p.screenshot({ path: `${tmp}.png`, omitBackground: true, clip: { x: 0, y: 0, width: W, height: r.H }, fullPage: true });
     execFileSync('cwebp', ['-quiet', '-q', '84', '-alpha_q', '90', '-m', '6', `${tmp}.png`, '-o', `${tmp}.webp`]);
-    const out = svg(r, W, c, (await readFile(`${tmp}.webp`)).toString('base64'), T[lang][name][0].replace('<br>', ' ').replace(/<[^>]+>/g, '').replaceAll('&nbsp;', ' '));
-    await writeFile(path.join(assets, lang, `${name}-${theme}${phone ? '-phone' : ''}.svg`), out);
+    const out = svg(r, W, c, (await readFile(`${tmp}.webp`)).toString('base64'), T[lang][name][0].replace('<br>', ' ').replace(/<[^>]+>/g, '').replaceAll('&nbsp;', ' '), name);
+    await writeFile(path.join(assets, lang, `${name}${phone ? '-phone' : ''}.svg`), out);
     total += out.length;
     await p.close();
   }
