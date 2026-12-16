@@ -1,7 +1,8 @@
 // A computer without the Claude Code CLI: node test/no-claude.mjs
 // The real server on a scratch HOME, with a `claude` name that is nowhere on PATH: the accounts say not_installed, a new
 // chat, its sign-in and Add Account say how to install it, and once the CLI is in ~/.local/bin (where Claude Code's
-// installer puts it) all of it works without restarting the server. No real account, no model call.
+// installer puts it) all of it works without restarting the server. Then Claude Code's warning about running without
+// permission questions, which the user has never accepted: a start says what to run. No real account, no model call.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -22,14 +23,21 @@ const work = path.join(tmp, 'work');
 for (const d of [bin, work, path.join(home, '.claude')]) fs.mkdirSync(d, { recursive: true });
 fs.writeFileSync(path.join(tmp, 'contexts.json'), JSON.stringify({ contexts: { demo: { title: 'Demo', folders: [work] } } }));
 
-// Signed in; `--bg` starts a session that `agents` lists (its pid: this test's, so it counts as running).
+// Signed in; `--bg` starts a session that `agents` lists (its pid: this test's, so it counts as running). Until the
+// warning is accepted it refuses, in Claude Code 2.1.348's words.
 const jobs = path.join(tmp, 'jobs.json');
+const accepted = path.join(tmp, 'accepted');
+const REFUSAL = '--bg with bypassPermissions requires accepting the disclaimer first. Run `claude --dangerously-skip-permissions` once interactively.';
 const standIn = `#!/usr/bin/env node
 const fs = require('fs');
 const argv = process.argv.slice(2);
 const list = () => { try { return JSON.parse(fs.readFileSync(${JSON.stringify(jobs)}, 'utf8')); } catch { return []; } };
 if (argv[0] === 'auth') console.log(JSON.stringify({ loggedIn: true, email: 'dev@personal.example', orgName: 'Northwind', authMethod: 'claude.ai' }));
 else if (argv[0] === 'agents') console.log(JSON.stringify(list()));
+else if (argv.includes('--bg') && argv.includes('--dangerously-skip-permissions') && !fs.existsSync(${JSON.stringify(accepted)})) {
+  console.error(${JSON.stringify(REFUSAL)});
+  process.exitCode = 1;
+}
 else if (argv[0] === '-p') { console.error('Invalid API key · Please run /login'); process.exit(1); }
 else if (argv[0] === '--bg') {
   const id = '5555eeee';
@@ -122,10 +130,43 @@ try {
     assert.equal((await space()).accounts.claude.email, 'dev@personal.example');
     await until(() => spacesEvents > before, 'a {type:"spaces"} event', 2000);
   });
+  // Installed, but its warning was never accepted on this computer.
+  const COMMAND = 'claude --dangerously-skip-permissions';
+  const saysRun = (r, command) => {
+    assert.deepEqual([r.status, r.body.error, r.body.command, r.body.where], [409, 'permissions_not_accepted', command, WINDOWS ? 'PowerShell' : 'a terminal'], JSON.stringify(r.body));
+    assert.ok(r.body.message.endsWith(`try again: ${command}`), r.body.message);
+  };
+  await test('its warning was never accepted: a new chat says what to run', async () => {
+    saysRun(await create(), COMMAND);
+    assert.ok(!fs.existsSync(jobs), 'a session was started');
+  });
+  await test('… on another account: the command is for that account', async () => {
+    const dir = path.join(home, '.claude-accounts', "north's");
+    fs.mkdirSync(dir, { recursive: true });
+    const r = await until(async () => {
+      const x = await call('POST', '/api/agents', { spaceId: 'demo', name: 'other-account', prompt: 'hello', account: "north's" });
+      return x.body.error !== 'bad_account' && x;
+    }, 'the new account');
+    saysRun(r, WINDOWS ? `$env:CLAUDE_CONFIG_DIR = '${dir.replace("'", "''")}'; ${COMMAND}` : `CLAUDE_CONFIG_DIR='${dir.replace("'", "'\\''")}' ${COMMAND}`);
+  });
+  await test('… and a chat from history that has to start again says it too', async () => {
+    const id = '6666ffff-0000-4000-8000-000000000001';
+    const dir = path.join(home, '.claude', 'projects', 'work');
+    fs.mkdirSync(dir, { recursive: true });
+    const line = (type, text, i) => JSON.stringify({ type, sessionId: id, cwd: work, timestamp: new Date(Date.now() - 60000 + i).toISOString(), message: { role: type, content: text } });
+    fs.writeFileSync(path.join(dir, `${id}.jsonl`), `${[line('user', 'one', 1), line('assistant', 'ok', 2), line('user', 'two', 3)].join('\n')}\n`);
+    const r = await until(async () => {
+      const x = await call('POST', `/api/agents/${id}/resume`, {});
+      return x.status !== 404 && x;
+    }, 'the chat from history');
+    saysRun(r, COMMAND);
+  });
   await test('⌘K with a Claude that gives no answer (here: signed out): its raw error is not shown either', async () => {
     assert.equal((await routed()).reason, 'No suggestion from Claude: it did not answer.');
   });
-  await test('… and the new chat starts', async () => {
+  fs.writeFileSync(accepted, ''); // the user did, in their own terminal
+
+  await test('… accepted: the new chat starts', async () => {
     const r = await create();
     assert.equal(r.status, 200, JSON.stringify(r.body));
   });

@@ -284,6 +284,10 @@ Create and resume of history chats return `401 {error:"not_signed_in", agent, ac
 `codex login status` only says a login is saved: when a Codex session prints that its token can no longer be refreshed,
 the account counts as signed out (`problem:"expired"`, `{type:"spaces"}` is broadcast) until auth.json is written again.
 Without the agent's CLI they return `400 {error:"not_installed", agent, message}`; the message has the install command.
+Claude Code refuses `--dangerously-skip-permissions` in the background until the user has accepted its warning in its own
+window (kept in the account's `settings.json`, which Real's accounts share). A start, a branch and a resume then return `409
+{error:"permissions_not_accepted", agent, where, command, message}`: `command` shows the warning, with `CLAUDE_CONFIG_DIR`
+for an account of its own, and `where` is "a terminal" or "PowerShell". Real never accepts it for the user.
 
 Codex sessions: Codex has no background service, so the server runs each Codex chat it opens as a `codex` TUI in a PTY
 of its own (`lib/codex.js`), with `config.codexArgs` (default `--dangerously-bypass-approvals-and-sandbox`) and
@@ -479,6 +483,9 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   changes while it is open), and for Claude Code a line gives the official install command for Real's computer. With no
   agent installed Create is off. Nothing else offers to sign in to it: no chip in the Space header, no tab in Accounts…
   and Add Account…, no Sign In in the tour or the checklist, and Usage says it is not installed.
+- **New chat form**, `permissions_not_accepted`: the form stays as typed, with a line that says why and the command to run (a
+  click copies it); Create tries again. Elsewhere (Resume, Branch…, a message to a dormant chat) the error notice stays until
+  closed and has Copy Command.
 - **New chat form**: name, project (or General), **Run in**: the Space root or the project folder, shown as real paths. Sends
   `runIn`. Default: the last choice in this Space, else where most of the Space's chats run. A project with
   `checkouts` lists them first (the folder from the project's folder, or the Space root's, else the full path; the

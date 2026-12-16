@@ -1849,6 +1849,7 @@ export async function fixtureRequest(method, rawPath, body, { keepalive = false 
     requireSignedIn(spaceId, kind, acc);
     const inRoot = !projectId || runIn === 'root';
     const cwd = inRoot ? s.root : copy ? copy.path : `${s.root}/${projectId}`;
+    if (kind === 'claude') requireAccepted();
     // Demo of the trust flow: the "blog" project folder is untrusted until POST /api/trust.
     if (kind === 'claude' && projectId === 'blog' && !inRoot && !d.trusted.has(cwd)) {
       throw new FixtureHttpError(409, { error: 'untrusted', path: cwd, message: `Claude has not trusted ${cwd} yet` });
@@ -1995,6 +1996,7 @@ export async function fixtureRequest(method, rawPath, body, { keepalive = false 
       emitAgents();
       return { ...a };
     }
+    if (method === 'POST' && action === 'resume' && a.agentKind !== 'codex') requireAccepted();
     // A chat whose job runs its branch (after /branch): the user confirms, then both run under their own ids.
     if (method === 'POST' && action === 'resume' && heldBy.has(a.id)) {
       const other = d.agents.find((x) => x.id === heldBy.get(a.id));
@@ -2429,6 +2431,18 @@ globalThis.__orbitFixtureInstalled = (kind, installed) => {
   }
   emit({ type: 'spaces' });
 };
+
+// Test hook: Claude Code's warning about running without permission questions was never accepted on this computer.
+let accepted = true;
+globalThis.__orbitFixtureAccepted = (yes) => { accepted = yes; };
+function requireAccepted() {
+  if (accepted) return;
+  const command = 'claude --dangerously-skip-permissions';
+  throw new FixtureHttpError(409, {
+    error: 'permissions_not_accepted', agent: 'claude', where: 'a terminal', command,
+    message: `Claude Code has a warning for you to accept first. Real starts it without permission questions: it edits files and runs commands on its own. On the computer with Real, run this in a terminal, accept if you agree, then try again: ${command}`,
+  });
+}
 
 // Test hook: an account folder is signed in to another login outside Real (as /login in a chat does).
 globalThis.__orbitFixtureLoginChange = (accountId, to) => {

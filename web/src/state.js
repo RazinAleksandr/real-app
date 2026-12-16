@@ -276,7 +276,9 @@ export function dismissToast(id) {
 }
 export function errorToast(e, title) {
   if (e && e.cancelled) return;
-  toast({ kind: 'error', title: title || 'Request failed', body: e?.message || String(e), timeout: 8000 });
+  // permissions_not_accepted: something to do in a terminal, so it stays, with a button that copies the command
+  const command = e?.code === 'permissions_not_accepted' ? e.body.command : null;
+  toast({ kind: 'error', title: title || 'Request failed', body: e?.message || String(e), timeout: command ? 0 : 8000, ...(command && { key: 'permissions', command }) });
 }
 
 // ------------------------------------------------------------------ theme
