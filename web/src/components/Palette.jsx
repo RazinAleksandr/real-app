@@ -11,7 +11,7 @@ import {
 } from '../state.js';
 import { queueInput, peekSession, jumpToAgent } from '../terminals.js';
 import { post, panelHooks, enterSpace, closeSpace, saveSpace, isBusyOp } from '../app.js';
-import { bestScore, fuzzyScore, relTime, cx, MOD, CLOSE_ALL_KBD, isMac, shortPath, runsInOf, hasWindows, windowsSummary } from '../lib.js';
+import { bestScore, fuzzyScore, relTime, cx, MOD, CLOSE_ALL_KBD, WALL_KBD, isMac, shortPath, runsInOf, hasWindows, windowsSummary } from '../lib.js';
 import { StatusDot, Spinner, Marked } from './common.jsx';
 import { parseQuestion, answerQuestion } from '../questions.js';
 import { Dialog } from './Overlays.jsx';
@@ -203,6 +203,24 @@ function buildCommands(s) {
   }
   if (beside) cmds.push({ id: 'space-one', label: 'Spaces: Show One Space', run: () => { const st = getState(); closeSpaceSide(1 - st.activeGroup); } });
   if (sp) cmds.push({ id: 'map-space', label: `Map: Zoom to ${sp.title}`, run: () => openMapAt(sp.id) });
+  // The Wall of the focused screen's Space (Wall.jsx): open it, fill it, a saved layout, zoom.
+  const wallSpace = focusedSpaceId(s);
+  if (wallSpace && !s.isMobile) {
+    cmds.push(
+      { id: 'wall', label: 'Open Wall', kbd: WALL_KBD.open, run: () => openWall() },
+      { id: 'next-needs', label: 'Go to the Next Chat That Needs Input', kbd: WALL_KBD.next, run: nextNeedsInput },
+      ...wallPresets(wallSpace, s)
+        .filter((p) => p.ids.length)
+        .map((p) => ({ id: `wall-${p.id}`, label: `Wall: ${p.label} (${p.ids.length})`, run: () => fillWall(wallSpace, p.id) })),
+      ...s.wallLayouts.map((l) => ({ id: `wall-layout-${l.name}`, label: `Wall: Open Layout ${l.name}`, run: () => loadWallLayout(wallSpace, l.name) })),
+    );
+    if (activeTabKey(s) === 'wall' && wallOf(wallSpace, s).tiles.length) {
+      cmds.push(
+        { id: 'wall-zoom', label: 'Wall: Zoom the Focused Chat', kbd: WALL_KBD.zoom, run: () => toggleWallZoom(wallSpace) },
+        { id: 'wall-clear', label: 'Wall: Clear', run: () => clearWall(wallSpace) },
+      );
+    }
+  }
   if (sp && !sp.virtual && sp.root) {
     cmds.push(
       { id: 'new-project', label: `Projects: New Project in ${sp.title}…`, run: () => openNewProject(sp.id) },
@@ -583,7 +601,8 @@ function PaletteInner({ initial, panel = false, onDone }) {
       case 'agent':
         if (!agentById(item.agent.id)) rememberHistoryAgent(item.agent); // an older chat, outside the chat list
         close({ refocus: false });
-        openAgent(item.agent.id, { side: how === 'send' });
+        if (how === 'wall') addToWall([item.agent.id]);
+        else openAgent(item.agent.id, { side: how === 'send' });
         return;
       case 'project':
         close();
@@ -630,7 +649,7 @@ function PaletteInner({ initial, panel = false, onDone }) {
       pick(flat[(selIndex - 1 + flat.length) % flat.length]);
     } else if (e.key === 'Enter' && !e.isComposing) {
       e.preventDefault();
-      activate(flat[selIndex], mod ? 'send' : 'jump');
+      activate(flat[selIndex], e.altKey && !panel && flat[selIndex]?.type === 'agent' ? 'wall' : mod ? 'send' : 'jump');
     } else if (e.key === 'Tab') {
       e.preventDefault();
     }
@@ -711,6 +730,11 @@ function PaletteInner({ initial, panel = false, onDone }) {
             {!panel && (
               <span>
                 <kbd>{MOD.replace('+', '')}⏎</kbd> open to the side
+              </span>
+            )}
+            {!panel && (
+              <span>
+                <kbd>{WALL_KBD.add}</kbd> add to Wall
               </span>
             )}
           </>

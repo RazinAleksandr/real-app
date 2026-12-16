@@ -2,7 +2,9 @@
 
 import {
   openAgent, openRenameChat, openBranchChat, patchAgent, archiveAgent, stopAgent, resumeAgent, takeOverAgent, openInVscode, openNewForm, toast, toggleCollapsed,
-  getState, openQuickPick, assignProject, assignSpace, openMapAt, openNewProject, openRenameSpace, removeSpace, openAccountDialog, refresh, errorToast,
+  getState, openQuickPick, assignProject, assignSpace, openMapAt, proactiveLevel, setProactiveLevel, toggleProactivePanel, PROACTIVE_LEVELS,
+  addToWall, wallOf, focusedSpaceId, openContextMenu, openNewSpace,
+  openNewProject, openRenameSpace, removeSpace, openAccountDialog, refresh, errorToast,
 } from './state.js';
 import { enterSpace, closeSpace, saveSpace, isBusyOp } from './app.js';
 import { MOD, hasWindows, windowsOpen, hostCaps, runsInOf, rootLabel, projectFolderLabel, projectTitle, shortPath } from './lib.js';
@@ -96,6 +98,11 @@ export function agentMenuItems(a, extra = []) {
   return [
     { label: 'Open', run: () => openAgent(a.id) },
     { label: 'Open to the Side', run: () => openAgent(a.id, { side: true }), hidden: getState().isMobile },
+    {
+      label: wallOf(focusedSpaceId()).tiles.includes(a.id) ? 'Show on Wall' : 'Add to Wall',
+      run: () => addToWall([a.id]),
+      hidden: getState().isMobile || !focusedSpaceId(),
+    },
     {
       label: 'Open in VS Code',
       run: () => openInVscode(a.id),

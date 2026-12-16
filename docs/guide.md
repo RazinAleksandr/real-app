@@ -64,6 +64,28 @@ A house on a chip means the chat runs in the Space root. Click a region to zoom,
 Send, Move to project), double-click to open, Esc to step out. Drag a root chat onto a project to reassign it.
 The card shows the last prompt and reply with Markdown formatting.
 
+## Wall: many chats at once
+
+The Wall (⌘E; Ctrl+Shift+E in Real for Windows; or the button under the Map) shows up to 12 chats side by side, each with its live terminal. Use it to
+watch a batch of agents and answer the ones that wait.
+
+- **Add chats**: Fill › Everything That Needs Me, Working in <Space>, Running in <Space> or Chats Open as Tabs; Add
+  Chat…; *Add to Wall* in a chat's menu; ⌥⏎ on a chat in ⌘K; or drag a chat from the sidebar onto the Wall (onto a
+  tile puts it before that tile).
+- **Arrange**: chats go in reading order and the columns fit the window (Columns: Auto, 1–4). Drag the gaps between
+  tiles to resize them (double-click makes them equal again), drag a tile's title bar onto another tile to swap them.
+  Tiles never move on their own.
+- **Drive**: click a tile, or ⌘1–⌘9, or ⌥⌘ with an arrow, to give it the keys. Its frame is white (dark in
+  the light theme). ⇧⌘I goes to the chat that has waited longest, then the next. ⇧⌘⏎ (or a double-click on the title bar) zooms the tile to the whole Wall and back; while
+  zoomed, the bar keeps every chat as a chip, amber when it waits. Terminal | Chat switches a tile to the chat view.
+- A tile that waits for you is framed amber with *Needs input*; *Finished* marks a chat that ended a turn since you
+  last looked at it. The tab shows how many need input.
+- Each Space has its own Wall and keeps it. Layouts › Save Layout As… keeps the set under a name for any Space.
+  A− / A+ sets the text size of the Wall's terminals. The trash button clears the Wall (Undo); the chats keep running.
+- A chat opened as a tab too shows its terminal in one place at a time; the other place has **Show Here**.
+
+The Wall is for a wide window. On the phone, the chat screen's **Next** goes to the next chat that needs you.
+
 ## Sidebar and chats
 
 - **Left bar**: Spaces (AC, SP, PE in the demo), map, inbox, remote, settings.
@@ -578,6 +600,9 @@ window. You can switch at any moment: the chat, what you are typing, a recording
 | ⌘K | send a request to the right chat |
 | ⌘N | new chat |
 | ⌘G | map |
+| ⌘E | Wall: many chats at once |
+| ⇧⌘I | the next chat that needs input |
+| ⌘1–⌘9, ⌥⌘ arrows, ⇧⌘⏎ | on the Wall: focus a tile, move the focus, zoom |
 | ⌘I | inbox: needs input or finished |
 | ⌘J | AJournal |
 | ⇧⌘J | configure a Journal entry from the selected terminal text |

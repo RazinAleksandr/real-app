@@ -1,7 +1,9 @@
-// Terminal sessions: one xterm.js instance + one /ws/term socket per open agent tab.
+// Terminal sessions: one xterm.js instance + one /ws/term socket per chat on view (a tab, a tile of a Wall).
 // Sessions live outside React so a tab can move between editor groups (the host element is
-// re-parented) without reconnecting. Closing the tab disposes the session, which only closes the
-// attach socket; the agent keeps running on the server.
+// re-parented) without reconnecting. When no view holds the chat any more (its tab closed, its tile removed),
+// the session is disposed, which only closes the attach socket; the agent keeps running on the server.
+// One chat may be on view in two places at once (a Wall tile and a tab beside it): the terminal shows in the one that
+// took it last, the other says so, and it comes back to the other when that one goes.
 
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
@@ -369,6 +371,8 @@ class TermSession {
     this.tail = '';
     this.decoder = new TextDecoder();
     this.container = null;
+    this.holders = []; // the views that want the terminal, oldest first: [{ el, opts }]; it shows in the last one
+    this.opts = {}; // the shown view's own options: { fontSize } on a Wall
     this.disposeWhenDetached = false;
 
     this.term.onData((d) => {
@@ -732,15 +736,39 @@ class TermSession {
 
   applyOptions() {
     this.term.options.theme = THEMES[getState().resolvedTheme] || THEMES.dark;
-    for (const [k, v] of Object.entries(termOptions())) if (this.term.options[k] !== v) this.term.options[k] = v;
+    const own = this.opts.fontSize && !getState().isMobile ? { fontSize: this.opts.fontSize } : {};
+    for (const [k, v] of Object.entries({ ...termOptions(), ...own })) if (this.term.options[k] !== v) this.term.options[k] = v;
     this.scheduleFit();
   }
 
-  attach(container) {
+  // The views that want this terminal: attach puts a view last (it shows the terminal), detach takes one away (the
+  // one before it shows it again). Views re-render through on() to say "shown in another place" when not last.
+  attach(container, opts = {}) {
+    this.holders = [...this.holders.filter((h) => h.el !== container), { el: container, opts }];
+    this.mount(container, opts);
+  }
+
+  // A view's own options changed (a Wall's text size): applied when it shows the terminal.
+  setViewOptions(container, opts) {
+    const h = this.holders.find((x) => x.el === container);
+    if (!h) return;
+    h.opts = opts;
+    if (this.container === container) {
+      this.opts = opts;
+      this.applyOptions();
+    }
+  }
+
+  shownIn(container) {
+    return this.container === container;
+  }
+
+  mount(container, opts) {
     // Shown again (tab switch, Chat → Terminal on the phone): another client of the same session may have set a
     // different screen size meanwhile, so take it back once laid out.
     if (this.status === 'open') this.needRefit = true;
     this.container = container;
+    this.opts = opts || {};
     if (this.host.parentNode !== container) container.appendChild(this.host);
     if (!this.opened) {
       this.term.open(this.host);
@@ -761,9 +789,11 @@ class TermSession {
     this.ro = new ResizeObserver(() => this.scheduleFit());
     this.ro.observe(container);
     this.scheduleFit();
+    this.listeners.forEach((fn) => fn());
   }
 
   detach(container) {
+    this.holders = this.holders.filter((h) => h.el !== container);
     if (this.container !== container) return;
     this.dragStart = null;
     this.mouseQuote = '';
@@ -771,6 +801,9 @@ class TermSession {
     this.ro = null;
     if (this.host.parentNode === container) container.removeChild(this.host);
     this.container = null;
+    const back = this.holders.filter((h) => h.el.isConnected).pop();
+    if (back) return this.mount(back.el, back.opts);
+    this.listeners.forEach((fn) => fn());
     if (this.disposeWhenDetached) disposeSession(this.agentId);
   }
 

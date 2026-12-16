@@ -2261,9 +2261,25 @@ function exchange(text, cols, codex) {
   return out;
 }
 
+// Test hook for the Wall's performance check (scripts/wall-perf.mjs): every open fixture terminal prints like a busy
+// agent, a spinner line redrawn `fps` times a second and `lines` new lines of output a second; null stops it.
+const fakeSockets = new Set();
+let streaming = null;
+const SPIN = ['·', '✢', '✳', '✶', '✻', '✽'];
+const OUTPUT = [
+  'Read src/ledger/table.tsx (412 lines)',
+  'Bash npm test -- --reporter=dot: 128 passing (4s)',
+  'Update src/ledger/table.tsx with 6 additions and 2 removals',
+  'Grep "useVirtualRows" in src: 7 matches in 3 files',
+  'Thinking about the layout thrash in the row renderer',
+];
+globalThis.__orbitFixtureStream = (opts) => {
+  streaming = opts || null;
+  for (const s of fakeSockets) s._stream();
+};
+
 // Test hook for scripts/smoke.mjs: the server goes down under every terminal (no word about the chats, as a crash), and
 // comes up again.
-const fakeSockets = new Set();
 let fakeDown = false;
 export function fixtureServer(onState) {
   globalThis.__orbitServer = (up) => {
@@ -2295,7 +2311,24 @@ export class FakeTermSocket {
       this.readyState = 1;
       this.onopen && this.onopen({});
       this._redraw();
+      this._stream();
     }, 120);
+  }
+  _stream() {
+    clearInterval(this._st);
+    if (!streaming || this.readyState !== 1) return;
+    const { fps = 10, lines = 4 } = streaming;
+    const every = lines ? Math.max(1, Math.round(fps / lines)) : 0;
+    const t0 = Date.now();
+    let tick = 0;
+    this._st = setInterval(() => {
+      tick++;
+      const w = Math.max(10, this.cols - 2);
+      let out = `\r${ESC}2K`;
+      if (every && tick % every === 0) out += `${GREY}  ⎿ ${OUTPUT[tick % OUTPUT.length]}`.slice(0, w + GREY.length) + `${RESET}\r\n`;
+      const status = `${SPIN[tick % SPIN.length]} Working… (${Math.floor((Date.now() - t0) / 1000)}s · ↓ ${(tick * 0.013).toFixed(1)}k tokens · esc to interrupt)`;
+      this._out(out + ORANGE + status.slice(0, w) + RESET);
+    }, 1000 / fps);
   }
   _out(data) {
     if (this.readyState !== 1) return;
@@ -2374,6 +2407,7 @@ export class FakeTermSocket {
   close(code = 1000, reason = 'closed') {
     clearTimeout(this._t);
     clearTimeout(this._rt);
+    clearInterval(this._st);
     fakeSockets.delete(this);
     if (this.readyState === 3) return;
     this.readyState = 3;

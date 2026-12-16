@@ -25,6 +25,8 @@ export const DEFAULTS = {
   termCursorBlink: false,
   termScrollback: 5000,
   termOptionMeta: false,
+  // the Wall's terminals: smaller than a tab's, so more of each tile shows (Wall.jsx, its A− / A+)
+  wallFontSize: 12,
 };
 
 export const LIMITS = {

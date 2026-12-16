@@ -8193,6 +8193,557 @@ try {
     await check('tabs: what is typed right after ⌘1–9, ⇧⌘[, ⇧⌘] or ⌘W goes to the tab it shows, on a busy page too (WebKit, Chromium)', () => typesAfterTabKeys(`http://127.0.0.1:${PORT}/?fixtures=1`));
     await check('narrow window: ⌘K over a note being written or a file: the chat picked in Go to Chat shows, the note keeps its words (WebKit, Chromium)', () => picksOverNote(`http://127.0.0.1:${PORT}/?fixtures=1`));
   }
+  // ---------------------------------------------------------------- the Wall (Wall.jsx)
+  // Many chats side by side, each its live terminal: fill, layout, drag, resize, zoom, keys, focus, persistence.
+  const wallPage = async (opts = {}) => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark', ...opts });
+    const p = await ctx.newPage();
+    p.setDefaultTimeout(6000);
+    watch(p);
+    await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+    await p.waitForSelector('.activity-bar');
+    const mac = await p.evaluate(() => /Mac/.test(navigator.platform));
+    const mod = mac ? 'Meta' : 'Control';
+    return { ctx, p, mod };
+  };
+  const tile = (name) => `.wall-tile[data-chat="${name}"]`;
+  const tileNames = (p) => p.locator('.wall-tile').evaluateAll((l) => l.filter((t) => t.style.display !== 'none').map((t) => t.dataset.chat));
+  const focusedTile = (p) => p.locator('.wall-tile.focused').getAttribute('data-chat');
+  const fill = async (p, preset) => {
+    await p.click('.wall-bar button:has-text("Fill")');
+    await p.click(`.context-menu .cm-item:has-text("${preset}")`);
+    // every terminal connected and drawn (keys typed before that are dropped, as on a server)
+    await p.waitForFunction(() => {
+      const rows = [...document.querySelectorAll('.wall-tile .xterm-rows')];
+      return rows.length && rows.every((r) => r.innerText.trim().length > 20) && !document.querySelector('.wall-tile .term-status');
+    });
+    await p.evaluate(() => document.querySelectorAll('.toast .toast-close').forEach((b) => b.click()));
+  };
+
+  await check('Wall: ⌘E opens it empty with the quick fills; Running fills 12 tiles in reading order, each with status, name and Space/project; waiting ones are amber and counted on the tab', async () => {
+    const { ctx, p, mod } = await wallPage();
+    try {
+      await p.keyboard.press(`${mod}+KeyE`);
+      await p.waitForSelector('.tab.active:has-text("Wall")');
+      await p.waitForSelector('.wall-empty .wall-preset:has-text("Everything That Needs Me")');
+      const presets = await p.locator('.wall-preset .wall-preset-label').allInnerTexts();
+      expect(presets.join('|') === 'Everything That Needs Me|Working in Northwind|Running in Northwind|Chats Open as Tabs', `presets: ${presets}`);
+      await p.click('.wall-preset:has-text("Running in Northwind")');
+      await p.waitForFunction(() => document.querySelectorAll('.wall-tile .xterm-rows').length === 12);
+      const names = await tileNames(p);
+      expect(names.length === 12 && names[0] === 'atlas-evals' && names[1] === 'aiops-mcp-tools', `needs-input first: ${names}`);
+      // 12 tiles in a 1100 px wide Wall: 3 columns, 4 rows; the status is on each tile
+      const cols = await p.locator('.wall-grid').evaluate((g) => getComputedStyle(g).gridTemplateColumns.split(' ').length);
+      expect(cols === 3, `columns: ${cols}`);
+      expect((await p.locator(`${tile('atlas-evals')}.st-needs_input .wall-flag:has-text("Needs input")`).count()) === 1, 'the waiting tile is not flagged');
+      expect((await p.locator(`${tile('atlas-main')}.st-working .wall-head .dot-working`).count()) === 1, 'a working tile lost its status');
+      const border = await p.locator(tile('aiops-mcp-tools')).evaluate((el) => getComputedStyle(el).borderTopColor);
+      const amber = await p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--status-needs').trim());
+      expect(border.replace(/\s/g, '') === `rgb(${parseInt(amber.slice(1, 3), 16)},${parseInt(amber.slice(3, 5), 16)},${parseInt(amber.slice(5, 7), 16)})`, `needs-input frame ${border} vs ${amber}`);
+      await p.waitForSelector('.tab:has-text("Wall") .tab-badge.warn:text-is("2")');
+      // a tile of another Space's chat says where it is from; on its own Space the name is enough
+      expect((await p.locator(`${tile('atlas-main')} .wall-name`).innerText()) === 'atlas-main', 'the name is missing');
+      // more than 12: the Wall says so and adds none
+      await p.click('.wall-bar button:has-text("Fill")');
+      expect(await p.locator('.context-menu .cm-item:has-text("Running in Northwind")').innerText().then((t) => t.includes('14')), 'the fill counts 14 running chats');
+      await p.keyboard.press('Escape');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('Wall: keys go to the focused tile only; a click, ⌘2 and ⌥⌘→ move the focus; ⇧⌘I goes to the chat waiting longest, then the next', async () => {
+    const { ctx, p, mod } = await wallPage();
+    try {
+      await p.click('.ab-wall');
+      await fill(p, 'Working in Northwind');
+      const names = await tileNames(p);
+      // what each fixture terminal got: the line typed so far, which Ctrl+U reports and clears
+      const typed = async (text) => {
+        await p.keyboard.type(text);
+        await p.keyboard.press('Control+KeyU');
+        await p.waitForFunction(() => (globalThis.__orbitFakeKills || []).length);
+        return p.evaluate(() => globalThis.__orbitFakeKills.splice(0).map((k) => `${k.agent}:${k.text}`).join());
+      };
+      await p.click(`${tile(names[2])} .xterm-screen`);
+      expect((await focusedTile(p)) === names[2], 'a click did not focus the tile');
+      let got = await typed('onlyhere');
+      expect(got === `${names[2]}:onlyhere`, `typing went to ${got}`);
+      await p.keyboard.press(`${mod}+Digit2`);
+      expect((await focusedTile(p)) === names[1], `⌘2 focused ${await focusedTile(p)}`);
+      await p.waitForFunction((n) => document.activeElement?.closest('.wall-tile')?.dataset.chat === n, names[1]);
+      got = await typed('second');
+      expect(got === `${names[1]}:second`, `after ⌘2 typing went to ${got}`);
+      await p.keyboard.press(`${mod}+Alt+ArrowRight`);
+      expect((await focusedTile(p)) === names[2], `⌥⌘→ focused ${await focusedTile(p)}`);
+      // the tab's number keys belong to the tiles here; the tile numbers show while ⌘ is held
+      await p.keyboard.down(mod);
+      await p.waitForSelector(`${tile(names[0])} .wall-index:visible`);
+      expect((await p.locator('.tab-index:visible').count()) === 0, 'the tabs show numbers too, but ⌘1 goes to a tile here');
+      await p.keyboard.up(mod);
+      // ⇧⌘I: the waiting tiles, longest waiting first (atlas-evals has waited 6 min, aiops-mcp-tools 18 min)
+      await p.keyboard.press(`${mod}+Shift+KeyI`);
+      expect((await focusedTile(p)) === 'aiops-mcp-tools', `⇧⌘I first went to ${await focusedTile(p)}`);
+      await p.keyboard.press(`${mod}+Shift+KeyI`);
+      expect((await focusedTile(p)) === 'atlas-evals', `⇧⌘I then went to ${await focusedTile(p)}`);
+      await p.keyboard.press(`${mod}+Shift+KeyI`);
+      expect((await focusedTile(p)) === 'aiops-mcp-tools', `⇧⌘I came round to ${await focusedTile(p)}`);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('Wall: of two tiles that wait for an answer, the one with the keys is framed differently, in dark and light', async () => {
+    for (const colorScheme of ['dark', 'light']) {
+      const { ctx, p } = await wallPage({ colorScheme });
+      try {
+        await p.click('.ab-wall');
+        await fill(p, 'Working in Northwind');
+        const look = (name) => p.locator(tile(name)).evaluate((el) => {
+          const s = getComputedStyle(el);
+          return { frame: `${s.borderTopColor} ${s.boxShadow}`, head: getComputedStyle(el.querySelector('.wall-head')).backgroundColor };
+        });
+        for (const [on, off] of [['atlas-evals', 'aiops-mcp-tools'], ['aiops-mcp-tools', 'atlas-evals']]) {
+          await p.click(`${tile(on)} .xterm-screen`);
+          await p.waitForSelector(`${tile(on)}.focused.st-needs_input`);
+          const [a, b] = [await look(on), await look(off)];
+          expect(a.frame !== b.frame, `${colorScheme}: both waiting tiles are framed ${a.frame}`);
+          expect(a.head !== b.head, `${colorScheme}: both waiting tiles have the title bar ${a.head}`);
+          expect((await p.locator(`${tile(on)} .wall-flag:has-text("Needs input")`).count()) === 1, 'the focused tile does not say it waits');
+        }
+      } finally {
+        await ctx.close();
+      }
+    }
+  });
+
+  await check('Wall: the framed tile has the keys after its menus, a click on its title bar, ⌘ with its own number, the bar, a swap; a tile in Chat view gets them in its message field', async () => {
+    const { ctx, p, mod } = await wallPage();
+    try {
+      await p.click('.ab-wall');
+      await fill(p, 'Working in Northwind');
+      const names = await tileNames(p);
+      const me = names[3];
+      const head = `${tile(me)} .wall-name`;
+      // the Wall hands the keys over a moment after the action, later on a busy machine: wait for them, not for a time
+      const keysIn = (name, field, how) => p.waitForFunction(([n, f]) => {
+        const a = document.activeElement;
+        return a?.matches(f) && a.closest('.wall-tile')?.dataset.chat === n;
+      }, [name, field], { timeout: 5000 }).catch(async () => {
+        throw new Error(`${how}: the keys are in ${await p.evaluate(() => `${document.activeElement?.className} of ${document.activeElement?.closest('.wall-tile')?.dataset.chat || 'no tile'}`)}`);
+      });
+      // what is typed next lands in the framed tile's terminal, and in no other
+      const lands = async (how, name = me) => {
+        await keysIn(name, '.xterm-helper-textarea', how);
+        expect((await focusedTile(p)) === name, `${how}: the frame is on ${await focusedTile(p)}`);
+        await p.evaluate(() => (globalThis.__orbitFakeKills = []));
+        await p.keyboard.type('keys');
+        await p.keyboard.press('Control+KeyU');
+        await p.waitForTimeout(60);
+        const got = await p.evaluate(() => (globalThis.__orbitFakeKills || []).map((k) => `${k.agent}:${k.text}`).join());
+        expect(got === `${name}:keys`, `${how}: the keys went to ${got || 'nowhere'}`);
+      };
+      await p.click(`${tile(me)} .xterm-screen`);
+      await lands('a click in the terminal');
+      await p.click(`${tile(me)} .icon-btn[title="More"]`);
+      await p.waitForSelector('.context-menu');
+      await p.keyboard.press('Escape');
+      await lands('its … menu, then Esc');
+      await p.click(head, { button: 'right' });
+      await p.waitForSelector('.context-menu');
+      await p.keyboard.press('Escape');
+      await lands('its title bar\'s menu, then Esc');
+      await p.click(head);
+      await lands('a click on its title bar');
+      await p.click('.wall-bar button:has-text("Fill")');
+      await p.waitForSelector('.context-menu');
+      await p.keyboard.press('Escape');
+      await lands('Fill, then Esc');
+      await p.click('.wall-cols button:text-is("2")');
+      await lands('Columns 2');
+      await p.keyboard.press(`${mod}+KeyK`);
+      await p.waitForSelector('.palette .pal-input');
+      await p.keyboard.press('Escape');
+      await lands('⌘K, then Esc');
+      // the keys are in the sidebar's filter: ⌘4 takes them back though tile 4 has the frame already
+      await p.click('.sidebar input[placeholder="Filter chats"]');
+      await p.keyboard.press(`${mod}+Digit4`);
+      await lands('⌘4 from the filter');
+      // ... and a click there keeps them there
+      await p.click('.sidebar input[placeholder="Filter chats"]');
+      await p.waitForTimeout(60);
+      expect(await p.evaluate(() => document.activeElement?.placeholder === 'Filter chats'), 'the Wall took the keys from the filter');
+      await p.dragAndDrop(head, `${tile(names[1])} .wall-name`);
+      await lands('a swap');
+      // a tile in Chat view: ⌘1 puts the keys in its message field at once, none reach the terminal that had them
+      await p.click(`${tile(names[0])} .icon-btn[title="More"]`, { force: true });
+      await p.click('.context-menu .cm-item:has-text("Show Chat View")');
+      await p.waitForSelector(`${tile(names[0])} .c-text`);
+      await p.click(`${tile(me)} .xterm-screen`);
+      await p.evaluate(() => (globalThis.__orbitFakeKills = []));
+      await p.keyboard.press(`${mod}+Digit1`);
+      await p.keyboard.type('to the chat'); // no wait: the first letter counts too
+      const field = await p.inputValue(`${tile(names[0])} .c-text`);
+      await p.keyboard.press('Control+KeyU');
+      await p.waitForTimeout(60);
+      const stray = await p.evaluate(() => (globalThis.__orbitFakeKills || []).map((k) => `${k.agent}:${k.text}`).join());
+      expect(field === 'to the chat' && !stray, `Chat view: its field has ${JSON.stringify(field)}, terminals got ${stray || 'nothing'}`);
+      // its messages can still be selected with the mouse, from another tile too
+      await p.click(`${tile(me)} .xterm-screen`);
+      const words = await p.locator(`${tile(names[0])} .c-md p`).last().boundingBox();
+      await p.mouse.move(words.x + 5, words.y + 8);
+      await p.mouse.down();
+      await p.waitForTimeout(60);
+      await p.mouse.move(words.x + 120, words.y + 8, { steps: 4 });
+      await p.mouse.up();
+      await p.waitForTimeout(60);
+      const selected = await p.evaluate(() => window.getSelection().toString());
+      expect(selected.length > 5, `selected ${JSON.stringify(selected)} in the Chat view`);
+      // ... also when the page is busy as the mouse goes down, so the keys are handed over only after it is up again
+      await p.evaluate(() => document.addEventListener('mousedown', () => { const end = performance.now() + 250; while (performance.now() < end); }, true));
+      for (let i = 0; i < 3; i++) {
+        await p.click(`${tile(me)} .xterm-screen`);
+        await p.waitForTimeout(60);
+        await p.mouse.dblclick(words.x + 20, words.y + 8);
+        await p.waitForTimeout(300);
+        const word = await p.evaluate(() => window.getSelection().toString());
+        expect(word.trim().length > 2, `busy page: a double-click selected ${JSON.stringify(word)}`);
+      }
+      // the keyboard's choice goes over selected text: ⌘ and the tile's number
+      await p.keyboard.press(`${mod}+Digit1`);
+      await keysIn(names[0], '.c-text', '⌘1 while text was selected');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('Wall: what is typed right after ⌘1–9, ⌥⌘ arrows or ⇧⌘I goes to the tile they chose, on a busy page too; none to the chat that had the keys', async () => {
+    const { ctx, p, mod } = await wallPage();
+    try {
+      await p.click('.ab-wall');
+      await fill(p, 'Working in Northwind');
+      const names = await tileNames(p);
+      // a busy page runs its timers late, after the keys that are waiting
+      await p.evaluate(() => { const st = window.setTimeout; window.setTimeout = (f, ms, ...a) => st(f, ms || 200, ...a); });
+      for (const [key, from] of [[`${mod}+Digit1`, 3], [`${mod}+Alt+ArrowLeft`, 1], [`${mod}+Shift+KeyI`, 3]]) {
+        await p.click(`${tile(names[from])} .xterm-screen`);
+        await p.waitForTimeout(300);
+        await p.evaluate(() => (globalThis.__orbitFakeKills = []));
+        await p.keyboard.press(key);
+        await p.keyboard.type('keys');
+        await p.keyboard.press('Control+KeyU');
+        const to = await focusedTile(p);
+        await p.waitForTimeout(60);
+        const got = await p.evaluate(() => globalThis.__orbitFakeKills.map((k) => `${k.agent}:${k.text}`).join());
+        expect(to !== names[from] && got === `${to}:keys`, `${key} from ${names[from]} to ${to}: the keys went to ${got || 'nowhere'}`);
+      }
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('Wall: the server goes down and comes back: 12 tiles connect again by themselves, the one with the keys first, three at a time, and it gets what was typed; a tile detached before stays so', async () => {
+    const { ctx, p } = await wallPage();
+    try {
+      await p.click('.ab-wall');
+      await fill(p, 'Running in Northwind');
+      const names = await tileNames(p);
+      expect(names.length === 12, `tiles: ${names.length}`);
+      await p.click(`${tile(names[4])} .xterm-screen`);
+      const down = () => p.locator('.wall-tile .term-overlay').count();
+      const restart = async (typed) => {
+        await p.evaluate(() => { globalThis.__orbitServer(false); globalThis.__orbitFakeOpens = []; globalThis.__orbitFakeKills = []; });
+        await p.waitForFunction(() => document.querySelectorAll('.wall-tile .term-overlay').length === 12);
+        await p.keyboard.type(typed);
+        await p.evaluate(() => globalThis.__orbitServer(true));
+      };
+      await restart('while it was down');
+      await p.waitForFunction(() => !document.querySelector('.wall-tile .term-overlay, .wall-tile .term-status')).catch(async () => { throw new Error(`${await down()} of 12 tiles stayed detached`); });
+      await p.waitForTimeout(300);
+      await p.keyboard.type(', and after');
+      await p.keyboard.press('Control+KeyU');
+      await p.waitForTimeout(60);
+      const kills = await p.evaluate(() => globalThis.__orbitFakeKills.map((k) => `${k.agent}:${k.text}`).join());
+      expect(kills === `${names[4]}:while it was down, and after`, `typed: ${kills || 'nothing'}`);
+      const opens = await p.evaluate(() => globalThis.__orbitFakeOpens);
+      expect(opens.length === 12 && opens[0].agent === names[4], `connected: ${opens.map((o) => o.agent)}`);
+      const most = Math.max(...opens.map((o) => o.connecting));
+      expect(most <= 3, `${most} connected at once`);
+      // detached on its own before the server went: it waits for a click
+      await p.evaluate((n) => globalThis.__orbitDetach(n), names[7]);
+      await p.waitForSelector(`${tile(names[7])} .term-overlay`);
+      await restart('x');
+      await p.waitForFunction(() => document.querySelectorAll('.wall-tile .term-overlay').length === 1 && !document.querySelector('.wall-tile .term-status'));
+      await p.waitForTimeout(2500);
+      expect((await p.locator(`${tile(names[7])} .term-overlay`).count()) === 1, 'the detached tile was attached again');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('Wall: zoomed, every one of 12 chats is in view as a chip, in a small window too', async () => {
+    const { ctx, p, mod } = await wallPage();
+    try {
+      await p.click('.ab-wall');
+      await fill(p, 'Running in Northwind');
+      await p.keyboard.press(`${mod}+Shift+Enter`);
+      await p.waitForSelector('.wall-tile.zoomed');
+      for (const width of [1440, 1100]) {
+        await p.setViewportSize({ width, height: 900 });
+        await p.waitForTimeout(150);
+        const r = await p.evaluate(() => {
+          const bar = document.querySelector('.wall-chips').getBoundingClientRect();
+          const chips = [...document.querySelectorAll('.wall-chip')].map((c) => c.getBoundingClientRect());
+          return { all: chips.length, seen: chips.filter((c) => c.left >= bar.left - 1 && c.right <= bar.right + 1 && c.top >= bar.top - 1 && c.bottom <= bar.bottom + 1).length };
+        });
+        expect(r.all === 12 && r.seen === 12, `${width} px: ${r.seen} of ${r.all} chips are in view`);
+        expect(await p.locator('.wall-unzoom').isVisible(), `${width} px: no All Tiles`);
+      }
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('Wall: in a low tile the Chat view still shows messages above its message field; a 13th chat is refused once, and a fill of an empty Wall has Undo', async () => {
+    const { ctx, p } = await wallPage();
+    try {
+      await p.click('.ab-wall');
+      await p.click('.wall-preset:has-text("Running in Northwind")');
+      await p.waitForFunction(() => document.querySelectorAll('.wall-tile').length === 12);
+      await p.waitForSelector('.toast:has-text("Wall: Running in Northwind") button:has-text("Undo")');
+      await p.locator(`${tile('atlas-evals')} .wall-name`).click();
+      await p.click(`${tile('atlas-evals')} .icon-btn[title="More"]`);
+      await p.click('.context-menu .cm-item:has-text("Chat")');
+      await p.waitForSelector(`${tile('atlas-evals')} .c-chat .c-list > *`);
+      const room = await p.locator(`${tile('atlas-evals')} .wall-body`).evaluate((b) => ({ body: b.clientHeight, list: b.querySelector('.c-list').clientHeight }));
+      expect(room.list >= 70, `messages have ${room.list} px of the tile's ${room.body}`);
+      for (let i = 0; i < 3; i++) {
+        await p.click('.row-agent:has-text("chat-panel-scroll")', { button: 'right' });
+        await p.click('.context-menu .cm-item:has-text("Add to Wall")');
+      }
+      expect((await p.locator('.toast:has-text("The Wall shows up to 12 chats")').count()) === 1, 'the same refusal is stacked');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('Wall: ⇧⌘⏎ zooms the focused tile (its terminal grows, the others keep running as chips), ⌘3 walks the zoom to tile 3, ⇧⌘⏎ is back to the grid', async () => {
+    const { ctx, p, mod } = await wallPage();
+    try {
+      await p.click('.ab-wall');
+      await fill(p, 'Working in Northwind');
+      const names = await tileNames(p);
+      await p.click(`${tile(names[1])} .xterm-screen`);
+      const small = await p.locator(tile(names[1])).boundingBox();
+      await p.evaluate(() => (globalThis.__orbitFakeResizes = []));
+      await p.keyboard.press(`${mod}+Shift+Enter`);
+      await p.waitForSelector(`${tile(names[1])}.zoomed`);
+      expect((await tileNames(p)).join() === names[1], `zoomed shows ${await tileNames(p)}`);
+      const big = await p.locator(tile(names[1])).boundingBox();
+      expect(big.width > small.width * 2 && big.height > small.height * 1.8, `zoomed ${JSON.stringify(big)} vs ${JSON.stringify(small)}`);
+      await p.waitForFunction((n) => (globalThis.__orbitFakeResizes || []).some((r) => r.agent === n && r.cols > 100), names[1]);
+      const chips = await p.locator('.wall-chip .wall-chip-name').allInnerTexts();
+      expect(chips.join() === names.join(), `chips: ${chips}`);
+      expect((await p.locator('.wall-chip.warn').count()) === 2, 'the waiting chats are not amber among the chips');
+      await p.keyboard.press(`${mod}+Digit3`);
+      await p.waitForSelector(`${tile(names[2])}.zoomed`);
+      expect((await tileNames(p)).join() === names[2], 'the zoom did not follow ⌘3');
+      await p.click(`.wall-chip:has-text("${names[0]}")`);
+      await p.waitForSelector(`${tile(names[0])}.zoomed`);
+      await p.keyboard.press(`${mod}+Shift+Enter`);
+      await p.waitForFunction((n) => document.querySelectorAll('.wall-tile:not([style*="none"])').length === n, names.length);
+      expect((await p.locator('.wall-tile.zoomed').count()) === 0, 'still zoomed');
+      // double-click on a title bar zooms too
+      await p.dblclick(`${tile(names[3])} .wall-name`);
+      await p.waitForSelector(`${tile(names[3])}.zoomed`);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('Wall: a title bar dragged onto another tile swaps them; a sidebar chat dropped on a tile goes before it; a column gap drags to resize and a double-click evens it', async () => {
+    const { ctx, p } = await wallPage();
+    try {
+      await p.click('.ab-wall');
+      await fill(p, 'Working in Northwind');
+      const names = await tileNames(p);
+      await p.dragAndDrop(`${tile(names[0])} .wall-name`, `${tile(names[2])} .xterm-screen`);
+      const swapped = await tileNames(p);
+      expect(swapped[0] === names[2] && swapped[2] === names[0], `after the swap: ${swapped}`);
+      await p.dragAndDrop('.row-agent:has-text("weekly-notes")', `${tile(swapped[1])} .xterm-screen`);
+      await p.waitForSelector(tile('weekly-notes'));
+      const added = await tileNames(p);
+      expect(added[1] === 'weekly-notes' && added[2] === swapped[1], `the dropped chat: ${added}`);
+      await p.dragAndDrop('.row-agent:has-text("slack-digest")', '.ab-wall');
+      await p.waitForSelector(tile('slack-digest'));
+      expect((await tileNames(p)).at(-1) === 'slack-digest', 'a chat dropped on the Wall button is not last');
+      // resize: the first column gap, 120 px to the right
+      const cols = () => p.locator('.wall-grid').evaluate((g) => getComputedStyle(g).gridTemplateColumns.split(' ').map(parseFloat));
+      const before = await cols();
+      const sash = await p.locator('.wall-sash.x').first().boundingBox();
+      await p.mouse.move(sash.x + 3, sash.y + 40);
+      await p.mouse.down();
+      await p.mouse.move(sash.x + 63, sash.y + 40, { steps: 4 });
+      await p.mouse.move(sash.x + 123, sash.y + 40, { steps: 4 });
+      await p.mouse.up();
+      await p.waitForTimeout(100);
+      const after = await cols();
+      expect(Math.abs(after[0] - before[0] - 120) < 8 && Math.abs(after[1] - before[1] + 120) < 8, `columns ${before} → ${after}`);
+      await p.dblclick('.wall-sash.x >> nth=0');
+      await p.waitForTimeout(100);
+      const even = await cols();
+      expect(Math.abs(even[0] - even[1]) < 2, `double-click left ${even}`);
+      // a row gap too
+      const rows = () => p.locator('.wall-grid').evaluate((g) => getComputedStyle(g).gridTemplateRows.split(' ').map(parseFloat));
+      const r0 = await rows();
+      const ysash = await p.locator('.wall-sash.y').first().boundingBox();
+      await p.mouse.move(ysash.x + 200, ysash.y + 3);
+      await p.mouse.down();
+      await p.mouse.move(ysash.x + 200, ysash.y + 63, { steps: 5 });
+      await p.mouse.up();
+      await p.waitForTimeout(100);
+      const r1 = await rows();
+      expect(r1[0] - r0[0] > 50, `rows ${r0} → ${r1}`);
+      // columns by hand: 2
+      await p.click('.wall-cols button:text-is("2")');
+      expect((await cols()).length === 2, 'Columns 2');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('Wall: kept per Space across a reload (chats, columns, sizes, zoom); another Space has its own; a saved layout opens on it; Clear has Undo', async () => {
+    const { ctx, p, mod } = await wallPage();
+    try {
+      await p.click('.ab-wall');
+      await fill(p, 'Working in Northwind');
+      const names = await tileNames(p);
+      await p.click('.wall-cols button:text-is("2")');
+      await p.click(`${tile(names[1])} .xterm-screen`);
+      await p.keyboard.press(`${mod}+Shift+Enter`);
+      await p.waitForSelector(`${tile(names[1])}.zoomed`);
+      await p.reload();
+      await p.waitForSelector(`${tile(names[1])}.zoomed`);
+      await p.click('.wall-unzoom');
+      expect((await tileNames(p)).join() === names.join(), 'the chats changed after a reload');
+      expect((await p.locator('.wall-cols button.on').innerText()) === '2', 'the columns were not kept');
+      expect((await focusedTile(p)) === names[1], 'the focus was not kept');
+      // Save Layout As…
+      await p.click('.wall-bar button:has-text("Layouts")');
+      await p.click('.context-menu .cm-item:has-text("Save Layout As…")');
+      await p.fill('.wall-name-input', 'Morning');
+      await p.keyboard.press('Enter');
+      await p.waitForSelector('.toast:has-text("Layout Morning saved")');
+      // Research: its own Wall, empty; the saved layout opens there
+      await p.click('.ab-space[data-space="research"]');
+      await p.keyboard.press(`${mod}+KeyE`);
+      await p.waitForSelector('.wall-empty .wall-layouts button:has-text("Morning")');
+      await p.click('.wall-empty .wall-layouts button:has-text("Morning")');
+      await p.waitForFunction((n) => document.querySelectorAll('.wall-tile').length === n, names.length);
+      expect((await p.locator(`${tile(names[0])} .wall-where`).innerText()).includes('Northwind'), 'a Northwind chat on Research\'s Wall does not say its Space');
+      await p.click('.wall-bar .icon-btn[title^="Clear the Wall"]');
+      await p.waitForSelector('.wall-empty');
+      await p.click('.toast button:has-text("Undo")');
+      await p.waitForFunction((n) => document.querySelectorAll('.wall-tile').length === n, names.length);
+      // back on Northwind its Wall is as it was
+      await p.click('.ab-space[data-space="northwind"]');
+      await p.waitForSelector('.tab.active:has-text("Wall")');
+      expect((await tileNames(p)).join() === names.join(), 'Northwind\'s Wall changed');
+      // Delete the layout
+      await p.click('.wall-bar button:has-text("Layouts")');
+      await p.click('.context-menu .cm-item:has-text("Delete a Layout…")');
+      await p.click('.quick-pick .qp-item:has-text("Morning")');
+      await p.click('.wall-bar button:has-text("Layouts")');
+      expect((await p.locator('.context-menu .cm-item:has-text("Morning")').count()) === 0, 'the layout was not deleted');
+      await p.keyboard.press('Escape');
+      await p.click('.toast:has-text("Layout Morning deleted") button:has-text("Undo")');
+      await p.click('.wall-bar button:has-text("Layouts")');
+      await p.waitForSelector('.context-menu .cm-item:has-text("Morning")');
+      await p.keyboard.press('Escape');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('Wall: Add to Wall from a chat\'s menu and ⌥⏎ in ⌘K; a tile in Chat view shows its messages; the same chat in a tab beside shows its terminal there and the tile offers Show Here', async () => {
+    const { ctx, p, mod } = await wallPage();
+    try {
+      await p.waitForSelector('.row-agent:has-text("ledger-perf")');
+      await p.waitForTimeout(400); // the chat list settles after the first refresh; a right-click on a moving row misses
+      await p.click('.row-agent:has-text("ledger-perf")', { button: 'right' });
+      await p.click('.context-menu .cm-item:has-text("Add to Wall")');
+      await p.waitForSelector(`${tile('ledger-perf')} .xterm-rows`);
+      await p.keyboard.press(`${mod}+KeyK`);
+      await p.keyboard.type('atlas-main');
+      await p.waitForSelector('.palette .pal-item.sel:has-text("atlas-main")');
+      await p.keyboard.press('Alt+Enter');
+      await p.waitForSelector(`${tile('atlas-main')} .xterm-rows`);
+      expect((await tileNames(p)).join() === 'ledger-perf,atlas-main', `tiles: ${await tileNames(p)}`);
+      expect((await focusedTile(p)) === 'atlas-main', 'the added chat has no focus');
+      // its menu says Show on Wall now
+      await p.click('.row-agent:has-text("ledger-perf")', { button: 'right' });
+      expect((await p.locator('.context-menu .cm-item:has-text("Show on Wall")').count()) === 1, 'no Show on Wall');
+      await p.keyboard.press('Escape');
+      // Chat view
+      await p.locator(`${tile('atlas-main')} .wall-name`).hover();
+      await p.click(`${tile('atlas-main')} .wall-view button:has-text("Chat")`);
+      await p.waitForSelector(`${tile('atlas-main')} .c-chat`);
+      await p.click(`${tile('atlas-main')} .wall-view button:has-text("Terminal")`);
+      await p.waitForSelector(`${tile('atlas-main')} .xterm-rows`);
+      // the same chat as a tab beside the Wall: one terminal; the tile says where it is and takes it back
+      await p.click('.row-agent:has-text("ledger-perf")', { button: 'right' });
+      await p.click('.context-menu .cm-item:has-text("Open to the Side")');
+      await p.waitForSelector('.group.split .tab.active:has-text("ledger-perf")');
+      await p.waitForSelector(`${tile('ledger-perf')} .term-elsewhere`);
+      expect((await p.locator('.xterm-screen').count()) >= 2, 'no terminal in the tab');
+      await p.click(`${tile('ledger-perf')} .term-elsewhere button:has-text("Show Here")`);
+      await p.waitForSelector(`${tile('ledger-perf')} .xterm-rows`);
+      await p.waitForSelector('.group-body .tab-pane .term-elsewhere');
+      // closing the tab: the tile keeps its terminal, connected
+      await p.click('.tab:has-text("ledger-perf") .tab-close');
+      await p.waitForSelector('.tab:has-text("ledger-perf")', { state: 'detached' });
+      await p.waitForSelector(`${tile('ledger-perf')} .xterm-rows`);
+      expect((await p.locator(`${tile('ledger-perf')} .term-elsewhere`).count()) === 0, 'the tile still says its terminal is elsewhere');
+      expect((await p.locator(`${tile('ledger-perf')} .term-overlay`).count()) === 0, 'the tile lost its connection with the tab');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('Wall: a chat on the Wall in front raises no toast when it finishes, only its tile\'s Finished mark, which goes once it has the focus; behind the Map it does toast', async () => {
+    const { ctx, p } = await wallPage();
+    try {
+      await p.click('.ab-wall');
+      await fill(p, 'Working in Northwind');
+      await p.evaluate(() => globalThis.__orbitFixtureFinish('atlas-main'));
+      await p.waitForSelector(`${tile('atlas-main')} .wall-flag.done:has-text("Finished")`);
+      await p.waitForTimeout(400);
+      expect((await p.locator('.toast:has-text("atlas-main finished")').count()) === 0, 'a toast for a chat on screen');
+      await p.click(`${tile('atlas-main')} .xterm-screen`);
+      await p.waitForSelector(`${tile('atlas-main')} .wall-flag.done`, { state: 'detached' });
+      await p.click('.ab-map');
+      await p.waitForSelector('.tab.active:has-text("Map")');
+      await p.evaluate(() => globalThis.__orbitFixtureFinish('query-helper'));
+      await p.waitForSelector('.toast:has-text("query-helper finished")');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('Wall: a small window shows fewer columns and scrolls; the narrow (phone) layout has no Wall', async () => {
+    const { ctx, p } = await wallPage({ viewport: { width: 1000, height: 640 } });
+    try {
+      await p.click('.ab-wall');
+      await fill(p, 'Running in Northwind');
+      const g = await p.locator('.wall-grid').evaluate((el) => ({ cols: getComputedStyle(el).gridTemplateColumns.split(' ').length, scroll: el.scrollHeight > el.clientHeight + 10 }));
+      expect(g.cols === 2 && g.scroll, `small window: ${JSON.stringify(g)}`);
+      await p.setViewportSize({ width: 390, height: 800 });
+      await p.waitForSelector('.app.mobile');
+      expect((await p.locator('.wall, .ab-wall').count()) === 0, 'a Wall in the narrow layout');
+    } finally {
+      await ctx.close();
+    }
+  });
 
 } finally {
   await closeEngines();

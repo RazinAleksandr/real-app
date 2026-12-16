@@ -728,6 +728,55 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   The last prompt and reply in chat details render Markdown, including lists, code blocks and links. Compact previews
   keep inline formatting and show link labels inside the row that opens the chat.
   Live updates move only what changed.
+- **Wall tab** (`web/src/components/Wall.jsx`; Cmd+E, Ctrl+Shift+E off the Mac (Ctrl+E is the end of the line in
+  a terminal), the activity bar's Wall under the Map, *Open Wall* in Cmd+K): up
+  to 12 chats of any Space side by side, each tile its chat's live terminal, for watching and driving many at once. A
+  tab of the Space's screen like the Map, kept mounted while open, one Wall per Space.
+  - **Adding**: *Add to Wall* in a chat's menu (sidebar, Map, tab; *Show on Wall* when it is there), ⌥⏎ on a chat in
+    Cmd+K, a chat dragged from the sidebar onto a tile (it goes before it), the empty Wall or the activity bar's Wall
+    button, *Add Chat…* (a list of the chats not on it, the ones that need you first), or **Fill**: *Everything That
+    Needs Me* (every Space), *Working in <Space>* (working and needs input), *Running in <Space>* (every running chat),
+    *Chats Open as Tabs*; each list orders needs input, then working, then the rest, newest first, and takes the first
+    12 (a toast says how many were left out). Fill replaces the tiles and has Undo. More than 12: a toast, nothing
+    added.
+  - **Layout**: an auto grid in reading order, 1 to 4 columns chosen to keep tiles as large and as close to a
+    terminal's shape as the window allows (no tile narrower than 300 px; the last row's last tile takes what is left of
+    it); Columns Auto/1–4 in the Wall's bar. The gaps between columns and rows drag to resize (double-click: equal);
+    below 150 px a row stops shrinking and the Wall scrolls. A tile's title bar drags onto another tile to swap them.
+    Tiles never move by themselves: a status change does not re-sort them.
+  - **A tile**: a status stripe on top and a title bar with the status dot, name, `Space / project` (when the tile is
+    wide enough), *Needs input* (amber; the tile is framed amber) or *Finished* (green outline: a turn ended since you
+    last looked at it; focusing the tile clears it, as opening its tab does), Terminal | Chat, Zoom, "…" (the chat's
+    menu) and ×. The view switch and buttons show on the focused tile and under the pointer. Chat view is the same
+    Chat view as on the phone (transcript and message field; smaller in a tile under 300 px high, so messages stay in
+    view). A chat that is not running shows its Resume panel.
+  - **Focus and keys**: one tile has the focus and gets the keys, as a tab does. Its frame is the strongest grey
+    (`--fg-strong`), a waiting tile's too: that one keeps its amber title bar and *Needs input*. A click, Cmd+1–9
+    (tile N; 9 is the last; the numbers show while Cmd is held, the tabs then show none), Cmd+Alt+arrows (the next
+    tile that way) move it. A command from the keyboard hands the keys over at once, not on a timer: the next letter must
+    not reach the chat that had them. The framed tile always has the keys: after a menu or a dialog opened from the Wall, a
+    click on a title bar or the Wall's bar, a swap, or Cmd+N of the tile already framed, they go back to it. In Chat
+    view they go to its message field; a tile with nothing to type in takes them from the others. A field outside the
+    Wall (the filter, a note) keeps its keys until a tile is chosen.
+    Cmd+Shift+I goes to the chat that has waited longest for input, then the next (round, so a skipped one does not
+    keep coming back); away from the Wall it opens that chat as a tab. Zoom (Cmd+Shift+Enter, the tile's button, or a
+    double-click on its title bar): the tile fills the Wall and its terminal is resized like tmux's zoom; the bar
+    shows every chat as a chip (amber when waiting; a click zooms that one; they wrap to more rows, so none is out of
+    view) and *All Tiles*. Cmd+1–9, the arrows and
+    Cmd+Shift+I walk the zoom. Text size A−/A+ (9–18 px, `wallFontSize` in Settings) applies to the Wall's terminals
+    only.
+  - **Terminal sharing**: a chat has one terminal (`TermSession`); a tile and its tab can both show the chat, the
+    terminal in one at a time (the last one opened). The other says "<name> is on view in another place" with Show
+    Here. The connection stays while a tab or an open Wall holds the chat; removing a tile or closing the Wall closes
+    it when nothing else holds the chat. Hidden tiles (a zoom, the Wall's tab in the background) keep their
+    connection and are not drawn (xterm pauses rendering off screen).
+  - **Kept** per Space in `localStorage` `orbit.walls` (`{[spaceId]: {tiles, cols, colSizes, rowSizes, zoom, focus,
+    views}}`), with the tabs. **Layouts** (the bar's Layouts menu): *Save Layout As…* (a name; the tiles, columns,
+    sizes and views), the saved ones (open on any Space's Wall, keeping only chats that still exist), *Delete a
+    Layout…* (with Undo); `orbit.wallLayouts`, at most 30. Clear (the trash button) empties the Wall with Undo; the
+    chats keep running. No input goes to more than one chat at a time: there is no broadcast.
+  - The tab shows *Wall* and, in amber, how many of its chats need input. Not in the narrow layout (the phone has its
+    chat screen's **Next**, the next chat that needs input); Real for Windows has it through the same web UI.
 - **Command bar** (Cmd+K, VS Code palette style): what is typed searches chats, projects, Spaces and commands.
   - **Chats** is one list from the chat search (`/api/agents/search` with `prefix`, 60 ms after a key): chat names and
     the conversations of every local chat, older ones too, best first, each with its Space / project, its age and,
@@ -779,7 +828,7 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   network or Use from anywhere (the relay) is; the activity bar's Remote icon says the same in its tooltip and dot.
 - **Space header**: "Windows: … · saved 12s ago" from `savedAt` (nothing when the field is missing).
 - **Orbit.app**: one native window; Spaces switch in place (an earlier per-Space window mode was removed at the user's request).
-- **Keys**: Cmd+K palette · Cmd+1..9 tabs · Cmd+W close tab · Cmd+N new chat in the current project · Cmd+G map · Cmd+I inbox.
+- **Keys**: Cmd+K palette · Cmd+1..9 tabs (on the Wall: its tiles) · Cmd+W close tab · Cmd+N new chat in the current project · Cmd+G map · Cmd+E Wall · Cmd+Shift+I next chat that needs input · Cmd+I inbox.
 - **Mobile** (a phone's browser: under 768 px with touch and no mouse; a computer and a tablet have *The mobile layout*
   below): one column laid out as the iPhone app (*Phone navigation* below): a tab bar, then Home → a
   Space → a project → the chat. A chat has a **Chat** view (`web/src/components/Chat.jsx`),
