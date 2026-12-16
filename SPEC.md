@@ -218,12 +218,13 @@ regardless.
 | POST | `/api/route` | `{text, spaceId?, agentId?}` | `{target: {kind:"agent", id} | {kind:"new", spaceId, projectId, name}, alternatives: [agentId], confidence: 0..1, reason}`. A question about the whole Space goes to its most recent General chat |
 | POST | `/api/route/feedback` | `{text, chosenId}` | `{ok}`: stored as a router example |
 | GET | `/api/agents/:id/messages?at=<messageId>` | Exact transcript record | Returns the matching message in the normal page shape. A missing turn gives an empty page. |
-| GET | `/api/notes` | `space` (`unsorted` = none) · `project` (`general` = none) · `chat` (id or id8) · `cwd` · `q` · `limit` | `{notes: Note[], total}`, newest first; `chat`: the notes of that chat's project (or its Space's General). `Note = {id, title, text, createdAt, updatedAt, spaceId, projectId, placedBy: "user"\|"auto"\|null, placing, reason, confidence, mdPath, attachments: [{name, kind: image\|audio\|file, mime, size, addedAt, path, voice?, excerpt?, projectPath?}], source?: {agentId, quote, messageId?, role?}, remindAt?, reminded?, work?: {agentId, at}, topic?, recording?, suggestedFiles?: {scope, paths}}`. `q` also searches a note's quote and what its recordings said |
-| POST | `/api/notes` | `{id?, source?, title?, text, spaceId?, projectId?, agentId?, within?, context?: {spaceId, agentId}, createdAt?, remindAt?}` | `Note`. An optional client UUID makes offline replays idempotent. `source`: words kept from a chat (Remember This), `{agentId, quote, messageId?, role?}` (a terminal selection has no message id); no quote → 400 `bad_source`, a bad id → 400 `bad_note_id`. `remindAt` (ms): Remind Me; not a time → 400 `bad_reminder`. `createdAt` (ms, in the past): when it was written, for a note the iPhone app kept while the Mac was away. No place and some words: `placing: true`, then haiku (`claude -p --model haiku`, JSON schema, no tools, like `/api/route`) picks the Space and project from the Spaces, their projects, the recent chats (as hints of what each project is about) and the user's own moves; on failure a word match, else the `context` Space, else none. The result comes as a `note` event. No place and no words (a recording to come): the note goes where the user was (`context`) and keeps `placeLater`, so it is placed by what the recording says. `within: spaceId` (written in that Space's journal): the note is in that Space at once and Auto picks only among its projects, else its General; an unknown Space or `other` → 400 `bad_place` |
+| GET | `/api/notes` | `space` (`unsorted` = none) · `project` (`general` = none) · `chat` (id or id8) · `cwd` · `q` · `limit` | `{notes: Note[], total}`, newest first; `chat`: the notes of that chat's project (or its Space's General). `Note = {id, title, text, createdAt, updatedAt, spaceId, projectId, placedBy: "user"\|"auto"\|null, placing, reason, confidence, mdPath, attachments: [{name, kind: image\|audio\|file, mime, size, addedAt, path, voice?, excerpt?, projectPath?}], source?: {agentId, quote, messageId?, role?}, remindAt?, reminded?, work?: {agentId, at}, topic?, recording?, suggestedFiles?: {scope, paths}, fileRequests?: FileRequest[]}`, `FileRequest = {id, kind: file\|screenshot, said, status: attached\|choose\|missing\|dismissed, picked, attached, candidates: [{from: project\|desktop\|downloads\|documents\|screenshots, name, where, size, mtime, path?}]}` (`path` only for a project file; `attached`: the attachment's name). `q` also searches a note's quote and what its recordings said |
+| POST | `/api/notes` | `{id?, source?, title?, text, spaceId?, projectId?, agentId?, within?, context?: {spaceId, agentId}, createdAt?, remindAt?, writing?}` | `Note`. An optional client UUID makes offline replays idempotent. `source`: words kept from a chat (Remember This), `{agentId, quote, messageId?, role?}` (a terminal selection has no message id); no quote → 400 `bad_source`, a bad id → 400 `bad_note_id`. `remindAt` (ms): Remind Me; not a time → 400 `bad_reminder`. `createdAt` (ms, in the past): when it was written, for a note the iPhone app kept while the Mac was away. No place and some words: `placing: true`, then haiku (`claude -p --model haiku`, JSON schema, no tools, like `/api/route`) picks the Space and project from the Spaces, their projects, the recent chats (as hints of what each project is about) and the user's own moves; on failure a word match, else the `context` Space, else none. The result comes as a `note` event. No place and no words (a recording to come): the note goes where the user was (`context`) and keeps `placeLater`, so it is placed by what the recording says. `writing: true` (the page saves a note while it is typed): no haiku yet, the note goes where the user was, and the page asks `POST /api/notes/:id/place` when it is done, so it is placed by its whole words. `within: spaceId` (written in that Space's journal): the note is in that Space at once and Auto picks only among its projects, else its General; an unknown Space or `other` → 400 `bad_place` |
 | GET · PATCH · DELETE | `/api/notes/:id` | PATCH `{title?, text?, spaceId?, projectId?, agentId?, remindAt?}` | `Note`; a place set by hand is `placedBy: "user"` and teaches the classifier. A note belongs to a project, never to one chat: `agentId` stands for that chat's Space and project and is not kept. 400 `bad_place`. `remindAt`: a new time (Later) or `null` (Done, Remove Reminder); either clears `reminded`. 400 `bad_reminder` |
 | GET | `/api/notes/:id/work` | | `{matches: [chat id]}`: Add to Chat…, the chats of the note's project that fit it best (the chat it quotes first; ties stay choices) |
 | POST | `/api/notes/:id/work` | `{agentId}` | `Note` with `work: {agentId, at}`: the page attached the note to that chat's message (nothing is sent). An unknown chat → 400 `bad_chat` |
 | POST | `/api/notes/:id/suggested-files` | `{path}` | `Note`: attaches one of the project files its recording mentions (`suggestedFiles`), copied. A repeat returns the existing attachment; a file not suggested → 400 `bad_voice_topic`, one that changed into a link → 409 `voice_file_changed` |
+| POST | `/api/notes/:id/file-requests/:rid` | `{pick}` \| `{attachment}` \| `{dismiss: true}` | `Note`: answers a file the speaker asked for. `pick`: another of its `candidates`, copied in (the file attached for this request alone leaves the note); `attachment`: a file the user added to the note (Choose File…); `dismiss`: none. Removing the attached file dismisses it too. 404 `not_found`, 400 `bad_voice_topic`, 409 `voice_file_changed` (the file is gone) |
 | POST · DELETE | `/api/notes/:id/voice` | POST `{name}` \| `{name, entries: [{id, title, topic, text, files, selectedProjectFiles?}]}` \| `{name, keep: true}` · DELETE `?name=` | `Note` (the one with the recording). `{name}`: transcribe the recording (again: one not transcribed, stopped or failed; the words heard are kept). `entries`: Split, each chosen idea a note with its part of the audio (`excerpt.m4a`, `recording`), the files the speaker asked for and the mentioned project files as `suggestedFiles`; the idea with the note's own id fills this note (offered only for a blank note); safe to retry. `keep`: Keep One Note; a blank note takes a headline and every idea's words. Both answer the offer (`voice.kept`). DELETE: Stop transcribing (`voice.status: "stopped"`). 400 `bad_voice_topic`, 409 `voice_busy` (a split being saved), 409 `voice_file_changed` |
 | POST | `/api/notes/:id/place` | `{context?}` | `Note` with `placing: true`: place it again automatically |
 | POST | `/api/notes/:id/for-chat` | `{text?}` | `{noteId, path, chatPath, excerpt}`: the note as a file to attach to a chat's message. Without `text`, `note.md` written again (so it is current); with `text` (words selected in the note), `excerpts/<sha256 of the words, 12 hex>.md`. `chatPath` is the path with `~` for the home folder. Empty `text` → 400 `empty_excerpt`; over 100,000 characters → 413 `too_large` |
@@ -367,7 +368,9 @@ WebSocket:
 `orbit send <name|id> "text"` (submits) · `orbit tail <name|id>` (= `claude logs`) · `orbit spaces`.
 `orbit notes [--space S] [--project P|general] [--chat NAME|ID] [--all] [--search T] [--json]`: the Journal notes about
 the place (by default the cwd's Space and project; `--chat`: that chat's project), with attachment paths ·
-`orbit note "text" [--space] [--project] [--chat]` (`--chat`: into that chat's project).
+`orbit note "text" [--space] [--project] [--chat] [--attach FILE]...` (`--chat`: into that chat's project; `--attach`: copies files
+into it) · `orbit note --to ID --attach FILE...` (files into a note). With them any chat is the journal's assistant: asked
+"put the invoice files of project X in a note" or "collect this week's notes on real-app", it reads and writes notes.
 These are thin HTTP clients of the server. Any chat can use them when asked ("start a chat in alpha for …").
 
 ## UI (web/, served by the server from web/dist)
@@ -441,7 +444,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   account of the chosen agent, an **Account** list (the Space's first, marked "(<Space>'s)"; signed-out ones say so)
   runs this one chat on another account (`account`); otherwise a line names the account.
   The desktop form accepts an empty name and first prompt. Signed-in Claude and Codex open their regular terminals immediately. A signed-out Claude account saves its draft
-  in the window until the first message starts the session. An unnamed chat gets a name from its first prompt when
+  in the window until the first message starts the session. The narrow window has no tabs to keep a draft in: there
+  Create asks for the account's sign-in at once (the server's 401 `not_signed_in`), then starts the chat and opens it. An unnamed chat gets a name from its first prompt when
   available, or “New chat”, with a numeric suffix when needed.
 - **Home** (an empty editor group, or the Home tab from the Real mark in the title bar): the start keys in one row, then
   **Needs you**, the Inbox as cards (newest first, up to six: status, name, Needs you / Finished, two lines of the last
@@ -450,26 +454,48 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   chat row opens the chat; the selected Space's card is framed in its colour) and New Space…. The guide stands beside
   the cards in a wide editor and under them in a narrow one. Before the first Space it is the welcome: the mark, the
   start keys and the guide.
-- **AJournal** (`web/src/components/Journal.jsx`; ⌘J or the activity bar's book; the phone's book button): a pane at
-  the right of the editor, like the Inbox: its head (AJournal, Search, New Note, Close), **which notes** as segments
-  (the focused chat's project with its Space's General, which it opens on; its Space; All; with no chat in focus, the
-  selected Space and All), then the notes whose reminder came (**Reminders**, amber), then the rest in groups whose
-  order never depends on the chat in focus: in All by Space (the activity bar's order, Unsorted last; a Space's head
-  is its colour, name and count), then in each Space by project (name order, General last); in a Space or the chat's
-  project, by project the same way. Each group stands apart: its head is a band of its own that stays on top while
-  its notes scroll (a project's under its Space's), its notes sit inside a line of the Space's colour (amber for
-  Reminders), and a gap parts one Space from the next. The chevron folds a Space or a project (only the chevron),
-  kept on this device with the sidebar's folds (`collapsed`, keys `notes:s:<space>` and `notes:p:<space>/<project>`);
-  all open at first. A head's name shows only that Space or project: a line under the segments names it, with ‹ All
-  to go back. One project, or a search: by day. A row is the title (or first line) with when it was written on the
-  right (the time today, then Yesterday, the weekday, the date) and, before it, small marks for what the note holds (a
-  quote, a recording, pictures (none when the row shows a thumbnail), files); then one line of text; then, only when
-  there is one, a line with the reminder, "3 ideas" when a recording waits to be split, and the place when the list
-  holds notes from more than one place or is a search. Search looks in every note (its words, quote and transcripts).
-  A row's menu: Open, Add to <chat in focus>, Add to Another Chat… (Add to Chat… with no chat in focus), Mark Done /
-  Remind Me…, Copy Text, Place Automatically (both read a note's quote too), Delete… (last, in red). On the phone the list is the AJournal screen, opened on
-  the Space it was opened from, with the menu "which notes" and the place on each row.
-- **A note** opens over the list (full screen on the phone): ‹ Back (Esc, ⌘↵: it is kept, like Notes), the place menu
+- **AJournal** (`web/src/components/JournalHome.jsx`, the note and the pane in `Journal.jsx`; ⌘J or the activity bar's
+  book; the phone's AJournal tab): one screen on every client, the iPhone's (`ios/Real/JournalHome.swift`,
+  `NoteCard.swift`). On the computer it is a pane at the right of the editor, like the Inbox, from 320 px wide, the same
+  in the desktop and the mobile layout. Opened, it takes the keyboard (the open note, else the first row); closed, the
+  keyboard goes back where it was. It opens on the home the first time and then where it was closed, with the page, its
+  scroll and the open note (until a reload). Toasts stand beside the pane, never over its Add to; on the phone they drop
+  from the top, clear of the tab bar and the message field.
+  - **The home**, from the top: the search (every note); Insights in one line (weeks in a row with a note, this year's
+    notes and days; `lib.js` `journalInsights`, RealKit `JournalHome.insights`); the reminders that came on an amber card
+    (the circle marks one done; from five on, three and Show N more); a row of journals: All, on the computer This Chat,
+    every Space with its mark (dimmed without notes), Unsorted; then a card for each Space with notes: its head in its
+    colour (how many notes and projects; the chevron folds it, kept on this device with the sidebar's folds,
+    `collapsed`, key `notes:s:<space>`) and a row for each project: its last picture or what its notes are, its name,
+    when and what the last note is, an amber mark when a recording asked for files Real could not settle, how many.
+    Unsorted is the last card. The order never follows the notes or the chat in focus: Spaces as in the activity bar,
+    projects as the Spaces list orders them (the ↑↓ menu, `projectSort.phone`), taken when AJournal opens, then the ones
+    it does not have, by name, General last (`lib.js` `notePlaces`, RealKit `JournalHome.places`).
+  - **A page**: a row opens its place (a Space: its projects first) with its notes as large cards by month: pictures,
+    title, up to six lines, the quote, recordings to play, then the project (when the page holds more than one), the
+    reminder, "3 ideas" when a recording waits to be split, the marks (files a recording asked for, added to a chat,
+    files), when it was written and "…". A page's search looks in its notes. Back goes to the page before, scrolled as it
+    was left. This Chat is what the chat in focus can use, its project's notes and its Space's General, and follows the
+    focus; `toggleChatNotes(id)` opens it for one chat.
+  - **The pane is sized for the computer**: a head of one line as the other panes' (Back, the title with how many notes
+    under it, New Note in the place shown, Close; 28 px buttons), 13 px names, 28 px marks. Under the pointer, or with
+    the keyboard in it, a card or a reminder has Add to <chat in focus>; it drags into a chat. A right click or "…" has
+    the note's menu: Open, Add to <chat in focus>, Add to Another Chat… (Add to Chat… with no chat in focus), Mark Done /
+    Remind Me…, Copy Text, Place Automatically (both read a note's quote too), Delete… (last, in red). A card's words are
+    not selected, a press drags it; in the open note selected words have their own Add to.
+  - **The phone's page** has a large title that shrinks into the bar, and a round + over the list (away during a search;
+    the list's end clears it); a long press opens the menu. A chat's book button opens its project's notes, with Back to
+    the chat and Which Notes.
+  - Keys: Tab and ↑ ↓ go through the rows, Enter opens, Esc clears the search, then goes Back, then closes the pane.
+- **A note** opens over the list (full screen on the phone): ‹ Back (Esc, ⌘↵: it is kept, like Notes). What is being
+  written reaches the server as it is typed (0.6 s after typing stops, at least every 2 s while it goes on, and at once
+  on `pagehide` or when the page hides, with `keepalive`: Quit in Real.app tells the page nothing), one save after
+  another; a new note's first save makes it (`writing: true`), a new note set to Auto is placed when it is done, and
+  More → Discard Note deletes a new note already saved. It is also kept on the device as it is typed
+  (`orbit.noteDraft`, 0.25 s after typing stops and at least every second; dropped once a save lands), for a server
+  that does not answer: the next start saves it and says so (Open). A copy whose words the server has already (the
+  page went before the answer came back) is dropped without a word; a new note set to Auto is placed then. Its menus, dialogs and
+  toasts open above it (layers: note 200, picture 300, Go to Chat 350, dialog 400, toasts 450, menu 500). The place menu
   (Auto, the Spaces, a Space's Auto, General and projects; keys: ↓ opens, ← → levels, Esc closes only the menu), then
   Remind Me, Attach, the mic and More. The body: when it was written and the reminder's chip; a due reminder's bar
   (Later, Done); the quote with its chat (Open Chat) when it keeps a chat's words; the chat it was added to; the
@@ -484,15 +510,19 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   in the card ("3 ideas in this recording": their headlines, editable, a check each, their times): Split into N Notes
   makes a note of each, Keep One Note leaves it whole. A blank note takes the first idea ("this note"), or all of them
   with Keep One Note; with one idea it is filled in at once. A note made from an idea says "Part of a longer
-  recording" (Open It).
-- **Remind Me** (the clock in the note, or a row's menu): In 1 Hour, Tonight (before 8 PM), Tomorrow, Next Week, Pick
-  a Date & Time… (a field in the note), Remove Reminder. When it comes the note is in Needs you (Inbox, Home, the
-  phone's home) and at the top of AJournal until Done; Later sets another time.
+  recording" (Open It), and keeps when it was said (the recording's start plus the passage's place in it), not when it
+  was split.
+- **Remind Me** (the clock in the note, or a row's menu): In 1 Hour, Tonight (5 AM to 8 PM), Tomorrow (9 AM; before
+  5 AM the night is still yesterday's, so this morning), Next Week, Pick a Date & Time… (a field in the note), Remove
+  Reminder. When it comes the note is in Needs you (Inbox, Home, the phone's home) and at the top of AJournal until
+  Done, all at once with the toast (the server's `reminded` counts as due); Later sets another time.
 - **Remember This** (⇧⌘J on a terminal selection, Ctrl+Shift+J elsewhere; the Chat view's menu on a message): a new
   note in the chat's project with the words as its quote; you add a title or words, Remind Me, and close it to keep
   it (Discard Note in More drops it). Nothing is saved without a selection.
 - **Add to <chat>**: the note goes into that chat's message as an attachment (nothing is sent), and the note records
-  where it went. On the Mac it is the note's main action for the chat in focus: the open note's button, the row's
+  where it went. A note already in the message is not added again ("Already in the message to <chat>"): the Chat
+  view's attachments, or in the terminal a reference pasted since the last Enter that is still on the input rows. Its
+  chip is drawn again when the terminal reflows (a resize, the sidebar). On the Mac it is the note's main action for the chat in focus: the open note's button, the row's
   button on hover, the row's menu, or a row dragged into a chat's terminal or Chat view. **Add to Another Chat…**
   (**Add to Chat…** with no chat in focus, and on the phone) lists the chats: the ones of the note's project Real
   matches to it, the rest of its project's, New Chat in <project>…, its Space's, then the rest (not the chat in focus);
@@ -504,15 +534,25 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   only, so a right-click's release over it does not open it under its menu. On the Map a chat's tooltip hides while
   its menu is open.
 - Voice attachments carry `voice.status` (queued, processing, publishing, ready, stopped, error), timed `passages`, the
-  recording's `title` and its ideas (`entries`, each with `spokenFiles` and `projectFiles`). FFmpeg normalizes the
+  recording's `title` and its ideas (`entries`, each with `spokenFiles`, `projectFiles` and `requests`). FFmpeg normalizes the
   recording on the Mac. Real first tries Codex Voice over WebRTC with an ephemeral thread and the signed-in ChatGPT
   account. It then tries a Codex model advertising audio input, the configured OpenAI file transcription API, and
   local Whisper. Hosted transcription sends audio clips and keeps their original time offsets. The default Codex
   account or Claude Code receives numbered passages and the names of the original attachments. A retry reuses the
   saved transcript. Queued and interrupted jobs resume after a server restart. Notes recorded with the earlier Record
   ideas button (`dictation`) load as ordinary notes.
-- For each idea, the Mac matches spoken words to filenames in the note's project. A filename the speaker asks to
-  attach, and only one file has it, is copied to that idea's note; others are suggestions. A note made from an idea
+- For each idea, the Mac matches spoken words to filenames in the note's project (mentions become `suggestedFiles`).
+  What the speaker asks to attach becomes a request (`requestedFiles`, `requestedScreenshots` from the drafting
+  agent; a name not said in the idea's passage is dropped), looked up by name only (`lib/voice-requests.js`): in the
+  project, then the Desktop, Downloads and Documents (one folder level down), and a screenshot among the newest in
+  the folder macOS saves them to (`com.apple.screencapture location`, else the Desktop). One file with the name in
+  the project, else one in those folders, is attached (`attached`, the others found to swap to); two with the name
+  or only near names wait for a pick (`choose`); nothing found is `missing`. A screenshot takes the newest one taken
+  by the end of the recording (it may be transcribed later); the later ones are offered after the others. Files are
+  read only when attached: a regular file inside one of those folders, no link out of it, 30 MB at most. The note
+  shows the requests under its recording (**Asked for in the recording**: found ones grey with where they came from
+  and **N more** to swap; **Pick** and **Choose File…** in amber; × for none), the split offer shows each idea's as
+  chips, and a list row has an amber paperclip mark while one needs a pick or a file. A note made from an idea
   has a `topic` label, a `recording` reference (original note ID, filename, time range in seconds, quotation), its
   own AAC excerpt and its files. The transcript and topic labels are searchable.
 - **Editor area**: tabs, one per open agent (an xterm.js terminal attached over `/ws/term`, fit addon, true colours), plus the Map.
@@ -572,7 +612,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   dashed `delegates` edges (a chat that started another one). One shared clock drives every blinking dot (sidebar, tabs, status bar, mobile, Map); it stops while
   the page is hidden and with reduced motion. Click a region to zoom (breadcrumb, Esc
   steps out), hover for a tooltip, click a chat for a card (Open, Open to the Side, Open in VS Code, Move to project, Pin,
-  Send), double-click opens. Search and Today/Week/Month/All chips filter. Dragging a root chat onto a project reassigns it.
+  Send), double-click opens. Search and Today/Week/Month/All chips filter (the phone page and the narrow window: one
+  menu, Today / 7 days / 30 days / All time, as on the iPhone). Dragging a root chat onto a project reassigns it.
   The last prompt and reply in chat details render Markdown, including lists, code blocks and links. Compact previews
   keep inline formatting and show link labels inside the row that opens the chat.
   Live updates move only what changed.
@@ -607,7 +648,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
 - **Space header**: "Windows: … · saved 12s ago" from `savedAt` (nothing when the field is missing).
 - **Orbit.app**: one native window; Spaces switch in place (an earlier per-Space window mode was removed at the user's request).
 - **Keys**: Cmd+K palette · Cmd+1..9 tabs · Cmd+W close tab · Cmd+N new chat in the current project · Cmd+G map · Cmd+I inbox.
-- **Mobile** (< 768px): one column (Spaces, then agents, then the agent). The agent opens as a **chat** (`web/src/components/Chat.jsx`),
+- **Mobile** (< 768px, or any width when this device chose it: *The mobile layout in a wide window* below): one column laid out as the iPhone app (*Phone navigation* below): a tab bar, then Home → a
+  Space → a project → the chat. A chat has a **Chat** view (`web/src/components/Chat.jsx`),
   built only from `GET /api/agents/:id/messages`, so it works for every chat (background, asleep, open in VS Code) and later
   for other agents: user bubbles; assistant markdown (markdown-it, no raw HTML, links in a new tab, code blocks scroll
   sideways); tool steps as one-line rows (icon, name, title, ✓/✗, tap for the output), consecutive ones folded into
@@ -620,8 +662,10 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   the transcript has it (or 20 s); errors show under it (`live_elsewhere`/`not_reachable`: open it on the Mac; `not_signed_in`:
   the sign-in dialog). A key row behind ⌨︎ (Esc, ↑, ↓, Enter, Tab, Shift+Tab, Ctrl+C) sends raw keys (`submit:false`), because
   phone keyboards lack them. The header says status · project · where it runs (`sendVia`: background, asleep — will wake on
-  send, open in VS Code, or read-only, which disables the composer with `reason`). A Chat | Terminal toggle keeps the xterm
-  (with its own key row and input) for attachable chats. Finder files dropped on the chat view (Real.app, `data-path-drop`)
+  send, open in VS Code, or read-only, which disables the composer with `reason`). A Terminal | Chat switch keeps the xterm
+  (with its own key row and input) for attachable chats: a chat opens in Terminal, as on the iPhone, and the last pick
+  is kept for the next chat (`localStorage` `orbit.chatMode`); a chat that is not attachable shows Chat. Finder files
+  dropped on the chat view (Real.app, `data-path-drop`)
   and images or copied files pasted into its composer (saved with `POST /api/uploads`) are attachments, as are AJournal
   notes (the book button, or Add to chat in AJournal): cards in a row above the message (a picture's preview, else an
   icon, a name and a line such as "Note · 2 images"; × takes one off). Send puts their references before the words
@@ -653,23 +697,47 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   - *A project's row* (phone, narrow window, iPhone app): the name (semibold; dimmed without chats), under it the newest
     chat and its age ("atlas-main · 2m"); on the right an amber count of chats that need input and a blue one of chats
     that work (each only when > 0), the number of live chats in grey, and a chevron that turns when the project is open.
-    Its chats follow it, indented.
-  - *Folding*: a tap on a project's row folds it. Kept on the device (the web uses the sidebar's `collapsed` keys `p:<space>/<project>` and `sec:<space>:chats`,
-    so a project folded in the narrow window is folded in the sidebar too). New activity does not unfold it.
-  - *Home* (`MobileHome`): chips All + `visibleSpaces` (badge: the Space's needs_input count; kept in `localStorage`
+    Its chats follow it, indented. On the phone page and in the narrow window it starts with a folder (a tray for
+    General), and a tap opens the project's chats on a screen of its own (*A project's screen* below).
+  - *Folding*: on the phone page and in the narrow window a Space's sections (Now, Active, Older) fold by a tap on
+    their header, kept on the device (`localStorage` `orbit.spaceFolds`: `<space>/<section>` tokens, listed = folded
+    for Now and Active, = open for Older, which starts folded). In the sidebar a tap on a project's row folds it (the
+    `collapsed` keys `p:<space>/<project>` and `sec:<space>:chats`). New activity does not unfold either.
+  - *Tab bar* (the phone page and the narrow window, as the iPhone's): floating at the bottom, **Spaces** (badge: the
+    chats that need input), **AJournal**, **Map**, and **Search** on its own (Go to Chat's lists on a screen of its own,
+    without a chat: Needs you and Recent; typing searches the same way; a pick opens the chat and Back returns to
+    Search with its query, results and place; picking the tab puts the cursor in its field); not shown in a chat. Spaces keeps where it
+    was (a Space, a project) while another tab is open; a tap on the open tab goes back to its first screen. The screens
+    have the iPhone's bar: round buttons, a large title that shrinks into the bar once the list scrolls under it
+    (`MobileBars.jsx`), inset grouped cards, the system font; the colours are the app's dark and light themes.
+  - *The mobile layout in a wide window* (the owner's request, 2026-12-15): `settings.layout` (`localStorage`
+    `orbit.settings`, this device) is `auto` (default: mobile under 768 px) or `mobile` (at any width); a narrow window is
+    mobile either way. Switched in Settings → Appearance → **Layout**, with ⌘K (**Switch to Mobile Layout**, **Switch to
+    Desktop Layout**), on the Mac in View → **Mobile Layout**, and back also by the row in This device. From 768 px
+    (`mobileWide` in `state.js`) the lists and the tab bar stand on the left and the open chat or note on the right, the
+    open one marked in its list; the Map takes the window. With nothing open the right side says "No chat open" and has
+    New Chat. From 1280 px (`mobileRoomy`) a chat's AJournal button shows its project's notes as a third column, below
+    that in the list's place. Messages and notes are at most 760 px wide, the terminal takes all of its side. The list is
+    a third of the window (320–480 px) until it is dragged; **Hide List** (the button in the chat's bar, ⌘B) gives the
+    chat the window; both are kept (`orbit.mobileList`). ⌘N, ⌘G, ⌘I and ⌘J (AJournal, on the Mac) work there too; sheets are centred and
+    a press beside one closes it. The open chat, the text typed in it and its scroll place (the first message or the
+    terminal line on screen) stay when the layout, the width or the iPad's orientation changes (`applyLayout`).
+  - *Home* (`MobileHome`): the large title **Real** with "N working · N waiting", a pencil (New chat in the chip's Space,
+    else the first one). Chips All + `visibleSpaces` (badge: the Space's needs_input count; kept in `localStorage`
     `orbit.mobileSpace`) narrow the list in place. Then every chat that is not archived, by `liveGroup()`: **Needs you**
     (`lastActive` ascending: the longest waiting first, so it holds still), **Working**, **Open** (idle and attachable,
     live_elsewhere, failed) and **Recent** (the 5 newest asleep), newest first; each shows 8 rows, then "Show N more";
     an empty group is not shown. Rows: dot, name, Space › project (only the project, or General, while one Space's chip
     is on), the last reply or prompt (green "Finished ·" after a
-    `done` notify, until the chat is opened), age. Then the Space rows, then This device (push for a phone's browser; not in Real.app, whose narrow window
+    `done` notify, until the chat is opened), age. Then the Space cards (initials on the Space's colour, chats ·
+    projects, the counts, its newest chat), then This device (push for a phone's browser; not in Real.app, whose narrow window
     shows this page with a mouse: there the chips wrap instead of scrolling sideways and rows highlight on hover).
   - *Rows hold still* (`web/src/components/stable.js`): while a list is touched or scrolled and 2 s after, every project
     and every chat
     keeps its group and place (a new one goes to the end of its group); its dot and text change in place. Then the new
     order slides in (FLIP, 220 ms; none with reduced motion).
   - *Go to Chat* (`web/src/components/Switcher.jsx`; the iPhone's is below in "iPhone app switcher"): a tap on a chat's
-    title (its name with a chevron), the search button on Home, touch and hold on a chat's Back, or ⌘K (also the
+    title (its name with a chevron), the Search tab, touch and hold on a chat's Back, or ⌘K (also the
     app's own ⌘K, which asks for the palette) opens a full-screen sheet. Before typing: **Back to <the chat before>**
     (the one this chat was opened from, else the last one opened on this device), the chat's project's other chats as
     its project shows them, **Needs you** (the longest waiting first), **Recent** (the last 8 opened on this device,
@@ -679,7 +747,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     as Cmd+K) puts its chats first, conversations and older chats included, each with the passage that matched in
     place of the last message; up to 50; Enter opens the first. A pick opens on top of the
     current chat (`mobile.trail`); one already on the way back is returned to, so Back walks back through the chats
-    before, then to the Space. Next to the Chat | Terminal switch a **Next** chip shows while another chat needs input
+    before, then to the screen the first one was opened from (`mobile.back`: its project, a Space or Home). Next to the
+    Terminal | Chat switch a **Next** chip shows while another chat needs input
     and opens the longest waiting one the same way. No new tabs or screens.
   - *New Space* (decided 2026-12-10, simplified the same day to match the desktop): a **+** in the header of Home's
     Spaces section (with no Spaces, a New Space button in the empty Home) opens a sheet: **Name**, **Folder**. The
@@ -689,16 +758,29 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     iPhone's `NewSpace.suggestions`): a tap puts the folder in, and its name when Name is empty. **Create** posts
     `POST /api/spaces {title, root}`; a refusal shows in the sheet in the server's words (with `exists`, also **Open
     <Space>**). On success the new Space opens, and nothing else.
-  - *New project*: a Space's screen has a **Projects** header with a **+** (when the Space has a root). It puts a name
-    field at the top of Projects, as the sidebar's New Project: **Create** or Return posts `POST /api/spaces/:id/projects
+  - *New project*: Active's header in a Space has ↑↓ and a **+** (when the Space has a root). The **+** puts a name
+    field at the top of Active, as the sidebar's New Project: **Create** or Return posts `POST /api/spaces/:id/projects
     {name}`; ✕, Esc or an empty name puts it away; a refusal shows under the field in the server's words. On success
-    the project stands in the list open, with a **New chat** row in it; nothing opens. A Space with a root and no
-    projects also shows a **New project** row under the header.
-  - *Projects in a Space*: the ones with chats in the order of *Projects* above, then the empty ones (in
-    `space.projects`, no chats) A–Z, General last. An empty project starts folded (the sidebar's `isCol(key, true)`) and its header folds and opens
-    it like any other; open, it shows a **New chat** row. There is no "Show N empty projects".
+    the project stays in Active while the screen is open; nothing opens. A Space with a root and no projects also shows
+    a **New project** row in Active.
+  - *A Space's screen* (`MobileSpace`): the large title (the Space, its folder under it), a pencil (New chat in General),
+    Show on Map, and … (Rename Space…). **Find a project** filters by name (every word, `matchChat`), over Active, Older
+    and General ("No projects match" when none). Without a query: **Now** (its chats that need input, the longest
+    waiting first, then the working ones, newest first; each names its project), **Active**, **Older** and **General**
+    by `spaceRows()` in `lib.js` (the same cases as the iPhone's `ChatOrder.spaceRows`, checked in the web smoke test):
+    Active holds the projects, in the order of *Projects* above, with a chat active in the last 14 days, and the ones
+    made on this screen; when none has one, the three with the newest chats, titled **Recent**. Older holds the rest
+    (the quiet ones, then the empty ones A–Z). General shows when it has chats. There is no "Show N empty projects".
+  - *A project's screen* (`MobileProject`): the large title (the project or General, the Space under it), a pencil,
+    then **New chat** and the chats in *Chat order*; Back returns to the Space.
+  - *New chat in a project* (the web phone page and the narrow window): a project's screen (and General's) starts with
+    a **New chat** row, and its pencil does the same; its row in the Space ends with a **+** (as in the sidebar); a long
+    press on the row (a right click in the narrow window) opens its menu: **New Chat in <project>**, Show on Map, Copy
+    Path. Each opens the New chat screen with that project (General: none) chosen. A Space's pencil starts a chat in
+    its General, so a new Space's first chat can start there. Not in Other (`space.virtual`).
   - On the web phone page and the narrow window these are `MobileCreate.jsx` (`NewSpaceScreen`, `NewProjectField`,
-    `NewChatScreen`: the sidebar's New chat form as a screen of its own) and `MobileSpace` in `Mobile.jsx`; the folder
+    `NewChatScreen`: the sidebar's New chat form as a screen of its own, with a Space picker when there are several)
+    and `MobileSpace` / `MobileProject` in `Mobile.jsx`; the folder
     rule is `defaultSpaceFolder` / `folderSlug` in `lib.js`. New Space there shows no toast: the new Space's screen
     opens. While a list is held (`useStableGroups`), a new project's group still shows at once in its place.
   - *"/" in a chat's message* (`Chat.jsx` `SlashList`, the iPhone's `SlashList`): "/" (or "$" for a Codex skill)

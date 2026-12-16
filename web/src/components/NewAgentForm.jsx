@@ -1,16 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
-import { accountById, createFromForm, openChatDraft, closeNewForm, openAgent, errorToast, defaultRunIn, rememberRunIn, defaultRunInCopy, rememberRunInCopy, defaultAgentKind, rememberAgentKind } from '../state.js';
+import { getState, accountById, createFromForm, openChatDraft, closeNewForm, openAgent, errorToast, defaultRunIn, rememberRunIn, defaultRunInCopy, rememberRunInCopy, defaultAgentKind, rememberAgentKind } from '../state.js';
 import { MOD, cx, isSignedOut, rootLabel, projectFolderLabel, shortPath, spaceAccount, AGENT_KINDS, AGENT_NAMES } from '../lib.js';
 import { Spinner } from './common.jsx';
 import { AgentMark, NewChatAccount } from './Accounts.jsx';
 
+// What is typed in the open form: it stays when the layout changes and the form moves between the sidebar and the
+// phone's screen.
+let typed = null;
+
 // Inline form: optional name and first message, coding agent, project and working folder. Enter in the name field (or Mod+Enter anywhere) creates.
 export default function NewAgentForm({ form, space }) {
-  const [name, setName] = useState('');
-  const [projectId, setProjectId] = useState(form.projectId || '');
+  const kept = typed?.nonce === form.nonce ? typed : null;
+  const [name, setName] = useState(kept?.name || '');
+  const [projectId, setProjectId] = useState(kept ? kept.projectId : form.projectId || '');
   const [runIn, setRunIn] = useState(() => defaultRunIn(space.id));
   const [copyPick, setCopyPick] = useState({}); // per project in Git: a copy's path, 'project' or 'root'
-  const [prompt, setPrompt] = useState(form.prompt || '');
+  const [prompt, setPrompt] = useState(kept ? kept.prompt : form.prompt || '');
+  useEffect(() => {
+    typed = { nonce: form.nonce, name, projectId, prompt };
+  }, [form.nonce, name, projectId, prompt]);
   const [busy, setBusy] = useState(false);
   // Codex is offered when the server knows Codex accounts.
   const codexAcc = spaceAccount(space, 'codex');
@@ -46,7 +54,9 @@ export default function NewAgentForm({ form, space }) {
         name: name.trim(), prompt: prompt.trim(), agentKind, account,
       };
       let agent;
-      if (!isCodex && !options.prompt && isSignedOut(accountById(account))) openChatDraft(options);
+      // A signed-out account keeps an empty chat as a draft tab until its first message. The narrow window shows no
+      // tabs: there Create asks for the sign-in at once (the server refuses the chat until then) and opens the chat.
+      if (!isCodex && !options.prompt && isSignedOut(accountById(account)) && !getState().isMobile) openChatDraft(options);
       else agent = await createFromForm({ ...options, account: account !== spaceAccount(space, agentKind)?.id ? account : undefined });
       if (copies.length) rememberRunInCopy(space, project, pick);
       else if (projectId) rememberRunIn(space.id, effectiveRunIn);
@@ -193,9 +203,11 @@ export default function NewAgentForm({ form, space }) {
       <NewChatAccount space={space} kind={agentKind} value={account} onChange={(id) => setPicked({ ...picked, [agentKind]: id })} />
       <div className="new-form-actions">
         <span className="muted small" title={`Enter in the name field, or ${MOD}Enter in the prompt`}>Enter to create</span>
-        <button type="button" className="btn" onClick={() => closeNewForm()}>
-          Cancel
-        </button>
+        {!getState().isMobile && ( // the phone's screen has Cancel at its top
+          <button type="button" className="btn" onClick={() => closeNewForm()}>
+            Cancel
+          </button>
+        )}
         <button type="button" className="btn primary" onClick={submit} disabled={busy}>
           {busy ? <Spinner size={10} /> : 'Create'}
         </button>

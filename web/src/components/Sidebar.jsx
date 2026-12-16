@@ -427,7 +427,7 @@ function SpaceView() {
       >
         <span className="pane-title" title={space.root}>
           <span className="space-accent" style={{ background: accent }} />
-          {space.title}
+          <span className="pane-title-text">{space.title}</span>
           {busy && (
             <span className="pane-title-busy" title={op.phase === 'entering' ? 'Entering…' : 'Closing…'}>
               <Spinner size={10} />

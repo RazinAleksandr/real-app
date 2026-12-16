@@ -106,8 +106,57 @@ export function splitOlder(list, now = Date.now()) {
   return { shown, older: list.filter((a) => !keep.has(a)) };
 }
 
+// A Space's rows on the phone (the iPhone app's RealKit ChatOrder.spaceRows, the same cases in the web smoke test):
+// `projects` in the list's order (sortProjects), null for General; `chats` the Space's live chats. Active (`shown`):
+// the projects with a chat in the last 14 days, in their order; Older: the quiet ones and the ones without chats;
+// `general`: General has chats. When nothing moved lately, the 3 projects with the newest chats stay in `shown` and
+// `quiet` is set, so the section says Recent. `keep`: projects made on this screen, shown though they have no chats.
+export const QUIET_MS = 14 * 86400e3;
+export function spaceRows(projects, chats, now = Date.now(), keep = new Set()) {
+  const newest = new Map();
+  for (const a of chats) if (a.projectId) newest.set(a.projectId, Math.max(newest.get(a.projectId) ?? 0, a.lastActive || 0));
+  const ids = projects.filter((p) => p != null);
+  let shown = ids.filter((p) => keep.has(p) || (newest.has(p) && now - newest.get(p) <= QUIET_MS));
+  let quiet = false;
+  if (!shown.some((p) => newest.has(p))) {
+    const recent = ids.filter((p) => newest.has(p)).sort((x, y) => newest.get(y) - newest.get(x)).slice(0, 3);
+    shown = ids.filter((p) => shown.includes(p) || recent.includes(p));
+    quiet = recent.length > 0;
+  }
+  const out = new Set(shown);
+  return { shown, older: ids.filter((p) => !out.has(p)), general: projects.includes(null), quiet };
+}
+
 // Projects are found by place, so they keep it: A–Z, ignoring case.
 export const byTitle = (x, y) => x.localeCompare(y, undefined, { sensitivity: 'base' });
+
+// Where a Space's notes are, for AJournal's home: its projects with notes in `order` (the Spaces tab's, taken when
+// AJournal opens), then projects that order does not have, by name; General (null) last. The same rules as the iPhone
+// app (RealKit JournalHome.places).
+export function notePlaces(notes, order, title) {
+  const used = new Set(notes.map((n) => n.projectId).filter(Boolean));
+  const known = order.filter((p) => used.has(p));
+  const rest = [...used].filter((p) => !known.includes(p)).sort((x, y) => title(x).localeCompare(title(y), undefined, { numeric: true, sensitivity: 'base' }));
+  return [...known, ...rest, ...(notes.some((n) => !n.projectId) ? [null] : [])];
+}
+
+// AJournal's line of insights, from when its notes were written: weeks in a row (Monday first) with a note, up to this
+// week, or to last week while this one has none yet; this year's notes and the days they were written on (RealKit
+// JournalHome.insights).
+export function journalInsights(dates, now = Date.now()) {
+  const day = (ms) => new Date(ms).setHours(0, 0, 0, 0);
+  const week = (ms, back = 0) => {
+    const d = new Date(day(ms));
+    d.setDate(d.getDate() - ((d.getDay() + 6) % 7) - back * 7);
+    return d.getTime();
+  };
+  const seen = new Set(dates.map((ms) => week(ms)));
+  let at = seen.has(week(now)) ? 0 : 1;
+  let weeks = 0;
+  for (; seen.has(week(now, at)); at++) weeks++;
+  const year = dates.filter((ms) => new Date(ms).getFullYear() === new Date(now).getFullYear());
+  return { weeks, year: year.length, days: new Set(year.map(day)).size };
+}
 
 // How a Space lists its projects (the ↑↓ menu by Projects). Each device remembers its choice, one for the sidebar
 // (default Name: a project keeps its place) and one for the phone and the narrow window (default Recent activity).

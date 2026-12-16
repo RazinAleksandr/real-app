@@ -8,7 +8,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import { isMac, modClick } from './lib.js';
 import '@xterm/xterm/css/xterm.css';
 import { openTermSocket, uploadFile } from './api.js';
-import { openContextMenu, setState, getState, subscribeState, setOnTabClosed, setOnAgentRenamed, agentById, openAgent, resumeAgent, takeOverAgent, toast, errorToast, activeAgent, captureQuote } from './state.js';
+import { openContextMenu, setState, getState, subscribeState, setOnTabClosed, setOnAgentRenamed, agentById, openAgent, resumeAgent, takeOverAgent, toast, errorToast, activeAgent, mobileChatId, captureQuote } from './state.js';
 
 import { MONO, termFontFamily } from './settings.js';
 import { findPaths, checkLinks, namedFolders, pickHits, openFileLink, localHtmlPath, openChatPage, showFileLinkMenu } from './filelinks.js';
@@ -52,7 +52,7 @@ const THEMES = {
 
 function currentFontSize() {
   const s = getState();
-  return s.isMobile ? 12 : s.settings.fontSize || 13;
+  return s.isMobile && !s.mobileWide ? 12 : s.settings.fontSize || 13;
 }
 
 // The xterm options that come from Settings (Terminal section).
@@ -123,8 +123,7 @@ export function dropPaths(paths, at) {
     if (target || pathDrop) break;
   }
   if (!target && !pathDrop) {
-    const m = getState().mobile;
-    const ids = [activeAgent()?.id, m?.screen === 'agent' ? m.agentId : null];
+    const ids = [activeAgent()?.id, mobileChatId()];
     target = ids.map((id) => id && sessions.get(id)).find((s) => s?.container && document.contains(s.host));
     if (!target) pathDrop = document.querySelector('.c-chat[data-path-drop]');
   }
@@ -320,13 +319,17 @@ class TermSession {
     this.listeners = new Set();
     this.pending = null; // { text, items } to type once the prompt is up
     this.chips = new Map(); // key → { deco, marker }: notes' references shown as chips
+    this.unsent = new Map(); // ref → when: notes' references pasted into the message since the last Enter
     this.gotOutput = false;
     this.tail = '';
     this.decoder = new TextDecoder();
     this.container = null;
     this.disposeWhenDetached = false;
 
-    this.term.onData((d) => this.send(d));
+    this.term.onData((d) => {
+      if (d.includes('\r')) this.unsent.clear(); // Enter: the message is sent (or a new one begins)
+      this.send(d);
+    });
     this.host.addEventListener('keydown', (e) => {
       const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
       if (e.code === 'KeyJ' && mod && e.shiftKey && !e.altKey && !e.isComposing) {
@@ -367,7 +370,10 @@ class TermSession {
       },
       true,
     );
-    this.term.onResize(({ cols, rows }) => this.sendResize(cols, rows));
+    this.term.onResize(({ cols, rows }) => {
+      this.sendResize(cols, rows);
+      this.redrawChips(); // the rows reflow under the chips: drawn again where the references are now
+    });
     this.term.attachCustomKeyEventHandler((e) => {
       // Shift+Enter inserts a newline in Claude Code (sent as ESC CR, like Option+Enter).
       if (e.key === 'Enter' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
@@ -522,6 +528,12 @@ class TermSession {
   // Attachments (attachments.js) into the input, not sent: each note's reference, then its pictures, each as its own
   // paste a moment apart, as files dropped one by one. A space closes Claude Code's "@" file list after a reference
   // and keeps the next one apart; Codex puts its own after a picture.
+  // The items not in the message yet: a note already there is not pasted again.
+  newAttachments(items) {
+    const kind = agentById(this.agentId)?.agentKind;
+    return items.filter((it) => !((it.kind === 'note' || it.kind === 'excerpt') && this.inMessage(noteRef(it, kind))));
+  }
+
   async pasteAttachments(items) {
     const kind = agentById(this.agentId)?.agentKind;
     const steps = items.flatMap((it) => (it.kind === 'note' || it.kind === 'excerpt' ? [{ ref: noteRef(it, kind) }, ...it.images.map((p) => ({ path: p }))] : [{ path: it.path }]));
@@ -530,6 +542,7 @@ class TermSession {
       if (i) await new Promise((r) => setTimeout(r, 250));
       if (st.ref) {
         this.term.paste(`${spaced ? '' : ' '}${st.ref} `);
+        this.unsent.set(st.ref, Date.now());
         spaced = true;
       } else {
         if (!spaced && kind !== 'codex') this.send(' ');
@@ -538,6 +551,24 @@ class TermSession {
       }
     }
     this.term.focus();
+  }
+
+  // A reference pasted since the last Enter and still in the message being written: the rows from the cursor up to
+  // the input box's top line (Claude Code draws one; at most 8 rows), a wrapped reference read across its rows. One
+  // pasted a moment ago counts before the chat has echoed it.
+  inMessage(ref) {
+    if (!this.unsent.has(ref)) return false;
+    if (Date.now() - this.unsent.get(ref) < 2000) return true;
+    const buf = this.term.buffer.active;
+    const rows = [];
+    for (let y = buf.baseY + buf.cursorY; y >= 0 && rows.length < 8; y--) {
+      const text = rowCells(buf.getLine(y), y)?.text || '';
+      if (text.includes('──')) break;
+      rows.unshift(text);
+    }
+    if (rows.join('').includes(ref)) return true;
+    this.unsent.delete(ref); // erased from the message
+    return false;
   }
 
   // A note's reference on screen, in the message being written or in the conversation, is shown as a chip with the
@@ -588,6 +619,13 @@ class TermSession {
             const marker = this.term.registerMarker(g.y - cursorY);
             const deco = marker && this.term.registerDecoration({ marker, x: g.x, width: g.w, layer: 'top' });
             if (!deco) return void marker?.dispose();
+            // xterm drops a marker whose row goes in a reflow or a trim: forget its chip, so the reference gets a new one.
+            marker.onDispose(() => {
+              if (this.chips.get(key)?.marker !== marker) return;
+              deco.dispose();
+              this.chips.delete(key);
+              this.scheduleChips();
+            });
             const part = segs.length === 1 ? null : k === 0 ? 'head' : 'tail';
             deco.onRender((el) => {
               if (!el.firstChild) fillChip(el, ref, part, k === main);
@@ -698,16 +736,50 @@ class TermSession {
     if (!this.opened || !this.host.isConnected) return;
     const r = this.host.getBoundingClientRect();
     if (r.width < 40 || r.height < 30) return; // hidden or collapsed
+    const { cols, rows } = this.term;
+    const place = this.place || this.placeOnScreen();
     try {
       this.fit.fit();
     } catch {
       /* renderer not ready */
     }
+    if (place && (this.term.cols !== cols || this.term.rows !== rows)) this.keepPlace(place);
     if (this.status === 'idle') this.connect();
     else if (this.needRefit && this.status === 'open') {
       this.needRefit = false;
       this.sendResize(this.term.cols, this.term.rows, true);
     }
+  }
+
+  // At a new size Claude Code and Codex paint the whole chat again, and a reader who had scrolled up was thrown out of
+  // their place. The lines that were on screen are looked for once the painting is done.
+  placeOnScreen() {
+    const buf = this.term.buffer.active;
+    if (buf.type !== 'normal' || buf.viewportY >= buf.baseY) return null; // at the end: it stays at the end
+    const lines = [];
+    for (let i = 0; i < this.term.rows; i++) {
+      const text = buf.getLine(buf.viewportY + i)?.translateToString(true).trim().slice(0, 20) || '';
+      if (text.length > 5) lines.push({ text, i });
+    }
+    return lines.length ? { lines, until: Date.now() + 1500 } : null;
+  }
+  keepPlace(place = this.place) {
+    this.place = place;
+    clearTimeout(this.placeTimer);
+    this.placeTimer = setTimeout(() => {
+      this.place = null;
+      const buf = this.term.buffer.active;
+      const rows = Array.from({ length: buf.length }, (_, y) => buf.getLine(y)?.translateToString(true).trim() || '');
+      // the same words may stand in several places: the line with the most of its neighbours around it is the one
+      let best = null;
+      place.lines.slice(0, 8).forEach((l) => rows.forEach((row, y) => {
+        if (!row.startsWith(l.text)) return;
+        const near = rows.slice(Math.max(0, y - 10), y + 2 * this.term.rows);
+        const score = place.lines.filter((x) => near.some((r) => r.startsWith(x.text))).length;
+        if (!best || score > best.score) best = { score, top: y - l.i };
+      }));
+      if (best) this.term.scrollToLine(Math.max(0, best.top));
+    }, Math.max(0, Math.min(250, place.until - Date.now())));
   }
 
   connect() {
@@ -794,6 +866,7 @@ class TermSession {
     this.tail = (this.tail + text).slice(-8000);
     this.gotOutput = true;
     this.armQuiet();
+    if (this.place) this.keepPlace(); // still painting
   }
 
   // While a stopped session wakes, `claude attach` shows a transcript preview with a prompt of its own; text typed
@@ -834,6 +907,7 @@ class TermSession {
   dispose() {
     this.closeSocket();
     clearTimeout(this.quietTimer);
+    clearTimeout(this.placeTimer);
     cancelAnimationFrame(this.chipFrame);
     cancelAnimationFrame(this.raf);
     if (this.ro) this.ro.disconnect();

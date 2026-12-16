@@ -58,6 +58,7 @@ messages; see [Real for Windows](#real-for-windows-windows)).
 | `{type:'openAgent', agentId, draft?, viewOnly?}` | Shows the main window and calls `orbitApp.openAgent` there (sent by the palette panel). |
 | `{type:'closePalette'}` | Hides the palette panel. |
 | `{type:'zoom', action}` | Interface zoom from the Settings tab: `action` is `in`, `out` or `reset`. |
+| `{type:'layout', mobile, narrow}` | The page's layout, on load and after each change: the checkmark of View → Mobile Layout (`mobile`), and whether the window is too narrow for another one (`narrow`, the item is disabled). |
 | `{type:'pickFolder'`, requestId, start?}` | New Space → Choose…: an `NSOpenPanel` sheet on the main window (folders only, New Folder allowed, opens in `start` when it is a folder). Answers with `folderPicked`. The palette panel gets `null` at once. |
 | `{type:'previewFile', path}` | A file link in a chat (`web/src/filelinks.js`), clicked: Quick Look shows the file (`FilePreview.swift`; the app's delegate controls the shared `QLPreviewPanel`). Only an absolute path to a file that exists; anything else is ignored. |
 | `{type:'openFile', path}` | A file link ⌘-clicked, or *Open* in its menu: `NSWorkspace.open`, the file's own app. Same check. |
@@ -75,6 +76,7 @@ messages; see [Real for Windows](#real-for-windows-windows)).
 | `selectSpace(spaceId)` | Switch the sidebar to that Space. |
 | `openMap(spaceId?)` | Focus the Map (zoomed to the Space if given). |
 | `openSettings()` | Open the Settings tab (app menu → Settings…, ⌘,). |
+| `switchLayout()` | View → Mobile Layout: the mobile layout on, or the desktop one back. |
 | `zoomChanged(level, {announce})` | The interface zoom (1 = 100 %), sent after each change and when the main page is ready. With `announce` the page shows the level for a moment. |
 | `openPalette()` | Main window: open the in-window palette. Panel: reset and focus the input; native calls it every time it shows the panel. |
 | `openNote(noteId)` | A reminder notification tapped: the note opens in AJournal (the page loads the notes first if it has to). |
@@ -137,6 +139,12 @@ View → Actual Size ⌘0, Zoom In ⌘+ (⌘= works too) and Zoom Out ⌘− set
 are 50–200 % in browser-like steps. One level applies to the main window and the palette panel (the panel grows with
 it), and it is kept in the app's defaults (`interfaceZoom`). The web page never handles these keys, so in a browser
 they stay the browser's own zoom.
+
+## Mobile layout
+
+View → Mobile Layout calls `orbitApp.switchLayout()`: the page goes to the mobile layout at any width, or back to the
+desktop one. The page keeps the choice (SPEC.md, *The mobile layout in a wide window*) and reports it with the `layout`
+message. In a window narrower than 768 px the item is checked and disabled: there is no other layout.
 
 ## Menu bar
 

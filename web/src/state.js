@@ -5,13 +5,14 @@ import { api, ApiError, initToken, setToken, probeServer, setFixtures, connectEv
 import { loadPairing, savePairing, forgetPairing, readOffer, moveOfferToQuery, clearOfferFromAddress, offerText, isIOSSafari, startRelayClient, relayClient } from './relay.js';
 import { deviceLabel } from './push.js';
 import { noteFinishedTurn } from './star.js';
-import { setHostCaps, store as ls, PROJECT_SORTS, runsInOf, projectTitle, stateOf, isOpenState, accountLabel, accountWho, spaceAccount, AGENT_SHORT, shortPath } from './lib.js';
+import { setHostCaps, MOD, store as ls, PROJECT_SORTS, runsInOf, projectTitle, stateOf, isOpenState, accountLabel, accountWho, spaceAccount, AGENT_SHORT, shortPath } from './lib.js';
 import { DEFAULTS as SETTING_DEFAULTS } from './settings.js';
 import { markStep } from './tour.js';
 
 const mq = (q) => (typeof matchMedia === 'function' ? matchMedia(q) : { matches: false, addEventListener() {} });
 const darkMq = mq('(prefers-color-scheme: dark)');
 const mobileMq = mq('(max-width: 767px)');
+const roomyMq = mq('(min-width: 1280px)'); // the mobile layout has room for a chat's notes beside it
 
 // Layout keys carry an "@home" suffix (kept from the multi-window build so saved tabs survive).
 const wls = {
@@ -146,8 +147,10 @@ let state = {
   settings: { ...SETTING_DEFAULTS, ...ls.get('settings', {}) },
   zoom: null, // interface zoom reported by Real.app (null in a browser)
   zoomHud: null, // { level, at }: the level shown for a moment after the user zoomed
-  isMobile: mobileMq.matches,
+  ...layoutOf(ls.get('settings', {}).layout),
   mobile: { screen: 'home', spaceId: null, agentId: null },
+  mobileList: { hidden: false, width: null, ...ls.get('mobileList', {}) }, // the wide mobile layout's list, kept on this device
+  mobileNotes: ls.get('mobileNotes', false), // ...and the open chat's notes beside it
   lastProject: null, // { spaceId, projectId }
   mapFocus: null, // { spaceId, projectId, nonce }: ask the Map to zoom to a region
   focusTree: 0, // bump to focus the sidebar tree
@@ -228,7 +231,8 @@ export function inboxItems(s = state, now = Date.now()) {
   return items.sort((x, y) => y.ts - x.ts);
 }
 // A note's reminder has come: it is back in Needs you.
-export const isDue = (n, now = Date.now()) => !!n.remindAt && n.remindAt <= now;
+// A reminder that came: its time has passed, or the server said so (reminded): pages that tick every 30 s show it at once.
+export const isDue = (n, now = Date.now()) => !!n.remindAt && (n.reminded === n.remindAt || n.remindAt <= now);
 // open = the process runs and waits (idle background session, or another terminal); see stateOf()
 export function counts(list) {
   const c = { working: 0, needs_input: 0, idle: 0, failed: 0, live_elsewhere: 0, dormant: 0, unknown: 0, open: 0, total: 0 };
@@ -298,11 +302,11 @@ const WINDOWS_CAPS = { host: 'windows', windows: false, vscode: false, lan: true
 export async function boot({ palette = false } = {}) {
   if (RELAY_MODE && !palette) return bootRelay();
   initToken();
-  if (palette) setState({ paletteMode: true, isMobile: false });
+  if (palette) setState({ paletteMode: true, isMobile: false, mobileWide: false });
   applyTheme();
   darkMq.addEventListener?.('change', applyTheme);
   window.addEventListener('storage', (e) => e.key === 'orbit.theme' && syncTheme());
-  if (!palette) mobileMq.addEventListener?.('change', (e) => setState({ isMobile: e.matches }));
+  if (!palette) watchLayout();
 
   const params = new URLSearchParams(location.search);
   let fixtures = params.get('fixtures') === '1';
@@ -334,7 +338,7 @@ let relayLoaded = false;
 export async function bootRelay({ inBrowser = false } = {}) {
   applyTheme();
   darkMq.addEventListener?.('change', applyTheme);
-  mobileMq.addEventListener?.('change', (e) => setState({ isMobile: e.matches }));
+  watchLayout();
   setFixtures(false);
   const offer = readOffer();
   const saved = loadPairing();
@@ -623,9 +627,43 @@ export async function loadNotes() {
   try {
     const r = await api.notes({ limit: 5000 });
     setState({ notes: Array.isArray(r?.notes) ? r.notes : [], notesLoaded: true });
+    restoreNoteDraft();
   } catch {
     setState({ notesLoaded: true }); // an older server without the journal
   }
+}
+
+// The note being written is kept on this device as it is typed, so a reload, a closed window or Quit loses nothing:
+// the next start saves it (Open shows it). Its words only; a picture not saved yet stays where it came from.
+export function keepNoteDraft(draft) {
+  if (draft) ls.set('noteDraft', { ...draft, at: Date.now() });
+  else {
+    try { localStorage.removeItem('orbit.noteDraft'); } catch { /* private mode */ }
+  }
+}
+let draftRestored = false;
+async function restoreNoteDraft() {
+  if (draftRestored || state.noteSheet) return; // once a start, never under the note being written
+  draftRestored = true;
+  const d = ls.get('noteDraft', null);
+  if (!d || (!d.title?.trim() && !d.text?.trim()) || (d.id && !state.notes.some((n) => n.id === d.id))) return keepNoteDraft(null);
+  // The server got the words already (saved as they were typed; the page went before it heard back): nothing to say.
+  // A new note set to Auto is placed by them, as Done would have.
+  const there = d.id && state.notes.find((n) => n.id === d.id);
+  if (there && (there.title || '') === (d.title || '').trim() && (there.text || '') === (d.text || '')) {
+    keepNoteDraft(null);
+    if (d.place === 'auto' || d.place?.within) await saveNote({ id: d.id, title: d.title || '', text: d.text || '', place: d.place });
+    return;
+  }
+  const note = await saveNote({ id: d.id || undefined, title: d.title || '', text: d.text || '', place: d.place || undefined, source: d.source || null, remindAt: d.remindAt || undefined });
+  if (!note) return; // kept for the next start
+  keepNoteDraft(null);
+  toast({
+    title: d.id && !d.fresh ? 'Your changes to a note were saved' : 'The note you were writing was saved',
+    body: (note.title || note.text || '').slice(0, 80),
+    timeout: 8000,
+    actions: [{ label: 'Open', run: () => { openNote(note.id); openNoteSheet({ id: note.id }); } }],
+  });
 }
 const byNewest = (x, y) => y.createdAt - x.createdAt;
 export function upsertNote(note) {
@@ -635,12 +673,48 @@ function dropNote(id) {
   if (state.notes.some((n) => n.id === id)) setState((s) => ({ notes: s.notes.filter((n) => n.id !== id) }));
 }
 
-// AJournal keeps the notes it showed last (journalAt); a new page starts on the project of the chat in focus.
+// Opened (⌘J, its button), AJournal's pane takes the keyboard: the open note, else its first row (Tab goes on from
+// there); closed, the keyboard goes back where it was. It opens where it was closed: on that page (journalAt), with
+// that note (a new one by the id its first save gave it); a new window starts on the home.
+let journalReturn = null;
+let journalNote = null; // the note open when the pane closed: { id, nonce } of its sheet
+let noteMade = null; // the last new note saved: { id, nonce }
+export const onNoteMade = (nonce, id) => (noteMade = { nonce, id });
 export function toggleJournal(open = !state.journalOpen) {
+  const was = state.journalOpen;
+  if (open && !was) journalReturn = document.activeElement;
+  if (!open && was) journalNote = state.noteSheet;
   setState({ journalOpen: open, ...(open ? {} : { noteSheet: null }) });
+  if (open && !was && journalNote) {
+    const id = journalNote.id || (noteMade?.nonce === journalNote.nonce && noteMade.id);
+    journalNote = null;
+    if (id && state.notes.some((n) => n.id === id)) openNoteSheet({ id });
+  }
+  if (open && !was) {
+    requestAnimationFrame(() => {
+      const pane = document.querySelector('.journal-panel');
+      if (!pane || pane.contains(document.activeElement)) return;
+      // focusVisible: a ring even when the mouse was used last (WebKit shows none for a focus made by a script then)
+      (pane.querySelector('.jn-editor') || pane.querySelector('.jn-entry[tabindex], .jh-row, .jh-new') || pane.querySelector('button'))?.focus({ preventScroll: true, focusVisible: true });
+    });
+  } else if (!open && was) {
+    const back = journalReturn;
+    journalReturn = null;
+    if (back?.isConnected) requestAnimationFrame(() => back.focus({ preventScroll: true }));
+  }
 }
-// Which notes AJournal lists: null (the project of the chat in focus, else every note), { kind: 'all' },
-// { kind: 'unsorted' } or { kind: 'space', id, project } (project: '*' the whole Space, null its General, else one).
+// The notes a chat can use, in the pane (a chat's notes button); the button again closes it.
+export function toggleChatNotes(id) {
+  const shown = state.journalOpen && state.journalAt?.kind === 'chat' && state.journalAt.id === id && !state.noteSheet;
+  if (shown) return toggleJournal(false);
+  journalNote = null;
+  closeNoteSheet();
+  setJournalAt({ kind: 'chat', id });
+  toggleJournal(true);
+}
+// Which notes AJournal lists: null (the home; on the phone the project of the chat it was opened from),
+// { kind: 'all' }, { kind: 'unsorted' }, { kind: 'chat', id } (what that chat can use; no id: the chat in focus) or { kind: 'space', id, project }
+// (project: '*' the whole Space, null its General, else one).
 export function setJournalAt(at) {
   setState({ journalAt: at || null });
 }
@@ -653,7 +727,8 @@ export function openNoteSheet({ id = null, place = null, fixed = null, paths = [
 }
 // A note from anywhere (Inbox, Home, a notification): in the AJournal panel on the Mac, its screen on the phone.
 export function openNote(id) {
-  if (state.isMobile) setState({ mobile: { ...state.mobile, screen: 'journal', journalFrom: state.mobile.screen === 'journal' ? state.mobile.journalFrom : state.mobile.screen } });
+  if (state.mobileWide) showDetail();
+  else if (state.isMobile) setState({ mobile: { ...state.mobile, screen: 'journal', journalFrom: state.mobile.screen === 'journal' ? state.mobile.journalFrom : state.mobile.screen } });
   else setState({ journalOpen: true });
   openNoteSheet({ id });
 }
@@ -662,7 +737,8 @@ export function openNote(id) {
 export function captureQuote({ agentId, quote, messageId = null, role = null }) {
   const a = agentById(agentId);
   const place = a && a.spaceId !== 'other' ? { spaceId: a.spaceId, projectId: a.projectId || null } : 'auto';
-  if (state.isMobile) setState({ mobile: { ...state.mobile, screen: 'journal', journalFrom: state.mobile.screen } });
+  if (state.mobileWide) showDetail();
+  else if (state.isMobile) setState({ mobile: { ...state.mobile, screen: 'journal', journalFrom: state.mobile.screen } });
   else setState({ journalOpen: true });
   openNoteSheet({ place, source: { agentId, quote, ...(messageId ? { messageId, role } : {}) } });
 }
@@ -683,7 +759,7 @@ export function closeNoteSheet() {
 
 // Where the user is (a hint for placing a note without a place): the focused chat and Space, on the phone the screen.
 export function noteContext(s = state) {
-  if (s.isMobile) return { spaceId: s.mobile.spaceId || null, agentId: s.mobile.screen === 'agent' ? s.mobile.agentId : null };
+  if (s.isMobile) return { spaceId: s.mobile.spaceId || null, agentId: mobileChatId(s) };
   return { spaceId: s.selectedSpaceId || null, agentId: activeAgent(s)?.id || null };
 }
 
@@ -702,18 +778,21 @@ export function notesHere(s = state, ctx = noteContext(s)) {
 // Saves a note: new (no id) or changed. place: undefined keeps it, 'auto' lets Real pick, { within } lets it pick inside
 // that Space, or { spaceId, projectId }. files: new attachments (File or Blob with .name); paths: files on the Mac to copy in (Real.app's Finder
 // drop); removed: names of attachments to drop. → the note.
-export async function saveNote({ id, title = '', text = '', place, files = [], paths = [], removed = [], source = null, remindAt }) {
+// writing: saved while it is still typed (the editor's autosave): no error toast (what was typed is kept on this device
+// too), a new note is placed when it is done, and keepalive lets the request outlive a page going away.
+export async function saveNote({ id, title = '', text = '', place, files = [], paths = [], removed = [], source = null, remindAt }, { writing = false, keepalive = false } = {}) {
   let note;
+  const opts = { keepalive };
   try {
     if (!id) {
       const at = place && place !== 'auto' ? (place.within ? { within: place.within } : { spaceId: place.spaceId || null, projectId: place.projectId || null }) : {};
-      note = await api.createNote({ title, text, ...at, ...(source ? { source } : {}), ...(remindAt ? { remindAt } : {}), context: noteContext() });
+      note = await api.createNote({ title, text, ...at, ...(source ? { source } : {}), ...(remindAt ? { remindAt } : {}), ...(writing ? { writing } : {}), context: noteContext() }, opts);
     } else {
       const patch = { title, text, ...(remindAt !== undefined ? { remindAt } : {}) };
       const within = place?.within || null;
       if (within) Object.assign(patch, { spaceId: within, projectId: null });
       else if (place && place !== 'auto') Object.assign(patch, { spaceId: place.spaceId || null, projectId: place.projectId || null });
-      note = await api.updateNote(id, patch);
+      note = await api.updateNote(id, patch, opts);
       if ((place === 'auto' || within) && (title.trim() || text.trim())) note = await api.placeNote(id, { ...noteContext(), ...(within ? { within } : {}) });
       for (const name of removed) note = await api.deleteNoteFile(id, name);
     }
@@ -728,7 +807,7 @@ export async function saveNote({ id, title = '', text = '', place, files = [], p
     }
     return note;
   } catch (e) {
-    errorToast(e, 'Could not save the note');
+    if (!writing) errorToast(e, 'Could not save the note');
     if (note) upsertNote(note);
     return null;
   }
@@ -742,6 +821,16 @@ export async function moveNote(id, place) {
   } catch (e) {
     errorToast(e, 'Could not move the note');
     return null;
+  }
+}
+
+// A new note dropped (Discard Note) after its words were saved as they were typed: gone without asking.
+export async function discardNote(id) {
+  try {
+    await api.deleteNote(id);
+    dropNote(id);
+  } catch (e) {
+    errorToast(e, 'Could not discard the note');
   }
 }
 
@@ -768,7 +857,7 @@ export function defaultNotePlace(s = state) {
   let a = null;
   if (s.isMobile) {
     const m = s.mobile;
-    a = m.journalFrom === 'agent' && m.agentId ? agentById(m.agentId, s) : null;
+    a = journalChat(s);
     spaceId = space(a ? a.spaceId : m.journalFrom === 'space' ? m.spaceId : null);
   } else {
     const shown = spacesSideBySide(s) || [s.selectedSpaceId];
@@ -777,6 +866,96 @@ export function defaultNotePlace(s = state) {
   }
   if (!spaceId) return 'auto';
   return { spaceId, projectId: a && a.spaceId === spaceId ? a.projectId || null : null };
+}
+
+// ------------------------------------------------------------------ the layout: desktop or mobile
+
+// A window under 768 px is always mobile. A wider one is when this device chose so (settings.layout: Settings →
+// Appearance, ⌘K, the Mac's View menu). Then (mobileWide) the phone's lists stand on the left and the open chat or note
+// on the right: `mobile.screen` is the list's screen, `mobile.agentId` the open chat. In a narrow window a chat is a
+// screen of its own (screen 'agent', `back` the list it was opened from).
+function layoutOf(layout) {
+  const wide = !mobileMq.matches && layout === 'mobile';
+  return { isMobile: mobileMq.matches || wide, mobileWide: wide, mobileRoomy: wide && roomyMq.matches };
+}
+function watchLayout() {
+  mobileMq.addEventListener?.('change', applyLayout);
+  roomyMq.addEventListener?.('change', applyLayout);
+}
+// The chat or the note that is open stays open: as a tab on the desktop, on the right of a wide mobile window, as a
+// screen of its own in a narrow one.
+function applyLayout() {
+  if (state.paletteMode) return;
+  const next = layoutOf(state.settings.layout);
+  const was = { isMobile: state.isMobile, mobileWide: state.mobileWide };
+  if (next.isMobile === was.isMobile && next.mobileWide === was.mobileWide) {
+    if (next.mobileRoomy !== state.mobileRoomy) setState(next);
+    return;
+  }
+  const chat = was.isMobile ? mobileChatId() : activeAgent()?.id || null;
+  if (!next.isMobile) {
+    setState({ ...next, ...(state.noteSheet ? { journalOpen: true } : {}) });
+    if (chat) openAgent(chat);
+    return;
+  }
+  const a = chat && agentById(chat);
+  const listOf = (m) => (m.screen !== 'agent' ? m : m.back?.screen ? m.back : projectOf(a));
+  let m = state.mobile;
+  let list = was.isMobile || !chat ? listOf(m) : projectOf(a);
+  if (next.mobileWide) {
+    if (chat && list.screen === 'map') list = projectOf(a);
+    const kept = m.spacesAt ? { spacesAt: listOf(m.spacesAt) } : {}; // the Spaces tab holds a list, not a chat
+    m = { ...m, screen: list.screen, spaceId: list.spaceId || null, projectId: list.projectId ?? null, agentId: chat || m.spacesAt?.agentId || null, back: null, trail: [], ...kept };
+  } else if (chat && list.screen === 'map') {
+    m = { ...m, spacesAt: { screen: 'agent', spaceId: a?.spaceId || null, agentId: chat } }; // the Map stays, the chat waits in Spaces
+  } else if (chat) {
+    m = { ...m, screen: 'agent', spaceId: a?.spaceId || null, agentId: chat, back: { screen: list.screen, spaceId: list.spaceId || null, projectId: list.projectId ?? null } };
+  }
+  setState({ ...next, mobile: m });
+}
+const projectOf = (a) => (a && a.spaceId !== 'other' ? { screen: 'project', spaceId: a.spaceId, projectId: a.projectId || null } : { screen: 'home', spaceId: null, projectId: null });
+
+/** Switch to Mobile Layout / Switch to Desktop Layout (⌘K, Home → This device, the Mac's View menu). */
+export function switchLayout() {
+  updateSettings({ layout: state.settings.layout === 'mobile' ? 'auto' : 'mobile' });
+}
+
+/** The chat open in the mobile layout: its own screen in a narrow window, the right side of a wide one. */
+export const mobileChatId = (s = state) => (s.mobileWide || s.mobile.screen === 'agent' ? s.mobile.agentId || null : null);
+
+// A chat's notes stand beside it (a wide mobile window with room for them), unless AJournal is the list.
+export const notesBeside = (s = state) => s.mobileRoomy && s.mobileNotes && !!s.mobile.agentId && !['journal', 'map'].includes(s.mobile.screen);
+// The chat AJournal is about on the phone: opened from that chat, or beside it.
+export function journalChat(s = state) {
+  return (s.mobile.journalFrom === 'agent' || notesBeside(s)) && s.mobile.agentId ? agentById(s.mobile.agentId, s) : null;
+}
+
+// Wide mobile window: a chat opens on the right and the list stays; from the Map, its project's list comes.
+function openBeside(a, id) {
+  const m = state.mobile;
+  if (m.agentId && m.agentId !== id) onMobileChatLeft(m.agentId);
+  const done = { ...state.done };
+  delete done[id];
+  setState({ mobile: { ...m, ...(m.screen === 'map' ? projectOf(a) : {}), agentId: id, switcher: null }, noteSheet: notesBeside() ? state.noteSheet : null, done });
+}
+// The Map fills a wide mobile window: a note opened from it needs its list back.
+function showDetail() {
+  if (state.mobile.screen === 'map') setState({ mobile: { ...state.mobile, screen: 'journal', journalFrom: 'home' } });
+}
+let onMobileChatLeft = () => {};
+export const setOnMobileChatLeft = (fn) => (onMobileChatLeft = fn);
+
+/** Hide List / Show List (⌘B), and its width, in a wide mobile window. Kept on this device. */
+export function setMobileList(patch) {
+  const mobileList = { ...state.mobileList, ...patch };
+  ls.set('mobileList', mobileList);
+  setState({ mobileList });
+}
+export const toggleMobileList = () => setMobileList({ hidden: !state.mobileList.hidden });
+export function toggleMobileNotes(on = !state.mobileNotes) {
+  ls.set('mobileNotes', on);
+  // opened, it shows the chat's notes; closed, AJournal is on its home again (the tab)
+  setState({ mobileNotes: on, journalAt: on ? { kind: 'chat' } : null, ...(on ? {} : { noteSheet: null }) });
 }
 
 // ------------------------------------------------------------------ layout / tabs
@@ -1018,7 +1197,12 @@ export function openAgent(id, opts = {}) {
     saveSelected(a.spaceId);
   }
   if (state.isMobile) {
-    setState({ mobile: { screen: 'agent', spaceId: a?.spaceId || state.mobile.spaceId, agentId: id } });
+    // Back returns to the screen the chat was opened from (a list, a project, AJournal, the Map); chats opened from a
+    // chat keep that one's way back (Switcher.jsx trail)
+    const m = state.mobile;
+    if (state.mobileWide) return openBeside(a, id);
+    const back = m.screen === 'agent' ? m.back : { screen: m.screen, spaceId: m.spaceId, projectId: m.projectId };
+    setState({ mobile: { screen: 'agent', spaceId: a?.spaceId || m.spaceId, agentId: id, back, spacesAt: m.spacesAt } });
     if (state.done[id]) {
       const done = { ...state.done };
       delete done[id];
@@ -1228,6 +1412,11 @@ export function updateSettings(patch) {
   const settings = { ...state.settings, ...patch };
   ls.set('settings', settings);
   setState({ settings });
+  if ('layout' in patch) {
+    applyLayout();
+    if (state.mobileWide) toast({ key: 'layout', title: 'Mobile layout is on', body: `To go back: ${MOD}K, then Switch to Desktop Layout. It is also on the first screen, under This device.`, timeout: 9000 });
+    else dismissToast(state.toasts.find((t) => t.key === 'layout')?.id);
+  }
   if ('showAll' in patch || 'showOther' in patch) refresh().catch((e) => errorToast(e));
 }
 
@@ -1419,7 +1608,9 @@ export function rememberAgentKind(spaceId, kind) {
 // Cmd+N: new chat in the current project (active chat's project, else the last clicked project).
 export function newAgentHere() {
   if (!realSpaces().length) return openNewSpace(); // a chat lives in a Space: the first one comes first
-  const a = activeAgent();
+  const { screen, spaceId, projectId } = state.mobile;
+  if (state.isMobile && spaceId && (screen === 'project' || screen === 'space')) return openNewForm({ spaceId, projectId: projectId ?? null }); // the list on screen
+  const a = state.isMobile ? agentById(mobileChatId()) : activeAgent();
   if (a) return openNewForm({ spaceId: a.spaceId, projectId: a.projectId });
   const lp = state.lastProject;
   if (lp && lp.spaceId === state.selectedSpaceId) return openNewForm({ ...lp });
