@@ -14,11 +14,11 @@ brew install --cask razinaleksandr/real/real
 
 或者下载 [Real.dmg](https://github.com/RazinAleksandr/real-app/releases/latest/download/Real.dmg)，把 Real 拖到“应用程序”。应用经过 Apple 签名和公证，并会自动更新。
 
-**Windows**（Windows 10 1903 或更高版本，或 Windows 11；x64）。下载[Real-Setup.exe](https://github.com/RazinAleksandr/real-app/releases/latest/download/Real-Setup.exe) 并运行。不需要管理员权限，会自动更新。安装程序暂未签名：如果Windows 提示“Windows 已保护你的电脑”，点击 **更多信息**，再点击 **仍要运行**。
+**Windows**（Windows 10 1903 或更高版本，或 Windows 11；x64）。下载 [Real-Setup.exe](https://github.com/RazinAleksandr/real-app/releases/latest/download/Real-Setup.exe) 并运行。不需要管理员权限，会自动更新。安装程序暂未签名：如果 Windows 提示“Windows 已保护你的电脑”，点击 **更多信息**，再点击 **仍要运行**。
 
 **iPhone。** 即将上架 App Store。在此之前，可以[从源码构建](ios/README.md)，或扫描 Mac 上的二维码，在手机浏览器里打开 Real。
 
-需要已安装并登录的 [Claude Code](https://docs.anthropic.com/en/docs/claude-code)；如果使用[Codex](https://github.com/openai/codex)，也要登录。首次启动时，点击左栏的 **+**，选择你工作的文件夹，例如 `~/work/acme`：它会成为一个空间，里面的文件夹成为项目，在其中运行过的对话也会出现在对应项目里。
+需要已安装并登录的 [Claude Code](https://docs.anthropic.com/en/docs/claude-code)；如果使用 [Codex](https://github.com/openai/codex)，也要登录。首次启动时，点击左栏的 **+**，选择你工作的文件夹，例如 `~/work/acme`：它会成为一个空间，里面的文件夹成为项目，在其中运行过的对话也会出现在对应项目里。
 
 <p>
 <a href="docs/guide.md"><picture><source media="(prefers-color-scheme: dark) and (max-width: 600px)" srcset="demo/assets/readme/zh-CN/task-dark-phone.svg"><source media="(max-width: 600px)" srcset="demo/assets/readme/zh-CN/task-light-phone.svg"><source media="(prefers-color-scheme: dark)" srcset="demo/assets/readme/zh-CN/task-dark.svg"><img align="top" width="100%" src="demo/assets/readme/zh-CN/task-light.svg" alt="09:20。写下任务。Real 知道该交给谁。⌘K 面板里输入了 “people get logged out”；蓝线绕过 Real 选出的对话：Acme / website 里的 fix-login-bug。"></picture></a>
@@ -34,7 +34,7 @@ brew install --cask razinaleksandr/real/real
 
 **谁在做什么。** <kbd>⌘</kbd> <kbd>G</kbd> 打开地图：空间是区域，项目是方块，对话是标签。蓝色表示正在工作，黄色表示在等你回答，绿色表示已打开。侧边栏和收件箱也同样显示。
 
-**09:20，一个任务。** 按 <kbd>⌘</kbd> <kbd>K</kbd>，在 Mac 上还可以在任何应用上按 <kbd>⌥</kbd> <kbd>Space</kbd>：写下任务，Real会推荐已经有上下文的对话。同一个输入框也能按名称或对话里说过的内容找到对话（包括较早的对话），并显示匹配的那一行。
+**09:20，一个任务。** 按 <kbd>⌘</kbd> <kbd>K</kbd>，在 Mac 上还可以在任何应用上按 <kbd>⌥</kbd> <kbd>Space</kbd>：写下任务，Real 会推荐已经有上下文的对话。同一个输入框也能按名称或对话里说过的内容找到对话（包括较早的对话），并显示匹配的那一行。
 
 **11:30，两个客户。** 空间是你工作的一部分：有自己的根文件夹、自己的 Claude Code 和 Codex 账号；在 Mac 上还有自己的桌面，浏览器标签页和编辑器都保持你离开时的样子。空间里的每个文件夹是一个项目，每个对话归入它运行所在的项目。一个仓库的克隆和它的 worktree 算作一个项目。
 
