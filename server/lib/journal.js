@@ -16,7 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { CLAUDE_BIN, HOME, HttpError, ORBIT_HOME, readJson, relTime, run, writeJsonAtomic } from './util.js';
+import { CLAUDE_BIN, HOME, HttpError, ORBIT_COMMAND, ORBIT_HOME, readJson, relTime, run, writeJsonAtomic } from './util.js';
 import { OTHER_SPACE, discoverProjects, getSpace, loadSpaces, locate } from './spaces.js';
 import { MAX_UPLOAD, uploadName, writeBody } from './uploads.js';
 import { requestView } from './voice-requests.js';
@@ -229,14 +229,20 @@ export class Journal extends EventEmitter {
       lines.push('', 'Attachments:');
       for (const f of v.attachments) lines.push(`- ${f.kind}: ${f.path}`);
     }
+    lines.push('', '---', '', this.howToWrite(n));
     return lines.join('\n') + '\n';
   }
 
   // A part of the note: the words picked, with where they come from and the whole note's path.
   excerptMarkdown(n, part) {
     const v = this.view(n);
-    const lines = [`# ${n.title || 'Journal note'} (excerpt)`, '', `From a journal note · ${this.when(n)}`, `Place: ${this.placeLabel(v)}`, `The whole note: ${v.mdPath}`, '', part];
+    const lines = [`# ${n.title || 'Journal note'} (excerpt)`, '', `From a journal note · ${this.when(n)}`, `Place: ${this.placeLabel(v)}`, `The whole note: ${v.mdPath}`, '', part, '', '---', '', this.howToWrite(n)];
     return lines.join('\n') + '\n';
+  }
+
+  // For the agent that gets the note: Real keeps the note itself, so a change made in its files is not seen and is lost.
+  howToWrite(n) {
+    return `For agents: to write in this note, run ${ORBIT_COMMAND} note --to ${n.id} "text" --attach FILE (text, files or both). Do not edit the files in its folder: Real does not read them and writes over them.`;
   }
 
   when(n) {
