@@ -8,6 +8,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { promptText } from './transcripts.js';
 import { codexAgentText, codexUserText } from './codex.js';
+import { readRange, rolloutPrefix, rolloutSegment } from './rollouts.js';
 
 const WINDOW = 1024 * 1024; // bytes read per page
 const OUTPUT_MAX = 600;
@@ -211,9 +212,7 @@ const joinOutput = (v) => (Array.isArray(v) ? v.map((x) => x?.text || '').join('
 async function readSlice(file, start, end) {
   const fh = await fs.promises.open(file, 'r');
   try {
-    const buf = Buffer.alloc(Math.max(0, end - start));
-    if (buf.length) await fh.read(buf, 0, buf.length, start);
-    return buf;
+    return await readRange(fh, start, end - start, rolloutPrefix(file));
   } finally {
     await fh.close();
   }
@@ -262,6 +261,12 @@ export async function readMessages(file, { after, before, at, findUser, limit = 
   limit = Math.max(1, Math.min(500, Number(limit) || 150));
   let size = 0;
   try { size = (await fs.promises.stat(file)).size; } catch { return { messages: [], cursor: '0', hasMore: false }; }
+  const prefix = format === 'codex' && rolloutPrefix(file);
+  size += prefix?.size || 0;
+  // An old cursor can still be within the new length after a rewind. Reload once on a segment change.
+  const segment = format === 'codex' && rolloutSegment(file);
+  const tag = segment ? `${segment}:${prefix?.size || 0}:` : '';
+  const cursorAt = offset => tag + offset;
 
   if (at) {
     const start = /^m\d+(?:\.\d+)?$/.test(at) ? offsetOf(at) : null;
@@ -279,7 +284,9 @@ export async function readMessages(file, { after, before, at, findUser, limit = 
     return { messages: [], cursor: null, hasMore: false };
   }
   if (after !== undefined && after !== null && after !== '') {
-    const from = Number(after);
+    let from = String(after) === '0' ? 0 : String(after).startsWith(tag) ? Number(String(after).slice(tag.length)) : NaN;
+    // A Journal link can outlive a rewind. Search the kept conversation for its message digest.
+    if (findUser && !Number.isSafeInteger(from)) from = 0;
     if (!Number.isSafeInteger(from) || from < 0 || from > size) return { ...(await readMessages(file, { limit, format })), reset: true };
     if (findUser) {
       // A Journal link may first be opened weeks after Send. Stop at its turn without loading all later messages.
@@ -293,11 +300,11 @@ export async function readMessages(file, { after, before, at, findUser, limit = 
         else { start = page.endOffset; end = Math.min(size, start + WINDOW); }
       }
     }
-    if (from === size) return { messages: [], cursor: String(size), hasMore: false };
+    if (from === size) return { messages: [], cursor: cursorAt(size), hasMore: false };
     const r = await parseRange(file, from, size, { alignStart: false, format });
     const ids = new Set(r.messages.map((m) => m.id));
     const updated = [...r.updated].filter((m) => !ids.has(m.id));
-    return { messages: [...updated, ...r.messages], cursor: String(r.endOffset), hasMore: false };
+    return { messages: [...updated, ...r.messages], cursor: cursorAt(r.endOffset), hasMore: false };
   }
 
   // Newest page, or the page before a message: read windows backwards until there are enough messages.
@@ -316,7 +323,7 @@ export async function readMessages(file, { after, before, at, findUser, limit = 
   const hasMore = start > 0 || messages.length > limit;
   if (messages.length > limit) messages = messages.slice(-limit);
   // A page of older messages leaves the caller's live cursor alone.
-  return { messages, cursor: before ? null : String(cursor ?? size), hasMore };
+  return { messages, cursor: before ? null : cursorAt(cursor ?? size), hasMore };
 }
 
 export function transcriptExists(file) {

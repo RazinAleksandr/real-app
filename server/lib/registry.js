@@ -141,13 +141,14 @@ export class Registry extends EventEmitter {
       const runsIn = loc.projectId ? 'project' : 'root';
       let projectId = loc.projectId;
       let projectSource = loc.projectId ? 'folder' : null;
-      if (typeof f.projectSet === 'string' && loc.spaceId !== 'other') {
-        // A copy's old project id (before the copies of one repository were grouped) means their project now.
-        projectId = f.projectSet === GENERAL ? null : projectIdIn(getSpace(loc.spaceId), f.projectSet);
+      // Only a project in this Space can override the folder. Keep the saved choice if a drive is offline.
+      const space = loc.spaceId !== 'other' && (!projectId || typeof f.projectSet === 'string') && getSpace(loc.spaceId);
+      const choice = space && typeof f.projectSet === 'string' && projectIdIn(space, f.projectSet);
+      if (choice === GENERAL || (choice && discoverProjects(space).some(p => p.id === choice))) {
+        projectId = choice === GENERAL ? null : choice;
         projectSource = 'manual';
-      } else if (!projectId && loc.spaceId !== 'other') {
-        const space = getSpace(loc.spaceId);
-        const g = space && guessProject(t?.file, space, discoverProjects(space).map((p) => p.id), displayName);
+      } else if (!projectId && space) {
+        const g = guessProject(t?.file, space, discoverProjects(space).map((p) => p.id), displayName);
         if (g) { projectId = g.projectId; projectSource = 'inferred'; }
       }
       agents.set(id, {
@@ -277,9 +278,15 @@ export class Registry extends EventEmitter {
     if (this.inputs) this.build(...this.inputs);
   }
 
-  updateCodex(proc) {
+  updateCodex(proc, switched = false) {
     const a = proc && this.agents.get(proc.id);
-    if (!a) return this.rebuild();
+    // A resumed terminal has no turn events yet. Keep only the destination chat's own preview.
+    if (a && !proc.info.userCount && a.userCount) {
+      proc.info.lastPrompt ??= a.lastPrompt;
+      proc.info.lastReply ??= a.lastReply;
+      proc.info.userCount = a.userCount;
+    }
+    if (!a || switched) { if (this.inputs) this.build(...this.inputs); return; }
     Object.assign(a, codexStatus(null, proc), {
       lastActive: proc.info.lastActive || a.lastActive,
       lastPrompt: proc.info.lastPrompt || a.lastPrompt,
@@ -402,13 +409,10 @@ export class Registry extends EventEmitter {
     return Object.keys(this.state.links || {}).map((k) => k.split('>'));
   }
 
-  // A chat's name, project, pin and the rest move to its new id (a Codex chat's stand-in id → its real one), or go
-  // with it (to = null).
-  moveFlags(from, to) {
-    const cur = this.state.agents[from];
-    if (!cur) return;
-    delete this.state.agents[from];
-    if (to) this.state.agents[to] = { ...cur, ...(this.state.agents[to] || {}) };
+  // An unsent Codex draft has no saved thread to keep its name or project for.
+  dropFlags(id) {
+    if (!this.state.agents[id]) return;
+    delete this.state.agents[id];
     saveState(this.state);
   }
 

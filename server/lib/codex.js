@@ -4,11 +4,10 @@ import path from 'node:path';
 import { CODEX_BIN, CODEX_DIR, HttpError, codexEnv, sleep } from './util.js';
 import { PtyRuntime } from './pty.js';
 import { CodexActivity, acquireBackend, terminalGateway, closeCodexBackends } from './codex-protocol.js';
+import { HEAD_MAX, indexPrefix, prunePrefixes, readRange, rolloutFiles, rolloutId, rolloutPrefix, rolloutSegment } from './rollouts.js';
 
-const HEAD_MAX = 1024 * 1024; // the session_meta line carries the base instructions: it can be long
 const HEAD_MORE = 64 * 1024; // read after it, for the first prompt
 const TAIL = 256 * 1024;
-const ID_RE = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/;
 
 // Codex v7 ids share their first characters within a minute: the short id is the tail.
 export const codexShort = (id) => String(id).replace(/-/g, '').slice(-8);
@@ -72,35 +71,33 @@ function absorb(lines, acc) {
   }
 }
 
-async function readRange(fh, start, len) {
-  const buf = Buffer.alloc(Math.max(0, len));
-  const { bytesRead } = await fh.read(buf, 0, buf.length, start);
-  return buf.subarray(0, bytesRead);
-}
-
-// One rollout file → {sessionId, cwd, startedAt, sub, firstPrompt, lastPrompt, lastReply, lastActive, userCount, turn}.
+// One logical rollout, including the retained part of any previous segments.
 export async function parseRollout(file, size, mtimeMs) {
   if (size === undefined) {
     const st = await fs.promises.stat(file);
     size = st.size;
     mtimeMs = st.mtimeMs;
   }
+  const prefix = rolloutPrefix(file);
+  size += prefix?.size || 0;
   const acc = { firstPrompt: null, lastPrompt: null, lastReply: null, lastActive: 0, userCount: 0, turn: null };
   let meta = null;
   const fh = await fs.promises.open(file, 'r');
+  const read = (start, len) => readRange(fh, start, len, prefix);
   try {
-    const head = await readRange(fh, 0, Math.min(size, HEAD_MAX));
+    const head = await read(0, Math.min(size, HEAD_MAX));
     const nl = head.indexOf(10);
     const metaEnd = nl < 0 ? head.length : nl + 1;
     try { meta = JSON.parse(head.subarray(0, nl < 0 ? head.length : nl).toString('utf8')); } catch {}
-    if (size <= metaEnd + TAIL) {
-      absorb((await readRange(fh, metaEnd, size - metaEnd)).toString('utf8').split('\n'), acc);
+    // Read overlapping head and tail windows once, so a long result cannot hide the only prompt.
+    if (size <= metaEnd + HEAD_MORE + TAIL) {
+      absorb((await read(metaEnd, size - metaEnd)).toString('utf8').split('\n'), acc);
     } else {
-      const first = (await readRange(fh, metaEnd, HEAD_MORE)).toString('utf8').split('\n');
+      const first = (await read(metaEnd, HEAD_MORE)).toString('utf8').split('\n');
       first.pop();
       const early = { ...acc };
       absorb(first, early);
-      const tail = (await readRange(fh, size - TAIL, TAIL)).toString('utf8').split('\n');
+      const tail = (await read(size - TAIL, TAIL)).toString('utf8').split('\n');
       tail.shift();
       absorb(tail, acc);
       acc.firstPrompt = early.firstPrompt || acc.firstPrompt;
@@ -112,7 +109,7 @@ export async function parseRollout(file, size, mtimeMs) {
   const m = meta?.type === 'session_meta' ? meta.payload || {} : {};
   const source = m.source;
   return {
-    sessionId: m.id || ID_RE.exec(file)?.[1] || null,
+    sessionId: m.id || rolloutId(file) || null,
     cwd: m.cwd || null,
     startedAt: Date.parse(m.timestamp || meta?.timestamp || '') || 0,
     // A branch (`codex fork`, thread/fork): the thread it was branched from.
@@ -131,24 +128,8 @@ export async function parseRollout(file, size, mtimeMs) {
 
 // ---- scan ---------------------------------------------------------------------------------------------------------
 
-const cache = new Map(); // file -> {mtimeMs, size, info}
+const cache = new Map(); // file -> {mtimeMs, size, prefix, info}
 const names = new Map(); // home -> {mtimeMs, map: id -> thread name}
-
-function rolloutFiles(home) {
-  const root = path.join(home || CODEX_DIR, 'sessions');
-  const out = [];
-  const walk = (dir, depth) => {
-    let entries = [];
-    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
-    for (const e of entries) {
-      const p = path.join(dir, e.name);
-      if (e.isDirectory() && depth < 3) walk(p, depth + 1);
-      else if (depth === 3 && e.isFile() && e.name.startsWith('rollout-') && ID_RE.test(e.name)) out.push(p);
-    }
-  };
-  walk(root, 0);
-  return out;
-}
 
 function threadNames(home) {
   const file = path.join(home || CODEX_DIR, 'session_index.jsonl');
@@ -176,21 +157,30 @@ export async function scanCodex(homes = [null]) {
   const seen = new Set();
   for (const home of homes) {
     const todo = [];
-    const files = rolloutFiles(home);
-    for (const file of files) {
-      const managed = codexRuntime.get(ID_RE.exec(file)?.[1]);
-      if (managed) { managed.file = file; managed.info.file = file; seen.add(file); continue; }
+    const files = rolloutFiles(home || CODEX_DIR);
+    for (const [id, group] of files) {
+      const { file } = group;
+      if (group.segment) await indexPrefix(id, group).catch(() => {});
+      const managed = codexRuntime.get(id);
+      if (managed && (managed.home || CODEX_DIR) === (home || CODEX_DIR)) {
+        // A live thread can bind its new segment before it appears in the directory listing.
+        if (group.segment >= rolloutSegment(managed.file)) managed.file = managed.info.file = file;
+        seen.add(managed.file);
+        continue;
+      }
       let st;
       try { st = fs.statSync(file); } catch { continue; }
       seen.add(file);
       const hit = cache.get(file);
-      if (!hit || hit.mtimeMs !== st.mtimeMs || hit.size !== st.size) todo.push({ file, size: st.size, mtimeMs: st.mtimeMs });
+      if (!hit || hit.mtimeMs !== st.mtimeMs || hit.size !== st.size || hit.prefix !== rolloutPrefix(file)) {
+        todo.push({ file, size: st.size, mtimeMs: st.mtimeMs });
+      }
     }
     for (const t of todo) {
-      try { cache.set(t.file, { mtimeMs: t.mtimeMs, size: t.size, info: await parseRollout(t.file, t.size, t.mtimeMs) }); } catch {}
+      try { cache.set(t.file, { mtimeMs: t.mtimeMs, size: t.size, prefix: rolloutPrefix(t.file), info: await parseRollout(t.file, t.size, t.mtimeMs) }); } catch {}
     }
     const index = threadNames(home);
-    for (const file of files) {
+    for (const { file } of files.values()) {
       const info = cache.get(file)?.info;
       if (!info?.sessionId || info.sub) continue;
       const prev = out.get(info.sessionId);
@@ -198,6 +188,7 @@ export async function scanCodex(homes = [null]) {
       out.set(info.sessionId, { ...info, name: index.get(info.sessionId) || null, file, home: home || null });
     }
   }
+  prunePrefixes(seen);
   for (const k of cache.keys()) if (!seen.has(k)) cache.delete(k);
   for (const proc of codexRuntime.procs.values()) if (proc.alive) out.set(proc.id, { ...proc.info, file: proc.file, home: proc.home });
   return out;
@@ -206,7 +197,7 @@ export async function scanCodex(homes = [null]) {
 // Rollout of one session, in a home (or in any of the given homes).
 export function findRollout(id, homes = [null]) {
   for (const home of homes) {
-    const f = rolloutFiles(home).find((x) => x.endsWith(`${id}.jsonl`));
+    const f = rolloutFiles(home || CODEX_DIR).get(id)?.file;
     if (f) return { file: f, home: home || null };
   }
   return null;
@@ -229,6 +220,13 @@ function developerInstructionsOf(args) {
 }
 const BASE_ARGS = ['-c', 'check_for_update_on_startup=false'];
 const promptArgs = prompt => !prompt ? [] : prompt.startsWith('-') ? ['--', prompt] : [prompt];
+
+// On a fork Codex can resolve a symlink in the Space root. Keep the path the Space knows if it is the same folder.
+function threadFolder(reported, known) {
+  if (!known || reported === known) return reported;
+  try { if (fs.realpathSync(known) === fs.realpathSync(reported)) return known; } catch {}
+  return reported;
+}
 
 class CodexRuntime extends PtyRuntime {
   constructor() {
@@ -261,24 +259,36 @@ class CodexRuntime extends PtyRuntime {
       let resolveBound;
       const bound = new Promise(resolve => { resolveBound = resolve; });
       try {
-        gateway = await terminalGateway(backend, { developerInstructions: developerInstructionsOf(launchArgs) }, (method, p) => {
+        gateway = await terminalGateway(backend, { developerInstructions: developerInstructionsOf(launchArgs), shared }, (method, p, request) => {
           if (!proc?.alive) return;
           if (method === 'bound') {
             const old = proc.id;
+            const pending = proc.pending;
             const existing = this.get(p.id);
             if (existing && existing !== proc) {
               // /resume selected a chat which already has a Real terminal: use that terminal.
-              if (old) { this.procs.delete(old); this.emit('renamed', { from: old, to: p.id }); }
+              if (old) { this.procs.delete(old); this.emit('switched', { from: old, to: p.id, pending, reuse: true }); }
               this.kill(proc); resolveBound(existing); return;
             }
-            if (old) this.procs.delete(old);
-            proc.id = p.id; proc.file = p.path || null;
+            const switched = old && old !== p.id;
+            if (switched) this.procs.delete(old);
+            const forkedFrom = request === 'thread/fork' ? p.forkedFromId || old : null;
+            const knownFolder = switched && request === 'thread/resume' ? null : proc.info.cwd || cwd;
+            proc.id = p.id;
+            proc.file = p.path || (old === p.id ? proc.file : null);
             proc.activity = new CodexActivity(p);
-            proc.pending = !id && !prompt && !p.preview && !p.turns?.length;
-            proc.info = { ...proc.info, sessionId: p.id, cwd: p.cwd || cwd, name: p.name, file: p.path || null, home: home || null, startedAt: (p.createdAt || Date.now() / 1000) * 1000, lastActive: (p.updatedAt || p.createdAt || Date.now() / 1000) * 1000, firstPrompt: p.preview || prompt || null, forkedFrom: p.forkedFromId || null };
+            if (old !== p.id) proc.pending = request === 'thread/start' && (switched || !prompt) && !p.preview && !p.turns?.length;
+            proc.info = {
+              ...(switched ? { userCount: 0 } : proc.info),
+              sessionId: p.id, cwd: threadFolder(p.cwd || cwd, knownFolder), name: p.name, file: proc.file, home: home || null,
+              startedAt: (p.createdAt || Date.now() / 1000) * 1000,
+              lastActive: (p.updatedAt || p.createdAt || Date.now() / 1000) * 1000,
+              firstPrompt: p.preview || (!old && prompt) || null,
+              forkedFrom: p.forkedFromId || forkedFrom,
+            };
             this.stopped.delete(p.id);
             this.procs.set(p.id, proc); this.starting.delete(proc);
-            if (old && old !== p.id) this.emit('renamed', { from: old, to: p.id });
+            if (switched) this.emit('switched', { from: old, to: p.id, pending, forkedFrom, branchedAt: proc.info.startedAt });
             this.emit('activity', proc);
             resolveBound(proc);
             return;

@@ -159,13 +159,14 @@ export function closeCodexBackends() { for (const b of [...pools.values()]) b.cl
 // Each launch has its own socket, so simultaneous new chats in the same cwd cannot steal each other's IDs.
 // `developerInstructions` (the Space brief) goes into the TUI's thread/start, thread/resume and thread/fork unless the
 // request sets its own; Codex records them in the thread once and again only when they change.
-export async function terminalGateway(backend, { developerInstructions = null } = {}, observe, disconnected) {
+export async function terminalGateway(backend, { developerInstructions = null, shared = null } = {}, observe, disconnected) {
   const socket = TCP ? null : path.join(backend.dir, `t${++backend.seq}`);
   const token = TCP ? newToken() : null;
   const http = createServer();
   const wss = new WebSocketServer({ noServer: true, perMessageDeflate: false });
   const peers = new Set();
   let closed = false;
+  let initialThread;
   http.on('upgrade', async (req, stream, head) => {
     if (token && !sameToken(req.headers.authorization, token)) { stream.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n'); return; }
     let upstream;
@@ -178,13 +179,23 @@ export async function terminalGateway(backend, { developerInstructions = null } 
         try {
           const m = JSON.parse(data);
           const thread = outgoing && ['thread/start', 'thread/resume', 'thread/fork'].includes(m.method);
-          if (thread && developerInstructions && m.params && !m.params.developerInstructions) {
+          // The launch brief describes the first chat's project. /resume can open an unrelated project.
+          if (thread && developerInstructions && m.params && !m.params.ephemeral && !m.params.developerInstructions &&
+              (!initialThread || m.params.threadId === initialThread)) {
             m.params.developerInstructions = developerInstructions;
             data = JSON.stringify(m);
             binary = false;
           }
           if (thread && m.id !== undefined && !m.params?.ephemeral) requests.set(m.id, m.method);
-          if (!outgoing && requests.has(m.id)) { requests.delete(m.id); if (m.result?.thread) observe('bound', m.result.thread); }
+          if (!outgoing && requests.has(m.id)) {
+            const method = requests.get(m.id);
+            requests.delete(m.id);
+            const t = m.result?.thread;
+            if (t?.id && !t.ephemeral) {
+              initialThread ||= t.id;
+              observe('bound', t, method);
+            }
+          }
           if (!outgoing && m.method) observe(m.method, m.params);
           if (outgoing && m.method === 'turn/start') observe('prompt', m.params);
         } catch { /* malformed frames still reach Codex, which owns protocol validation */ }

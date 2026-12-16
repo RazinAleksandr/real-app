@@ -211,11 +211,11 @@ export async function jumpToAgent(id, text = '', items = null) {
   openAgent(target);
 }
 
-setOnAgentRenamed((from, to) => {
+setOnAgentRenamed((from, to, reuse) => {
   const session = sessions.get(from);
   if (!session) return;
   sessions.delete(from);
-  if (sessions.has(to)) session.dispose();
+  if (reuse || sessions.has(to)) session.dispose();
   else { session.agentId = to; sessions.set(to, session); }
 });
 
@@ -349,7 +349,7 @@ class TermSession {
       linkHandler: { activate: (e, uri) => {
         if (e.button) return; // a right-click's release over the link (its menu's rounded corner lets it through)
         const path = localHtmlPath(uri);
-        if (path) openChatPage(agentId, path, modClick(e));
+        if (path) openChatPage(this.agentId, path, modClick(e));
         else window.open(uri, '_blank', 'noopener');
       } },
       theme: THEMES[getState().resolvedTheme] || THEMES.dark,

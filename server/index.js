@@ -10,7 +10,7 @@ import {
   run, saveRemoteConfig, saveState,
 } from './lib/util.js';
 import { Registry } from './lib/registry.js';
-import { Agents, terminalRuntime, trustFolder } from './lib/agents.js';
+import { Agents, branchFlags, terminalRuntime, trustFolder } from './lib/agents.js';
 import { searchChats, stopSearch } from './lib/history-search.js';
 import { Router } from './lib/router.js';
 import {
@@ -237,7 +237,10 @@ function graphPayload(spaceFilter) {
     seenEdge.add(`${from}>${to}`);
     edges.push({ source: from, target: to, type: 'delegates' });
   };
-  for (const a of list) if (a.parent) delegate(a.parent, a.id);
+  for (const a of list) {
+    if (a.parent) delegate(a.parent, a.id);
+    if (a.branchOf !== a.id && ids.has(a.branchOf)) edges.push({ source: a.branchOf, target: a.id, type: 'branches' });
+  }
   for (const [from, to] of registry.links()) delegate(from, to);
   return { nodes, edges };
 }
@@ -726,34 +729,39 @@ onRelayChange(() => {
 accountEvents.on('changed', () => broadcast({ type: 'spaces' }));
 accountEvents.on('login_changed', (change) => broadcast({ type: 'account_login_changed', change }));
 accountEvents.on('login_resolved', (id) => broadcast({ type: 'account_login_resolved', id }));
-// Both terminals can open before the provider has allocated a conversation id.
-for (const runtime of [codexRuntime, antigravityRuntime]) {
-  runtime.on('exit', (proc) => {
-    if (proc.pending) registry.moveFlags(proc.id, null);
-    registry.refresh().catch(() => {});
-  });
-  runtime.on('notice', ev => registry.notifyNative(ev));
-  runtime.on('renamed', ({ from, to, pending = true }) => {
-    if (pending) {
-      journalWork.rename(from, to);
-      registry.moveFlags(from, to);
-    }
-    if (runtime === antigravityRuntime) {
-      const { cwd, startedAt } = runtime.get(to);
-      registry.setFlags(to, { antigravity: { cwd, startedAt } });
-    }
-    registry.rebuild();
-    broadcast({ type: 'agent_renamed', from, to });
-    registry.refresh(true).catch(() => {});
-  });
-}
+// A Codex session started or ended in Real: show it now rather than at the next scan.
+codexRuntime.on('exit', (proc) => {
+  // a chat closed before its first message is gone, its name with it
+  if (proc.pending) registry.dropFlags(proc.id);
+  registry.refresh().catch(() => {});
+});
 codexRuntime.on('activity', proc => registry.updateCodex(proc));
-codexRuntime.on('notice', ev => registry.notifyCodex(ev));
-codexRuntime.on('renamed', ({ from, to }) => {
-  journalWork.rename(from, to);
-  registry.moveFlags(from, to);
-  registry.updateCodex();
-  broadcast({ type: 'agent_renamed', from, to });
+codexRuntime.on('notice', ev => registry.notifyNative(ev));
+// /fork, /resume and /new switch the terminal between distinct threads. Only the open view follows it.
+codexRuntime.on('switched', ({ from, to, pending, forkedFrom, branchedAt, reuse }) => {
+  // a chat started with no message got its real id: the notes sent to it follow
+  if (pending) { registry.dropFlags(from); journalWork.rename(from, to); }
+  const source = forkedFrom && registry.get(forkedFrom);
+  if (source && source.id !== to) registry.setFlags(to, branchFlags(source, branchedAt));
+  registry.updateCodex(codexRuntime.get(to), true);
+  broadcast({ type: 'agent_renamed', from, to, reuse });
+  registry.refresh(true).catch(() => {});
+});
+antigravityRuntime.on('exit', (proc) => {
+  if (proc.pending) registry.dropFlags(proc.id);
+  registry.refresh().catch(() => {});
+});
+antigravityRuntime.on('notice', ev => registry.notifyNative(ev));
+antigravityRuntime.on('activity', () => registry.rebuild());
+antigravityRuntime.on('renamed', ({ from, to, pending }) => {
+  if (pending) {
+    journalWork.rename(from, to);
+    registry.moveFlags(from, to);
+  }
+  const { cwd, startedAt } = antigravityRuntime.get(to);
+  registry.setFlags(to, { antigravity: { cwd, startedAt } });
+  registry.rebuild();
+  broadcast({ type: 'agent_renamed', from, to, reuse: true });
   registry.refresh(true).catch(() => {});
 });
 // A suggestion the gate let through: Real.app posts it as a macOS notification; the phone gets a push when nobody is

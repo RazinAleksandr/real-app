@@ -64,6 +64,10 @@ A house on a chip means the chat runs in the Space root. Click a region to zoom,
 Send, Move to project), double-click to open, Esc to step out. Drag a root chat onto a project to reassign it.
 The card shows the last prompt and reply with Markdown formatting.
 
+A solid arrow points from a chat to its branch when both are on the Map. Hover over either chat to highlight
+the link. In the branch's card, click the name next to **Branched from** to open the original chat.
+Dashed arrows show work one chat delegated to another.
+
 ## Wall: many chats at once
 
 The Wall (⌘E; Ctrl+Shift+E in Real for Windows; or the button under the Map) shows up to 12 chats side by side, each with its live terminal. Use it to
@@ -84,7 +88,7 @@ watch a batch of agents and answer the ones that wait.
   A− / A+ sets the text size of the Wall's terminals. The trash button clears the Wall (Undo); the chats keep running.
 - A chat opened as a tab too shows its terminal in one place at a time; the other place has **Show Here**.
 
-The Wall is for a wide window. On the phone, the chat screen's **Next** goes to the next chat that needs you.
+In a narrow window the Wall shows as many columns as fit, at least one. On the phone, the chat screen's **Next** goes to the next chat that needs you.
 
 ## Sidebar and chats
 
@@ -108,6 +112,9 @@ The Wall is for a wide window. On the phone, the chat screen's **Next** goes to 
   Type a name if you want one; left empty, the branch gets the agent's name (Claude Code and Codex keep the first
   chat's), and you can rename it later. A chat with no message yet has nothing to branch. A Codex branch's Chat view
   starts at the branch; its terminal shows the whole conversation.
+- **Switch chats in Codex**. With `/fork`, the terminal tab follows the branch. It starts in the same project.
+  The original chat stays in the sidebar with its name and pin. With `/resume` or `/new`, each chat keeps its
+  own settings. After a rewind, Chat shows the conversation you kept and the messages that followed.
 - **Which chats are branches**: a branch has a small ⑂ before its name; hover over it (on the iPhone, touch and
   hold the row) to see the chat it was branched from. In its Chat view a thin line marks where it left that chat:
   *Branched from …* opens it. When that chat is gone, the line says *Branched from another chat*. A branch of a branch

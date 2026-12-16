@@ -9,7 +9,7 @@ import { api } from '../api.js';
 import {
   useApp, getState, openAgent, openContextMenu, agentById, patchAgent, openInVscode, sendToAgent, takeOverAgent,
   updateSettings, counts, inboxItems, openPalette, newAgentHere, showSidebarView, toast, assignProject, getFixtures,
-  openNewForm, scopeSpaces, accountNameOf, openAccountDialog,
+  openNewForm, scopeSpaces, accountNameOf, openAccountDialog, branchedFrom, branchSource,
 } from '../state.js';
 import { agentMenuItems, pickProject, pickSpace, canMoveProject } from '../menus.js';
 import {
@@ -501,15 +501,31 @@ export default function MapView({ visible, mobile = false }) {
     modelRef.current = model;
     applyModel(cy, model, byId, now, colors, !!prev && reason !== 'init' && reason !== 'theme');
 
-    // delegation edges: agent.parent plus /api/graph "delegates"
+    // Both ends must be on the map. A branch and a delegation can connect the same two chats.
     cy.batch(() => {
       const pairs = new Map();
-      for (const a of vis) if (a.parent && byId.has(a.parent)) pairs.set(`d:${a.parent}>${a.id}`, [a.parent, a.id]);
-      for (const e of graphEdgesRef.current) if (byId.has(e.source) && byId.has(e.target)) pairs.set(`d:${e.source}>${e.target}`, [e.source, e.target]);
-      cy.edges('.delegates').forEach((e) => {
+      const link = (type, source, target) => {
+        if (source !== target && byId.has(source) && byId.has(target)) pairs.set(`${type}:${source}>${target}`, { type, source, target });
+      };
+      for (const a of vis) {
+        if (a.parent) link('delegates', a.parent, a.id);
+        if (a.branchOf) link('branches', a.branchOf, a.id);
+      }
+      for (const e of graphEdgesRef.current) link('delegates', e.source, e.target);
+      cy.edges('.relation').forEach((e) => {
         if (!pairs.has(e.id())) e.remove();
       });
-      for (const [id, [s, t]] of pairs) if (cy.getElementById(id).empty()) cy.add({ group: 'edges', data: { id, source: s, target: t }, classes: 'delegates' });
+      for (const [id, { type, source, target }] of pairs) {
+        let edge = cy.getElementById(id);
+        if (edge.empty()) edge = cy.add({ group: 'edges', data: { id, source, target }, classes: `relation ${type}` });
+        if (type !== 'branches') continue;
+        // The narrow gap between stacked chips would hide the arrow. Route it beside their left edges.
+        const slot = id => model.slots.get(model.regionOf.get(id))?.find(s => s.id === id);
+        const a = slot(source), b = slot(target);
+        const stacked = a?.kind === 'chip' && b?.kind === 'chip' && a.x === b.x;
+        edge.toggleClass('up', stacked && a.y > b.y);
+        edge.toggleClass('down', stacked && a.y < b.y);
+      }
     });
 
     // labels for the HTML overlay
@@ -568,7 +584,7 @@ export default function MapView({ visible, mobile = false }) {
         n.toggleClass('faded', !!out);
       });
       cy.nodes('.hub').forEach((n) => n.toggleClass('faded', !!f.spaceId && (n.data('spaceId') !== f.spaceId || (!!f.regionId && !f.regionId.startsWith('G:')))));
-      cy.edges('.delegates').forEach((e) => {
+      cy.edges('.relation').forEach((e) => {
         e.toggleClass('faded', e.source().hasClass('faded') && e.target().hasClass('faded'));
         e.toggleClass('dim', !!mids);
       });
@@ -673,7 +689,7 @@ export default function MapView({ visible, mobile = false }) {
       if (live.current.mobile || dragRef.current) return;
       const n = e.target;
       n.addClass('hover');
-      n.connectedEdges('.delegates').addClass('lit');
+      n.connectedEdges('.relation').addClass('lit');
       runsEdge(n, 'runs:hover');
       const p = n.renderedPosition();
       hoverRef.current = n.id();
@@ -784,6 +800,10 @@ export default function MapView({ visible, mobile = false }) {
           return { x: r.left + p.x, y: r.top + p.y };
         },
         idOf: (name) => cy.nodes('.chat').filter((n) => n.data('name') === name).id() || null,
+        connections: () => cy.edges('.branches, .delegates').map((e) => ({
+          from: e.source().data('name'), to: e.target().data('name'), type: e.hasClass('branches') ? 'branches' : 'delegates',
+          arrow: e.style('target-arrow-shape'), highlighted: e.hasClass('lit') || e.hasClass('litp'),
+        })),
         // names of a block's chats in reading order, split into chips (recent) and dots (older)
         block: (rid) => {
           const slots = (modelRef.current?.slots.get(rid) || []).filter((x) => x.id);
@@ -860,7 +880,7 @@ export default function MapView({ visible, mobile = false }) {
     syncRef.current('theme');
   }, [theme]);
 
-  // delegation edges from /api/graph (a chat that started another one: links the agent list does not carry)
+  // The graph also includes delegations made by sending work from one chat to another.
   const idsKey = agents.map((a) => a.id).join(',');
   useEffect(() => {
     let cancelled = false;
@@ -955,7 +975,7 @@ export default function MapView({ visible, mobile = false }) {
       const n = cy.getElementById(picked);
       if (n.empty()) return;
       n.addClass('picked');
-      n.connectedEdges('.delegates').addClass('litp');
+      n.connectedEdges('.relation').addClass('litp');
       const hub = cy.getElementById(`hub:${n.data('spaceId')}`);
       if (hub.nonempty() && n.data('root')) cy.add({ group: 'edges', data: { id: 'runs:picked', source: hub.id(), target: n.id(), accent: hub.data('accent') }, classes: 'runs' });
     });
@@ -1293,6 +1313,9 @@ function Legend() {
         <span className="lg-item">
           <span className="legend-dash" /> delegates
         </span>
+        <span className="lg-item" title="The arrow points from the original chat to its branch">
+          <span className="legend-branch" /> branch
+        </span>
       </div>
     </div>
   );
@@ -1382,6 +1405,7 @@ function Tooltip({ agent: a, space, hover, wrap }) {
       <div className="tip-meta">
         Runs in <code>{runsInLabel(a, space)}</code> · {projectLine(a, space)}
       </div>
+      {a.branchOf && <div className="tip-meta">{branchedFrom(a)}</div>}
       {agentOtherAccount(a, space) && <div className="tip-meta tip-acct">Runs on account {accountNameOf(a.account)}</div>}
       {a.lastPrompt && (
         <div className="tip-block">
@@ -1391,7 +1415,7 @@ function Tooltip({ agent: a, space, hover, wrap }) {
       )}
       {a.lastReply && (
         <div className="tip-block">
-          <span className="tip-k">Claude</span>
+          <span className="tip-k">{a.agentKind === 'codex' ? 'Codex' : 'Claude'}</span>
           <span className="tip-v"><MessagePreview text={a.lastReply} /></span>
         </div>
       )}
@@ -1400,6 +1424,7 @@ function Tooltip({ agent: a, space, hover, wrap }) {
 }
 
 function ChatCard({ agent: a, space, mobile, onClose }) {
+  const source = branchSource(a);
   const narrow = useApp((s) => s.narrow);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -1457,6 +1482,14 @@ function ChatCard({ agent: a, space, mobile, onClose }) {
         <span>
           <code>{runsInLabel(a, space)}</code>
         </span>
+        {a.branchOf && (
+          <>
+            <span>Branched from</span>
+            <span>{source
+              ? <button type="button" className="link" onClick={() => openAgent(source.id)} title={`Open ${source.name}`}>{source.name}</button>
+              : 'another chat'}</span>
+          </>
+        )}
         {agentOtherAccount(a, space) && (
           <>
             <span>Account</span>
