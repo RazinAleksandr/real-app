@@ -39,8 +39,8 @@ const USAGE = `usage:
   orbit note "text" [--space S] [--project P] [--chat NAME|ID] [--attach FILE]...
       add a journal note; without a place Real places it (Space → project; --chat: the chat's project);
       --attach copies a file into it (repeat for more)
-  orbit note --to ID --attach FILE...
-      add files to a note (its id from orbit notes --json)
+  orbit note --to ID ["text"] [--attach FILE]...
+      add text (as its last paragraph) or files to a note (its id from orbit notes --json)
   orbit access [--url https://real.example.com]
       sign a browser in to a Real server: a 6-digit code (10 minutes, one use) and a link with the access token
       (--url, or ORBIT_PUBLIC_URL, is the address people open)
@@ -287,15 +287,16 @@ async function main() {
   if (cmd === 'note') {
     const text = pos.join(' ').trim();
     const files = (flags.attach || []).filter((f) => typeof f === 'string').map((f) => path.resolve(f));
-    if (flags.to ? !files.length : !text) die('usage: orbit note "text" [--space S] [--project P] [--chat NAME|ID] [--attach FILE]...\n       orbit note --to ID --attach FILE...');
+    if (flags.to ? !files.length && !text : !text) die('usage: orbit note "text" [--space S] [--project P] [--chat NAME|ID] [--attach FILE]...\n       orbit note --to ID ["text"] [--attach FILE]...');
     for (const f of files) if (!fs.existsSync(f) || !fs.statSync(f).isFile()) die(`orbit: no such file: ${f}`);
     const agentId = flags.chat ? (await resolveAgent(flags.chat)).id : undefined;
     let n = flags.to ? await call('GET', `/api/notes/${encodeURIComponent(flags.to)}`) : await call('POST', '/api/notes', { text, spaceId: flags.space, projectId: flags.project, agentId });
+    if (flags.to && text) n = await call('PATCH', `/api/notes/${encodeURIComponent(n.id)}`, { text: [n.text.trimEnd(), text].filter(Boolean).join('\n\n') });
     // The files are copied by the server, from this Mac (the note keeps its own copy).
     for (const f of files) n = await call('POST', `/api/notes/${encodeURIComponent(n.id)}/files/import`, { path: f });
     if (flags.json) return console.log(JSON.stringify(n, null, 2));
     const with_ = files.length ? ` with ${files.length} ${files.length === 1 ? 'file' : 'files'}` : '';
-    if (flags.to) return console.log(`added ${files.length} ${files.length === 1 ? 'file' : 'files'} to ${n.id}`);
+    if (flags.to) return console.log(`added ${[text && 'text', files.length && `${files.length} ${files.length === 1 ? 'file' : 'files'}`].filter(Boolean).join(' and ')} to ${n.id}`);
     return console.log(n.placing ? `noted (${n.id})${with_}; Real is placing it` : `noted (${n.id})${with_} in ${n.spaceId ? `${n.spaceId}/${n.projectId || 'General'}` : 'Unsorted'}`);
   }
 

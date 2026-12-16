@@ -115,6 +115,13 @@ final class AppModel {
     return try await api.chatFile(link.path)
   }
 
+  /// A file kept in a note: Markdown as text, the rest for Quick Look.
+  func noteFile(_ id: String, _ link: FileLink) async throws -> (type: String, data: Data) {
+    if isDemo, let f = Fixtures.file(link.path) { return f }
+    guard let api else { throw RelayError.notReachable(nil) }
+    return (link.isMarkdown ? "text/markdown" : "", try await api.file(id, link.name))
+  }
+
   var hasMachines: Bool { isDemo || !machines.isEmpty }
   /// The first machine's calls: the AJournal is its.
   var api: RealAPI? { machines.first?.api }

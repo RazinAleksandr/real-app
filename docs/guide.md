@@ -460,7 +460,7 @@ opens one, Esc closes it, ⌘J again goes back to where you were.
   as pictures (`[Image #1]`); its recordings and files are listed in the file.
 - **Part of a note**: select words in a note and click **Add to …** over them (or right-click, *Add Selection to …*).
   Only those words go in, as a file of their own that says which note they come from. Agents can also read and write
-  notes themselves (`orbit notes`, `orbit note "…" --attach file`), so any chat can do journal work for you: "put the
+  notes themselves (`orbit notes`, `orbit note "…" --attach file`), and the attached note tells them how to write in it, so any chat can do journal work for you: "put the
   invoice files from project X in a note", "collect this week's notes on real-app".
 - Files from Finder dropped on the list start a new note with them, or go into the note under the pointer.
 - On the phone: the AJournal tab opens on your Spaces; a tap opens a note full screen (Remind Me, More and Done at the

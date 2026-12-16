@@ -8651,6 +8651,46 @@ try {
   });
 
 
+  await check('AJournal: in Real.app a file in a note opens as a path in a chat does: Markdown in Real (Esc leaves the note open), a PDF in Quick Look, ⌘-click in its own app, the same menu', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1370, height: 900 }, colorScheme: 'dark' });
+    await ctx.addInitScript(() => {
+      window.__posted = [];
+      window.webkit = { messageHandlers: { orbit: { postMessage: (m) => window.__posted.push(m) } } };
+    });
+    const p = await ctx.newPage();
+    watch(p);
+    p.setDefaultTimeout(6000);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.home');
+      await p.keyboard.press('Meta+KeyJ');
+      await p.click('.journal-panel button[aria-label="New Note"]');
+      await p.waitForFunction(() => document.activeElement?.matches('.jn-sheet .jn-text'));
+      await p.keyboard.type('What the agent wrote');
+      const file = (name) => p.locator(`.jn-sheet a.jn-file-name:has-text("${name}")`);
+      for (const name of ['abot-tldr.md', 'plan.pdf']) {
+        await p.locator('.jn-sheet input[type="file"]').last().setInputFiles({ name, mimeType: 'application/octet-stream', buffer: Buffer.from('x') });
+        await file(name).waitFor();
+      }
+      await file('abot-tldr.md').click();
+      await p.waitForSelector('.fv-backdrop .fv-title:has-text("abot-tldr.md"), .fv-backdrop :text("abot-tldr.md")');
+      await p.waitForSelector('.fv-md h1');
+      if (process.env.SMOKE_SHOTS) await p.screenshot({ path: path.join(process.env.SMOKE_SHOTS, 'note-file.png') });
+      await p.keyboard.press('Escape');
+      await p.waitForSelector('.fv', { state: 'detached' });
+      expect(await file('abot-tldr.md').isVisible(), 'Esc closed the note as well');
+      await file('plan.pdf').click();
+      await file('plan.pdf').click({ modifiers: ['Meta'] });
+      const sent = await p.evaluate(() => window.__posted.filter((m) => /^(previewFile|openFile)$/.test(m.type)));
+      expect(sent.map((m) => m.type).join() === 'previewFile,openFile' && sent.every((m) => /\/plan\.pdf$/.test(m.path)), `sent: ${JSON.stringify(sent)}`);
+      await file('abot-tldr.md').click({ button: 'right' });
+      await p.waitForSelector('.cm-item:has-text("Preview")');
+      expect(ctx.pages().length === 1, 'a window opened');
+    } finally {
+      await ctx.close();
+    }
+  });
+
   await check('AJournal: Real quits (⌘Q gives the page no pagehide): orbitApp.saveAll saves the note being written, then answers', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1370, height: 900 } });
     const p = await ctx.newPage();

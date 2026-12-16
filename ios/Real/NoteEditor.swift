@@ -33,6 +33,7 @@ struct NoteEditor: View {
   @State private var confirmDelete = false
   /// A note opened from this one: the whole recording of an idea, or an idea's own note.
   @State private var other: Compose?
+  @State private var viewing: FileLink?  // a file of the note, as a path in a chat opens
   /// The note's words when the fields last took them: a change from the Mac (Split, Keep One Note, another device)
   /// fills a field only while it still has them, so nothing typed here is lost.
   @State private var base = (title: "", text: "")
@@ -124,6 +125,7 @@ struct NoteEditor: View {
       }
     }
     .sheet(item: $other) { NoteEditor(compose: $0) }
+    .sheet(item: $viewing) { FileViewer(link: $0, noteId: note?.id) }
     .fileImporter(isPresented: $choosingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true, onCompletion: importFiles)
     .photosPicker(isPresented: $choosingPhotos, selection: $picked, maxSelectionCount: 10, matching: .images)
     .onChange(of: picked) { _, items in Task { await addPhotos(items) } }
@@ -339,7 +341,9 @@ struct NoteEditor: View {
     }
     if !files.isEmpty || added.contains(where: { $0.kind == "file" }) || note?.suggestedFiles?.paths.isEmpty == false {
       FlowLayout(spacing: 8) {
-        ForEach(files, id: \.name) { f in fileChip(f.name) { removed.insert(f.name) } }
+        ForEach(files, id: \.name) { f in
+          fileChip(f.name, open: { viewing = FileLink(text: f.name, path: f.name, space: false) }) { removed.insert(f.name) }
+        }
         ForEach(added.filter { $0.kind == "file" }) { f in fileChip(f.name) { added.removeAll { $0.id == f.id } } }
         if let note {
           ForEach(note.suggestedFiles?.paths ?? [], id: \.self) { path in
@@ -361,10 +365,16 @@ struct NoteEditor: View {
     }
   }
 
-  private func fileChip(_ name: String, remove: @escaping () -> Void) -> some View {
+  private func fileChip(_ name: String, open: (() -> Void)? = nil, remove: @escaping () -> Void) -> some View {
     HStack(spacing: 6) {
-      Image(systemName: "doc").foregroundStyle(.secondary)
-      Text(name).lineLimit(1)
+      Button(action: { open?() }) {
+        HStack(spacing: 6) {
+          Image(systemName: "doc").foregroundStyle(.secondary)
+          Text(name).lineLimit(1)
+        }
+      }
+      .buttonStyle(.plain)
+      .allowsHitTesting(open != nil)
       Button(action: { withAnimation(.snappy) { remove() } }) { Image(systemName: "xmark").font(.caption2.weight(.bold)) }
         .buttonStyle(.plain)
         .foregroundStyle(.secondary)

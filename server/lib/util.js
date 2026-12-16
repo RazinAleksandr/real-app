@@ -11,6 +11,8 @@ export const HOME = os.homedir();
 export const SERVER_DIR = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 // Orbit.app bundles the UI next to the server and passes its path.
 export const WEB_DIST = process.env.ORBIT_WEB_DIST || path.join(SERVER_DIR, '..', 'web', 'dist');
+// The orbit command as a chat can run it anywhere: the app does not put `orbit` on PATH, so by its full path.
+export const ORBIT_COMMAND = `"${process.execPath}" "${path.join(SERVER_DIR, 'bin', 'orbit.js')}"`;
 export const VERSION = JSON.parse(fs.readFileSync(path.join(SERVER_DIR, 'package.json'), 'utf8')).version;
 
 // ORBIT_HOME / ORBIT_CONTEXTS_FILE let tests run against a throwaway config.

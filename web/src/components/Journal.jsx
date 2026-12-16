@@ -12,14 +12,15 @@ import {
   remindNote, isDue, journalChat, openQuickPick, openNewForm, openAgent, openJournalChat, confirmDialog, featureOn, toggleCollapsed, keepNoteDraft, discardNote, addNoteFile, removeNoteFile,
 } from '../state.js';
 import { api, noteFileUrl, uploadNoteFile } from '../api.js';
-import { cx, MOD, isMac, projectTitle, spaceAccent, relTime, initials } from '../lib.js';
+import { cx, MOD, isMac, modClick, projectTitle, spaceAccent, relTime, initials } from '../lib.js';
+import { openFileLink, showFileLinkMenu } from '../filelinks.js';
 import { Spinner, useNow } from './common.jsx';
 import { useFocusReturn } from '../focus.js';
 import { peekSession, jumpToAgent } from '../terminals.js';
 import { noteItems, excerptItem, messageWith, readAttached } from '../attachments.js';
 import { Round } from './MobileBars.jsx';
 import { JournalHome } from './JournalHome.jsx';
-import { onBeforeQuit } from '../app.js';
+import { isApp, onBeforeQuit } from '../app.js';
 import { dropTake, fileKey, keepFile, keepTake, newKey } from '../takes.js';
 
 
@@ -659,6 +660,16 @@ const requestName = (r, now = Date.now()) => {
   return c ? c.name : r.attached || r.said;
 };
 
+// A note's file opens as a path in a chat does (filelinks.js): the preview in Real, Quick Look, the same menu. A page
+// without the app gets it from the server: the note's folder is in no Space.
+function NoteFileLink({ note, file, ...rest }) {
+  const own = isApp() && file.path && {
+    onClick: (e) => (e.preventDefault(), openFileLink({ path: file.path }, { meta: modClick(e) })),
+    onContextMenu: (e) => (e.preventDefault(), e.stopPropagation(), showFileLinkMenu({ path: file.path }, e.clientX, e.clientY)),
+  };
+  return <a href={noteFileUrl(note, file)} target="_blank" rel="noreferrer" {...own} {...rest} />;
+}
+
 function FileRequests({ note, now }) {
   const picker = useRef(null);
   const forReq = useRef(null);
@@ -729,9 +740,9 @@ function FileRequests({ note, now }) {
               </span>
               <span className="jn-asked-what">
                 {got && file ? (
-                  <a className="jn-asked-name" href={noteFileUrl(note, file)} target="_blank" rel="noreferrer" title={c ? `${c.name} · you asked for “${r.said}”` : `You asked for “${r.said}”`}>
+                  <NoteFileLink note={note} file={file} className="jn-asked-name" title={c ? `${c.name} · you asked for “${r.said}”` : `You asked for “${r.said}”`}>
                     {shot ? 'Screenshot' : requestName(r, now)}
-                  </a>
+                  </NoteFileLink>
                 ) : (
                   <span className="jn-asked-name" title={`You asked for “${r.said}”`}>
                     {r.kind === 'screenshot' && (shot || !got) ? 'Screenshot' : got ? requestName(r, now) : r.said}
@@ -1658,7 +1669,7 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
   // A file the speaker asked for is listed with its request (where it came from, what else was found).
   const asked = new Set((shown?.fileRequests || []).filter((r) => r.status === 'attached').map((r) => r.attached));
   const others = [
-    ...inNote.filter((f) => f.kind === 'file' && !asked.has(f.name)).map((f) => ({ key: f.key || `k:${f.name}`, name: f.name, href: noteFileUrl(shown, f), title: f.projectPath || f.name, remove: () => takeOut(f) })),
+    ...inNote.filter((f) => f.kind === 'file' && !asked.has(f.name)).map((f) => ({ key: f.key || `k:${f.name}`, name: f.name, file: f, title: f.projectPath || f.name, remove: () => takeOut(f) })),
     ...coming.filter((i) => i.kind === 'file' || !i.url).map((i) => ({ ...way(i), title: i.path })),
   ];
   const suggested = shown?.suggestedFiles?.paths || [];
@@ -1888,10 +1899,8 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
                 {others.map((f) => (
                   <span key={f.key} className={cx('jn-file', f.error && 'failed')} title={f.title || f.name}>
                     {f.saving ? <Saving /> : <Icon name="file" size={12} />}
-                    {f.href ? (
-                      <a className="jn-file-name" href={f.href} target="_blank" rel="noreferrer">
-                        {f.name}
-                      </a>
+                    {f.file ? (
+                      <NoteFileLink note={shown} file={f.file} className="jn-file-name">{f.name}</NoteFileLink>
                     ) : (
                       <span className="jn-file-name">{f.name}</span>
                     )}
