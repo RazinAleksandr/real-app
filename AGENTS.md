@@ -196,6 +196,24 @@ or `git stash pop`.
   The signing team goes in the ignored `ios/Local.xcconfig`.
 - Screenshots come from debug builds launched with `-RealFixtures YES` (see `ios/README.md`).
 
+### One feature, every client
+
+Real has four clients: the Mac app, the Windows app, the iPhone app and the phone page (the web UI on a phone, served by
+the Mac or a server). Mac and Windows ship together from one `main` commit in one release; the iPhone app ships on its
+own, through TestFlight and App Review, days later.
+
+- **A feature is done when every client it concerns has it.** Shared code (`server/`, `web/`) reaches Mac, Windows and
+  the phone page at once. What needs the system (Space windows, ⌥Space, Open in VS Code) is built per native shell,
+  or the pull request says which client does not have it yet and why. The iPhone app gets the feature in the same
+  pull request or in the next one, named in the first (AGENTS.md is no place for a backlog: say it in the PR).
+- **The server never breaks an older client.** iPhone users update late and App Review holds new versions, so an iPhone
+  app a release behind keeps working with the newest Mac or server: API fields are added, never renamed or removed; a
+  new route or field is optional for the client. What a client may show depends on what the server says it has
+  (`/api/health` `capabilities`, `features`), never on the client's own version.
+- **Releases:** Mac and Windows with the `release` skill; right after it, when the iPhone app changed, a TestFlight build
+  and App Review with `ios-release`. The site (`site/`) is published from `main`, so a feature's site text goes into
+  `main` with it.
+
 ### Docs that change with the code
 
 | Change | Update |
