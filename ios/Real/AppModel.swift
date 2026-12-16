@@ -115,11 +115,13 @@ final class AppModel {
     return try await api.chatFile(link.path)
   }
 
-  /// A file kept in a note: Markdown as text, the rest for Quick Look.
+  /// A file kept in a note, from the Mac or, while it is away, as this iPhone has it: Markdown as text, the rest for
+  /// Quick Look.
   func noteFile(_ id: String, _ link: FileLink) async throws -> (type: String, data: Data) {
-    if isDemo, let f = Fixtures.file(link.path) { return f }
-    guard let api else { throw RelayError.notReachable(nil) }
-    return (link.isMarkdown ? "text/markdown" : "", try await api.file(id, link.name))
+    let fresh = try? await api?.file(id, link.name)
+    let kept = fresh == nil ? await NoteFiles.shared.data(id, link.name, api: nil) : nil
+    guard let data = fresh ?? kept else { throw RelayError.notReachable(nil) }
+    return (link.isMarkdown ? "text/markdown" : "", data)
   }
 
   var hasMachines: Bool { isDemo || !machines.isEmpty }
