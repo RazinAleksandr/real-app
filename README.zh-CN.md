@@ -1,7 +1,6 @@
 <p><a href="https://real-agents.dev/"><picture><source media="(prefers-color-scheme: dark) and (max-width: 600px)" srcset="demo/assets/readme/zh-CN/hero-dark-phone.svg"><source media="(max-width: 600px)" srcset="demo/assets/readme/zh-CN/hero-light-phone.svg"><source media="(prefers-color-scheme: dark)" srcset="demo/assets/readme/zh-CN/hero-dark.svg"><img align="top" width="100%" src="demo/assets/readme/zh-CN/hero-light.svg" alt="Real。别再读代码了。和你的智能体对话。你与 Claude Code、Codex 共用的地方：一张地图，看清谁在做什么；一本日志，你和智能体都能读。适合同时运行许多会话的人。图中是带有 Acme 和 Side project 两个空间的地图；一条蓝线从标题出发，绕过对话 fix-login-bug，一直向下穿过整个页面。"></picture></a></p>
 
-**Real** 是一款免费开源的 Mac 和 Windows 应用，适合同时运行许多 Claude Code 和 Codex 会话的人。所有会话都在一个窗口里，
-每个对话仍是普通的会话，也可以在终端里打开。
+**Real** 是一款免费开源的 Mac 和 Windows 应用，适合同时运行许多 Claude Code 和 Codex 会话的人。所有会话都在一个窗口里，每个对话仍是普通的会话，也可以在终端里打开。
 
 [官网](https://real-agents.dev/) · [使用指南](docs/guide.md)（英文） · [版本发布](https://github.com/RazinAleksandr/real-app/releases) · [English](README.md) · [Русский](README.ru.md) · **简体中文**
 
@@ -15,15 +14,11 @@ brew install --cask razinaleksandr/real/real
 
 或者下载 [Real.dmg](https://github.com/RazinAleksandr/real-app/releases/latest/download/Real.dmg)，把 Real 拖到“应用程序”。应用经过 Apple 签名和公证，并会自动更新。
 
-**Windows**（Windows 10 1903 或更高版本，或 Windows 11；x64）。下载
-[Real-Setup.exe](https://github.com/RazinAleksandr/real-app/releases/latest/download/Real-Setup.exe) 并运行。不需要管理员权限，会自动更新。安装程序暂未签名：如果
-Windows 提示“Windows 已保护你的电脑”，点击 **更多信息**，再点击 **仍要运行**。
+**Windows**（Windows 10 1903 或更高版本，或 Windows 11；x64）。下载[Real-Setup.exe](https://github.com/RazinAleksandr/real-app/releases/latest/download/Real-Setup.exe) 并运行。不需要管理员权限，会自动更新。安装程序暂未签名：如果Windows 提示“Windows 已保护你的电脑”，点击 **更多信息**，再点击 **仍要运行**。
 
 **iPhone。** 即将上架 App Store。在此之前，可以[从源码构建](ios/README.md)，或扫描 Mac 上的二维码，在手机浏览器里打开 Real。
 
-需要已安装并登录的 [Claude Code](https://docs.anthropic.com/en/docs/claude-code)；如果使用
-[Codex](https://github.com/openai/codex)，也要登录。首次启动时，点击左栏的 **+**，选择你工作的文件夹，例如 `~/work/acme`：
-它会成为一个空间，里面的文件夹成为项目，在其中运行过的对话也会出现在对应项目里。
+需要已安装并登录的 [Claude Code](https://docs.anthropic.com/en/docs/claude-code)；如果使用[Codex](https://github.com/openai/codex)，也要登录。首次启动时，点击左栏的 **+**，选择你工作的文件夹，例如 `~/work/acme`：它会成为一个空间，里面的文件夹成为项目，在其中运行过的对话也会出现在对应项目里。
 
 <p>
 <a href="docs/guide.md"><picture><source media="(prefers-color-scheme: dark) and (max-width: 600px)" srcset="demo/assets/readme/zh-CN/task-dark-phone.svg"><source media="(max-width: 600px)" srcset="demo/assets/readme/zh-CN/task-light-phone.svg"><source media="(prefers-color-scheme: dark)" srcset="demo/assets/readme/zh-CN/task-dark.svg"><img align="top" width="100%" src="demo/assets/readme/zh-CN/task-light.svg" alt="09:20。写下任务。Real 知道该交给谁。⌘K 面板里输入了 “people get logged out”；蓝线绕过 Real 选出的对话：Acme / website 里的 fix-login-bug。"></picture></a>
@@ -37,25 +32,17 @@ Windows 提示“Windows 已保护你的电脑”，点击 **更多信息**，�
 
 ## 用文字再讲一遍这一天
 
-**谁在做什么。** <kbd>⌘</kbd> <kbd>G</kbd> 打开地图：空间是区域，项目是方块，对话是标签。蓝色表示正在工作，黄色表示在等你回答，
-绿色表示已打开。侧边栏和收件箱也同样显示。
+**谁在做什么。** <kbd>⌘</kbd> <kbd>G</kbd> 打开地图：空间是区域，项目是方块，对话是标签。蓝色表示正在工作，黄色表示在等你回答，绿色表示已打开。侧边栏和收件箱也同样显示。
 
-**09:20，一个任务。** 按 <kbd>⌘</kbd> <kbd>K</kbd>，在 Mac 上还可以在任何应用上按 <kbd>⌥</kbd> <kbd>Space</kbd>：写下任务，Real
-会推荐已经有上下文的对话。同一个输入框也能按名称或对话里说过的内容找到对话（包括较早的对话），并显示匹配的那一行。
+**09:20，一个任务。** 按 <kbd>⌘</kbd> <kbd>K</kbd>，在 Mac 上还可以在任何应用上按 <kbd>⌥</kbd> <kbd>Space</kbd>：写下任务，Real会推荐已经有上下文的对话。同一个输入框也能按名称或对话里说过的内容找到对话（包括较早的对话），并显示匹配的那一行。
 
-**11:30，两个客户。** 空间是你工作的一部分：有自己的根文件夹、自己的 Claude Code 和 Codex 账号；在 Mac 上还有自己的桌面，浏览器标签页和
-编辑器都保持你离开时的样子。空间里的每个文件夹是一个项目，每个对话归入它运行所在的项目。一个仓库的克隆和它的 worktree 算作一个项目。
+**11:30，两个客户。** 空间是你工作的一部分：有自己的根文件夹、自己的 Claude Code 和 Codex 账号；在 Mac 上还有自己的桌面，浏览器标签页和编辑器都保持你离开时的样子。空间里的每个文件夹是一个项目，每个对话归入它运行所在的项目。一个仓库的克隆和它的 worktree 算作一个项目。
 
-**13:10，一个回答。** Real 不会把智能体再包一层聊天界面。对话会停在它正在提问的地方打开，和终端、VS Code 看到的是同一个会话。你可以为它创建
-分支（Branch），换一种做法而不丢失原来的。在手机上仍是同一个会话，任何网络都能用，不需要账号：手机和 Mac 之间端到端加密，中间的中继服务器
-只能看到密文。
+**13:10，一个回答。** Real 不会把智能体再包一层聊天界面。对话会停在它正在提问的地方打开，和终端、VS Code 看到的是同一个会话。你可以为它创建分支（Branch），换一种做法而不丢失原来的。在手机上仍是同一个会话，任何网络都能用，不需要账号：手机和 Mac 之间端到端加密，中间的中继服务器只能看到密文。
 
-**18:40，一个想法。** AJournal 按项目保存笔记。直接在笔记里录音：Real 会转写录音，提议把多个想法拆分成各自的笔记，并附上你说出的项目文件；
-保存前你可以逐项检查。**Remind Me** 会让笔记回到 Needs you，**Remember This** 保存对话里的原话，**Add to &lt;chat&gt;** 把笔记放进
-当前对话的消息里。
+**18:40，一个想法。** AJournal 按项目保存笔记。直接在笔记里录音：Real 会转写录音，提议把多个想法拆分成各自的笔记，并附上你说出的项目文件；保存前你可以逐项检查。**Remind Me** 会让笔记回到 Needs you，**Remember This** 保存对话里的原话，**Add to &lt;chat&gt;** 把笔记放进当前对话的消息里。
 
-更多：[使用指南](docs/guide.md)（所有界面和快捷键）、[Real 的工作原理](docs/how-it-works.md)（组成部分、隐私与网络、常见问题）、
-[使用场景](https://real-agents.dev/use-cases/)，以及[我如何同时运行十个智能体](https://real-agents.dev/blog/many-coding-agents/)（均为英文）。
+更多：[使用指南](docs/guide.md)（所有界面和快捷键）、[Real 的工作原理](docs/how-it-works.md)（组成部分、隐私与网络、常见问题）、[使用场景](https://real-agents.dev/use-cases/)，以及[我如何同时运行十个智能体](https://real-agents.dev/blog/many-coding-agents/)（均为英文）。
 
 <details>
 <summary><b>限制</b>：Real 目前还做不到的</summary>
@@ -71,11 +58,8 @@ Windows 提示“Windows 已保护你的电脑”，点击 **更多信息**，�
 <details>
 <summary><b>构建与修改</b>：源码、检查、在哪里提问</summary>
 
-Real 由 Node 服务器（四个依赖，无框架）、React 界面和 Swift 外壳组成。[CONTRIBUTING.md](CONTRIBUTING.md) 介绍代码结构和如何从源码运行，
-[AGENTS.md](AGENTS.md) 介绍分支流程和检查，适用于人和编程智能体。可以从 [good first issue](https://github.com/RazinAleksandr/real-app/labels/good%20first%20issue) 开始。
-问题和想法请发到 [Discussions](https://github.com/RazinAleksandr/real-app/discussions)；安全问题请按 [SECURITY.md](SECURITY.md) 私下报告。
+Real 由 Node 服务器（四个依赖，无框架）、React 界面和 Swift 外壳组成。[CONTRIBUTING.md](CONTRIBUTING.md) 介绍代码结构和如何从源码运行，[AGENTS.md](AGENTS.md) 介绍分支流程和检查，适用于人和编程智能体。可以从 [good first issue](https://github.com/RazinAleksandr/real-app/labels/good%20first%20issue) 开始。问题和想法请发到 [Discussions](https://github.com/RazinAleksandr/real-app/discussions)；安全问题请按 [SECURITY.md](SECURITY.md) 私下报告。
 
 </details>
 
-[MIT](LICENSE)。Real 是独立项目，并非由 Anthropic 或 OpenAI 开发。作者：**Aleksandr Razin**
-（[LinkedIn](https://www.linkedin.com/in/a-razin)）。如果 Real 为你节省了时间，点个 Star 能帮助更多人找到它。
+[MIT](LICENSE)。Real 是独立项目，并非由 Anthropic 或 OpenAI 开发。作者：**Aleksandr Razin**（[LinkedIn](https://www.linkedin.com/in/a-razin)）。如果 Real 为你节省了时间，点个 Star 能帮助更多人找到它。
