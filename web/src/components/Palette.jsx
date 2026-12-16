@@ -233,9 +233,19 @@ function buildCommands(s) {
 
 let routeCache = new Map();
 
+// Does a row's name have every word that is typed?
+function isNamed(item, words) {
+  const name = (item?.cmd?.label || item?.project?.title || item?.space?.title || item?.agent?.name || '').toLowerCase();
+  return words.length > 0 && words.every((w) => name.includes(w.toLowerCase()));
+}
+
+// The whole name of a command, its "…" or not.
+const isWholeName = (query, label) => label.toLowerCase().replace(/…$/, '') === query.toLowerCase().replace(/(…|\.{3})$/, '');
+
 function PaletteInner({ initial, panel = false, onDone }) {
   const [text, setText] = useState(initial);
-  const [sel, setSel] = useState(0);
+  const [picked, setPicked] = useState(null); // the row chosen with the keys or the mouse, until you type on
+  const first = useRef({}); // the first row found by its name when this was typed: { query, item }
   const [found, setFound] = useState(null); // the chat search's answer: { key, text, results, indexing, error }
   const [route, setRoute] = useState({ status: 'idle' });
   const [retry, setRetry] = useState(0);
@@ -254,9 +264,12 @@ function PaletteInner({ initial, panel = false, onDone }) {
   const isCommand = trimmed.startsWith('>');
   const query = isCommand ? trimmed.slice(1).trim() : trimmed;
   const words = query.split(/\s+/).filter(Boolean);
+  const commandsNow = () => (panel ? panelCommands(getState()) : buildCommands({ ...getState(), remote }));
+  // a command's whole name is that command, however many words it has: it comes first and nothing is routed
+  const exact = !isCommand && !!query && commandsNow().some((c) => isWholeName(query, c.label));
   // "who needs me?", "what was done today?", "open the last chat about X": answered here, never routed
-  const question = useMemo(() => (isCommand ? null : parseQuestion(query)), [isCommand, query]);
-  const routeEligible = !isCommand && !question && (words.length >= 3 || query.length >= 24);
+  const question = useMemo(() => (isCommand || exact ? null : parseQuestion(query)), [isCommand, exact, query]);
+  const routeEligible = !isCommand && !exact && !question && (words.length >= 3 || query.length >= 24);
   const routeKey = `${spaceId}|${query}`;
   // Whatever is typed searches chat names and conversations ("the last chat about X" too, newest first); the last
   // word counts as a prefix until a space follows it.
@@ -324,6 +337,15 @@ function PaletteInner({ initial, panel = false, onDone }) {
     return () => clearTimeout(t);
   }, [routeKey, routeEligible, retry]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Chats found by what was said in them come a moment after the rest and stand above it. Enter still runs the row that
+  // was selected: the one you chose, or the first one found by its name when that has what is typed. One that only
+  // resembles it (letters in order) gives way to the best answer.
+  const keptRow = () => {
+    if (picked) return picked;
+    return !routeEligible && first.current.query === query && isNamed(first.current.item, words) ? first.current.item : null;
+  };
+  const held = keptRow();
+
   const sections = useMemo(() => {
     const st = getState();
     const out = [];
@@ -390,11 +412,10 @@ function PaletteInner({ initial, panel = false, onDone }) {
       out.push({ title: 'Send to', loading: route.status === 'loading', items });
     }
 
-    const allCommands = () => (panel ? panelCommands(st) : buildCommands({ ...st, remote }));
     const spaceItems = (list) => list.map((sp) => ({ type: 'space', space: sp, key: `s:${sp.id}` }));
 
     if (isCommand) {
-      const cmds = allCommands()
+      const cmds = commandsNow()
         .map((c) => ({ c, s: query ? fuzzyScore(query, c.label) : 0 }))
         .filter((x) => x.s >= 0)
         .sort((a, b) => b.s - a.s)
@@ -432,9 +453,12 @@ function PaletteInner({ initial, panel = false, onDone }) {
       .sort((x, y) => y.s - x.s || (y.a.lastActive || 0) - (x.a.lastActive || 0))
       .map(({ a }) => ({ type: 'agent', agent: a, key: `a:${a.id}`, sub: spaceTitle(a.spaceId) }));
     const seen = new Set();
-    const ag = [...(shown ? foundItems(shown) : []), ...byName]
+    const most = routeEligible ? 5 : 8;
+    const named = new Set(byName.map((item) => item.agent.id));
+    const ag = [...(shown ? foundItems(shown) : []).map((item) => ({ ...item, said: !named.has(item.agent.id) })), ...byName]
       .filter((item) => !seen.has(item.agent.id) && seen.add(item.agent.id))
-      .slice(0, routeEligible ? 5 : 8);
+      .slice(0, most);
+    if (held?.type === 'agent' && !ag.some((item) => item.key === held.key)) ag.splice(most - 1, 1, held); // it keeps its row
     if (ag.length || !hits) out.push({ title: 'Chats', items: ag, loading: !hits, hint: searchHint, empty: 'Searching chats…' });
 
     const projects = [];
@@ -459,22 +483,21 @@ function PaletteInner({ initial, panel = false, onDone }) {
       .sort((a, b) => b.s - a.s);
     if (sps.length && !routeEligible) out.push({ title: 'Spaces', items: spaceItems(sps.slice(0, 3).map(({ sp }) => sp)) });
 
-    const cmds = allCommands()
+    const cmds = commandsNow()
       .map((c) => ({ c, s: fuzzyScore(query, c.label) }))
       .filter((x) => x.s >= 0)
-      .sort((a, b) => b.s - a.s)
+      .sort((a, b) => isWholeName(query, b.c.label) - isWholeName(query, a.c.label) || b.s - a.s)
       .slice(0, routeEligible ? 2 : 4)
       .map(({ c }) => ({ type: 'command', cmd: c, key: `c:${c.id}` }));
-    if (cmds.length) out.push({ title: 'Commands', items: cmds });
+    if (cmds.length) out[exact ? 'unshift' : 'push']({ title: 'Commands', items: cmds });
     return out;
-  }, [agents, spaces, showOther, route, routeEligible, isCommand, query, question, spaceId, remote, panel, found, searchKey]);
+  }, [agents, spaces, showOther, route, routeEligible, isCommand, exact, query, question, spaceId, remote, panel, found, searchKey, held]);
 
   const flat = useMemo(() => sections.flatMap((s) => s.items), [sections]);
-  const selIndex = Math.min(sel, Math.max(0, flat.length - 1));
-
-  useEffect(() => {
-    setSel(0);
-  }, [query]);
+  if (first.current.query !== query) first.current = { query, item: flat.find((item) => !item.said) };
+  const kept = keptRow();
+  const selIndex = kept ? Math.max(0, flat.findIndex((item) => item.key === kept.key)) : 0;
+  const pick = (item) => item && item.key !== picked?.key && setPicked(item);
 
   useEffect(() => {
     const el = listRef.current?.querySelector('.pal-item.sel');
@@ -601,10 +624,10 @@ function PaletteInner({ initial, panel = false, onDone }) {
       else close();
     } else if (e.key === 'ArrowDown' || (e.ctrlKey && e.key === 'n')) {
       e.preventDefault();
-      setSel((selIndex + 1) % Math.max(1, flat.length));
+      pick(flat[(selIndex + 1) % flat.length]);
     } else if (e.key === 'ArrowUp' || (e.ctrlKey && e.key === 'p')) {
       e.preventDefault();
-      setSel((selIndex - 1 + flat.length) % Math.max(1, flat.length));
+      pick(flat[(selIndex - 1 + flat.length) % flat.length]);
     } else if (e.key === 'Enter' && !e.isComposing) {
       e.preventDefault();
       activate(flat[selIndex], mod ? 'send' : 'jump');
@@ -629,6 +652,7 @@ function PaletteInner({ initial, panel = false, onDone }) {
           }
           onChange={(e) => {
             setText(e.target.value);
+            setPicked(null);
             if (status && status.kind !== 'busy') setStatus(null);
           }}
           onKeyDown={onKey}
@@ -659,7 +683,7 @@ function PaletteInner({ initial, panel = false, onDone }) {
                   item={item}
                   selected={i === selIndex}
                   spaces={spaces}
-                  onHover={() => setSel(i)}
+                  onHover={() => pick(item)}
                   onClick={(e) => activate(item, (isMac ? e.metaKey : e.ctrlKey) ? 'send' : 'jump')}
                 />
               );
