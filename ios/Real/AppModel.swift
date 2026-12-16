@@ -213,6 +213,17 @@ final class AppModel {
   /// Starts a chat on the Mac (as its New chat does) and returns its id. The demo makes one of its own.
   func createChat(_ body: [String: Any]) async throws -> String {
     if isDemo {
+      #if DEBUG
+        // -RealUntrusted YES: the agent hasn't trusted the folder yet, as a new Space's folder on the Mac (Trust and Start)
+        if Fixtures.untrusted, let path = demoFolder(body), !demoTrusted.contains(path) {
+          try? await Task.sleep(for: .milliseconds(400))
+          let codex = body["agentKind"] as? String == "codex"
+          throw APIError(
+            status: 409, code: "untrusted",
+            message: codex ? "Trust this folder before opening it in Codex." : "Claude Code does not trust \(path) yet.",
+            path: path, agent: codex ? "codex" : nil)
+        }
+      #endif
       // a Codex chat without a message has a stand-in id until its first one, as on the Mac
       let codexWaits = body["agentKind"] as? String == "codex" && (body["prompt"] as? String ?? "").isEmpty
       let id = codexWaits ? "codex-new-\(agents.count + 1)" : "new-\(agents.count + 1)"
@@ -234,6 +245,35 @@ final class AppModel {
     if !agents.contains(where: { $0.id == agent.id }) { setAgents(agents + [agent]) }
     Task { await refresh() }
     return agent.id
+  }
+
+  /// Trust and Start: the folder of a 409 `untrusted` (starting or resuming a chat) trusted for its agent, as the
+  /// agent's own "Do you trust this folder?" (`POST /api/trust`), on the machine that refused (that of `id`, the chat
+  /// or Space). `agentKind`: the chat's, when the refusal names none (Claude Code's doesn't); `account`: the chat's.
+  func trustFolder(_ refusal: APIError, agentKind: String, account: String? = nil, for id: String?) async throws {
+    guard let path = refusal.path, !path.isEmpty else { throw refusal }
+    if isDemo {
+      try? await Task.sleep(for: .milliseconds(600))
+      demoTrusted.insert(path)
+      return
+    }
+    guard let api else { throw NotConnected() }
+    try await api.trust(path: path, agentKind: refusal.agent ?? agentKind, account: account)
+  }
+
+  /// The demo's folders trusted with Trust and Start.
+  private var demoTrusted: Set<String> = []
+
+  /// The folder a demo chat would run in: its copy, its project's folder, or the Space's.
+  private func demoFolder(_ body: [String: Any]) -> String? {
+    if let copy = body["checkout"] as? String { return copy }
+    guard let sp = space(body["spaceId"] as? String), let root = sp.root else { return nil }
+    let home = "/Users/dev"
+    let dir = root.hasPrefix("~") ? home + root.dropFirst() : root
+    if body["runIn"] as? String == "project", let p = sp.projects?.first(where: { $0.id == body["projectId"] as? String }) {
+      return p.path ?? dir + "/" + p.id
+    }
+    return dir
   }
 
   /// The demo's stand-in for the agent's own name of a chat started without one: Claude Code a few words of the first

@@ -227,6 +227,26 @@ func offline() throws {
   ],
     found.map { "\($0.path) \($0.chats)/\($0.projects)" }.joined(separator: ", "))
 
+  // 409 untrusted (server codex.js, claude.js): the folder and the agent, so the phone asks and sends POST /api/trust
+  let codexUntrusted = APIError.decode(status: 409, body: Data(
+    #"{"error":"untrusted","agent":"codex","path":"/home/dev/work/api","message":"Trust this folder before opening it in Codex."}"#.utf8))
+  check("409 untrusted from Codex decodes: its folder, the agent and the message",
+    codexUntrusted.isUntrusted && codexUntrusted.path == "/home/dev/work/api" && codexUntrusted.agent == "codex"
+      && codexUntrusted.errorDescription == "Trust this folder before opening it in Codex.",
+    "\(codexUntrusted.code ?? "") \(codexUntrusted.agent ?? "-") \(codexUntrusted.path ?? "-")")
+  let claudeUntrusted = APIError.decode(status: 409, body: Data(
+    #"{"error":"untrusted","path":"/Users/dev/work/northwind","message":"Claude Code does not trust /Users/dev/work/northwind yet.","output":"…"}"#.utf8))
+  check("409 untrusted from Claude Code decodes without an agent (Claude's)",
+    claudeUntrusted.isUntrusted && claudeUntrusted.path == "/Users/dev/work/northwind" && claudeUntrusted.agent == nil)
+  let others = [
+    APIError.decode(status: 409, body: Data(#"{"error":"exists","message":"x","spaceId":"acme"}"#.utf8)),
+    APIError.decode(status: 400, body: Data(#"{"error":"untrusted"}"#.utf8)),
+    APIError.decode(status: 502, body: Data("Bad Gateway".utf8)),
+  ]
+  check("other refusals are not untrusted; a body that is not JSON keeps its status",
+    others.allSatisfy { !$0.isUntrusted } && others[0].spaceId == "acme" && others[2].status == 502 && others[2].code == nil)
+  let chat = try! JSONDecoder().decode(Agent.self, from: Data(#"{"id":"c1","status":"dormant","agentKind":"codex","account":"codex-work"}"#.utf8))
+  check("a chat's account decodes (trusting its folder for it)", chat.account == "codex-work" && chat.isCodex)
   // Notifications: a payload sealed by the Mac (server/lib/relay.js sealPush, key 00…1f, nonce 07×12) opens here.
   let pushKey = Data(0..<32)
   let sealed = "BwcHBwcHBwcHBwcH3XbpjQkQPuDQ8JeEeZ+9jznQ456FIgSDGo9YFfrwmbJI0fI1Ka6JyfMoAqTfbIb6LgWWDnRjpjkuwo+bSl+pddvCtMCv18n4SqaolnCz7AXCvXNeuv23Jm9K1hlkS0R2Sk65KNKxBwpZytPnX5I="
@@ -521,6 +541,24 @@ func e2e(_ link: String) async {
       "\(e.status) \(e.code ?? "")")
   } catch {
     check("a new chat from the phone reaches POST /api/agents", false, "\(error)")
+  }
+  // A folder the agent has not trusted yet (the stand-in `claude --bg` of scripts/e2e.mjs refuses it): 409 untrusted
+  // with that folder, POST /api/trust through the same session, then the same New chat again starts it.
+  do {
+    let body: [String: Any] = ["spaceId": "phone-space", "name": "trust-me", "agentKind": "claude"]
+    var refused: APIError?
+    do { _ = try await api.createAgent(body) } catch let e as APIError { refused = e }
+    check(
+      "New chat in a folder the agent doesn't trust: 409 untrusted with that folder",
+      refused?.isUntrusted == true && (refused?.path ?? "").hasSuffix("/work/phone-space"),
+      "\(refused?.status ?? 0) \(refused?.code ?? "") \(refused?.path ?? "")")
+    if let e = refused, e.isUntrusted, let path = e.path {
+      try await api.trust(path: path, agentKind: e.agent ?? "claude")
+      let chat = try await api.createAgent(body)
+      check("Trust and Start: POST /api/trust through the session, then New chat again starts the chat", chat.name == "trust-me", "\(chat.id) \(chat.name ?? "")")
+    }
+  } catch {
+    check("Trust and Start through the session", false, "\(error)")
   }
   // Branch… from the phone: POST /api/agents/:id/branch through the session; a chat the Mac doesn't know is refused.
   do {

@@ -32,6 +32,8 @@ enum Fixtures {
     static var create: Bool { UserDefaults.standard.bool(forKey: "RealCreate") }
     /// `-RealNewChat <space id>`: the home starts with New chat open in that Space (`-RealCreate YES` taps Start).
     static var newChat: String? { UserDefaults.standard.string(forKey: "RealNewChat") }
+    /// `-RealUntrusted YES`: the demo's agents haven't trusted the folders yet: Start asks Trust and Start first.
+    static var untrusted: Bool { UserDefaults.standard.bool(forKey: "RealUntrusted") }
     /// `-RealBottom YES`: the home and a Space open scrolled to their end (screenshots of what is below).
     static var bottom: Bool { UserDefaults.standard.bool(forKey: "RealBottom") }
     /// `-RealSwitcher YES`: the opened chat starts with its switcher open (`-recentChats '(a3,a2)'` seeds Recent).

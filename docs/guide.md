@@ -524,6 +524,10 @@ Every Space starts at **Off**: nothing is looked at until you pick a level. `"fe
   Spaces (Acme → `~/work/acme`), until you change it. Below are the folders where chats outside your Spaces ran; tap
   one to use it. **Create** makes the Space on the Mac (and the folder, if it is missing) and opens it. If the Mac says
   no (the folder is too broad, or already a Space), the sheet says why.
+- **A folder the agent hasn't trusted yet**: Claude Code and Codex ask once per folder before they run there. When
+  New chat's **Start**, **Resume** or a message to a chat that isn't running meets such a folder, the iPhone asks
+  *Trust <folder>?* with its path. **Trust and Start** trusts it for that agent (and the chat's account) on the
+  computer the chat runs on, then starts, resumes or sends again; **Cancel** leaves everything as it was.
 - **New project**: in a Space, **+** next to *Projects*. Type a name and **Create**: the Mac makes the folder in the
   Space's folder, and the project shows open in the list with **New chat** in it.
 - **From chat to chat**: tap a chat's title for **Go to Chat**: back to the chat you had open before, the other
