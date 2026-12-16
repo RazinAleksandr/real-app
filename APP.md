@@ -69,7 +69,8 @@ messages; see [Real for Windows](#real-for-windows-windows)).
 | `{type:'openFolder', path}` | A folder link clicked, or *Open in Finder* in its menu: the folder in Finder (`NSWorkspace.open`; a package such as an `.app` is selected in its parent instead, never launched). Only an absolute path to a folder that exists. |
 | `{type:'update', action}` | Updates (`Updater.swift`): `check`, `download` (only after the user chose Update), `install` (Restart to update) or `notes` (the release page). Real from the Microsoft Store handles only `store`: its page in the Store. |
 | `{type:'ready', page?}` | Page finished booting (lets native flush queued calls). The palette panel sends `page:'palette'`; the main window sends no `page`. |
-| `{type:'theme', dark}` | Real for Windows only: the page's theme, sent before `ready` and on each change; the window's title bar follows it. |
+| `{type:'theme', dark}` | The page's theme, sent before `ready` and on each change. Windows: the title bar follows it. Mac: the window's buttons are drawn for it. |
+| `{type:'windowDrag'}` | Mac only: an empty place in the page's top bar was pressed (also over a dialog's shade or an open picture). The window moves with the mouse; on a double click it does what System Settings says (zoom, minimise or nothing). |
 
 **Native → web**: `webView.evaluateJavaScript("window.orbitApp && window.orbitApp.X(...)")`. The web registers
 `window.orbitApp` at boot with these methods:
@@ -181,6 +182,19 @@ Measured: creating a desktop and switching to it takes about 1.1 s; removing one
 A Space's desktops are remembered only for desktops Real created. On close, a desktop is removed only if it still
 exists and has no ordinary windows left. All desktop operations run one at a time (Enter, Close, Go to Desktop, the
 removal of emptied desktops).
+
+## The window's one bar (`WindowBar.swift`)
+
+The main window has no title bar of its own, as in VS Code: the page is drawn up to the window's edge, and the close,
+minimise and zoom buttons stand in the page's top bar (`.titlebar`, 32 px), in its middle at every interface zoom.
+AppKit puts them back on a resize, so they are placed again after each event. The window keeps its name for the Dock,
+the Window menu and Mission Control.
+
+- **Room for the buttons**: the app sets `data-lights` and `--lights` (the room in the page's pixels) on the page's root
+  before anything is drawn. In full screen there are none: macOS shows its own bar with the menu bar.
+- **Moving the window**: an empty place in the bar (`windowDrag`), from the first press in a window that is not active
+  too. While the page is loading, or no server answers, the app does it without the page.
+- A narrow window drops the name "Real"; at 150 % and more also the layout switch, which is off there anyway.
 
 ## Interface zoom (`Zoom.swift`)
 
