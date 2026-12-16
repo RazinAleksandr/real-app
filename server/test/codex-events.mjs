@@ -95,6 +95,10 @@ try {
   const latest = await chat(tomorrow, { after: now.cursor });
   assert.equal(latest.reset, true);
   assert.deepEqual(latest.messages.map(m => m.text), ['original ✓', 'continued', 'next day']);
+  for (const msg of latest.messages) assert.deepEqual((await chat(tomorrow, { at: msg.id })).messages, [msg]);
+  const found = await chat(tomorrow, { after: first.cursor, findUser: m => m.text === 'continued' });
+  assert.deepEqual(found.messages, [latest.messages[1]]);
+  console.log('PASS Journal links and single-message lookups across a rewind');
   fs.unlinkSync(original);
   assert.equal((await scanCodex([home])).get(id).firstPrompt, 'continued');
   const shorter = await chat(tomorrow, { after: latest.cursor });

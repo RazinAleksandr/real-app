@@ -6,7 +6,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import {
-  CLAUDE_BIN, CLAUDE_DIR, CODEX_DIR, HttpError, ORBIT_HOME, VERSION, WEB_DIST, claudeEnv, isUnder, loadConfig, loadState, newToken, requireFeature,
+  CLAUDE_BIN, CLAUDE_DIR, CODEX_DIR, HttpError, ORBIT_HOME, VERSION, WEB_DIST, claudeEnv, isUnder, loadConfig, loadState, newToken,
   run, saveRemoteConfig, saveState,
 } from './lib/util.js';
 import { Registry } from './lib/registry.js';
@@ -30,8 +30,8 @@ import { listCommands } from './lib/commands.js';
 import { hasSubscriptions, notifyPayload, pushInfo, reminderPayload, sendPush, subscribe, unsubscribe } from './lib/push.js';
 import { clearDevicePush, hasPushDevices, internalOk, newOffer, onRelayChange, pushToDevices, relayEnabled, relayInfo, revokeDevice, setDevicePush, setRelayEnabled, startRelay, stopRelay } from './lib/relay.js';
 import { cleanUploads, saveUpload } from './lib/uploads.js';
-import { JournalWork } from './lib/journal-work.js';
 import { JournalVoice } from './lib/journal-voice.js';
+import { JournalWork } from './lib/journal-work.js';
 import { Journal } from './lib/journal.js';
 import { Boards, MAX_SCENE } from './lib/boards.js';
 import { checkPaths, fallbackDirs, openInVscode, spaceFile } from './lib/files.js';
@@ -774,7 +774,6 @@ brain.on('notify', (mo) => {
   osNotify(mo.title, mo.why);
   phoneNotify(null, momentPayload(mo)).catch((e) => console.error('[orbit] push:', e.message));
 });
-antigravityRuntime.on('activity', () => registry.rebuild());
 registry.on('notify', (ev) => {
   broadcast({ type: 'notify', agentId: ev.agentId, kind: ev.kind, name: ev.name, prompt: ev.prompt, reply: ev.reply, workedMs: ev.workedMs, turnId: ev.turnId });
   if (ev.kind === 'needs_input' || (ev.kind === 'done' && ev.workedMs >= 20000)) {

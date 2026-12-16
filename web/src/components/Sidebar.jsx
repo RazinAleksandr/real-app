@@ -14,7 +14,7 @@ import {
   projectTitle, spaceAccent, hasWindows, windowsOpen, windowsSummary, savedAgoText, agentOtherAccount, stateOf, isOpenState,
   AGENT_DND, AGENT_SHORT, agentKindOf, sortChats, splitOlder, sortProjects,
 } from '../lib.js';
-import { enterSpace, closeSpace, saveSpace, isBusyOp, isApp, showNeedYou } from '../app.js';
+import { enterSpace, closeSpace, saveSpace, isBusyOp, isApp } from '../app.js';
 import { agentMenuItems, projectMenuItems, spaceMenuItems, copy } from '../menus.js';
 import { dragAgent, endDrag, takesChat, dropChat } from './drag.js';
 import { StatusDot, useNow, Spinner, IconButton, Kbd } from './common.jsx';

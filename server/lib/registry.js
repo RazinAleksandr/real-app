@@ -416,6 +416,14 @@ export class Registry extends EventEmitter {
     saveState(this.state);
   }
 
+  moveFlags(from, to) {
+    const cur = this.state.agents[from];
+    if (!cur) return;
+    delete this.state.agents[from];
+    if (to) this.state.agents[to] = { ...cur, ...(this.state.agents[to] || {}) };
+    saveState(this.state);
+  }
+
   setFlags(id, patch) {
     const cur = { ...(this.state.agents[id] || {}) };
     for (const [k, v] of Object.entries(patch)) {

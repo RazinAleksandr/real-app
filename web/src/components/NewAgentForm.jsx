@@ -220,7 +220,7 @@ export default function NewAgentForm({ form, space }) {
         onChange={(e) => setPrompt(e.target.value)}
       />
       <NewChatAccount space={space} kind={agentKind} value={account} onChange={(id) => setPicked({ ...picked, [agentKind]: id })} />
-      {toAccept && !isCodex && toAccept.account === account && <AcceptPermissions where={toAccept.where} command={toAccept.command} />}
+      {toAccept && agentKind === 'claude' && toAccept.account === account && <AcceptPermissions where={toAccept.where} command={toAccept.command} />}
       <div className="new-form-actions" ref={endRef}>
         <span className="muted small" title={`Enter in the name field, or ${MOD}Enter in the prompt`}>Enter to create</span>
         {!getState().isMobile && !getState().simple && ( // on a screen of its own Cancel is at its top

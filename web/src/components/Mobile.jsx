@@ -7,8 +7,8 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 're
 import Icon from '../icons.jsx';
 import {
   useApp, setState, getState, counts, agentById, openContextMenu, visibleSpaces, toast, errorToast,
-  setJournalAt, openAgent, openNewForm, openRenameSpace, branchedFrom, projectSortMenu, openMapAt, isDue, reminderNotes, openNote,
-  mobileChatId, setChatMode, activeTabKey, closeNewProject, noteOpened,
+  setJournalAt, openAgent, openNewForm, openRenameSpace, branchedFrom, projectSortMenu, openMapAt, isDue, openNote,
+  mobileChatId, setChatMode, activeTabKey, openNewSpace, closeNewProject, noteOpened,
   toggleProactivePanel,
 } from '../state.js';
 import { api } from '../api.js';
@@ -20,7 +20,7 @@ import {
   spaceRows, spaceAccent, matchChat, hasWindows, IN_DEMO,
 } from '../lib.js';
 import { isBusyOp } from '../app.js';
-import { agentMenuItems, spaceMenuItems, openNewSpaceMenu, copy } from '../menus.js';
+import { agentMenuItems, spaceMenuItems, copy } from '../menus.js';
 import { StatusDot, useNow, Spinner } from './common.jsx';
 import { AgentView } from './Editor.jsx';
 import { ChatView, useChat, viaLabel, KEYS, readDraft, saveDraft } from './Chat.jsx';
@@ -32,10 +32,12 @@ import { Switcher, openSwitcher, switchTo, backFromChat, nextWaiting } from './S
 import { NewSpaceScreen, NewProjectField, NewChatScreen, openNewSpaceScreen } from './MobileCreate.jsx';
 import { NavBar, LargeTitle, Round, useHold, useScrolled } from './MobileBars.jsx';
 import { JournalHome } from './JournalHome.jsx';
+import { ChatMoment, Orb, ProactivePanel, useOrbState } from './Proactive.jsx';
 
 const MapView = lazy(() => import('./MapView.jsx'));
 
 const go = (mobile) => setState({ mobile: { ...getState().mobile, ...mobile } });
+const holds = () => ({ mouse: !getState().simple }); // useHold: on a computer a press of the mouse drags the row
 const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 // The tabs: each screen belongs to one. Spaces holds its way in (a Space, a project, a chat), kept while another tab
@@ -119,6 +121,19 @@ function MobileProactive() {
   );
 }
 
+// The proactive layer's one entry point on the phone: the orb, with the count of moments waiting; its panel is a sheet.
+function MobileOrb() {
+  const { state, n } = useOrbState();
+  const exists = useApp((s) => s.proactive !== null);
+  if (!exists) return null;
+  return (
+    <button type="button" className={cx('m-orb', n > 0 && 'has')} aria-label={n ? `Proactive, ${n} moments` : 'Proactive'} onClick={() => toggleProactivePanel(true)}>
+      <Orb state={state} size={18} />
+      {n > 0 && <span className="orb-count">{n}</span>}
+    </button>
+  );
+}
+
 function MobileScreen() {
   const screen = useApp((s) => s.mobile.screen);
   if (screen === 'map') return <MobileMap />;
@@ -198,7 +213,7 @@ function Place({ space, projectId, inSpace }) {
 // With one Space's chip on (`inSpace`) the row names only the project, like the chats there.
 function ReminderRow({ note, now, spaces, inSpace }) {
   const place = placeParts(note, spaces);
-  const { tapped, props } = useHold(() => noteMenuItems(note));
+  const { tapped, props } = useHold(() => noteMenuItems(note), holds());
   return (
     <button type="button" className="m-row m-row-home m-reminder" data-note={note.id} onClick={() => tapped() && openNote(note.id)} {...props}>
       <span className="m-reminder-mark">
@@ -229,7 +244,7 @@ function AgentRow({ a, now, place, inSpace, spaces }) {
   const finished = useApp((s) => !!s.done[a.id]); // it finished while you were away, until you open it
   const open = useApp((s) => openChatId(s) === a.id);
   const drags = useApp((s) => s.simple && !s.touch);
-  const { tapped, props } = useHold(() => agentMenuItems(a));
+  const { tapped, props } = useHold(() => agentMenuItems(a), holds());
   return (
     <button
       type="button"
@@ -318,7 +333,7 @@ function MobileHome() {
   );
   useFlip(scroll);
   const c = counts(agents);
-  const sub = [c.working && `${c.working} working`, c.needs_input && `${c.needs_input} waiting`, fixtures && 'fixtures'].filter(Boolean).join(' · ');
+  const sub = [c.working && `${c.working} working`, c.needs_input && `${c.needs_input} waiting`, fixtures && !IN_DEMO && 'fixtures'].filter(Boolean).join(' · ');
   // New chat: in the Space its chip shows, else the one open on the Mac
   const newChatSpace = sid || (shownSpaces.find((sp) => sp.id === getState().selectedSpaceId && !sp.virtual) || shownSpaces.find((sp) => !sp.virtual))?.id;
   return (
@@ -854,6 +869,7 @@ function ProjectRow({ space, pid, title, items, now, canChat }) {
       path && { separator: true },
       path && { label: 'Copy Path', run: () => copy(path, 'Path copied') },
     ].filter(Boolean),
+    holds(),
   );
   return (
     <div className={cx('m-project-head', over && 'chat-drop')} {...drop} data-empty={items.length ? undefined : ''} data-project={pid ?? ''} data-flip={`project:${pid ?? ''}`}>

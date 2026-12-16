@@ -225,7 +225,7 @@ regardless.
 | GET | `/api/agents/:id/commands` | | what "/" lists in the chat (`server/lib/commands.js`): `{commands: [{name, description, kind: builtin\|command\|skill\|prompt, source: builtin\|user\|project\|<plugin>\|claude.ai, args}]}`, `name` without the slash. Claude: custom commands (`.claude/commands` of the chat's folder up to its git root, then the account's `<config>/commands`; a subfolder only groups) and skills (`SKILL.md` folders, the same places; `user-invocable: false` left out), the commands and skills of the plugins enabled in `settings.json` (the account's or the project's) as `<plugin>:<name>`, skills synced from claude.ai as `anthropic-skills:<name>`, then the built-in commands. `<config>` is the chat's account. Codex: `<CODEX_HOME>/prompts/*.md` as `prompts:<name>`, then its built-in commands. `description` and `args` come from the front matter (`description`, `argument-hint`), else the first line. Read-only, cached 5 s |
 | GET | `/api/agents/:id/messages` | `limit` · `after=<cursor>` · `before=<msgId>` | the chat view: `{agentId, agentKind, sendVia, reason, live, messages, cursor, hasMore, reset?}` (Codex: from its rollout file). `live: {detail}` while a Claude Code chat works: the `detail` line of its background job's `jobs/<id>/state.json` ("Running npm test", at most 140 characters), else null; Claude Code writes a reply to the transcript only when a block of it is complete, so this is what shows in between. `Msg = {id, role: user\|assistant\|tool\|question, ts, text?, tool?: {name, title, status, output?}, question?: {header, text, multiSelect, options}}`. Message IDs are record byte offsets (`m<offset>[.<block>]`). Pass the opaque `cursor` back unchanged. `after` includes tool messages whose result just arrived. A rewind or a cursor past the end causes a `reset`. Older pages (`before`) return `cursor: null` |
 | PATCH | `/api/agents/:id` | `{name?, pinned?, archived?, projectId?, parent?, spaceId?}` | `Agent`. `name` sets a persistent Real display name for Claude or Codex. Whitespace is trimmed. A blank name returns 400 `bad_name` and a name in use by another unarchived chat in this Space returns 409 `name_taken`. `spaceId`: Move to Space, any chat from any folder (it keeps its folder and account); `"auto"` or its folder's Space goes back; `other` or an unknown Space → 400. Moving clears its manual project. `archived:true` stops a running chat first (`claude stop`, or the Codex process Real started); if it can't be stopped → 502 `stop_failed` and nothing changes. `archived:false` starts nothing |
-| POST | `/api/agents/search` | `{q, latest?, includeOther?, prefix?, limit?}` | Chat search: `{results: [{agent, nameRanges, snippet: {text, ranges, role: user\|assistant, at, msg} \| null}], indexing: {done, total} \| null}`, best first, up to `limit` (20, at most 50). On hold: 404 `feature_off` unless `features.sessionSearch`. `q` (up to 500 characters, else 400 `bad_query`) is matched against every chat's name, project and Space and against the prompts and replies of every local Claude and Codex chat, older ones included; the Other Space only with `includeOther`. `prefix`: the last word may be the start of a word (typing). `latest`: the newest chat that has every word first. `ranges` are `[start, end)` in UTF-16 units of `agent.name` and `snippet.text` (the passage that matched, about 180 characters, `…` where cut). `indexing` while the first pass over the history is still running: the answer covers what is read so far; ask again. An empty `q` only brings the index up to date (the palette does it when it opens). How it works: "Chat search" below |
+| POST | `/api/agents/search` | `{q, latest?, includeOther?, prefix?, limit?}` | Chat search: `{results: [{agent, nameRanges, snippet: {text, ranges, role: user\|assistant, at, msg} \| null}], indexing: {done, total} \| null}`, best first, up to `limit` (20, at most 50). `q` (up to 500 characters, else 400 `bad_query`) is matched against every chat's name, project and Space and against the prompts and replies of every local Claude and Codex chat, older ones included; the Other Space only with `includeOther`. `prefix`: the last word may be the start of a word (typing). `latest`: the newest chat that has every word first. `ranges` are `[start, end)` in UTF-16 units of `agent.name` and `snippet.text` (the passage that matched, about 180 characters, `…` where cut). `indexing` while the first pass over the history is still running: the answer covers what is read so far; ask again. An empty `q` only brings the index up to date (the palette does it when it opens). How it works: "Chat search" below |
 | POST | `/api/route` | `{text, spaceId?, agentId?}` | `{target: {kind:"agent", id} | {kind:"new", spaceId, projectId, name}, alternatives: [agentId], confidence: 0..1, reason}`. A question about the whole Space goes to its most recent General chat. When Claude cannot choose (not installed, no answer), `confidence` is 0, the target is the best guess without it, and `reason` says so in plain words; what the call printed goes to the server's log |
 | POST | `/api/route/feedback` | `{text, chosenId}` | `{ok}`: stored as a router example |
 | GET | `/api/agents/:id/messages?at=<messageId>` | Exact transcript record | Returns the matching message in the normal page shape. A missing turn gives an empty page. |
@@ -949,8 +949,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     - *Nothing is lost*: the editor, the chat's terminal and AJournal's pane are the same elements in both layouts
       (`App.jsx` keeps their places), so a switch or another width in the middle of typing, a recording or a drawing goes
       on where it was, with the keyboard in the same field.
-    - *The activity bar* names its buttons: Chats, AJournal, Map, Inbox, and Remote, Usage, Settings. In a narrow window
-      it stands at the bottom with the last three under **More**, and is hidden while a chat is open.
+    - *The activity bar* names its buttons: Chats, AJournal, Map, Board, Wall, Inbox, and Remote, Usage, Settings. In a
+      narrow window it stands at the bottom with the last three under **More**, and is hidden while a chat is open.
     - *The list* (`SimpleList`) is the phone's Home, Space and project screens (below), with the open chat marked. The
       open chat is always in it: in Home past the group's limit, in its Space's Now, in its project; a chat opened from
       elsewhere takes the list to its Space or project and scrolls to its row (`useFollowOpenChat`). The Space chips
@@ -963,6 +963,10 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
       dragged (280–520, `orbit.listWidth`). With less room it waits, and ⌘B or the button in the chat's bar (**Show
       List** / **Hide List**, **Chats** in a narrow window) brings it over the chat; a press beside it puts it away. A
       narrow window shows the list or the chat.
+    - *The Wall and a board* need more: the list steps aside unless 640 px are left beside it (two columns of chats), ⌘B
+      brings it over them, and it is back with a chat. In a narrow window the Wall has as many columns as can be read, at
+      least one, its tiles are at least 12 lines high and the rest scrolls; a board takes the whole width. A row dragged
+      onto the Wall or its button adds the chat to it.
     - *The chat's bar* (`SimpleBar`): the list's button, the dot and the name (a click lists what is open here, with
       Close and Close Others), its status, Space and project, **Next** while another chat needs input (in … in a narrow
       window), **Terminal** | **Chat**, AJournal and ….
@@ -971,7 +975,7 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
       `(hover: none) and (pointer: coarse)`). In **Chat** the message stays; what needs keys is answered by a button that
       goes to the Terminal. Text is at most 760 px wide.
     - *AJournal* is the desktop's pane on the right, beside a chat or the Map; in a narrow window it covers the window and
-      × closes it.
+      × closes it. The chat bar's AJournal button opens the notes that chat can use (`toggleChatNotes`); again closes it.
     - *Nothing open*: at the start, and as the layout comes on, the chat you had last in the Space on screen opens
       (`openLastChat`; not in a narrow window, which starts with the list). After the last one is closed the middle says
       "No chat is open" with **New Chat** (⌘N) and **Find a chat** (⌘K). The Real button opens the Home page.
@@ -1122,7 +1126,12 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   caret. While the terminal is open the composer types into it
   (a paste, bracketed when multi-line, then Enter 60 ms later; while `claude attach` still wakes the session, through
   `/send` instead), otherwise `/send`. Typing "/" lists `GET /api/agents/:id/commands` above the composer, names that
-  start with the text first; a tap fills in "/name ", nothing is sent until Send.
+  start with the text first; a tap fills in "/name ", nothing is sent until Send. Photos, files and AJournal notes
+  (the book button: the notes of the chat's project and its Space's General) are cards above the field; Send puts
+  them in first, each its own bracketed paste, as "Notes into a chat" describes: a note's file from
+  `POST /api/notes/:id/for-chat` as `@~/…/note.md` (Codex: the path) with a space after it, then its pictures' paths
+  (`ChatAttachment.steps`). A user message shows what it carries as chips (`RealKit/MessageAttachments`, as web
+  `splitMessage`).
   The Chat view polls every 0.7 s while the chat works (else 1.5 s). Under the last message, the typing dots and
   `live.detail` ("Running npm test"). The agent's newest message, when it arrives alone while the view is open, comes
   out in whole words at 40 characters a second or faster, within 0.5 s, as Happy and Telegram show a reply arriving
@@ -1130,11 +1139,6 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   links. A long press on a message lifts it (your bubble as itself, the agent's text on a rounded card) with
   **Copy** (the Markdown), **Select Text** (a sheet with a read-only text view: any part can be selected; inline
   Markdown as fonts, code fences dropped) and **Share**.
-  Photos, files and AJournal notes (the book button: the notes of the chat's project and its Space's General) are cards above the field; Send puts
-  them in first, each its own bracketed paste, as "Notes into a chat" describes: a note's file from
-  `POST /api/notes/:id/for-chat` as `@~/…/note.md` (Codex: the path) with a space after it, then its pictures' paths
-  (`ChatAttachment.steps`). A user message shows what it carries as chips (`RealKit/MessageAttachments`, as web
-  `splitMessage`).
 - **iPhone app file links** (`ios/RealKit/Sources/RealKit/FileLinks.swift`, `ios/Real/FileViewer.swift`): in the Chat
   view the agent's messages get the links of web `filelinks.js`, by the same rules (`FileLinks.findPaths`, `pickHits`,
   `hrefPath`, `namedFolders`; the blocks split as `MarkdownText` draws them, `MarkdownBlock`): a path with a `/` or a
@@ -1172,8 +1176,8 @@ the chat it is about. There is no assistant chat and no orchestrator chat: one e
 lives in its target chat, or opens the New chat form in its project. Nothing is sent without the user's Yes. Code:
 `server/lib/brain.js` (detector, gate, learning, the Brain), `server/lib/brain-io.js` (the judge call, the Space's
 digest), `web/src/components/Proactive.jsx` (the orb, its panel, the card), `ios/Real/Proactive*.swift` with
-`RealKit/Proactive.swift` (the same on the iPhone). In `deploy` it sits behind `features.proactive`; the server answers
-404 `feature_off` and the page and the iPhone app show no orb when it is off. The app takes a Mac without the route, or
+`RealKit/Proactive.swift` (the same on the iPhone). `"features": {"proactive": false}` in config.json turns it
+off (on by default, every Space at Off): the server answers 404 `feature_off` and the page and the iPhone app show no orb. The app takes a Mac without the route, or
 with the first version's answer (`{levels, suggestions}`), the same way.
 
 - **Levels**, per Space and per project (`state.proactive`; a project follows its Space unless it has its own; none is

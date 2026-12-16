@@ -10,7 +10,7 @@ import {
 } from '../state.js';
 import {
   cx, accountLabel, accountWho, accountDetail, accountTooltip, accountDir, accountKind, accountProblem, isDefaultAccount, isSignedOut, notInstalled, spaceAccount, claudeInstall,
-  AGENT_KINDS, AGENT_NAMES, AGENT_SHORT, isServerHost, agentKindOf,
+  AGENT_KINDS, AGENT_NAMES, AGENT_SHORT, agentKindOf,
 } from '../lib.js';
 import { Spinner } from './common.jsx';
 import { useFocusReturn } from '../focus.js';

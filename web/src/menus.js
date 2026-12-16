@@ -3,11 +3,10 @@
 import {
   openAgent, openRenameChat, openBranchChat, patchAgent, archiveAgent, stopAgent, resumeAgent, takeOverAgent, openInVscode, openNewForm, toast, toggleCollapsed,
   getState, openQuickPick, assignProject, assignSpace, openMapAt, proactiveLevel, setProactiveLevel, toggleProactivePanel, PROACTIVE_LEVELS,
-  addToWall, wallOf, focusedSpaceId, openContextMenu, openNewSpace,
+  addToWall, wallOf, focusedSpaceId,
   openNewProject, openRenameSpace, removeSpace, openAccountDialog, refresh, errorToast,
 } from './state.js';
 import { enterSpace, closeSpace, saveSpace, isBusyOp } from './app.js';
-import { RELAY_MODE } from './api.js';
 import { MOD, hasWindows, windowsOpen, hostCaps, runsInOf, rootLabel, projectFolderLabel, projectTitle, shortPath, agentKindOf, resumeCommand } from './lib.js';
 
 export function copy(text, label = 'Copied') {
@@ -208,6 +207,8 @@ export function spaceMenuItems(space) {
     { label: 'Show on Map', run: () => openMapAt(space.id) },
     { label: 'Copy Root Path', run: () => copy(space.root || '', 'Path copied'), disabled: !space.root },
     { label: 'Refresh', run: () => refresh().catch((e) => errorToast(e)) },
+    !space.virtual && { separator: true },
+    ...(!space.virtual ? proactiveMenuItems(space.id) : []),
     !space.virtual && { separator: true },
     !space.virtual && { label: 'Rename Space…', run: () => openRenameSpace(space.id) },
     !space.virtual && { label: 'Remove Space…', run: () => removeSpace(space.id) },

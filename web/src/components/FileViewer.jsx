@@ -258,7 +258,7 @@ function Viewer({ view: request }) {
               Open
             </button>
           )}
-          {view.code && !isMobile && (
+          {view.code && !isMobile && hostCaps.vscode && (
             <button type="button" className="btn small" onClick={() => openInVscode(view)}>
               Open in VS Code
             </button>

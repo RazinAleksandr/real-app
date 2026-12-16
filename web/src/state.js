@@ -6,7 +6,7 @@ import { loadPairing, savePairing, forgetPairing, readOffer, moveOfferToQuery, c
 import { deviceLabel } from './push.js';
 import { noteFinishedTurn } from './star.js';
 import { dropTake, eachLeftTake, fileKey } from './takes.js';
-import { ALT_CLICK, setHostCaps, MOD, store as ls, PROJECT_SORTS, runsInOf, projectTitle, stateOf, isOpenState, STATUS_ORDER, accountLabel, accountWho, isSignedOut, notInstalled, spaceAccount, AGENT_KINDS, AGENT_SHORT, shortPath, relTime, hostCaps, IN_DEMO } from './lib.js';
+import { ALT_CLICK, setHostCaps, MOD, store as ls, PROJECT_SORTS, runsInOf, projectTitle, stateOf, isOpenState, STATUS_ORDER, accountLabel, accountWho, isSignedOut, notInstalled, spaceAccount, AGENT_KINDS, AGENT_SHORT, shortPath, IN_DEMO } from './lib.js';
 import { DEFAULTS as SETTING_DEFAULTS } from './settings.js';
 import { markStep } from './tour.js';
 
@@ -864,7 +864,7 @@ export async function loadNotes() {
 export function keepNoteDraft(draft) {
   if (draft) ls.set('noteDraft', { ...draft, at: Date.now() });
   else {
-    try { localStorage.removeItem('orbit.noteDraft'); } catch { /* private mode */ }
+    ls.remove('noteDraft');
   }
 }
 let draftRestored = false;

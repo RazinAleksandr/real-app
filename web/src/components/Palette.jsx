@@ -6,7 +6,7 @@ import {
   setRemote, setTheme, refresh, closeActiveTab, closeAllTabs, closeOtherTabs, newAgentHere, openNewForm, selectSpace, toggleCollapsed,
   agentById, rememberHistoryAgent, activeAgent, createAgent, newChatKind, sendToAgent, deliverText, toast, errorToast, visibleSpaces,
   openMapAt, openBoard, createBoard, syncTheme, openSettings, openUsage, openQuickPick, switchLayout, openSpaceBeside, spacesSideBySide, closeSpaceSide,
-  openNewSpace, openRenameSpace, openNewProject, removeSpace, openAddAccount, featureOn,
+  openNewSpace, openRenameSpace, openNewProject, removeSpace, openAddAccount,
   focusedSpaceId, activeTabKey, wallOf, wallPresets, fillWall, openWall, addToWall, loadWallLayout, toggleWallZoom, clearWall, nextNeedsInput,
 } from '../state.js';
 import { queueInput, peekSession, jumpToAgent } from '../terminals.js';

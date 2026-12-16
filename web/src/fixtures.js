@@ -4,7 +4,7 @@
 import { indexed, mergeElements } from '../../server/lib/board-merge.js';
 import { searchMessages } from '../../server/lib/history-rank.js';
 import { queryTerms } from '../../server/lib/history-text.js';
-import { slugify } from './lib.js';
+import { slugify, IN_DEMO } from './lib.js';
 import { newElement, layoutLabel, fitText, reroute, bindEnd, emptyScene, STICKY } from './board.js';
 
 const HOME = '/Users/dev';
@@ -1703,37 +1703,6 @@ async function proactiveRequest(method, path, body) {
   }
   emitProactive();
   return { ...mo };
-}
-
-// The folders of the fixture world's home, for GET /api/dirs: the Spaces' folders and projects and a few more. Another
-// computer (machine: its short id) has its own home, /home/dev, with its Spaces' folders and a few more.
-const REMOTE_HOME = '/home/dev';
-function fixtureDirs(asked, hidden, machine = null) {
-  const d = getDb();
-  const home = machine ? REMOTE_HOME : HOME;
-  const known = new Set(machine
-    ? [`${home}/.config/orbit`, `${home}/projects/api`, `${home}/projects/api/server`, `${home}/projects/api/web`, `${home}/projects/notes`, `${home}/data`]
-    : [`${home}/.config/orbit`, `${home}/Documents`, `${home}/Downloads`, `${home}/work/sandbox`]);
-  for (const sp of d.spaces) {
-    if (!sp.root || (sp.machine || null) !== machine) continue;
-    known.add(sp.root);
-    for (const p of sp.projects || []) known.add(`${sp.root}/${typeof p === 'string' ? p : p.id}`);
-  }
-  const dir = (asked.replace(/^~(?=\/|$)/, home) || home).replace(/\/+$/, '');
-  if (!asked.match(/^(~|\/|$)/)) throw new FixtureHttpError(400, { error: 'bad_path', message: 'Give a full path, such as ~/work.' });
-  if (dir !== home && !dir.startsWith(`${home}/`)) throw new FixtureHttpError(403, { error: 'outside_home', message: 'Only folders in your home folder or in a Space can be browsed.' });
-  const names = new Set();
-  let exists = dir === home;
-  for (const k of known) {
-    if (k === dir) exists = true;
-    if (k.startsWith(`${dir}/`)) {
-      exists = true;
-      names.add(k.slice(dir.length + 1).split('/')[0]);
-    }
-  }
-  if (!exists) throw new FixtureHttpError(404, { error: 'not_found', message: `${asked} does not exist.` });
-  const dirs = [...names].filter((n) => hidden || !n.startsWith('.')).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
-  return { path: dir, home: home, parent: dir === home ? null : dir.slice(0, dir.lastIndexOf('/')), dirs, truncated: false };
 }
 
 export async function fixtureRequest(method, rawPath, body, { keepalive = false } = {}) {

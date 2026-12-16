@@ -204,7 +204,10 @@ try {
   });
 } finally {
   await browser.close();
+  // the server writes its state as it stops: remove its folder once it is gone
+  const gone = server.exitCode !== null ? Promise.resolve() : new Promise((r) => server.once('exit', r));
   server.kill('SIGTERM');
+  await gone;
   await relay.close();
   fs.rmSync(TMP, { recursive: true, force: true });
 }

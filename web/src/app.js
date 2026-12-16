@@ -9,7 +9,7 @@ import {
 } from './state.js';
 import { jumpToAgent, dropPaths } from './terminals.js';
 import { setChatDraft } from './components/Chat.jsx';
-import { windowsOpen, windowsNeed, releaseSummary, hostCaps, IN_DEMO } from './lib.js';
+import { windowsOpen, releaseSummary, hostCaps, IN_DEMO } from './lib.js';
 
 // Real.app on the Mac (WKWebView) or Real for Windows (WebView2, windows/): the same messages either way.
 const handler = () => window.webkit?.messageHandlers?.orbit || window.chrome?.webview || null;
@@ -214,6 +214,7 @@ function openFromUrl() {
     params.delete('note');
     history.replaceState(null, '', location.pathname + (params.toString() ? `?${params}` : '') + location.hash);
     openNoteLink(noteId);
+    return;
   }
   const agentId = params.get('agent');
   if (!agentId) return;

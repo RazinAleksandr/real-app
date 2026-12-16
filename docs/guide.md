@@ -194,9 +194,6 @@ The palette also answers questions in English and Russian.
 - *who needs me?* / *кому я нужен?*: chats that wait for your answer, then failed ones, each with its last message.
 - *what was done today?* / *что сделано сегодня?*: every chat active since midnight with its last reply.
 - *open the last chat about billing* / *последний чат про биллинг*: the chats that mention it, the newest first.
-- `"features": {"sessionSearch": false}` in `~/.config/orbit/config.json` turns chat search off (then restart Real).
-  While it is off, ⌘K finds chats by their names, and *the last chat about …* looks
-  only at names, projects and last messages.
 
 Esc (or ⌘K again) closes it, and you go on typing where you were: in a note, in *Filter chats* or in the chat. Other
 windows do the same; while one is open, Tab and ⇧Tab move between its fields and buttons.
@@ -650,9 +647,12 @@ window. You can switch at any moment: the chat, what you are typing, a recording
   Enter and the arrows under the terminal.
 - **The chat's name** at the top lists everything open here, as the tabs do. **Next** opens the chat waiting longest for
   you.
-- **AJournal** opens on the right, beside the chat or the Map. In a narrow window it covers the window; × closes it.
-- **The bar with Chats, AJournal, Map, Inbox, Remote, Usage and Settings** is on the left; in a narrow window it is at the
-  bottom, with the last three under **More**.
+- **AJournal** opens on the right, beside the chat or the Map. In a narrow window it covers the window; × closes it. The
+  book button at the top of a chat opens the notes that chat can use.
+- **The Wall and boards** take the list's place when the window has no room for two columns beside it; ⌘B brings the list
+  back over them. Drag a chat onto **Wall** to add it.
+- **The bar with Chats, AJournal, Map, Board, Wall, Inbox, Remote, Usage and Settings** is on the left; in a narrow window
+  it is at the bottom, with the last three under **More**.
 
 ## Keyboard shortcuts
 

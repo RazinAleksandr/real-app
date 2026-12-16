@@ -1,12 +1,11 @@
 import Icon from '../icons.jsx';
 import {
-  useApp, getState, setState, listShown, selectSpace, showSidebarView, openMapAt, openSettings, openUsage, visibleSpaces, inboxItems, reminderNotes, activeTabKey, screenTabs,
+  useApp, getState, setState, listShown, selectSpace, showSidebarView, openMapAt, openSettings, openUsage, visibleSpaces, inboxItems, activeTabKey, screenTabs,
   openSpaceBeside, spacesSideBySide, openContextMenu, setSpaceDrag, assignSpace, openNewSpace, openRenameSpace, removeSpace, toggleJournal, openBoard, remoteAccess,
   openWall, addToWall,
 } from '../state.js';
-import { RELAY_MODE } from '../api.js';
 import { useChatNoteCount } from './Journal.jsx';
-import { proactiveMenuItems, openNewSpaceMenu } from '../menus.js';
+import { proactiveMenuItems } from '../menus.js';
 import { useState } from 'react';
 import { initials, cx, ALT_CLICK, MOD, isMac, spaceAccent, SPACE_DND, AGENT_DND, WALL_KBD } from '../lib.js';
 

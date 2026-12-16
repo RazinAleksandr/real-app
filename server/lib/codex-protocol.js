@@ -159,7 +159,7 @@ export function closeCodexBackends() { for (const b of [...pools.values()]) b.cl
 // Each launch has its own socket, so simultaneous new chats in the same cwd cannot steal each other's IDs.
 // `developerInstructions` (the Space brief) goes into the TUI's thread/start, thread/resume and thread/fork unless the
 // request sets its own; Codex records them in the thread once and again only when they change.
-export async function terminalGateway(backend, { developerInstructions = null, shared = null } = {}, observe, disconnected) {
+export async function terminalGateway(backend, { developerInstructions = null } = {}, observe, disconnected) {
   const socket = TCP ? null : path.join(backend.dir, `t${++backend.seq}`);
   const token = TCP ? newToken() : null;
   const http = createServer();

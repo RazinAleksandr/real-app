@@ -249,6 +249,13 @@ export const store = {
       /* ignore quota / private mode */
     }
   },
+  remove(key) {
+    try {
+      localStorage.removeItem(STORE_PREFIX + key);
+    } catch {
+      /* private mode */
+    }
+  },
 };
 
 export function initials(title) {
@@ -474,9 +481,8 @@ export const accountDir = (acc) => acc?.path || (acc?.configDir ? shortPath(acc.
 export const accountLabel = (acc) => acc?.label || acc?.email || (isDefaultAccount(acc) ? 'Default' : acc?.id || '');
 export const notInstalled = (acc) => acc?.problem === 'not_installed';
 export const isSignedOut = (acc) => !!acc && acc.loggedIn === false && !notInstalled(acc); // a sign-in would help
-// Claude Code's own installer, for the computer the Space is on: another machine (machineFor), or the one Real runs on
-// (a phone shows that computer's command too).
-export const claudeInstall = (machine = null) => ((machine ? machine.host : hostCaps.host) === 'windows'
+// Claude Code's own installer, for the computer Real runs on (a phone shows that computer's command too).
+export const claudeInstall = () => (hostCaps.host === 'windows'
   ? { where: 'PowerShell', command: 'irm https://claude.ai/install.ps1 | iex' }
   : { where: 'a terminal', command: 'curl -fsSL https://claude.ai/install.sh | bash' });
 const planName = (p) => (p ? `ChatGPT ${p.charAt(0).toUpperCase()}${p.slice(1)}` : null);

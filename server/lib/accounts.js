@@ -78,6 +78,7 @@ const NOT_INSTALLED = {
     ? 'Claude Code is not installed. Install it in PowerShell: irm https://claude.ai/install.ps1 | iex'
     : 'Claude Code is not installed. Install it in a terminal: curl -fsSL https://claude.ai/install.sh | bash',
   codex: 'The Codex CLI is not installed (npm i -g @openai/codex, or brew install codex).',
+  antigravity: 'Install the Antigravity CLI (agy) to sign in.',
 };
 const notInstalled = (kind) => new HttpError(400, { error: 'not_installed', agent: kind, message: NOT_INSTALLED[kind] });
 
@@ -282,7 +283,7 @@ export function refreshStatus(configDir, kind = 'claude') {
 
 async function antigravityStatus() {
   const r = await run(AGY_BIN, ['login', '--status'], { timeout: 10000 });
-  if (r.code === -1 && /ENOENT/.test(r.stderr)) return { loggedIn: false, problem: 'not_installed' };
+  if (notFound(r)) return { loggedIn: false, problem: 'not_installed' };
   if (r.code !== 0 && r.code !== 1) return { loggedIn: null, problem: 'unavailable' };
   const email = stripAnsi(r.stdout + r.stderr).match(/Signed in as ([^\s()]+@[^\s()]+)/i)?.[1];
   return { loggedIn: r.code === 0, email: r.code === 0 ? email || null : null, authMethod: r.code === 0 ? 'google' : null };
@@ -523,7 +524,7 @@ export function startLogin(accountIdArg, { email, sso, agent } = {}) {
   }
   const acc = created ? listAccounts(kindOf(agent)).find((a) => a.configDir === created) : getAccount(accountIdArg);
   if (!acc && accountIdArg === 'antigravity') {
-    throw new HttpError(400, { error: 'not_installed', message: 'Install the Antigravity CLI (agy) to sign in.' });
+    throw notInstalled('antigravity');
   }
   if (!acc) throw new HttpError(404, { error: 'not_found', message: `no account ${accountIdArg}` });
   const kind = acc.agent;

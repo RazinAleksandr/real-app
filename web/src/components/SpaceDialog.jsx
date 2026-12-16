@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import { useApp, closeNewSpace, createSpace, renameSpace, openNewSpace, updateSettings, selectSpace, inspectFolder } from '../state.js';
-import { isApp, pickFolder } from '../app.js';
+import { isApp, pickFolder, canTryDemo, tryDemo } from '../app.js';
 import { suggestSpaceFolders, folderTitle, shortPath, cx } from '../lib.js';
 import { Spinner } from './common.jsx';
 import { useFocusReturn } from '../focus.js';
@@ -228,6 +228,7 @@ function SpaceDialogInner({ d }) {
 export function StartPanel() {
   const suggestions = useSuggestions();
   const loose = useApp((s) => s.agents.filter((a) => a.spaceId === 'other' && !a.archived).length);
+  const alone = useApp((s) => s.narrow); // no start screen beside it, which has Try the Demo (Home.jsx)
   return (
     <div className="start-panel">
       <h2>Start with a Space</h2>
@@ -236,9 +237,16 @@ export function StartPanel() {
         Claude Code or Codex chat that ran there shows up in it. You can also start Antigravity chats here.
       </p>
       <div className="start-actions">
-        <button type="button" className="btn primary start-new" onClick={() => openNewSpace()}>
-          <Icon name="plus" size={13} /> New Space…
-        </button>
+        <div className="start-btns">
+          <button type="button" className="btn primary start-new" onClick={() => openNewSpace()}>
+            <Icon name="plus" size={13} /> New Space…
+          </button>
+          {alone && canTryDemo() && (
+            <button type="button" className="btn" onClick={tryDemo} title="Sample chats, to look around">
+              Try the Demo
+            </button>
+          )}
+        </div>
         {suggestions.length > 0 && (
           <>
             <div className="ns-hint start-from">Or start from a folder your chats ran in</div>

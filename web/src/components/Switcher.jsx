@@ -8,7 +8,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { MessagePreview } from './Markdown.jsx';
 import Icon from '../icons.jsx';
 import { api } from '../api.js';
-import { useApp, getState, setState, openAgent, agentById, rememberHistoryAgent, findTab, featureOn, closeNoteSheet, mobileChatId, recentChats } from '../state.js';
+import { useApp, getState, setState, openAgent, agentById, rememberHistoryAgent, findTab, closeNoteSheet, mobileChatId, recentChats } from '../state.js';
 import { peekSession } from '../terminals.js';
 import { projectTitle, sortChats, splitOlder, matchChat, relTime, cx, STATUS_LABEL } from '../lib.js';
 import { StatusDot, Marked, useNow } from './common.jsx';
@@ -179,8 +179,9 @@ export function Switcher({ tab = false }) {
   const current = currentId ? agentById(currentId) : null;
   const hits = new Map(found && found.q === text ? found.results.map((r) => [r.agent.id, r]) : []);
   const pick = (id) => {
-    if (sw?.over) closeNoteSheet(); // the chat shows, not the note over it; the note saves its words as it closes
-    if (sw?.over) setState({ fileView: null }); // nor a file over it
+    // the chat shows, not the note over it (the note saves its words as it closes) nor a file over it
+    if (sw?.over) closeNoteSheet();
+    if (sw?.over) setState({ fileView: null });
     if (id === currentId) closeSwitcher();
     else {
       if (!agentById(id) && hits.has(id)) rememberHistoryAgent(hits.get(id).agent); // an older chat, outside the list

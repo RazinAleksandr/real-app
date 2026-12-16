@@ -9,7 +9,7 @@ import Icon from '../icons.jsx';
 import {
   useApp, getState, toggleJournal, setJournalAt, onNoteMade, notesHere, saveNote, moveNote, deleteNote, defaultNotePlace,
   openContextMenu, upsertNote, toast, errorToast, activeAgent, agentById, openNote, openNoteSheet, closeNoteSheet, visibleSpaces,
-  remindNote, isDue, journalChat, openQuickPick, openNewForm, openAgent, openJournalChat, confirmDialog, featureOn, toggleCollapsed, keepNoteDraft, discardNote, addNoteFile, removeNoteFile,
+  remindNote, isDue, journalChat, openQuickPick, openNewForm, openAgent, openJournalChat, confirmDialog, toggleCollapsed, keepNoteDraft, discardNote, addNoteFile, removeNoteFile,
 } from '../state.js';
 import { api, noteFileUrl, uploadNoteFile } from '../api.js';
 import { cx, MOD, isMac, projectTitle, spaceAccent, relTime, initials } from '../lib.js';
@@ -1309,6 +1309,7 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
   const setMade = (id) => {
     made.current = id;
     setMadeId(id);
+    onNoteMade(sheet.nonce, id); // the pane opened again shows it
   };
   const own = useApp((s) => (madeId ? s.notes.find((n) => n.id === madeId) || null : null));
   const shown = note || own; // what the server has of it: its attachments, and what it heard in them

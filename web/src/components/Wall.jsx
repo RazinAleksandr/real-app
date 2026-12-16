@@ -8,10 +8,10 @@ import Icon from '../icons.jsx';
 import {
   useApp, getState, agentById, wallOf, addToWall, removeFromWall, clearWall, swapWallTiles, setWallCols, setWallSizes, focusWallTile,
   toggleWallZoom, setWallView, wallPresets, fillWall, saveWallLayout, loadWallLayout, deleteWallLayout, noteWallGrid,
-  openContextMenu, openQuickPick, updateSettings, openAgent, WALL_MAX, WALL_COLS,
+  openContextMenu, openQuickPick, updateSettings, openAgent, WALL_MAX, WALL_COLS, keyboardStays,
 } from '../state.js';
 import { agentMenuItems } from '../menus.js';
-import { cx, stateOf, STATE_LABEL, STATUS_ORDER, projectTitle, spaceAccent, MOD, AGENT_DND, AGENT_NAMES, WALL_KBD } from '../lib.js';
+import { cx, stateOf, STATE_LABEL, STATUS_ORDER, projectTitle, spaceAccent, MOD, AGENT_DND, AGENT_NAMES, agentKindOf, WALL_KBD } from '../lib.js';
 import { StatusDot, IconButton } from './common.jsx';
 import { AgentView } from './Editor.jsx';
 import { ChatView, useChat } from './Chat.jsx';
@@ -21,6 +21,7 @@ const GAP = 4; // px between tiles (the sashes sit in it)
 const HEAD = 26; // a tile's title bar
 const MIN_W = 300; // narrower than this a tile is unreadable: fewer columns instead
 const MIN_H = 150; // lower than this the Wall scrolls instead
+const NARROW_LINES = 12; // a narrow window's tile, one under another: enough to read the question and its answers
 export const WALL_FONT = { min: 9, max: 18, fallback: 12 };
 
 // Columns for n tiles in a width × height Wall: the count whose tiles hold the biggest 1.6:1 box (a terminal's
@@ -96,8 +97,11 @@ export default function WallPane({ spaceId, visible, active }) {
   }, [wall.tiles.length > 0]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const n = wall.tiles.length;
-  const cols = wallColumns(n, box.w - 2 * GAP, box.h - 2 * GAP, wall.cols);
+  // a narrow window shows as many columns as can be read, whatever was picked for a wide one
+  const narrow = useApp((s) => s.narrow);
+  const cols = wallColumns(n, box.w - 2 * GAP, box.h - 2 * GAP, narrow ? 0 : wall.cols);
   const rows = Math.max(1, Math.ceil(n / cols));
+  const minH = narrow ? Math.ceil(NARROW_LINES * fontSize * 1.45) + HEAD + 8 : MIN_H;
   useEffect(() => {
     noteWallGrid(spaceId, cols);
   }, [spaceId, cols]);
@@ -121,7 +125,7 @@ export default function WallPane({ spaceId, visible, active }) {
     }
     // By a command at once: the next key can come before any timer, and it would go to the chat that had the keys.
     if (asked !== askedRef.current) give(true);
-    const t = giveSoon(true);
+    const t = giveSoon(!keyboardStays()); // a wider window brought the Wall back from under AJournal: it keeps its field
     return () => clearTimeout(t);
   }, [active, wall.focus, wall.zoom, focusView, asked]);
   useEffect(() => {
@@ -182,7 +186,7 @@ export default function WallPane({ spaceId, visible, active }) {
               ? { gridTemplateColumns: 'minmax(0, 1fr)', gridTemplateRows: 'minmax(0, 1fr)' }
               : {
                   gridTemplateColumns: fracs(wall.colSizes, cols).map((f) => `minmax(0, ${f}fr)`).join(' '),
-                  gridTemplateRows: fracs(wall.rowSizes, rows).map((f) => `minmax(${MIN_H}px, ${f}fr)`).join(' '),
+                  gridTemplateRows: fracs(wall.rowSizes, rows).map((f) => `minmax(${minH}px, ${f}fr)`).join(' '),
                 }
           }
           onDragOver={(e) => {
@@ -234,6 +238,7 @@ function readTile(e) {
 
 function WallBar({ spaceId, wall, cols, fontSize, zoomed, agents }) {
   const [naming, setNaming] = useState(null); // the name being typed for Save Layout
+  const narrow = useApp((s) => s.narrow); // the columns are the window's there
   const layouts = useApp((s) => s.wallLayouts);
   const n = wall.tiles.length;
   const needs = wall.tiles.filter((id) => agents.find((a) => a.id === id)?.status === 'needs_input').length;
@@ -316,7 +321,7 @@ function WallBar({ spaceId, wall, cols, fontSize, zoomed, agents }) {
           <button type="button" className="wall-btn" title="Fill the Wall with a set of chats" onClick={fillMenu}>
             Fill <Icon name="sort" size={11} />
           </button>
-          {!zoomed && n > 1 && (
+          {!zoomed && !narrow && n > 1 && (
             <div className="seg wall-cols" role="group" aria-label="Columns" title="Columns: Auto fits as many as the window holds">
               {[0, 1, 2, 3, 4].map((c) => (
                 <button key={c} type="button" className={cx(wall.cols === c && 'on')} aria-pressed={wall.cols === c} onClick={() => setWallCols(spaceId, c)}>
@@ -490,7 +495,7 @@ function WallTile({ id, index, spaceId, focused, hidden, zoomed, wallActive, vis
       <header
         className="wall-head"
         draggable
-        title={agent ? `${agent.name} — ${STATE_LABEL[st]} · ${AGENT_NAMES[agent.agentKind === 'codex' ? 'codex' : 'claude']}\n${where}\nDrag onto another tile to change places · double-click to zoom` : id}
+        title={agent ? `${agent.name} — ${STATE_LABEL[st]} · ${AGENT_NAMES[agentKindOf(agent)]}\n${where}\nDrag onto another tile to change places · double-click to zoom` : id}
         onDragStart={(e) => {
           e.dataTransfer.setData(WALL_DND, JSON.stringify({ spaceId, id }));
           e.dataTransfer.effectAllowed = 'move';
@@ -550,7 +555,7 @@ function WallTile({ id, index, spaceId, focused, hidden, zoomed, wallActive, vis
             </button>
           </div>
         ) : view === 'chat' ? (
-          <WallChat agent={agent} live={visible && !hidden} />
+          <WallChat agent={agent} live={visible && !hidden} onTerminal={() => setWallView(spaceId, id, 'terminal')} />
         ) : (
           <AgentView id={id} active={focused && wallActive && visible} fontSize={fontSize} wall />
         )}
@@ -560,9 +565,9 @@ function WallTile({ id, index, spaceId, focused, hidden, zoomed, wallActive, vis
 }
 
 // A tile in Chat view: the transcript and a message field, polled only while the tile is on screen.
-function WallChat({ agent, live }) {
+function WallChat({ agent, live, onTerminal }) {
   const chat = useChat(agent.id, live, agent.status === 'working');
-  return <ChatView agent={agent} chat={chat} />;
+  return <ChatView agent={agent} chat={chat} onTerminal={onTerminal} />;
 }
 
 // ---------------------------------------------------------------- resizing

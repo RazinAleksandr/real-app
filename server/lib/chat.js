@@ -273,7 +273,9 @@ export async function readMessages(file, { after, before, at, findUser, limit = 
     if (start !== null && start < size) {
       // Read the one complete record even if it is older than the newest page or spans several chunks.
       let end = start;
-      for await (const chunk of fs.createReadStream(file, { start })) {
+      while (end < size) {
+        const chunk = await readSlice(file, end, Math.min(end + 64 * 1024, size));
+        if (!chunk.length) break;
         const nl = chunk.indexOf(10);
         end += nl < 0 ? chunk.length : nl + 1;
         if (nl >= 0) break;

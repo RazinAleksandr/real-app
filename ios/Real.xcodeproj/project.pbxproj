@@ -11,6 +11,7 @@
 		46357BEF35C78B55DAD2F6CB /* RealKit in Frameworks */ = {isa = PBXBuildFile; productRef = D8706EF212C889AAE9B67CD1 /* RealKit */; };
 		49FA733417647A81DD2D520B /* ProactiveUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08ECB4A883E81D6FB0568CDD /* ProactiveUITests.swift */; };
 		6ADE93543A99CB151EDC0C6B /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB416A4F11742CD3C80D4E4A /* NotificationService.swift */; };
+		6D007865A441D61EA2C7F2AB /* FileLinksTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90E948209F5A43B6EF283278 /* FileLinksTests.swift */; };
 		79C67C318ABC350AB7008EE5 /* JournalActionsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C054196572CB6A124CE829C /* JournalActionsTests.swift */; };
 		7C8D1873C01D5B9E47D9DC04 /* JournalHomeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 008F3722181C339B71F42226 /* JournalHomeTests.swift */; };
 		88172730618A459AB79FD972 /* RealKit in Frameworks */ = {isa = PBXBuildFile; productRef = 02372685128C0AEAF9636F34 /* RealKit */; };
@@ -83,6 +84,7 @@
 		6780AE172C96A8C776264AB5 /* JournalReminders.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JournalReminders.swift; sourceTree = "<group>"; };
 		7F805A51F428FE756D426B9C /* JournalTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = JournalTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		8D144EB97CCF66283EDAA476 /* RealNotify.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = RealNotify.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		90E948209F5A43B6EF283278 /* FileLinksTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileLinksTests.swift; sourceTree = "<group>"; };
 		9AB8466AA2E90F4F5415BE02 /* Real.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Real.xcconfig; sourceTree = "<group>"; };
 		9C054196572CB6A124CE829C /* JournalActionsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JournalActionsTests.swift; sourceTree = "<group>"; };
 		ABC684FA2E7574A72BFF9938 /* RealUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = RealUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -178,6 +180,7 @@
 		5F72B4EA1D1FE1ED5A37C79D /* JournalUITests */ = {
 			isa = PBXGroup;
 			children = (
+				90E948209F5A43B6EF283278 /* FileLinksTests.swift */,
 				9C054196572CB6A124CE829C /* JournalActionsTests.swift */,
 				008F3722181C339B71F42226 /* JournalHomeTests.swift */,
 			);
@@ -453,6 +456,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				6D007865A441D61EA2C7F2AB /* FileLinksTests.swift in Sources */,
 				79C67C318ABC350AB7008EE5 /* JournalActionsTests.swift in Sources */,
 				7C8D1873C01D5B9E47D9DC04 /* JournalHomeTests.swift in Sources */,
 			);

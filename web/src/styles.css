@@ -1842,6 +1842,9 @@ button.hs-latest:hover .hs-latest-name { color: var(--fg-strong); text-decoratio
   white-space: nowrap;
   color: var(--fg-faint);
 }
+/* One-line previews: a prompt's line breaks become spaces, so a long or many-line prompt still ends in "…". */
+.hs-latest-text br,
+.m-row-sub br { display: none; }
 .hs-empty { color: var(--fg-faint); }
 .hs-new {
   flex-direction: row;
@@ -2462,8 +2465,8 @@ mark.match {
   width: 380px;
   max-width: calc(100vw - 24px);
 }
-/* Never over what you act on next: beside the AJournal pane (its Add to <chat> is at its foot), and on the phone, or
-   when the pane covers a narrow window, at the top, as iOS drops a banner, clear of the tab bar and the message field. */
+/* Never over what you act on next: beside the AJournal pane (its Add to <chat> is at its foot), and on the phone at
+   the top, as iOS drops a banner, clear of the tab bar and the message field. */
 .app.journal-open .toasts {
   right: calc(360px + 12px);
 }
@@ -2472,8 +2475,7 @@ mark.match {
     right: calc(320px + 12px);
   }
 }
-.app.mobile .toasts,
-.app.narrow.journal-open .toasts {
+.app.mobile .toasts {
   top: calc(env(safe-area-inset-top, 0px) + 64px); /* under the bar and a note's round buttons (Done, Remind Me, More) */
   bottom: auto;
   left: 12px;
@@ -4295,6 +4297,10 @@ button.sb-item:hover {
   border-radius: 14px 14px 0 0;
   background: var(--m-bg);
   box-shadow: 0 0 0 100vmax var(--m-dim);
+}
+/* Go to Chat opens over a note (200), its picture (300) and a file too. */
+.m-switcher:not(.m-create) {
+  z-index: 350;
 }
 .m-switcher-top {
   flex: none;
@@ -9943,8 +9949,40 @@ a.jn-asked-name:hover {
 }
 
 
-/* A missing activity source is neutral, never a successful completion. */
-.dot-unknown { background: var(--fg-faint); }
+/* Words selected in an AJournal entry: one button over them attaches just those words to the chat in focus. */
+.jn-sel-attach {
+  position: fixed;
+  z-index: 60;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  max-width: 240px;
+  padding: 0 10px 0 8px;
+  border-radius: 13px;
+  border: 1px solid var(--border-widget);
+  background: var(--bg-menu);
+  color: var(--fg-strong);
+  box-shadow: 0 4px 14px var(--shadow);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+  animation: jn-sel-in 0.12s ease-out;
+}
+.jn-sel-attach span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.jn-sel-attach:hover {
+  border-color: var(--focus);
+}
+@keyframes jn-sel-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 3px);
+  }
+}
 /* ---- The first-run tour (components/Tour.jsx): a spotlight on the real control and a card beside it. ---- */
 :root,
 :root[data-theme='dark'] {
@@ -10104,40 +10142,10 @@ a.jn-asked-name:hover {
   .gs-chev,
   .gs-bar i { transition: none; animation: none; }
 }
-/* Words selected in an AJournal entry: one button over them attaches just those words to the chat in focus. */
-.jn-sel-attach {
-  position: fixed;
-  z-index: 60;
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 26px;
-  max-width: 240px;
-  padding: 0 10px 0 8px;
-  border-radius: 13px;
-  border: 1px solid var(--border-widget);
-  background: var(--bg-menu);
-  color: var(--fg-strong);
-  box-shadow: 0 4px 14px var(--shadow);
-  font-size: 12px;
-  white-space: nowrap;
-  cursor: pointer;
-  animation: jn-sel-in 0.12s ease-out;
-}
-.jn-sel-attach span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.jn-sel-attach:hover {
-  border-color: var(--focus);
-}
-@keyframes jn-sel-in {
-  from {
-    opacity: 0;
-    transform: translate(-50%, 3px);
-  }
-}
+.start-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+/* A missing activity source is neutral, never a successful completion. */
+.dot-unknown { background: var(--fg-faint); }
+
 
 /* ---------------------------------------------------------------- AJournal in the IDE: the list by project */
 
@@ -10391,765 +10399,6 @@ a.jn-asked-name:hover {
   margin: 0 12px 2px;
 }
 
-/* ------------------------------------------------------------------ Board (components/Board.jsx) */
-.board {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  background: var(--bg-editor);
-}
-.board-head {
-  height: 34px;
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 8px;
-  border-bottom: 1px solid var(--border);
-}
-.board-list-btn {
-  width: auto;
-  padding: 0 4px;
-  gap: 2px;
-}
-.board-title {
-  min-width: 80px;
-  max-width: 320px;
-  height: 22px;
-  padding: 0 6px;
-  border: 1px solid transparent;
-  border-radius: 3px;
-  background: transparent;
-  color: var(--fg-strong);
-  font-size: 13px;
-  font-weight: 600;
-}
-.board-title:hover { border-color: var(--border-strong); }
-.board-title:focus { border-color: var(--focus); background: var(--bg-input); outline: none; }
-.board-place {
-  height: 20px;
-  padding: 0 6px;
-  border-radius: 3px;
-  color: var(--fg-muted);
-  font-size: 11px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 260px;
-}
-.board-place:hover { background: var(--bg-hover); color: var(--fg-strong); }
-.board-spacer { flex: 1; }
-.board-act .icon { flex: none; }
-.board-canvas {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-  touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
-  /* a dot grid that moves and scales with the view (position and size are set inline) */
-  background-image: radial-gradient(circle, var(--border-widget) 1px, transparent 1.2px);
-}
-.board-ink,
-.board-ui {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-}
-.board-ink { pointer-events: none; }
-/* The drawing keeps its light colours (they go into its PNG and its file); the dark theme shows it inverted, as
-   Excalidraw does. Pictures are turned back by an SVG filter. */
-[data-theme='dark'] .board-ink,
-[data-theme='dark'] .board-swatch:not(.none),
-.board-text-edit.dark {
-  filter: invert(93%) hue-rotate(180deg);
-}
-.board-sel {
-  fill: none;
-  stroke: var(--focus);
-}
-.board-sel-each {
-  fill: none;
-  stroke: var(--focus);
-  opacity: 0.6;
-}
-.board-handle {
-  fill: var(--bg-editor);
-  stroke: var(--focus);
-}
-.board-marquee {
-  fill: var(--bg-focus-sel);
-  fill-opacity: 0.25;
-  stroke: var(--focus);
-}
-.board-bind {
-  fill: none;
-  stroke: var(--focus);
-  opacity: 0.5;
-}
-.board-keys {
-  position: absolute;
-  left: -9999px;
-  top: 0;
-  width: 1px;
-  height: 1px;
-  opacity: 0;
-}
-.board-text-edit {
-  position: absolute;
-  padding: 0;
-  margin: 0;
-  border: none;
-  outline: 1px dashed var(--focus);
-  outline-offset: 4px;
-  background: transparent;
-  resize: none;
-  overflow: hidden;
-  white-space: pre;
-  z-index: 2;
-}
-.board-tools,
-.board-props,
-.board-zoom {
-  position: absolute;
-  z-index: 3;
-  background: var(--bg-widget);
-  border: 1px solid var(--border-widget);
-  border-radius: 6px;
-  box-shadow: 0 2px 8px var(--shadow);
-}
-.board-tools {
-  top: 10px;
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  gap: 2px;
-  padding: 3px;
-}
-.board-tool {
-  width: 28px;
-  height: 28px;
-  border-radius: 4px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--fg-muted);
-}
-.board-tool:hover { background: var(--bg-hover); color: var(--fg-strong); }
-.board-tool.on { background: var(--bg-focus-sel); color: var(--fg-strong); }
-.board-props {
-  top: 54px;
-  left: 10px;
-  width: 196px;
-  padding: 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.board-row-label {
-  display: block;
-  margin-bottom: 4px;
-  color: var(--fg-faint);
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-.board-row-opts { display: flex; flex-wrap: wrap; gap: 3px; }
-.board-swatch {
-  width: 22px;
-  height: 22px;
-  border-radius: 4px;
-  border: 1px solid var(--border-strong);
-  background: var(--sw);
-}
-.board-swatch.none {
-  background: linear-gradient(135deg, transparent 45%, var(--status-failed) 46%, var(--status-failed) 54%, transparent 55%);
-}
-.board-swatch.on { outline: 2px solid var(--focus); outline-offset: 1px; }
-.board-opt {
-  min-width: 26px;
-  height: 24px;
-  padding: 0 5px;
-  border-radius: 4px;
-  border: 1px solid var(--border-strong);
-  color: var(--fg-muted);
-  font-size: 11px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-.board-opt:hover { background: var(--bg-hover); color: var(--fg-strong); }
-.board-opt.on { background: var(--bg-focus-sel); color: var(--fg-strong); border-color: var(--focus); }
-.board-zoom {
-  left: 10px;
-  bottom: 10px;
-  display: flex;
-  align-items: center;
-  gap: 1px;
-  padding: 2px;
-}
-.board-zoom .icon-btn:disabled { opacity: 0.35; pointer-events: none; }
-.board-zoom-sep { width: 1px; height: 14px; margin: 0 3px; background: var(--border-strong); }
-.board-zoom-val {
-  min-width: 42px;
-  height: 22px;
-  border-radius: 4px;
-  color: var(--fg-muted);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-.board-zoom-val:hover { background: var(--bg-hover); color: var(--fg-strong); }
-.board-hint {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  line-height: 1.7;
-  color: var(--fg-faint);
-  font-size: 13px;
-  pointer-events: none;
-}
-.board-hint code,
-.board-empty code { font-family: ui-monospace, Menlo, monospace; font-size: 0.92em; }
-.board-empty {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  padding: 24px;
-  color: var(--fg-muted);
-  text-align: center;
-}
-.board-empty h2 { margin: 0; color: var(--fg-strong); font-size: 18px; font-weight: 600; }
-.board-empty p { margin: 0; max-width: 440px; line-height: 1.55; }
-.board-empty-actions { display: flex; gap: 8px; margin-top: 6px; }
-
-/* ---------------------------------------------------------------- the Wall (Wall.jsx)
-   Chats side by side, each a live terminal. A tile's top edge and dot carry its status colour; one that waits for an
-   answer is framed amber, the focused one (it takes the keys) in the strongest grey: blue and amber are statuses. */
-.wall {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  background: var(--bg-tabs);
-}
-.wall-bar {
-  flex: none;
-  min-height: 30px; /* more while zoomed, when the chips take two rows */
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 8px 0 10px;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg-editor);
-  font-size: 12px;
-  color: var(--fg-muted);
-  min-width: 0;
-}
-.wall-count {
-  flex: none;
-  color: var(--fg);
-}
-.wall-needs {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--status-needs);
-}
-.wall-bar-fill {
-  flex: 1;
-}
-.wall-btn {
-  flex: none;
-  height: 22px;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 0 7px;
-  border-radius: 4px;
-  color: var(--fg-muted);
-  font-size: 12px;
-  white-space: nowrap;
-}
-.wall-btn:hover:not(:disabled) {
-  background: var(--bg-hover);
-  color: var(--fg-strong);
-}
-.wall-btn:disabled {
-  opacity: 0.5;
-}
-.wall-cols button {
-  padding: 0 7px;
-  min-width: 22px;
-}
-.wall-font {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-}
-.wall-font-size {
-  min-width: 18px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-.wall-name-form {
-  flex: none;
-}
-.wall-name-input {
-  height: 22px;
-  width: 200px;
-  font-size: 12px;
-  padding: 0 6px;
-}
-
-/* zoomed: every chat of the Wall as a chip; they wrap, so one that waits for an answer is never out of view */
-.wall-chips {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 0;
-}
-.wall-chip {
-  flex: none;
-  max-width: 160px;
-  height: 22px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 8px;
-  border-radius: 11px;
-  border: 1px solid var(--border-strong);
-  color: var(--fg-muted);
-  font-size: 12px;
-}
-.wall-chip:hover {
-  color: var(--fg-strong);
-  background: var(--bg-hover);
-}
-.wall-chip.warn {
-  border-color: var(--status-needs);
-  background: var(--warn-bg);
-  color: var(--fg-strong);
-}
-.wall-chip.on {
-  color: var(--fg-strong);
-  border-color: var(--fg-strong);
-  box-shadow: inset 0 0 0 1px var(--fg-strong);
-}
-.wall-chip.on:not(.warn) {
-  background: var(--bg-active);
-}
-.wall-chip-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.wall-unzoom {
-  margin-left: auto;
-}
-
-.wall-grid {
-  flex: 1;
-  min-height: 0;
-  position: relative;
-  display: grid;
-  gap: 4px;
-  padding: 4px;
-  overflow-y: auto;
-  overflow-x: hidden;
-}
-.wall-grid.drop-over {
-  outline: 2px dashed var(--tab-top);
-  outline-offset: -3px;
-}
-
-.wall-tile {
-  position: relative;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  background: var(--bg-editor);
-  border: 1px solid var(--border-strong);
-  border-radius: 5px;
-  overflow: hidden;
-  container-type: inline-size;
-  --st: var(--status-off);
-}
-.wall-tile::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 0;
-  height: 2px;
-  background: var(--st);
-  opacity: 0.9;
-  z-index: 1;
-}
-.wall-tile.st-working {
-  --st: var(--status-working);
-}
-.wall-tile.st-needs_input {
-  --st: var(--status-needs);
-  border-color: var(--status-needs);
-  box-shadow: 0 0 0 1px var(--status-needs);
-}
-.wall-tile.st-open,
-.wall-tile.st-elsewhere {
-  --st: var(--status-open);
-}
-.wall-tile.st-failed {
-  --st: var(--status-failed);
-}
-.wall-tile.st-off,
-.wall-tile.st-unknown {
-  --st: transparent;
-}
-/* after the statuses: the keys go here, a waiting tile too (its title bar and flag stay amber) */
-.wall-tile.focused {
-  border-color: var(--fg-strong);
-  box-shadow: 0 0 0 1px var(--fg-strong);
-}
-.wall-tile:focus {
-  outline: none; /* the frame says it */
-}
-.wall-tile.drop-on {
-  outline: 2px dashed var(--tab-top);
-  outline-offset: -4px;
-}
-
-.wall-head {
-  flex: none;
-  height: 26px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 2px 4px 0 9px;
-  background: var(--bg-tabs);
-  border-bottom: 1px solid var(--border);
-  color: var(--fg-muted);
-  font-size: 12px;
-  white-space: nowrap;
-  cursor: grab;
-  user-select: none;
-  min-width: 0;
-}
-.wall-tile.focused .wall-head {
-  background: var(--bg-tab-active);
-  color: var(--fg);
-}
-.wall-tile.st-needs_input .wall-head {
-  background: color-mix(in srgb, var(--status-needs) 16%, var(--bg-tabs));
-}
-.wall-tile.focused.st-needs_input .wall-head {
-  background: color-mix(in srgb, var(--status-needs) 38%, var(--bg-tab-active));
-}
-.wall-tile.focused.st-needs_input .wall-head :is(.wall-where, .wall-index, .icon-btn, .seg button) {
-  color: var(--fg-strong);
-}
-.wall-name {
-  flex: none; /* the Space / project gives way first: a name that shrinks by a fraction of a pixel gets an "…" */
-  max-width: 60%;
-  min-width: 40px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--fg-strong);
-  font-weight: 600;
-}
-.wall-where {
-  flex: 0 1000 auto;
-  min-width: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--fg-faint);
-}
-.wall-space-mark {
-  flex: none;
-  width: 7px;
-  height: 7px;
-  border-radius: 2px;
-  background: var(--space, var(--fg-faint));
-}
-.wall-flag {
-  flex: none;
-  height: 16px;
-  line-height: 16px;
-  padding: 0 6px;
-  border-radius: 8px;
-  background: var(--status-needs);
-  color: var(--bg-editor);
-  font-size: 10.5px;
-  font-weight: 600;
-}
-.wall-flag.done {
-  background: transparent;
-  color: var(--status-open);
-  box-shadow: inset 0 0 0 1px var(--status-open);
-}
-/* a tile's view switch and buttons: on the focused tile and under the pointer, so the others show their names */
-.wall-tile:not(.focused):not(:hover) .wall-head .seg,
-.wall-tile:not(.focused):not(:hover) .wall-head .icon-btn {
-  visibility: hidden;
-}
-.wall-index {
-  display: none;
-  flex: none;
-  font-size: 10px;
-  color: var(--fg-faint);
-}
-body.mod-held .wall-index {
-  display: inline;
-}
-.wall-head-fill {
-  flex: 1;
-}
-.wall-head .seg {
-  align-self: center;
-}
-.wall-head .seg button {
-  height: 18px;
-  padding: 0 7px;
-  font-size: 11px;
-}
-.wall-head .icon-btn {
-  width: 20px;
-  height: 20px;
-}
-.wall-body {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  position: relative;
-}
-.wall-body .term-container {
-  inset: 4px 2px 2px 8px;
-}
-.wall-body .agent-panel {
-  padding: 14px 16px;
-  font-size: 12px;
-}
-.wall-body .agent-panel h2 {
-  font-size: 13px;
-}
-.wall-body .agent-panel .facts {
-  display: none;
-}
-.wall-missing {
-  padding: 14px 16px;
-}
-/* a narrow tile: its name and status first (Terminal | Chat stays in its "…" menu) */
-@container (max-width: 420px) {
-  .wall-where,
-  .wall-head .seg {
-    display: none;
-  }
-  .wall-name {
-    flex: 0 1 auto;
-    max-width: none;
-  }
-}
-/* a low tile in Chat view: a one-line banner and a small message field, so messages keep most of it */
-.wall-body {
-  container: wall-body / size;
-}
-@container wall-body (max-height: 300px) {
-  .c-list {
-    padding: 8px 10px 10px;
-    gap: 6px;
-    font-size: 13px;
-  }
-  .c-composer {
-    gap: 4px;
-    padding: 4px 6px;
-  }
-  .c-banner {
-    padding: 0 4px 0 8px;
-    height: 24px;
-    border-radius: 6px;
-    font-size: 12px;
-  }
-  .c-banner-text {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .c-banner-btn {
-    height: 18px;
-    padding: 0 8px;
-    font-size: 11px;
-  }
-  .c-input-row {
-    gap: 4px;
-  }
-  .c-kbd,
-  .c-notes,
-  .c-send {
-    width: 26px;
-    height: 26px;
-    margin-bottom: 0;
-  }
-  .c-text {
-    min-height: 26px;
-    max-height: 70px;
-    overflow-y: auto !important; /* it scrolls sooner than Chat.jsx's 6 lines */
-    padding: 1px 10px;
-    border-radius: 13px;
-    font-size: 13px;
-  }
-}
-@container (max-width: 330px) {
-  .wall-flag {
-    display: none;
-  }
-}
-
-.wall-sash {
-  position: absolute;
-  z-index: 2;
-}
-.wall-sash.x {
-  top: 0;
-  width: 6px;
-  cursor: col-resize;
-}
-.wall-sash.y {
-  left: 0;
-  right: 0;
-  height: 6px;
-  cursor: row-resize;
-}
-.wall-sash:hover {
-  background: color-mix(in srgb, var(--focus) 55%, transparent);
-}
-
-.wall-empty {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding: 48px 24px;
-  background: var(--bg-editor);
-}
-.wall-empty.drop-over {
-  outline: 2px dashed var(--tab-top);
-  outline-offset: -8px;
-}
-.wall-empty-box {
-  width: min(100%, 560px);
-}
-.wall-empty-box h2 {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 6px;
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--fg-strong);
-}
-.wall-empty-box > p {
-  margin: 0 0 16px;
-  color: var(--fg-muted);
-}
-.wall-presets {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin-bottom: 16px;
-}
-.wall-preset {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 2px 8px;
-  text-align: left;
-  padding: 10px 12px;
-  border: 1px solid var(--border-strong);
-  border-radius: 6px;
-  background: var(--bg-widget);
-  color: var(--fg);
-}
-.wall-preset:hover:not(:disabled) {
-  border-color: var(--focus);
-  color: var(--fg-strong);
-}
-.wall-preset:disabled {
-  opacity: 0.55;
-}
-.wall-preset-label {
-  font-weight: 600;
-}
-.wall-preset-count {
-  color: var(--fg-muted);
-  font-variant-numeric: tabular-nums;
-}
-.wall-preset-detail {
-  grid-column: 1 / -1;
-  font-size: 12px;
-  color: var(--fg-muted);
-}
-.wall-layouts {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 16px;
-}
-
-/* the Wall's tab: how many of its chats wait for an answer */
-.tab-badge {
-  flex: none;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  border-radius: 8px;
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 16px;
-  text-align: center;
-  background: var(--badge-bg);
-  color: var(--badge-fg);
-}
-.tab-badge.warn {
-  background: var(--status-needs);
-  color: var(--bg-editor);
-}
-
-/* the same chat on view in two places: the terminal shows in one, this says so in the other */
-.term-elsewhere {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  padding: 16px;
-  text-align: center;
-  font-size: 12px;
-  color: var(--fg-muted);
-  background: var(--bg-editor);
-}
-
 /* ------------------------------------------------------------------ the proactive layer (Proactive.jsx) */
 
 @property --orb-turn {
@@ -11249,7 +10498,7 @@ body.mod-held .wall-index {
   top: 38px;
   right: 10px;
   z-index: 55;
-  width: 404px;
+  width: min(404px, calc(100vw - 20px));
   max-height: calc(100vh - 78px);
   display: flex;
   flex-direction: column;
@@ -11914,4 +11163,766 @@ button.moment-title:hover {
 .m-orb.has {
   padding: 0 10px 0 6px;
   background: color-mix(in srgb, var(--orb-2) 14%, transparent);
+}
+
+/* ------------------------------------------------------------------ Board (components/Board.jsx) */
+.board {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-editor);
+}
+.board-head {
+  height: 34px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--border);
+}
+.board-list-btn {
+  width: auto;
+  padding: 0 4px;
+  gap: 2px;
+}
+.board-title {
+  min-width: 80px;
+  max-width: 320px;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--fg-strong);
+  font-size: 13px;
+  font-weight: 600;
+}
+.board-title:hover { border-color: var(--border-strong); }
+.board-title:focus { border-color: var(--focus); background: var(--bg-input); outline: none; }
+.board-place {
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 3px;
+  color: var(--fg-muted);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 260px;
+}
+.board-place:hover { background: var(--bg-hover); color: var(--fg-strong); }
+.board-spacer { flex: 1; }
+.board-act .icon { flex: none; }
+.board-canvas {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  /* a dot grid that moves and scales with the view (position and size are set inline) */
+  background-image: radial-gradient(circle, var(--border-widget) 1px, transparent 1.2px);
+}
+.board-ink,
+.board-ui {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.board-ink { pointer-events: none; }
+/* The drawing keeps its light colours (they go into its PNG and its file); the dark theme shows it inverted, as
+   Excalidraw does. Pictures are turned back by an SVG filter. */
+[data-theme='dark'] .board-ink,
+[data-theme='dark'] .board-swatch:not(.none),
+.board-text-edit.dark {
+  filter: invert(93%) hue-rotate(180deg);
+}
+.board-sel {
+  fill: none;
+  stroke: var(--focus);
+}
+.board-sel-each {
+  fill: none;
+  stroke: var(--focus);
+  opacity: 0.6;
+}
+.board-handle {
+  fill: var(--bg-editor);
+  stroke: var(--focus);
+}
+.board-marquee {
+  fill: var(--bg-focus-sel);
+  fill-opacity: 0.25;
+  stroke: var(--focus);
+}
+.board-bind {
+  fill: none;
+  stroke: var(--focus);
+  opacity: 0.5;
+}
+.board-keys {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.board-text-edit {
+  position: absolute;
+  padding: 0;
+  margin: 0;
+  border: none;
+  outline: 1px dashed var(--focus);
+  outline-offset: 4px;
+  background: transparent;
+  resize: none;
+  overflow: hidden;
+  white-space: pre;
+  z-index: 2;
+}
+.board-tools,
+.board-props,
+.board-zoom {
+  position: absolute;
+  z-index: 3;
+  background: var(--bg-widget);
+  border: 1px solid var(--border-widget);
+  border-radius: 6px;
+  box-shadow: 0 2px 8px var(--shadow);
+}
+.board-tools {
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+}
+.board-tool {
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--fg-muted);
+}
+.board-tool:hover { background: var(--bg-hover); color: var(--fg-strong); }
+.board-tool.on { background: var(--bg-focus-sel); color: var(--fg-strong); }
+.board-props {
+  top: 54px;
+  left: 10px;
+  width: 196px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.board-row-label {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--fg-faint);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.board-row-opts { display: flex; flex-wrap: wrap; gap: 3px; }
+.board-swatch {
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  border: 1px solid var(--border-strong);
+  background: var(--sw);
+}
+.board-swatch.none {
+  background: linear-gradient(135deg, transparent 45%, var(--status-failed) 46%, var(--status-failed) 54%, transparent 55%);
+}
+.board-swatch.on { outline: 2px solid var(--focus); outline-offset: 1px; }
+.board-opt {
+  min-width: 26px;
+  height: 24px;
+  padding: 0 5px;
+  border-radius: 4px;
+  border: 1px solid var(--border-strong);
+  color: var(--fg-muted);
+  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.board-opt:hover { background: var(--bg-hover); color: var(--fg-strong); }
+.board-opt.on { background: var(--bg-focus-sel); color: var(--fg-strong); border-color: var(--focus); }
+.board-zoom {
+  left: 10px;
+  bottom: 10px;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding: 2px;
+}
+.board-zoom .icon-btn:disabled { opacity: 0.35; pointer-events: none; }
+.board-zoom-sep { width: 1px; height: 14px; margin: 0 3px; background: var(--border-strong); }
+.board-zoom-val {
+  min-width: 42px;
+  height: 22px;
+  border-radius: 4px;
+  color: var(--fg-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.board-zoom-val:hover { background: var(--bg-hover); color: var(--fg-strong); }
+.board-hint {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  line-height: 1.7;
+  color: var(--fg-faint);
+  font-size: 13px;
+  pointer-events: none;
+}
+.board-hint code,
+.board-empty code { font-family: ui-monospace, Menlo, monospace; font-size: 0.92em; }
+.board-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  color: var(--fg-muted);
+  text-align: center;
+}
+.board-empty h2 { margin: 0; color: var(--fg-strong); font-size: 18px; font-weight: 600; }
+.board-empty p { margin: 0; max-width: 440px; line-height: 1.55; }
+.board-empty-actions { display: flex; gap: 8px; margin-top: 6px; }
+
+/* ---------------------------------------------------------------- the Wall (Wall.jsx)
+   Chats side by side, each a live terminal. A tile's top edge and dot carry its status colour; one that waits for an
+   answer is framed amber, the focused one (it takes the keys) in the strongest grey: blue and amber are statuses. */
+.wall {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-tabs);
+}
+.wall-bar {
+  flex: none;
+  min-height: 30px; /* more while zoomed, when the chips take two rows */
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px 0 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-editor);
+  font-size: 12px;
+  color: var(--fg-muted);
+  min-width: 0;
+}
+.wall-count {
+  flex: none;
+  color: var(--fg);
+}
+.wall-needs {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--status-needs);
+}
+.wall-bar-fill {
+  flex: 1;
+}
+.narrow .wall-bar {
+  flex-wrap: wrap; /* every button stays in reach, in a second row when it must */
+}
+.wall-btn {
+  flex: none;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 7px;
+  border-radius: 4px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.wall-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--fg-strong);
+}
+.wall-btn:disabled {
+  opacity: 0.5;
+}
+.wall-cols button {
+  padding: 0 7px;
+  min-width: 22px;
+}
+.wall-font {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+}
+.wall-font-size {
+  min-width: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.wall-name-form {
+  flex: none;
+}
+.wall-name-input {
+  height: 22px;
+  width: 200px;
+  font-size: 12px;
+  padding: 0 6px;
+}
+
+/* zoomed: every chat of the Wall as a chip; they wrap, so one that waits for an answer is never out of view */
+.wall-chips {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 0;
+}
+.wall-chip {
+  flex: none;
+  max-width: 160px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border-radius: 11px;
+  border: 1px solid var(--border-strong);
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.wall-chip:hover {
+  color: var(--fg-strong);
+  background: var(--bg-hover);
+}
+.wall-chip.warn {
+  border-color: var(--status-needs);
+  background: var(--warn-bg);
+  color: var(--fg-strong);
+}
+.wall-chip.on {
+  color: var(--fg-strong);
+  border-color: var(--fg-strong);
+  box-shadow: inset 0 0 0 1px var(--fg-strong);
+}
+.wall-chip.on:not(.warn) {
+  background: var(--bg-active);
+}
+.wall-chip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wall-unzoom {
+  margin-left: auto;
+}
+
+.wall-grid {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  display: grid;
+  gap: 4px;
+  padding: 4px;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.wall-grid.drop-over {
+  outline: 2px dashed var(--tab-top);
+  outline-offset: -3px;
+}
+
+.wall-tile {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-editor);
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  overflow: hidden;
+  container-type: inline-size;
+  --st: var(--status-off);
+}
+.wall-tile::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 2px;
+  background: var(--st);
+  opacity: 0.9;
+  z-index: 1;
+}
+.wall-tile.st-working {
+  --st: var(--status-working);
+}
+.wall-tile.st-needs_input {
+  --st: var(--status-needs);
+  border-color: var(--status-needs);
+  box-shadow: 0 0 0 1px var(--status-needs);
+}
+.wall-tile.st-open,
+.wall-tile.st-elsewhere {
+  --st: var(--status-open);
+}
+.wall-tile.st-failed {
+  --st: var(--status-failed);
+}
+.wall-tile.st-off,
+.wall-tile.st-unknown {
+  --st: transparent;
+}
+/* after the statuses: the keys go here, a waiting tile too (its title bar and flag stay amber) */
+.wall-tile.focused {
+  border-color: var(--fg-strong);
+  box-shadow: 0 0 0 1px var(--fg-strong);
+}
+.wall-tile:focus {
+  outline: none; /* the frame says it */
+}
+.wall-tile.drop-on {
+  outline: 2px dashed var(--tab-top);
+  outline-offset: -4px;
+}
+
+.wall-head {
+  flex: none;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px 0 9px;
+  background: var(--bg-tabs);
+  border-bottom: 1px solid var(--border);
+  color: var(--fg-muted);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: grab;
+  user-select: none;
+  min-width: 0;
+}
+.wall-tile.focused .wall-head {
+  background: var(--bg-tab-active);
+  color: var(--fg);
+}
+.wall-tile.st-needs_input .wall-head {
+  background: color-mix(in srgb, var(--status-needs) 16%, var(--bg-tabs));
+}
+.wall-tile.focused.st-needs_input .wall-head {
+  background: color-mix(in srgb, var(--status-needs) 38%, var(--bg-tab-active));
+}
+.wall-tile.focused.st-needs_input .wall-head :is(.wall-where, .wall-index, .icon-btn, .seg button) {
+  color: var(--fg-strong);
+}
+.wall-name {
+  flex: none; /* the Space / project gives way first: a name that shrinks by a fraction of a pixel gets an "…" */
+  max-width: 60%;
+  min-width: 40px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--fg-strong);
+  font-weight: 600;
+}
+.wall-where {
+  flex: 0 1000 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--fg-faint);
+}
+.wall-space-mark {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  background: var(--space, var(--fg-faint));
+}
+.wall-flag {
+  flex: none;
+  height: 16px;
+  line-height: 16px;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: var(--status-needs);
+  color: var(--bg-editor);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.wall-flag.done {
+  background: transparent;
+  color: var(--status-open);
+  box-shadow: inset 0 0 0 1px var(--status-open);
+}
+/* a tile's view switch and buttons: on the focused tile and under the pointer, so the others show their names */
+.wall-tile:not(.focused):not(:hover) .wall-head .seg,
+.wall-tile:not(.focused):not(:hover) .wall-head .icon-btn {
+  visibility: hidden;
+}
+.wall-index {
+  display: none;
+  flex: none;
+  font-size: 10px;
+  color: var(--fg-faint);
+}
+body.mod-held .wall-index {
+  display: inline;
+}
+.wall-head-fill {
+  flex: 1;
+}
+.wall-head .seg {
+  align-self: center;
+}
+.wall-head .seg button {
+  height: 18px;
+  padding: 0 7px;
+  font-size: 11px;
+}
+.wall-head .icon-btn {
+  width: 20px;
+  height: 20px;
+}
+.wall-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+.wall-body .term-container {
+  inset: 4px 2px 2px 8px;
+}
+.wall-body .agent-panel {
+  padding: 14px 16px;
+  font-size: 12px;
+}
+.wall-body .agent-panel h2 {
+  font-size: 13px;
+}
+.wall-body .agent-panel .facts {
+  display: none;
+}
+.wall-missing {
+  padding: 14px 16px;
+}
+/* a narrow tile: its name and status first (Terminal | Chat stays in its "…" menu) */
+@container (max-width: 420px) {
+  .wall-where,
+  .wall-head .seg {
+    display: none;
+  }
+  .wall-name {
+    flex: 0 1 auto;
+    max-width: none;
+  }
+}
+/* a low tile in Chat view: a one-line banner and a small message field, so messages keep most of it */
+.wall-body {
+  container: wall-body / size;
+}
+@container wall-body (max-height: 300px) {
+  .c-list {
+    padding: 8px 10px 10px;
+    gap: 6px;
+    font-size: 13px;
+  }
+  .c-composer {
+    gap: 4px;
+    padding: 4px 6px;
+  }
+  .c-banner {
+    padding: 0 4px 0 8px;
+    height: 24px;
+    border-radius: 6px;
+    font-size: 12px;
+  }
+  .c-banner-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .c-banner-btn {
+    height: 18px;
+    padding: 0 8px;
+    font-size: 11px;
+  }
+  .c-input-row {
+    gap: 4px;
+  }
+  .c-kbd,
+  .c-notes,
+  .c-send {
+    width: 26px;
+    height: 26px;
+    margin-bottom: 0;
+  }
+  .c-text {
+    min-height: 26px;
+    max-height: 70px;
+    overflow-y: auto !important; /* it scrolls sooner than Chat.jsx's 6 lines */
+    padding: 1px 10px;
+    border-radius: 13px;
+    font-size: 13px;
+  }
+}
+@container (max-width: 330px) {
+  .wall-flag {
+    display: none;
+  }
+}
+
+.wall-sash {
+  position: absolute;
+  z-index: 2;
+}
+.wall-sash.x {
+  top: 0;
+  width: 6px;
+  cursor: col-resize;
+}
+.wall-sash.y {
+  left: 0;
+  right: 0;
+  height: 6px;
+  cursor: row-resize;
+}
+.wall-sash:hover {
+  background: color-mix(in srgb, var(--focus) 55%, transparent);
+}
+
+.wall-empty {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 48px 24px;
+  background: var(--bg-editor);
+}
+.wall-empty.drop-over {
+  outline: 2px dashed var(--tab-top);
+  outline-offset: -8px;
+}
+.wall-empty-box {
+  width: min(100%, 560px);
+}
+.wall-empty-box h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--fg-strong);
+}
+.wall-empty-box > p {
+  margin: 0 0 16px;
+  color: var(--fg-muted);
+}
+.wall-presets {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.wall-preset {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 8px;
+  text-align: left;
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--bg-widget);
+  color: var(--fg);
+}
+.wall-preset:hover:not(:disabled) {
+  border-color: var(--focus);
+  color: var(--fg-strong);
+}
+.wall-preset:disabled {
+  opacity: 0.55;
+}
+.wall-preset-label {
+  font-weight: 600;
+}
+.wall-preset-count {
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+.wall-preset-detail {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+.wall-layouts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+/* the Wall's tab: how many of its chats wait for an answer */
+.tab-badge {
+  flex: none;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+  background: var(--badge-bg);
+  color: var(--badge-fg);
+}
+.tab-badge.warn {
+  background: var(--status-needs);
+  color: var(--bg-editor);
+}
+
+/* the same chat on view in two places: the terminal shows in one, this says so in the other */
+.term-elsewhere {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 16px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--fg-muted);
+  background: var(--bg-editor);
 }

@@ -259,7 +259,7 @@ class CodexRuntime extends PtyRuntime {
       let resolveBound;
       const bound = new Promise(resolve => { resolveBound = resolve; });
       try {
-        gateway = await terminalGateway(backend, { developerInstructions: developerInstructionsOf(launchArgs), shared }, (method, p, request) => {
+        gateway = await terminalGateway(backend, { developerInstructions: developerInstructionsOf(launchArgs) }, (method, p, request) => {
           if (!proc?.alive) return;
           if (method === 'bound') {
             const old = proc.id;

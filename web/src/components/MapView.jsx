@@ -1415,7 +1415,7 @@ function Tooltip({ agent: a, space, hover, wrap }) {
       )}
       {a.lastReply && (
         <div className="tip-block">
-          <span className="tip-k">{a.agentKind === 'codex' ? 'Codex' : 'Claude'}</span>
+          <span className="tip-k">{AGENT_SHORT[agentKindOf(a)]}</span>
           <span className="tip-v"><MessagePreview text={a.lastReply} /></span>
         </div>
       )}
@@ -1524,7 +1524,7 @@ function ChatCard({ agent: a, space, mobile, onClose }) {
             Open to the Side
           </button>
         )}
-        {!mobile && (!a.agentKind || a.agentKind === 'claude') && (
+        {!mobile && agentKindOf(a) === 'claude' && hostCaps.vscode && (
           <button type="button" className="btn" disabled={a.status === 'live_elsewhere' || a.spaceId === 'other'} onClick={() => openInVscode(a.id)}>
             Open in VS Code
           </button>
