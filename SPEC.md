@@ -714,9 +714,22 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   - Enter = **jump**: open the agent tab and type the text without submitting.
   - Cmd+Enter = send and submit in the background (toast plus notification later).
   - Choosing a non-top suggestion posts `/api/route/feedback`.
+  - Closed without opening a chat (Esc, Cmd+K again, a click outside, a command), it gives the keyboard back to where it
+    was: a field with its caret, or the chat. When that is gone or was nowhere, the active chat's terminal gets it.
+    Every other window, menu and inline form gives it back too when it closes (`useFocusReturn` in `focus.js`), and so
+    does the narrow window's Go to Chat opened with Cmd+K.
   - Questions are answered in place, never routed (`questions.js`, English and Russian): *who needs me?*, *what was
     done today?*, and *the last chat about X* / *chat where we …*, which searches X with `latest` (or by relevance for
     "chat where") and shows the same rows.
+- **Windows over the page** (dialogs, questions, the guide, What's New, a picture, a file, the narrow window's screens)
+  take the keyboard when they open and keep it: Tab and Shift+Tab go around the window's own controls, buttons too
+  (WebKit's own Tab passes them over), and never reach the chat under it. One listener does it for all of them
+  (`keepTabInside` in `focus.js`): it knows a window by its backdrop's class (`WINDOWS`), so a new dialog in a
+  `.modal-backdrop` needs nothing more, and the highest one gets the key. An HTML file's page passes its Tab on to the
+  viewer. The app's shortcuts (Cmd+1–9, K, N, W, …) do nothing under an open window, and a chat's terminal does not
+  take the keyboard from it: both ask the same `windowOpen`. The palette is the exception, the shortcuts work in it.
+  In the narrow window a note, a chat's notes and a file are screens, not windows: Cmd+K opens Go to Chat over them
+  (layer 350). Esc goes back to them; a chat picked there closes the note, which saves its words.
 - **Usage tab** (the gauge in the activity bar, *Open Usage* in Cmd+K): one card per signed-in account (`GET /api/usage`),
   also accounts no Space uses ("No Space uses it"). **Add Account…** (also in Settings → General → Accounts and in Cmd+K)
   opens the sign-in dialog without a Space: Claude Code or Codex, then `POST /api/accounts/new/login`; a hint says that

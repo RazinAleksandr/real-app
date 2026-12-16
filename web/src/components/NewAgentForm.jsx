@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { getState, accountById, createFromForm, openChatDraft, closeNewForm, openAgent, errorToast, defaultRunIn, rememberRunIn, defaultRunInCopy, rememberRunInCopy, defaultAgentKind, rememberAgentKind } from '../state.js';
 import { MOD, cx, isSignedOut, rootLabel, projectFolderLabel, shortPath, spaceAccount, AGENT_KINDS, AGENT_NAMES } from '../lib.js';
 import { Spinner } from './common.jsx';
+import { useFocusReturn } from '../focus.js';
 import { AgentMark, NewChatAccount } from './Accounts.jsx';
 
 // What is typed in the open form: it stays when the layout changes and the form moves between the sidebar and the
@@ -29,6 +30,8 @@ export default function NewAgentForm({ form, space }) {
   const [picked, setPicked] = useState({});
   const account = picked[agentKind] || spaceAccount(space, agentKind)?.id || null;
   const nameRef = useRef(null);
+  const formRef = useRef(null);
+  useFocusReturn(formRef);
 
   useEffect(() => {
     nameRef.current?.focus();
@@ -106,7 +109,7 @@ export default function NewAgentForm({ form, space }) {
 );
 
   return (
-    <div className="new-form" onKeyDown={onKey}>
+    <div ref={formRef} className="new-form" onKeyDown={onKey}>
       <div className="new-form-title">New chat</div>
       <input
         ref={nameRef}
@@ -201,14 +204,14 @@ export default function NewAgentForm({ form, space }) {
         onChange={(e) => setPrompt(e.target.value)}
       />
       <NewChatAccount space={space} kind={agentKind} value={account} onChange={(id) => setPicked({ ...picked, [agentKind]: id })} />
-      <div className="new-form-actions">
+      <div className="new-form-actions" ref={endRef}>
         <span className="muted small" title={`Enter in the name field, or ${MOD}Enter in the prompt`}>Enter to create</span>
         {!getState().isMobile && !getState().simple && ( // on a screen of its own Cancel is at its top
-          <button type="button" className="btn" onClick={() => closeNewForm()}>
+          <button type="button" className="btn" onMouseDown={(e) => e.preventDefault()} onClick={() => closeNewForm()}>
             Cancel
           </button>
         )}
-        <button type="button" className="btn primary" onClick={submit} disabled={busy}>
+        <button type="button" className="btn primary" onClick={submit} disabled={busy || missingCli(agentKind)}>
           {busy ? <Spinner size={10} /> : 'Create'}
         </button>
       </div>

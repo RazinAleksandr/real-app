@@ -1,14 +1,16 @@
 import { useEffect } from 'react';
 import {
   useApp, getState, openPalette, closePalette, activateTabIndex, closeActiveTab, closeAllTabs, newAgentHere, openMapAt,
-  showSidebarView, toggleSplit, toggleSidebar, cycleTab, openSettings, toggleJournal, listShown,
+  showSidebarView, toggleSplit, toggleSidebar, cycleTab, openSettings, toggleJournal, listShown, activeTabKey, focusedSpaceId,
+  openWall, toggleWallZoom, moveWallFocus, focusWallIndex, nextNeedsInput,
 } from './state.js';
-import { isMac, cx } from './lib.js';
+import { isMac, cx, IN_DEMO } from './lib.js';
+import { keepTabInside, windowOpen } from './focus.js';
 import ActivityBar from './components/ActivityBar.jsx';
 import Sidebar from './components/Sidebar.jsx';
 import Editor from './components/Editor.jsx';
 import { JournalPanel } from './components/Journal.jsx';
-import Palette from './components/Palette.jsx';
+import Palette, { close as dismissPalette } from './components/Palette.jsx';
 import Mobile from './components/Mobile.jsx';
 import { SimpleList } from './components/Simple.jsx';
 import { NewChatScreen } from './components/MobileCreate.jsx';
@@ -30,7 +32,7 @@ import { RELAY_MODE } from './api.js';
 // Uses e.code so they work with any keyboard layout (e.g. Russian).
 function onGlobalKey(e) {
   const st = getState();
-  if (st.fileView || st.isMobile || st.dialog || st.accountDialog || st.signIn || st.spaceDialog) return;
+  if (st.isMobile || windowOpen()) return;
   const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
   if (mod && e.altKey && !e.shiftKey && e.code === 'KeyW') {
     closeAllTabs(); // ⌥⌘W: close all tabs, both groups
@@ -41,11 +43,11 @@ function onGlobalKey(e) {
   if (!mod || e.altKey) return;
   const c = e.code;
   let handled = true;
-  if (c === 'KeyK' && !e.shiftKey) (st.palette ? closePalette() : openPalette());
+  if (c === 'KeyK' && !e.shiftKey) (st.palette ? dismissPalette() : openPalette());
   else if (/^Digit[1-9]$/.test(c) && !e.shiftKey) activateTabIndex(Number(c.slice(5)));
   else if (c === 'KeyW' && !e.shiftKey) closeActiveTab();
   else if (c === 'KeyN' && !e.shiftKey) {
-    closePalette();
+    if (st.palette) dismissPalette(); // gives the keyboard back first, so the form can do the same
     newAgentHere();
   } else if (c === 'KeyG' && !e.shiftKey) openMapAt();
   else if (c === 'KeyI' && !e.shiftKey) showSidebarView('inbox');
@@ -84,11 +86,13 @@ export default function App() {
     };
     const blur = () => document.body.classList.remove('mod-held');
     window.addEventListener('keydown', onGlobalKey, true);
+    window.addEventListener('keydown', keepTabInside);
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
     window.addEventListener('blur', blur);
     return () => {
       window.removeEventListener('keydown', onGlobalKey, true);
+      window.removeEventListener('keydown', keepTabInside);
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
       window.removeEventListener('blur', blur);

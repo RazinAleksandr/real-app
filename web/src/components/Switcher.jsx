@@ -8,11 +8,12 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { MessagePreview } from './Markdown.jsx';
 import Icon from '../icons.jsx';
 import { api } from '../api.js';
-import { useApp, getState, setState, openAgent, agentById, rememberHistoryAgent, findTab, mobileChatId, recentChats } from '../state.js';
+import { useApp, getState, setState, openAgent, agentById, rememberHistoryAgent, findTab, featureOn, closeNoteSheet, mobileChatId, recentChats } from '../state.js';
 import { peekSession } from '../terminals.js';
 import { projectTitle, sortChats, splitOlder, matchChat, relTime, cx, STATUS_LABEL } from '../lib.js';
 import { StatusDot, Marked, useNow } from './common.jsx';
 import { NavBar, LargeTitle, useScrolled } from './MobileBars.jsx';
+import { useFocusReturn } from '../focus.js';
 
 const RECENT_SHOWN = 8;
 const RESULTS = 50;
@@ -62,7 +63,8 @@ function walkRows(e) {
   next?.focus();
 }
 
-export const openSwitcher = (focus = false) => setState({ mobile: { ...getState().mobile, switcher: { focus, nonce: Date.now() } } });
+// over: a note, the notes or a file is open under it.
+export const openSwitcher = (focus = false, over = false) => setState({ mobile: { ...getState().mobile, switcher: { focus, over, nonce: Date.now() } } });
 const closeSwitcher = () => setState({ mobile: { ...getState().mobile, switcher: null } });
 
 // The chat waiting longest for you, other than this one (the Next chip).
@@ -136,6 +138,7 @@ export function Switcher({ tab = false }) {
   const input = useRef(null);
   const scroll = useRef(null);
   const scrolled = useScrolled(scroll);
+  useFocusReturn(input, !!sw?.focus); // opened to type in it (⌘K): back to the message being written
   const text = q.trim();
   useEffect(() => {
     if (!sw || !text) return undefined;
@@ -176,6 +179,8 @@ export function Switcher({ tab = false }) {
   const current = currentId ? agentById(currentId) : null;
   const hits = new Map(found && found.q === text ? found.results.map((r) => [r.agent.id, r]) : []);
   const pick = (id) => {
+    if (sw?.over) closeNoteSheet(); // the chat shows, not the note over it; the note saves its words as it closes
+    if (sw?.over) setState({ fileView: null }); // nor a file over it
     if (id === currentId) closeSwitcher();
     else {
       if (!agentById(id) && hits.has(id)) rememberHistoryAgent(hits.get(id).agent); // an older chat, outside the list

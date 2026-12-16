@@ -642,8 +642,25 @@ function TerminalView({ agent, active, mobile }) {
   }, [session]);
 
   useEffect(() => {
-    if (active && !mobile && !getState().palette && !keyboardStays()) {
-      const t = setTimeout(() => session.focus(), 0);
+    const el = ref.current;
+    const off = session.on(force);
+    session.attach(el, opts);
+    if (session.status === 'closed') session.reconnect();
+    return () => {
+      off();
+      session.detach(el);
+    };
+  }, [session]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    session.setViewOptions(ref.current, opts);
+  }, [session, fontSize]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The same chat on view in another place too (a Wall tile and its tab): the terminal is in one of them at a time.
+  const elsewhere = !!ref.current && !!session.container && !session.shownIn(ref.current);
+  useEffect(() => {
+    if (active && !mobile && !elsewhere && !getState().palette && !keyboardStays()) {
+      session.focus(); // at once: after ⌘1–9 or ⌘W the next key can come before any timer, and would be lost
+      const t = setTimeout(() => session.focus(), 0); // and after a click, which moves the focus itself
       return () => clearTimeout(t);
     }
     return undefined;

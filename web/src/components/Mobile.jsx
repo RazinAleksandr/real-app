@@ -11,6 +11,7 @@ import {
   mobileChatId, setChatMode, activeTabKey, openNewSpace, closeNewProject, noteOpened,
 } from '../state.js';
 import { api } from '../api.js';
+import { windowOpen } from '../focus.js';
 import { pushStatus, enablePush, disablePush } from '../push.js';
 import { getSession } from '../terminals.js';
 import {
@@ -80,7 +81,7 @@ export default function Mobile() {
       if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.code === 'KeyK') {
         e.preventDefault();
         if (getState().mobile.switcher) setState({ mobile: { ...getState().mobile, switcher: null } });
-        else openSwitcher(true);
+        else if (!windowOpen('.jn-sheet, .fv-backdrop')) openSwitcher(true, windowOpen()); // a note, the notes, a file: screens here
       }
     };
     window.addEventListener('keydown', onKey, true);

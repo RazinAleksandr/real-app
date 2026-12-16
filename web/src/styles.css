@@ -193,6 +193,15 @@ b {
   outline: 1px solid var(--focus);
   outline-offset: -1px;
 }
+/* On a button filled with the accent, or the narrow window's tint: a line of its text's colour inside it (the ring's
+   own blends with the fill). */
+:is(.btn.primary, .ml-enter, .jn-add-main, .jn-add-more, .c-send, .m-send, .m-create-go, .jn-m-done, .jn-pane-round.on):focus-visible {
+  outline-color: var(--accent-fg);
+  outline-offset: -3px;
+}
+.switch.on:focus-visible {
+  outline-offset: 2px;
+}
 
 ::-webkit-scrollbar {
   width: 10px;

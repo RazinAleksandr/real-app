@@ -16,7 +16,8 @@ export function TitleBar() {
         </button>
         <LayoutSwitch />
       </div>
-      <button type="button" className="command-center" onClick={() => openPalette()} title={`Command palette (${MOD}K)`}>
+      {/* a press keeps the keyboard where it is, so the palette can give it back */}
+      <button type="button" className="command-center" onMouseDown={(e) => e.preventDefault()} onClick={() => openPalette()} title={`Command palette (${MOD}K)`}>
         <Icon name="search" size={13} />
         <span className="cc-text">{agent ? `${agent.name} — ${space?.title || ''}` : space ? space.title : 'Real'}</span>
         <span className="cc-kbd">{MOD}K</span>

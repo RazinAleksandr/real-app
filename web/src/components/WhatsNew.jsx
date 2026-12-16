@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import { useApp, closeWhatsNew } from '../state.js';
 import { updateApp } from '../app.js';
 import { parseReleaseNotes } from '../lib.js';
+import { useFocusReturn } from '../focus.js';
 
 // **bold**, `code` and [links](…) (as their text) inside an item.
 function Inline({ text }) {
@@ -19,6 +20,8 @@ export function WhatsNew() {
   const open = useApp((s) => s.whatsNew);
   const u = useApp((s) => s.appUpdate);
   const last = useRef(null);
+  const box = useRef(null);
+  useFocusReturn(box, !!open);
   useEffect(() => {
     if (!open) return undefined;
     setTimeout(() => last.current?.focus(), 0);
@@ -35,7 +38,7 @@ export function WhatsNew() {
   const next = u.phase === 'available' && u.canInstall ? ['Update', 'download'] : u.phase === 'ready' ? ['Restart to update', 'install'] : null;
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && closeWhatsNew()}>
-      <div className="modal whats-new" role="dialog" aria-labelledby="wn-title">
+      <div ref={box} className="modal whats-new" role="dialog" aria-labelledby="wn-title">
         <h3 id="wn-title">What's new in Real {u.version}</h3>
         <p className="muted">You have {u.current}.</p>
         <div className="wn-body">

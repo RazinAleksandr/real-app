@@ -130,7 +130,13 @@ export default function ActivityBar() {
             </button>
           );
         })}
-        <button type="button" className="ab-item ab-add" title="New Space: a folder you work in; its folders are its projects" onClick={() => openNewSpace()}>
+        <button
+          type="button"
+          className="ab-item ab-add"
+          title="New Space: a folder you work in; its folders are its projects"
+          onMouseDown={(e) => e.preventDefault()} // the keyboard stays where it was: the window gives it back there
+          onClick={() => openNewSpace()}
+        >
           <span className="ab-add-box">
             <Icon name="plus" size={16} strokeWidth={1.4} />
           </span>

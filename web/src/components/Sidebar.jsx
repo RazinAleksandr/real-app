@@ -18,6 +18,7 @@ import { enterSpace, closeSpace, saveSpace, isBusyOp, isApp } from '../app.js';
 import { agentMenuItems, projectMenuItems, spaceMenuItems, copy } from '../menus.js';
 import { dragAgent, endDrag, takesChat, dropChat } from './drag.js';
 import { StatusDot, useNow, Spinner, IconButton, Kbd } from './common.jsx';
+import { useFocusReturn } from '../focus.js';
 import NewAgentForm from './NewAgentForm.jsx';
 import { AccountChip, ChatAgentMark } from './Accounts.jsx';
 import { StartPanel } from './SpaceDialog.jsx';
@@ -149,8 +150,9 @@ function SpaceView() {
     const out = [];
     // Chats in no Space (Other): the way to give their folder a Space
     if (space.virtual && !f) out.push({ key: 'add:space', type: 'add', act: 'space', depth: 0, label: 'New Space…', hint: 'give these folders a Space' });
-    const formRow = (match) =>
-      newForm && newForm.spaceId === sid && match(newForm) ? [{ key: `form`, type: 'form' }] : [];
+    // New Chat and New Project show their field whatever the filter says: it has the keyboard
+    const formIn = (projectId) => newForm && newForm.spaceId === sid && (newForm.projectId || null) === projectId;
+    const formRow = (projectId) => (formIn(projectId) ? [{ key: `form`, type: 'form' }] : []);
     const live = mine.filter((a) => !a.archived);
     const chats = live;
 
@@ -180,7 +182,7 @@ function SpaceView() {
       const all = chats.filter((a) => a.projectId === p.id);
       const list = sortChats(all.filter((a) => matches(a, f)));
       const nameHit = f && (p.title.toLowerCase().includes(f) || p.id.toLowerCase().includes(f));
-      if (f && !list.length && !nameHit) continue;
+      if (f && !list.length && !nameHit && !formIn(p.id)) continue;
       (all.length ? withAgents : empty).push({ p, list, all });
     }
     // in the order of the ↑↓ menu by Projects (Name unless changed on this device), the empty ones after them A–Z
@@ -199,7 +201,7 @@ function SpaceView() {
       const open = list.filter((a) => isOpenState(stateOf(a))).length;
       projRows.push({ key, type: 'project', project: p, depth: 1, count: list.length, needs, working, open, collapsed: c });
       if (!c) {
-        const form = formRow((nf) => nf.projectId === p.id);
+        const form = formRow(p.id);
         projRows.push(...form);
         if (!list.length && !f && !form.length)
           projRows.push({ key: `add:${key}`, type: 'add', act: 'chat', projectId: p.id, depth: 2, label: 'New chat', hint: `in ${p.title}` });
@@ -207,8 +209,8 @@ function SpaceView() {
       }
     }
     const kProj = `sec:${sid}:projects`;
-    const pForm = !f && projectForm && projectForm.spaceId === sid && space.root;
-    if (!space.virtual && (!f || projRows.length)) {
+    const pForm = projectForm && projectForm.spaceId === sid && space.root;
+    if (!space.virtual && (!f || projRows.length || pForm)) {
       out.push({ key: kProj, type: 'section', label: 'Projects', count: withAgents.length, collapsed: isCol(kProj) && !pForm, legend: true, sort: true, add: space.root ? 'project' : null });
       if (!isCol(kProj) || pForm) {
         if (pForm) out.push({ key: `pform:${projectForm.nonce}`, type: 'pform' });
@@ -221,10 +223,10 @@ function SpaceView() {
     // General: Space-root chats that are not about one project
     const general = sortChats(chats.filter((a) => !a.projectId && matches(a, f)));
     const kGen = `sec:${sid}:chats`;
-    if (!f || general.length) {
+    if (!f || general.length || formIn(null)) {
       out.push({ key: kGen, type: 'section', label: 'General', count: general.length, collapsed: isCol(kGen), add: space.virtual ? null : 'chat' });
       if (!isCol(kGen)) {
-        out.push(...formRow((nf) => !nf.projectId));
+        out.push(...formRow(null));
         out.push(...chatRows(general, kGen, 1));
         if (!general.length && !space.virtual && !(newForm && newForm.spaceId === sid && !newForm.projectId))
           out.push({ key: 'add:chat', type: 'add', act: 'chat', projectId: null, depth: 1, label: 'New chat', hint: `in ${rootLabel(space)}, not about one project` });
@@ -624,6 +626,7 @@ function NewProjectRow({ space }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const inputRef = useRef(null);
+  useFocusReturn(inputRef);
   useEffect(() => inputRef.current?.focus(), []);
   const submit = async () => {
     const n = name.trim();
@@ -662,7 +665,7 @@ function NewProjectRow({ space }) {
               submit();
             }
           }}
-          onBlur={() => !name.trim() && !busy && closeNewProject()}
+          onBlur={() => !name.trim() && !busy && setTimeout(closeNewProject, 0)} // once the click has put the keyboard elsewhere
           spellCheck={false}
           autoComplete="off"
           aria-label={`New project in ${space.title}`}
