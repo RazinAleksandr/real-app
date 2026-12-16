@@ -6,7 +6,7 @@ import {
   useApp, getState, setState, openAgent, openNewForm, toggleCollapsed, openContextMenu,
   activeTabKey, setSidebarWidth, inboxItems, setRemote, loadRemote, refresh,
   errorToast, toast, openMapAt, openAccountDialog, accountNameOf, realSpaces, openNewSpace, openNewProject, closeNewProject,
-  createProject, openRenameSpace, removeSpace, loadRelay, setRelayOn, branchedFrom, assignProject, projectSortMenu,
+  createProject, openRenameSpace, removeSpace, loadRelay, setRelayOn, branchedFrom, assignProject, projectSortMenu, openNote,
 } from '../state.js';
 import { api, RELAY_MODE } from '../api.js';
 import {
@@ -20,6 +20,7 @@ import { StatusDot, useNow, Spinner, IconButton, Kbd } from './common.jsx';
 import NewAgentForm from './NewAgentForm.jsx';
 import { AccountChip, ChatAgentMark } from './Accounts.jsx';
 import { StartPanel } from './SpaceDialog.jsx';
+import { noteMenuItems, placeParts, summaryOf, whenLabel } from './Journal.jsx';
 
 // A project row says what runs in it, folded or not: need input (yellow badge), working (blue), open (green), then
 // how many chats it has. The tooltip spells it out.
@@ -904,9 +905,10 @@ function SavedAgo({ space }) {
 function InboxView() {
   const agents = useApp((s) => s.agents);
   const done = useApp((s) => s.done);
+  const notes = useApp((s) => s.notes);
   const spaces = useApp((s) => s.spaces);
-  const items = inboxItems({ agents, done });
   const now = useNow();
+  const items = inboxItems({ agents, done, notes }, now);
   return (
     <div className="inbox-view">
       <div className="pane-header">
@@ -928,7 +930,8 @@ export function InboxList({ items, spaces, now, compact }) {
   if (!items.length) return <div className="pane-empty muted">Nothing needs you right now.</div>;
   return (
     <div className="inbox-list">
-      {items.map(({ agent: a, kind, ts }) => {
+      {items.map(({ agent: a, note, kind, ts }) => {
+        if (note) return <ReminderItem key={note.id} note={note} spaces={spaces} now={now} />;
         const sp = spaces.find((s) => s.id === a.spaceId);
         return (
           <button
@@ -960,6 +963,32 @@ export function InboxList({ items, spaces, now, compact }) {
         );
       })}
     </div>
+  );
+}
+
+// An AJournal note whose reminder has come: amber like a chat that needs you; a click opens the note (Done, Later).
+function ReminderItem({ note, spaces, now }) {
+  return (
+    <button
+      type="button"
+      className="inbox-item inbox-reminder"
+      data-note={note.id}
+      onClick={() => openNote(note.id)}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        openContextMenu(e.clientX, e.clientY, noteMenuItems(note));
+      }}
+    >
+      <div className="inbox-line">
+        <Icon name="clock" size={12} className="inbox-clock" />
+        <span className="inbox-name">{summaryOf(note).title}</span>
+        <span className="tag tag-warn">reminder</span>
+        <span className="row-time">{relTime(note.remindAt, now)}</span>
+      </div>
+      <div className="inbox-sub muted">
+        {placeParts(note, spaces).full} · {whenLabel(note.remindAt, now)}
+      </div>
+    </button>
   );
 }
 

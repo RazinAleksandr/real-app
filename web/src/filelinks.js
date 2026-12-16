@@ -6,7 +6,8 @@
 // the phone gets a file read-only from the server (GET /api/files, inside a Space only) and no folder links.
 import { api, fileUrl, fileBlob, RELAY_MODE } from './api.js';
 import { getState, setState, openContextMenu, toast, errorToast } from './state.js';
-import { isApp, post } from './app.js';
+import { isApp, appHost, post } from './app.js';
+import { hostCaps, MOD, modClick } from './lib.js';
 
 // A token: no spaces, quotes, brackets or the like. Trailing punctuation and a dangling ":" are not part of a path.
 const TOKEN = /[^\s'"`()<>[\]{},;|]+/g;
@@ -17,10 +18,13 @@ const EXT = /\.[A-Za-z][\w-]{0,11}$/;
 // A path in quotes or backticks may have spaces ("~/My Notes/plan.md"): the text between them, whole. An apostrophe
 // inside a word (don't) opens nothing.
 const QUOTED = /(?<![\p{L}\p{N}])(['"`])([^'"`\n]{3,512}?)\1/gu;
-// Text that may be a path as it is, spaces and all: a "/" or a file extension, no URL.
+// Text that may be a path as it is, spaces and all: a "/" (or a Windows "C:\", "src\x" on Real for Windows) or a file
+// extension, no URL.
+const WIN_DIR = /^([A-Za-z]:\\|\.{1,2}\\|[\w.-]+\\[\w.-])/;
 export const pathLike = (t) => {
   const file = t.replace(LINE, '');
-  return t.length >= 3 && t.length <= 512 && !t.includes('://') && !t.includes('\n') && !!file && file !== '/' && (file.includes('/') || EXT.test(file));
+  return t.length >= 3 && t.length <= 512 && !t.includes('://') && !t.includes('\n') && !!file && file !== '/'
+    && (file.includes('/') || (hostCaps.host === 'windows' && WIN_DIR.test(file)) || EXT.test(file));
 };
 
 // → [{ text, start, end }] (end exclusive): a token with a "/" (a folder may end with one) or a file extension, with
@@ -122,15 +126,16 @@ async function flush(wk) {
   w.resolvers.forEach((r) => r());
 }
 
-// A folder is a link only in Real.app, which opens it in Finder; a browser or the phone has nothing to show for it.
+// A folder is a link only in Real.app (Finder) or Real for Windows (File Explorer); a browser or the phone has nothing
+// to show for it.
 export const shownLink = (link) => !!link && (!link.dir || isApp());
 
-// A click: Quick Look in Real.app (⌘: the file's own app), a folder in Finder; elsewhere the file read-only from the
-// server.
+// A click: Quick Look in Real.app (⌘: the file's own app), the file's own app in Real for Windows (it has no Quick
+// Look), a folder in Finder or File Explorer; elsewhere the file read-only from the server.
 export function openFileLink(link, { meta = false } = {}) {
   if (link.dir) return isApp() && post('openFolder', { path: link.path });
   if (!meta && canPreview(link)) return viewDocument(link);
-  if (isApp()) return post(meta ? 'openFile' : 'previewFile', { path: link.path });
+  if (isApp()) return post(meta || appHost() === 'windows' ? 'openFile' : 'previewFile', { path: link.path });
   return viewFile(link);
 }
 
@@ -204,9 +209,10 @@ async function copyPath(link) {
 // The link's right-click menu.
 export function fileLinkMenu(link) {
   const app = isApp();
+  const windows = appHost() === 'windows';
   if (link.dir) {
     return [
-      app && { label: 'Open in Finder', run: () => post('openFolder', { path: link.path }), hint: 'Click' },
+      app && { label: windows ? 'Open in File Explorer' : 'Open in Finder', run: () => post('openFolder', { path: link.path }), hint: 'Click' },
       { separator: true },
       { label: 'Copy Path', run: () => copyPath(link) },
     ].filter(Boolean);
@@ -214,10 +220,10 @@ export function fileLinkMenu(link) {
   const preview = canPreview(link);
   return [
     preview && { label: 'Preview', run: () => viewDocument(link), hint: 'Click' },
-    app && { label: 'Quick Look', run: () => post('previewFile', { path: link.path }), hint: preview ? undefined : 'Click' },
-    app && { label: 'Open', run: () => post('openFile', { path: link.path }), hint: '⌘-click' },
+    app && !windows && { label: 'Quick Look', run: () => post('previewFile', { path: link.path }), hint: preview ? undefined : 'Click' },
+    app && { label: 'Open', run: () => post('openFile', { path: link.path }), hint: windows ? (preview ? `${MOD}click` : 'Click') : '⌘-click' },
     !app && { label: 'Open', run: () => openFileLink(link), disabled: !link.space, hint: link.space ? undefined : 'Outside every Space: open it on the Mac' },
-    link.code && !getState().isMobile && { label: 'Open in VS Code', run: () => openInVscode(link) },
+    link.code && !getState().isMobile && hostCaps.vscode && { label: 'Open in VS Code', run: () => openInVscode(link) },
     { separator: true },
     { label: 'Copy Path', run: () => copyPath(link) },
   ].filter(Boolean);
@@ -227,8 +233,14 @@ export function showFileLinkMenu(link, x, y) {
   openContextMenu(x, y, fileLinkMenu(link));
 }
 
-const linkTitle = (link) =>
-  `${link.path}\n${link.dir ? 'Click: open in Finder' : canPreview(link) ? 'Click: preview in Real' : isApp() ? 'Click: Quick Look · ⌘-click: open' : 'Click: open (read-only)'}`;
+const linkTitle = (link) => {
+  const windows = appHost() === 'windows';
+  const how = link.dir ? `Click: open in ${windows ? 'File Explorer' : 'Finder'}`
+    : canPreview(link) ? 'Click: preview in Real'
+    : windows ? 'Click: open'
+    : isApp() ? 'Click: Quick Look · ⌘-click: open' : 'Click: open (read-only)';
+  return `${link.path}\n${how}`;
+};
 
 // The Chat view: the paths in an element's text become <a class="file-link">. Clicks and the menu are handled by
 // the element's owner (onFileLinkClick), so the links survive nothing but this element. A whole inline code span (or
@@ -311,6 +323,6 @@ export function onFileLinkEvent(e) {
   e.preventDefault();
   e.stopPropagation();
   if (e.type === 'contextmenu') showFileLinkMenu(link, e.clientX, e.clientY);
-  else openFileLink(link, { meta: e.metaKey });
+  else openFileLink(link, { meta: modClick(e) });
   return true;
 }

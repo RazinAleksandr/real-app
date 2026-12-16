@@ -74,7 +74,7 @@ extension SpaceWindowsAPI {
 }
 
 /// Stateless HTTP client for the Orbit API.
-final class OrbitClient: SpaceWindowsAPI {
+final class OrbitClient: SpaceWindowsAPI, NoteRemindersAPI {
     let endpoint: ServerEndpoint
     private let session: URLSession
 
@@ -103,9 +103,19 @@ final class OrbitClient: SpaceWindowsAPI {
         var allowed = CharacterSet.urlPathAllowed
         allowed.remove("/")
         let id = spaceId.addingPercentEncoding(withAllowedCharacters: allowed) ?? spaceId
-        let body = desktop.map { ["desktop": $0] }
-        return try await request("api/spaces/\(id)/windows/\(action.rawValue)", method: "POST", body: body, timeout: 90,
+        let body = desktop.flatMap { try? JSONEncoder().encode(["desktop": $0]) }
+        return try await request("api/spaces/\(id)/windows/\(action.rawValue)", method: "POST", timeout: 90, body: body,
                                  as: WindowsActionResult.self)
+    }
+
+    /// `PATCH /api/notes/:id {remindAt}`: a note's reminder moved (ms) or taken off (nil: Done).
+    func remind(note id: String, at ms: Double?) async throws {
+        struct Ack: Decodable { let id: String }
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.remove("/")
+        let path = id.addingPercentEncoding(withAllowedCharacters: allowed) ?? id
+        let body = try JSONSerialization.data(withJSONObject: ["remindAt": ms.map { $0 as Any } ?? NSNull()])
+        _ = try await request("api/notes/\(path)", method: "PATCH", body: body, as: Ack.self)
     }
 
     /// Raw GET, for checks of static files (self-test).
@@ -114,14 +124,14 @@ final class OrbitClient: SpaceWindowsAPI {
         return (response.statusCode, String(decoding: data, as: UTF8.self))
     }
 
-    private func request<T: Decodable>(_ path: String, method: String = "GET", body: [String: Int]? = nil,
-                                       timeout: TimeInterval = 15, as type: T.Type) async throws -> T {
+    private func request<T: Decodable>(_ path: String, method: String = "GET", timeout: TimeInterval = 15,
+                                       body: Data? = nil, as type: T.Type) async throws -> T {
         var request = URLRequest(url: endpoint.url(path), timeoutInterval: timeout)
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if method != "GET" {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.httpBody = (try? JSONEncoder().encode(body ?? [:])) ?? Data("{}".utf8)
+            request.httpBody = body ?? Data("{}".utf8)
         }
         let (data, response) = try await load(request)
         guard (200..<300).contains(response.statusCode) else {

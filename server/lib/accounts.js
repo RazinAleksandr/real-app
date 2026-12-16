@@ -21,6 +21,8 @@ import {
 } from './util.js';
 import { getSpace, loadSpaces, OTHER_SPACE } from './spaces.js';
 import { spawnPty } from './pty.js';
+import { hasCtx } from './host.js';
+import { IS_WINDOWS } from './launch.js';
 
 const STATUS_TTL_MS = 5 * 60 * 1000;
 const LOGIN_TIMEOUT_MS = 10 * 60 * 1000;
@@ -63,7 +65,7 @@ export const accountEvents = new EventEmitter();
 
 const kindOf = (k) => (k === 'codex' ? 'codex' : 'claude');
 const key = (configDir, kind = 'claude') => `${kindOf(kind)}:${configDir || ''}`;
-const tilde = (p) => (p && p.startsWith(HOME + '/') ? '~' + p.slice(HOME.length) : p);
+const tilde = (p) => (p && p.startsWith(HOME + path.sep) ? '~' + p.slice(HOME.length) : p);
 
 // The account folders in an accounts dir (~/.claude-accounts, ~/.codex-accounts), by name. Not accounts: hidden
 // entries, files, and the `<name>.lock` folder Claude Code makes next to a config dir while it writes to it. Running claude with such a folder would make it a config dir of its own (claude writes .claude.json there),
@@ -263,6 +265,7 @@ export async function setSpaceAccount(spaceId, choice, kind = 'claude') {
   const space = getSpace(spaceId);
   if (!space || spaceId === OTHER_SPACE) throw new HttpError(404, { error: 'not_found', message: `no Space ${spaceId}` });
   if (kind === 'codex') return setCodexAccount(space, choice);
+  if (!hasCtx()) return setClaudeAccountDirect(space, choice);
   let args;
   if (choice === 'default') args = ['--default'];
   else if (choice === 'new') args = ['--new'];
@@ -282,6 +285,20 @@ export async function setSpaceAccount(spaceId, choice, kind = 'claude') {
   return accountForSpace(space.id);
 }
 
+// Link a shared item into an account folder. On Windows a folder becomes a junction (no special rights needed) and a
+// file a symbolic link, which Windows allows only with Developer Mode on or as an administrator; without them the file
+// is copied, so that account starts with the same settings but keeps its own from then on.
+function linkShared(src, dst) {
+  if (!IS_WINDOWS) return fs.symlinkSync(src, dst);
+  if (fs.statSync(src).isDirectory()) return fs.symlinkSync(src, dst, 'junction');
+  try {
+    fs.symlinkSync(src, dst, 'file');
+  } catch (e) {
+    if (e.code !== 'EPERM' && e.code !== 'EACCES') throw e;
+    fs.copyFileSync(src, dst);
+  }
+}
+
 // Link the shared items of ~/.codex into a separate account (items ~/.codex does not have are skipped).
 function linkCodexShared(home) {
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
@@ -292,7 +309,7 @@ function linkCodexShared(home) {
     let exists = false;
     try { fs.lstatSync(dst); exists = true; } catch {}
     if (exists || !fs.existsSync(src)) continue;
-    fs.symlinkSync(src, dst);
+    linkShared(src, dst);
     made.push(name);
   }
   return made;
@@ -306,7 +323,7 @@ function linkClaudeShared(dir) {
     const dst = path.join(dir, name);
     let exists = false;
     try { fs.lstatSync(dst); exists = true; } catch {}
-    if (!exists && fs.existsSync(src)) fs.symlinkSync(src, dst);
+    if (!exists && fs.existsSync(src)) linkShared(src, dst);
   }
   const state = path.join(dir, '.claude.json');
   if (!fs.existsSync(state)) {
@@ -335,6 +352,36 @@ function newAccountDir(kind) {
   return dir;
 }
 
+// The same as `ctx account` where there is no ctx (Windows): a Space's own Claude folder is
+// ~/.claude-accounts/<space>, set up like an added account; contexts.json gets its claude_config_dir.
+async function setClaudeAccountDirect(space, choice) {
+  let dir;
+  if (choice === 'default') dir = null;
+  else if (choice === 'new') {
+    dir = path.join(CLAUDE_ACCOUNTS_DIR, space.id.replace(/[^\w.-]+/g, '-'));
+    linkClaudeShared(dir);
+  } else {
+    const acc = getAccount(choice);
+    if (!acc || acc.agent !== 'claude') throw new HttpError(400, { error: 'bad_account', message: `no Claude account ${choice}` });
+    dir = acc.configDir;
+  }
+  writeSpaceAccount(space, 'claude_config_dir', dir && path.resolve(dir) !== CLAUDE_DIR ? dir : null);
+  const acc = accountForSpace(space.id, 'claude');
+  await refreshStatus(acc.configDir);
+  return accountForSpace(space.id, 'claude');
+}
+
+// contexts.json is shared with ctx, which writes it only in `ctx account` and `ctx init`.
+function writeSpaceAccount(space, field, dir) {
+  const raw = readJson(CONTEXTS_FILE, null);
+  const entry = raw?.contexts?.[space.id];
+  if (!entry) throw new HttpError(404, { error: 'not_found', message: `no Space ${space.id} in contexts.json` });
+  if (dir) entry[field] = tilde(dir);
+  else delete entry[field];
+  writeJsonAtomic(CONTEXTS_FILE, raw);
+  loadSpaces();
+}
+
 async function setCodexAccount(space, choice) {
   let dir;
   if (choice === 'default') dir = null;
@@ -346,14 +393,7 @@ async function setCodexAccount(space, choice) {
     if (!acc || acc.agent !== 'codex') throw new HttpError(400, { error: 'bad_account', message: `no Codex account ${choice}` });
     dir = acc.configDir;
   }
-  // contexts.json is shared with ctx, which writes it only in `ctx account` and `ctx init`.
-  const raw = readJson(CONTEXTS_FILE, null);
-  const entry = raw?.contexts?.[space.id];
-  if (!entry) throw new HttpError(404, { error: 'not_found', message: `no Space ${space.id} in contexts.json` });
-  if (dir && path.resolve(dir) !== CODEX_DIR) entry.codex_home = tilde(dir);
-  else delete entry.codex_home;
-  writeJsonAtomic(CONTEXTS_FILE, raw);
-  loadSpaces();
+  writeSpaceAccount(space, 'codex_home', dir && path.resolve(dir) !== CODEX_DIR ? dir : null);
   const acc = accountForSpace(space.id, 'codex');
   await refreshStatus(acc.configDir, 'codex');
   return accountForSpace(space.id, 'codex');

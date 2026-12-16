@@ -1,6 +1,6 @@
 {
   "name": "orbit-server",
-  "version": "0.8.0",
+  "version": "0.9.1",
   "description": "Orbit: a local daemon that manages Claude Code agents (Space → Project → Agent)",
   "type": "module",
   "private": true,
@@ -12,7 +12,7 @@
   "scripts": {
     "start": "node index.js",
     "smoke": "node test/smoke.mjs",
-    "postinstall": "chmod +x node_modules/node-pty/prebuilds/darwin-*/spawn-helper 2>/dev/null || true"
+    "postinstall": "node -e \"for (const d of ['darwin-arm64', 'darwin-x64']) try { require('fs').chmodSync('node_modules/node-pty/prebuilds/' + d + '/spawn-helper', 0o755) } catch {}\""
   },
   "engines": {
     "node": ">=20"
@@ -22,5 +22,8 @@
     "qrcode": "^1.5.4",
     "web-push": "^3.6.7",
     "ws": "^8.23.1"
+  },
+  "optionalDependencies": {
+    "@roamhq/wrtc": "0.10.0"
   }
 }

@@ -2,7 +2,7 @@ import RealKit
 import SwiftUI
 
 /// One chat's transcript, as the web chat (web/src/components/Chat.jsx): the newest page first, then
-/// `after=<cursor>` every 1.5 s while the chat is on screen; older pages on request.
+/// `after=<cursor>` every 1.5 s while the chat is on screen (0.7 s while it works); older pages on request.
 @MainActor
 @Observable
 final class ChatModel {
@@ -42,7 +42,13 @@ final class ChatModel {
   private(set) var reason: String?
   private(set) var pending: [Pending] = []
   private(set) var chosen: [String: Int] = [:]
+  /// What the chat does now while it works ("Running npm test"), from the Mac.
+  private(set) var live: String?
+  /// The agent's newest message, when it arrived alone while the chat was on screen: it comes out once (`ChatText`).
+  private(set) var fresh: Set<String> = []
   var error: String?
+  /// The chat works: poll faster, so its steps and replies show soon after the transcript has them.
+  @ObservationIgnored var fast = false
   /// The transcript is on screen (Chat): poll every 1.5 s. Behind the terminal it only keeps `sendVia` fresh.
   @ObservationIgnored var watching = true
   @ObservationIgnored private var cursor: String?
@@ -87,7 +93,7 @@ final class ChatModel {
       if app.isReady, let api = app.api { await poll(api) }
       // 8 s while hidden, but back to 1.5 s the moment the transcript shows again
       let since = Date()
-      while !Task.isCancelled, Date().timeIntervalSince(since) < (!loaded ? 0.4 : watching ? 1.5 : 8) {
+      while !Task.isCancelled, Date().timeIntervalSince(since) < (!loaded ? 0.4 : watching ? (fast ? 0.7 : 1.5) : 8) {
         try? await Task.sleep(for: .milliseconds(250))
       }
     }
@@ -101,18 +107,24 @@ final class ChatModel {
         hasMore = page.hasMore ?? false
       } else if !page.messages.isEmpty {
         var index = Dictionary(uniqueKeysWithValues: messages.enumerated().map { ($1.id, $0) })
+        var arrived: [ChatText.Arrival] = []
         for m in page.messages {
           if let i = index[m.id] {
             messages[i] = m
           } else {
             index[m.id] = messages.count
             messages.append(m)
+            arrived.append(.init(id: m.id, revealable: m.role == "assistant" && m.text?.isEmpty == false))
           }
         }
+        // anything new: what was still coming out shows whole, as the newest one takes over
+        if !arrived.isEmpty { fresh = [] }
+        if watching, let id = ChatText.toReveal(arrived) { fresh = [id] }
       }
       cursor = page.cursor ?? cursor
       sendVia = page.sendVia
       reason = page.reason
+      live = page.live?.detail
       loaded = true
       let recent = messages.suffix(12).filter { $0.role == "user" }.compactMap { $0.text?.trimmingCharacters(in: .whitespacesAndNewlines) }
       pending.removeAll { p in
@@ -122,6 +134,9 @@ final class ChatModel {
       if !loaded { self.error = error.localizedDescription }
     }
   }
+
+  /// A message has come out: from now on it shows whole.
+  func revealed(_ id: String) { fresh.remove(id) }
 
   func loadOlder(_ api: RealAPI?) async {
     guard let api, hasMore, !loadingOlder, let first = messages.first else { return }
@@ -133,14 +148,25 @@ final class ChatModel {
     hasMore = page.hasMore ?? false
   }
 
-  /// `files`: photos and files on the Mac (`/api/uploads`), each path pasted on its own before the text, as a file
-  /// dropped on the Mac's terminal, so the chat attaches it. Codex's input is pasted by the Mac already; Claude Code's
-  /// is typed.
+  /// `files`: photos, files and notes on the Mac (`/api/uploads`, a note's file), each pasted on its own before the
+  /// text, as a file dropped on the Mac's terminal, so the chat attaches it (`ChatAttachment.steps`). Codex's input is
+  /// pasted by the Mac already; Claude Code's is typed.
   func send(_ text: String, files: [ChatAttachment] = [], codex: Bool = false, api: RealAPI?) async -> Bool {
     let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
     let shown = ChatAttachment.label(t, files)
     if demo, !shown.isEmpty {
-      messages += [.demo("user", shown), .demo("assistant", Fixtures.reply)]
+      // as a paired Mac would: the chat works a moment (its live line), then the reply arrives and comes out
+      messages.append(.demo("user", shown))
+      live = "Thinking"
+      Task {
+        try? await Task.sleep(for: .seconds(1.2))
+        live = "Reading the chat’s folder"
+        try? await Task.sleep(for: .seconds(1.2))
+        let reply = ChatMessage.demo("assistant", Fixtures.reply)
+        fresh = [reply.id]
+        messages.append(reply)
+        live = nil
+      }
       return true
     }
     guard let api, !shown.isEmpty else { return false }
@@ -148,11 +174,14 @@ final class ChatModel {
     pending.append(p)
     error = nil
     do {
-      for path in files.compactMap(\.path) {
-        let word = ChatAttachment.quoted(path)
-        try await api.send(agentId, text: codex ? word : "\u{1B}[200~\(word)\u{1B}[201~", submit: false)
+      let (steps, spaced) = ChatAttachment.steps(files, codex: codex)
+      for step in steps {
+        switch step {
+        case .paste(let word): try await api.send(agentId, text: codex ? word : "\u{1B}[200~\(word)\u{1B}[201~", submit: false)
+        case .type(let keys): try await api.send(agentId, text: keys, submit: false)
+        }
       }
-      try await api.send(agentId, text: t, submit: true)
+      try await api.send(agentId, text: spaced || codex || t.isEmpty ? t : " " + t, submit: true)
       return true
     } catch {
       pending.removeAll { $0.id == p.id }

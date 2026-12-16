@@ -172,6 +172,8 @@ const P = {
       <path d="M8 5.1v3.3M6.35 6.75h3.3" />
     </>
   ),
+  // a part of a note: an opening quote
+  quote: <path d="M3 12.5V9.5c0-2.7 1.2-4.4 3.5-5.5M3 9.5h3.5v3H3ZM9.5 12.5V9.5c0-2.7 1.2-4.4 3.5-5.5M9.5 9.5H13v3H9.5Z" />,
   play: <path d="M5 3.5v9l7-4.5Z" />,
   copy: (
     <>
@@ -208,6 +210,15 @@ const P = {
   arrowUp: <path d="M8 13V3.5M3.5 7.5 8 3l4.5 4.5" />,
   arrowDown: <path d="M8 3v9.5M3.5 8.5 8 13l4.5-4.5" />,
   file: <path d="M4 2h5.5L12.5 5v9h-8.5ZM9.5 2v3h3" />,
+  // an attachment: a paper clip
+  paperclip: <path d="M10.5 4.5 5.6 9.4a1.3 1.3 0 0 0 1.9 1.9l5-5a2.6 2.6 0 0 0-3.7-3.7l-5.1 5.1a3.9 3.9 0 0 0 5.5 5.5l4.3-4.3" />,
+  // a reminder: a clock
+  clock: (
+    <>
+      <circle cx="8" cy="8" r="5.75" />
+      <path d="M8 4.75V8l2.25 1.5" />
+    </>
+  ),
   pencil: <path d="m10.5 2.5 3 3-8 8H2.5v-3ZM9 4l3 3" />,
   globe: (
     <>

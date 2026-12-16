@@ -145,7 +145,9 @@ export default function MapView({ visible, mobile = false }) {
   const mapFocus = useApp((s) => s.mapFocus);
   const fixtures = useApp((s) => s.fixtures);
   const done = useApp((s) => s.done);
+  const notes = useApp((s) => s.notes); // a note whose reminder has come counts too
   const spaceOps = useApp((s) => s.spaceOps);
+  const menuOpen = useApp((s) => !!s.contextMenu); // the tooltip steps aside while a menu is open
 
   const [range, setRange] = useState(() => ls.get('mapRange', 'all'));
   const [query, setQuery] = useState('');
@@ -995,7 +997,7 @@ export default function MapView({ visible, mobile = false }) {
   const crumbRegion = focus.regionId ? labels.regions.find((r) => r.id === focus.regionId) || null : null;
   const shownSpaces = new Set(scopeSpaces(st).map((x) => x.id));
   const totals = counts(agents.filter((a) => shownSpaces.has(a.spaceId)));
-  const inbox = inboxItems({ agents, done }).length;
+  const inbox = inboxItems({ agents, done, notes }).length;
   const matchCount = matchIds ? [...matchIds].filter((id) => cyRef.current?.getElementById(id).nonempty()).length : 0;
   const noSpaces = !scopeSpaces(st).length;
 
@@ -1126,7 +1128,7 @@ export default function MapView({ visible, mobile = false }) {
         />
       )}
 
-      {hoverAgent && !mobile && <Tooltip agent={hoverAgent} space={spaceOf(hoverAgent.spaceId)} hover={hover} wrap={wrapRef.current} />}
+      {hoverAgent && !mobile && !menuOpen && <Tooltip agent={hoverAgent} space={spaceOf(hoverAgent.spaceId)} hover={hover} wrap={wrapRef.current} />}
 
       {pickedAgent && <ChatCard key={pickedAgent.id} agent={pickedAgent} space={spaceOf(pickedAgent.spaceId)} mobile={mobile} onClose={() => setPicked(null)} />}
 

@@ -16,17 +16,24 @@ const fake = path.join(tmp, 'claude');
 // auth status --json: the saved login. auth login: FAKE_LOGIN=switch saves another login and keeps waiting (as the CLI
 // may after the browser step); FAKE_LOGIN=fail gives up without saving.
 const RUNS = path.join(tmp, 'runs.log'); // every config dir claude was run with
-fs.writeFileSync(fake, `#!/bin/sh
-echo "$CLAUDE_CONFIG_DIR $1 $2" >> ${JSON.stringify(RUNS)}
-f="$CLAUDE_CONFIG_DIR/login.json"
-if [ "$1 $2" = "auth status" ]; then cat "$f"; exit 0; fi
-if [ "$1 $2" = "auth login" ]; then
-  echo "Opening browser to sign in…"
-  sleep 1
-  if [ "$FAKE_LOGIN" = "fail" ]; then echo "OAuth error: access_denied"; exit 1; fi
-  echo '{"loggedIn":true,"email":"new@lab.example","orgName":"Lab","authMethod":"claude.ai"}' > "$f"
-  sleep 30
-fi
+fs.writeFileSync(fake, `#!/usr/bin/env node
+const fs = require('fs');
+const [a = '', b = ''] = process.argv.slice(2);
+const dir = process.env.CLAUDE_CONFIG_DIR || '';
+fs.appendFileSync(${JSON.stringify(RUNS)}, dir + ' ' + a + ' ' + b + '\\n');
+const f = dir + '/login.json';
+if (a + ' ' + b === 'auth status') {
+  try { process.stdout.write(fs.readFileSync(f, 'utf8')); } catch {}
+  process.exit(0);
+}
+if (a + ' ' + b === 'auth login') {
+  console.log('Opening browser to sign in…');
+  setTimeout(() => {
+    if (process.env.FAKE_LOGIN === 'fail') { console.log('OAuth error: access_denied'); process.exit(1); }
+    fs.writeFileSync(f, JSON.stringify({ loggedIn: true, email: 'new@lab.example', orgName: 'Lab', authMethod: 'claude.ai' }) + '\\n');
+    setTimeout(() => {}, 30000);
+  }, 1000);
+}
 `);
 fs.chmodSync(fake, 0o755);
 // Two folders in the accounts dir that no Space uses: one login in two organizations of the same name.
@@ -55,6 +62,7 @@ process.env.ORBIT_HOME = path.join(tmp, 'home');
 process.env.ORBIT_CONTEXTS_FILE = path.join(tmp, 'contexts.json');
 process.env.ORBIT_CLAUDE_BIN = fake;
 process.env.HOME = tmp;
+process.env.USERPROFILE = tmp; // os.homedir() on Windows
 process.env.CLAUDE_ACCOUNTS_DIR = accountsDir;
 process.env.ORBIT_CODEX_ACCOUNTS_DIR = path.join(tmp, 'codex-accounts');
 process.env.ORBIT_CODEX_BIN = path.join(tmp, 'no-codex');

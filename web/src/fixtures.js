@@ -1,6 +1,8 @@
 // Fixtures mode: realistic in-memory data, a fake HTTP API, fake event stream and a fake terminal,
 // so the UI is fully demoable without the Orbit server (`?fixtures=1`, or when /api/health fails).
 
+import { searchMessages } from '../../server/lib/history-rank.js';
+import { queryTerms } from '../../server/lib/history-text.js';
 import { slugify } from './lib.js';
 
 const HOME = '/Users/dev';
@@ -859,10 +861,20 @@ function changeMsg(msg, patch) {
 // background session → typed into it; VS Code terminal → through the Contexts extension; else resumed first
 const sendViaOf = (a) => (a.attachable ? 'attach' : a.status === 'live_elsewhere' ? 'vscode' : 'resume');
 
+// What a working chat does now (the server reads it from the job's state file): its newest step, as Claude Code says it
+function liveOf(a, list) {
+  if (a.status !== 'working') return null;
+  const step = list.findLast((m) => m.role === 'tool');
+  if (!step) return { detail: 'Thinking' };
+  const verb = { Bash: 'Running', Read: 'Reading', Edit: 'Editing', Update: 'Editing', MultiEdit: 'Editing', Write: 'Writing', Grep: 'Searching for', Glob: 'Finding' }[step.tool.name] || step.tool.name;
+  return { detail: `${verb} ${step.tool.title}` };
+}
+
 function messagesView(a, q) {
   const list = chatOf(a);
   const out = (l) => l.map(({ seq, ...m }) => m);
-  const res = { agentId: a.id, agentKind: 'claude', sendVia: sendViaOf(a), reason: null, cursor: String(getDb().msgSeq) };
+  const res = { agentId: a.id, agentKind: 'claude', sendVia: sendViaOf(a), reason: null, live: liveOf(a, list), cursor: String(getDb().msgSeq) };
+  if (q.has('at')) return { ...res, messages: out(list.filter((m) => m.id === q.get('at'))), cursor: null, hasMore: false };
   if (q.has('after')) {
     const after = Number(q.get('after')) || 0;
     return { ...res, messages: out(list.filter((m) => m.seq > after)), hasMore: false };
@@ -946,9 +958,25 @@ function attachment(name, extra = {}) {
   return { name, kind, mime: extra.mime || `${kind === 'file' ? 'application' : kind}/${ext}`, size: extra.size || 0, addedAt: Date.now(), url: extra.url || null };
 }
 
+// What Real hears in a recording made here: three ideas, a few seconds each; the last names a project file.
+const HEARD = [
+  { start: 0, end: 4.2, text: 'Rerun the multi-tool evals with the old system prompt before we decide on a rollback.', title: 'Rerun the multi-tool evals', topic: 'Evals' },
+  { start: 4.2, end: 9.1, text: 'Ask the lab whether the A100 node is free next week for the streaming vocoder tests.', title: 'Book the A100 node', topic: 'GPU time' },
+  { start: 9.1, end: 13, text: 'And put the latency report in the demo note, the one from Tuesday.', title: 'Latency report for the demo', topic: 'Demo', projectFiles: ['reports/latency-report.pdf'] },
+];
+const blankNote = (n) => !n.title.trim() && !n.text.trim();
+// A recording's transcript and its ideas, as lib/journal-voice.js makes them. A blank note becomes the first idea.
+function heardVoice(n, ideas = HEARD) {
+  const passages = ideas.map(({ start, end, text }) => ({ start, end, text }));
+  const entries = ideas.map((x, i) => ({ id: newNoteId(), title: x.title, topic: x.topic, text: x.text, first: i, last: i, files: [], projectFiles: x.projectFiles || [] }));
+  if (blankNote(n)) entries[0].id = n.id;
+  return { key: newNoteId(), status: 'ready', provider: 'Codex Voice', title: 'Evals, GPU time and the demo', passages, entries };
+}
+
 function buildNotes(d) {
   if (DEMO) return [];
   const now = Date.now();
+  const agentId = (name) => d.agents.find((a) => a.name === name)?.id || null;
   // text: a title line, then the note (an empty title line: no title).
   const mk = (age, text, place, extra = {}) => ({
     id: `fx${(1000 + noteSeq++).toString(36)}`,
@@ -963,18 +991,46 @@ function buildNotes(d) {
     reason: extra.reason || null,
     confidence: extra.by === 'user' ? null : 0.8,
     attachments: extra.files || [],
+    ...(extra.more || {}),
   });
+  const tomorrow9 = new Date(now + DAY).setHours(9, 0, 0, 0);
+  // a recording with three ideas, not split yet
+  const memo = mk(25 * MIN, '\n', ['research', 'voice-agents'], { reason: 'About the vocoder tests voice-latency waits on', files: [attachment('voice-memo.wav', { url: humUrl(13, 6, 175), size: 208044, mime: 'audio/wav' })] });
+  memo.title = '';
+  memo.text = '';
+  memo.attachments[0].voice = heardVoice(memo);
+  // a recording that became its note; it mentions a file of the project
+  const call = mk(4 * HOUR + 3 * MIN, 'Call with the lab\nThey want the latency numbers by Friday. Streaming vocoder looks like the way; check if the A100 node is free next week.', ['research', 'voice-agents'], {
+    reason: 'The 400 ms latency goal voice-latency works on',
+    files: [attachment('voice-call-notes.wav', { url: humUrl(4), size: 64044, mime: 'audio/wav' })],
+    more: { suggestedFiles: { paths: ['reports/latency-report.pdf'] } },
+  });
+  call.attachments[0].voice = {
+    key: newNoteId(), status: 'ready', provider: 'Codex Voice', kept: true,
+    passages: [{ start: 0, end: 2.1, text: 'They want the latency numbers by Friday.' }, { start: 2.1, end: 4, text: 'Streaming vocoder looks like the way; check if the A100 node is free next week.' }],
+    entries: [{ id: call.id, title: 'Call with the lab', topic: 'Latency', text: call.text, first: 0, last: 1, files: [], projectFiles: ['reports/latency-report.pdf'], saved: true }],
+  };
   return [
-    mk(9 * MIN, 'Eval drop: rerun first\nRerun the evals with the old system prompt before deciding: the drop is all in multi-tool questions. If it holds, roll back the prompt change, not the model.', ['northwind', 'atlas'], { reason: 'About the eval drop atlas-evals is looking at' }),
+    mk(9 * MIN, 'Eval drop: rerun first\nRerun the evals with the old system prompt before deciding: the drop is all in multi-tool questions. If it holds, roll back the prompt change, not the model.', ['northwind', 'atlas'], {
+      reason: 'About the eval drop atlas-evals is looking at',
+      more: { remindAt: tomorrow9, work: { agentId: agentId('atlas-evals'), at: now - 5 * MIN } },
+    }),
+    memo,
     mk(2 * HOUR + 14 * MIN, 'Design review sketch\nSketch from the design review. Router → tools → ranking; doc_search returns the top 5 with snippets, near-duplicates folded.', ['northwind', 'atlas'], { by: 'user', files: [attachment('whiteboard.svg', { url: SKETCH, size: 48210 })] }),
-    mk(4 * HOUR + 3 * MIN, 'Call with the lab\nThey want the latency numbers by Friday. Streaming vocoder looks like the way; check if the A100 node is free next week.', ['research', 'voice-agents'], { reason: 'The 400 ms latency goal voice-latency works on', files: [attachment('voice-call-notes.wav', { url: humUrl(4), size: 64044, mime: 'audio/wav' })] }),
+    // words kept from a chat, back in Needs you since this morning
+    mk(3 * HOUR, 'Vocoder needs 24 GB\nCheck with the lab which node has the memory before approving.', ['research', 'voice-agents'], {
+      by: 'user',
+      more: {
+        source: { agentId: agentId('voice-latency'), role: 'assistant', quote: 'TTS is 180 ms of the 520. Try the streaming vocoder (needs a GPU with 24 GB)?' },
+        remindAt: now - 40 * MIN, reminded: now - 40 * MIN,
+      },
+    }),
+    call,
     mk(DAY + HOUR, 'Voice memos from the lab visit\n- Streaming vocoder: 380 ms end to end on the A100\n- Barge-in still clips the first word\n- Ask for the int8 build before Friday', ['research', 'voice-agents'], {
       reason: 'Lab notes for the voice-agents project',
       files: [
         attachment('lab-intro.wav', { url: humUrl(6, 5, 170), size: 96044, mime: 'audio/wav' }),
         attachment('vocoder-demo.wav', { url: humUrl(3, 9, 210), size: 48044, mime: 'audio/wav' }),
-        attachment('barge-in.wav', { url: humUrl(2, 12, 190), size: 32044, mime: 'audio/wav' }),
-        attachment('next-steps.wav', { url: humUrl(2, 4, 160), size: 32044, mime: 'audio/wav' }),
       ],
     }),
     mk(DAY + 3 * HOUR, 'Buy a second SSD for the NAS; the backup volume is at 91%.', ['personal', 'home-lab'], { reason: 'The NAS backups live in home-lab' }),
@@ -1045,6 +1101,31 @@ function placeLater(d, n, context) {
   }, DEMO ? 300 : 1100);
 }
 
+// The note's reminder comes: the pages hear of it, as from the server's timer.
+// A reminder, as lib/journal.js keeps it: announced once when it comes (at once when its time has passed).
+function remindLater(d, n) {
+  const due = n.remindAt;
+  if (!due || n.reminded === due) return;
+  const wait = Math.max(0, due - Date.now());
+  if (wait > 2 ** 31 - 1) return;
+  setTimeout(() => {
+    if (!d.notes.includes(n) || n.remindAt !== due || n.reminded === due) return;
+    n.reminded = due;
+    emit({ type: 'reminder', note: noteView(d, n) });
+  }, wait + 50);
+}
+// A recording uploaded here: transcribed after a moment (Stop stops it), then as heardVoice says.
+function transcribeLater(d, n, file) {
+  file.voice = { key: newNoteId(), status: 'processing', stage: 'transcribing', provider: 'Codex Voice' };
+  const key = file.voice.key;
+  setTimeout(() => {
+    if (!d.notes.includes(n) || file.voice?.key !== key || file.voice.status !== 'processing') return;
+    file.voice = heardVoice(n);
+    n.updatedAt = Date.now();
+    emitNote(d, n);
+  }, DEMO ? 600 : 1600);
+}
+
 function notesRoute(d, method, path, q, body) {
   const notes = notesDb(d);
   if (path === '/api/notes' && method === 'GET') {
@@ -1053,16 +1134,92 @@ function notesRoute(d, method, path, q, body) {
   }
   if (path === '/api/notes' && method === 'POST') {
     const b = body || {};
+    if (b.id && notes.some((n) => n.id === b.id)) return noteView(d, requireNote(d, b.id));
     const placed = !!(b.spaceId || b.agentId);
     const within = !placed && b.within ? d.spaces.find((x) => x.id === b.within && x.id !== 'other') : null;
     if (!placed && b.within && !within) throw new FixtureHttpError(400, { error: 'bad_place', message: `unknown Space ${b.within}` });
     const now = Date.now();
-    const n = { id: newNoteId(), title: String(b.title || '').trim(), text: String(b.text || ''), createdAt: now, updatedAt: now, ...notePlace(d, b), placedBy: placed ? 'user' : null, placing: false, reason: null, confidence: null, attachments: [] };
+    const n = {
+      id: b.id || newNoteId(), title: String(b.title || '').trim(), text: String(b.text || ''), createdAt: now, updatedAt: now, ...notePlace(d, b),
+      placedBy: placed ? 'user' : null, placing: false, reason: null, confidence: null, attachments: [],
+      ...(b.source ? { source: b.source } : {}), ...(b.remindAt ? { remindAt: b.remindAt } : {}),
+    };
     const words = !!(n.title || n.text.trim());
     if (within) Object.assign(n, { spaceId: within.id, placedBy: words ? null : 'user' });
     notes.unshift(n);
-    if (!placed && words) placeLater(d, n, { ...b.context, within: within?.id });
+    if (!b.source && !placed && words) placeLater(d, n, { ...b.context, within: within?.id });
     else if (!placed && !within && b.context?.spaceId) Object.assign(n, { spaceId: b.context.spaceId, placedBy: 'auto', reason: 'Where you were when you wrote it' });
+    remindLater(d, n);
+    emitNote(d, n);
+    return noteView(d, n);
+  }
+  // Add to Chat: the chats that fit the note; the chat it went to.
+  const work = path.match(/^\/api\/notes\/([^/]+)\/work$/);
+  if (work) {
+    const n = requireNote(d, work[1]);
+    if (method === 'GET') {
+      const words = `${n.title} ${n.text}`.toLowerCase();
+      const matches = d.agents.filter((a) => !a.archived && a.spaceId === n.spaceId && (a.projectId || null) === (n.projectId || null) &&
+        (a.id === n.source?.agentId || a.name.split(/\W+/).some((w) => w.length > 2 && words.includes(w.toLowerCase()))));
+      return { matches: matches.map((a) => a.id) };
+    }
+    if (method === 'POST') {
+      if (!d.agents.some((a) => a.id === body?.agentId)) throw new FixtureHttpError(400, { error: 'bad_chat', message: 'Choose a chat.' });
+      n.work = { agentId: body.agentId, at: Date.now() };
+      emitNote(d, n);
+      return noteView(d, n);
+    }
+  }
+  const suggested = path.match(/^\/api\/notes\/([^/]+)\/suggested-files$/);
+  if (suggested && method === 'POST') {
+    const n = requireNote(d, suggested[1]);
+    if (n.suggestedFiles?.paths.includes(body.path)) {
+      n.attachments.push({ ...attachment(body.path.split('/').pop()), projectPath: body.path });
+      n.suggestedFiles = { ...n.suggestedFiles, paths: n.suggestedFiles.paths.filter((p) => p !== body.path) };
+      emitNote(d, n);
+    }
+    return noteView(d, n);
+  }
+  // A recording: transcribe it (again), make notes of its ideas, keep it one note, or stop transcribing.
+  const voice = path.match(/^\/api\/notes\/([^/]+)\/voice$/);
+  if (voice) {
+    const n = requireNote(d, voice[1]);
+    const name = method === 'DELETE' ? q.get('name') : body?.name;
+    const file = n.attachments.find((f) => f.kind === 'audio' && f.name === name && !f.excerpt);
+    if (!file) throw new FixtureHttpError(400, { error: 'bad_voice_topic', message: 'Choose a recording of this note.' });
+    const v = file.voice;
+    if (method === 'DELETE') {
+      if (['queued', 'processing'].includes(v?.status)) file.voice = { ...v, status: 'stopped' };
+    } else if (body.entries) {
+      for (const edit of body.entries) {
+        const entry = v?.entries?.find((e) => e.id === edit.id);
+        if (!entry || entry.saved) continue;
+        const from = v.passages[entry.first];
+        const to = v.passages[entry.last];
+        const fields = { title: edit.title, topic: edit.topic, text: edit.text, ...(entry.projectFiles?.length ? { suggestedFiles: { paths: entry.projectFiles } } : {}) };
+        if (entry.id === n.id) Object.assign(n, fields);
+        else {
+          const now = Date.now();
+          const child = {
+            id: entry.id, ...fields, createdAt: now, updatedAt: now, spaceId: n.spaceId, projectId: n.projectId, placedBy: n.placedBy, placing: false, reason: null, confidence: null,
+            recording: { noteId: n.id, name: file.name, start: from.start, end: to.end, quote: v.passages.slice(entry.first, entry.last + 1).map((p) => p.text).join(' ') },
+            attachments: [{ ...attachment('excerpt.wav', { url: humUrl(Math.max(1, Math.round(to.end - from.start))) }), excerpt: true }],
+          };
+          notes.unshift(child);
+          emitNote(d, child);
+        }
+        entry.saved = true;
+      }
+      file.voice = { ...file.voice, kept: true };
+    } else if (body.keep) {
+      if (v?.status !== 'ready') throw new FixtureHttpError(400, { error: 'bad_voice_topic', message: 'The recording is not transcribed yet.' });
+      if (blankNote(n)) {
+        const files = [...new Set(v.entries.flatMap((e) => e.projectFiles || []))];
+        Object.assign(n, { title: v.title || v.entries[0].title, text: v.entries.map((e) => e.text).join('\n\n'), ...(files.length ? { suggestedFiles: { paths: files } } : {}) });
+      }
+      file.voice = { ...v, kept: true, entries: v.entries.map((e) => (e.id === n.id ? { ...e, saved: true } : e)) };
+    } else if (!v || ['error', 'stopped'].includes(v.status)) transcribeLater(d, n, file);
+    n.updatedAt = Date.now();
     emitNote(d, n);
     return noteView(d, n);
   }
@@ -1080,6 +1237,11 @@ function notesRoute(d, method, path, q, body) {
       if (typeof b.text === 'string') n.text = b.text;
       if (typeof b.title === 'string') n.title = b.title.trim();
       if ('spaceId' in b || 'agentId' in b) Object.assign(n, notePlace(d, b), { placedBy: 'user', placing: false, reason: null });
+      if ('remindAt' in b) {
+        n.remindAt = b.remindAt || null;
+        delete n.reminded;
+        remindLater(d, n);
+      }
       n.updatedAt = Date.now();
       emitNote(d, n);
       return noteView(d, n);
@@ -1092,6 +1254,20 @@ function notesRoute(d, method, path, q, body) {
     emitNote(d, n);
     return noteView(d, n);
   }
+  // The note (or a part of it) as a file for a chat's message; the words of each part are kept for the smoke test.
+  m = path.match(/^\/api\/notes\/([^/]+)\/for-chat$/);
+  if (m && method === 'POST') {
+    const n = requireNote(d, decodeURIComponent(m[1]));
+    const dir = `${NOTE_DIR}/${n.id}`;
+    if (body?.text == null) return { noteId: n.id, path: `${dir}/note.md`, chatPath: `${dir}/note.md`.replace(HOME, '~'), excerpt: false };
+    const part = String(body.text).trim();
+    if (!part) throw new FixtureHttpError(400, { error: 'empty_excerpt', message: 'Select some text in the note first.' });
+    let h = 5381;
+    for (const ch of part) h = ((h * 33) ^ ch.codePointAt(0)) >>> 0;
+    const file = `${dir}/excerpts/${h.toString(16).padStart(12, '0')}.md`;
+    (d.excerpts ||= {})[file] = part;
+    return { noteId: n.id, path: file, chatPath: file.replace(HOME, '~'), excerpt: true };
+  }
   m = path.match(/^\/api\/notes\/([^/]+)\/files(\/import)?$/);
   if (m && method === 'POST') {
     const n = requireNote(d, decodeURIComponent(m[1]));
@@ -1099,7 +1275,9 @@ function notesRoute(d, method, path, q, body) {
     let name = raw;
     for (let i = 2; n.attachments.some((f) => f.name === name); i++) name = raw.replace(/(\.[^.]*)?$/, `-${i}$1`);
     const url = body?.blob && globalThis.URL?.createObjectURL ? URL.createObjectURL(body.blob) : /\.(png|jpe?g|gif|webp|svg|heic)$/i.test(name) ? DESK : null;
-    n.attachments.push(attachment(name, { url, size: body?.size || 0, mime: body?.type }));
+    const file = attachment(name, { url, size: body?.size || 0, mime: body?.type });
+    n.attachments.push(file);
+    if (file.kind === 'audio') transcribeLater(d, n, file);
     n.updatedAt = Date.now();
     emitNote(d, n);
     return noteView(d, n);
@@ -1218,6 +1396,21 @@ export async function fixtureRequest(method, rawPath, body) {
     }
     setTimeout(() => { emit({ type: 'spaces' }); emitAgents(); }, 30);
     return { space: spacesView().find((x) => x.id === id), created: false };
+  }
+  if (method === 'POST' && path === '/api/agents/search') {
+    // The server's ranking over the made-up transcripts (server lib/history-search.js reads the real ones).
+    const text = String(body.q || '');
+    if (text.length > 500) throw new FixtureHttpError(400, { error: 'bad_query', message: 'Search text is up to 500 characters.' });
+    const title = (id) => d.spaces.find((s) => s.id === id)?.title;
+    const docs = d.agents
+      .filter((a) => body.includeOther || a.spaceId !== 'other')
+      .map((a) => ({
+        chat: { id: a.id, name: a.name, label: [a.name, a.projectId, title(a.spaceId)].filter(Boolean).join(' · '), lastActive: a.lastActive },
+        messages: chatOf(a).filter((m) => m.role === 'user' || m.role === 'assistant').map((m) => ({ role: m.role, text: m.text || '', at: m.ts })),
+      }));
+    const limit = Math.max(1, Math.min(50, Number(body.limit) || 20));
+    const hits = searchMessages(queryTerms(text, { prefix: body.prefix === true }), docs, { latest: body.latest === true, limit });
+    return { results: hits.map(({ id, ...hit }) => ({ agent: { ...d.agents.find((a) => a.id === id) }, ...hit })), indexing: null };
   }
   if (method === 'GET' && path === '/api/agents') {
     const space = q.get('space');
@@ -1461,7 +1654,7 @@ export async function fixtureRequest(method, rawPath, body) {
       throw new FixtureHttpError(409, { error: 'untrusted', path: cwd, message: `Claude has not trusted ${cwd} yet` });
     }
     // like the server: a Codex chat with no first message runs under a stand-in id until its first message
-    const id = kind === 'codex' && !body.persistEmpty && !String(prompt || '').trim() ? `codex-new-${uuid()}` : uuid();
+    const id = uuid();
     const short = kind === 'codex' ? id.replace(/-/g, '').slice(-8) : id.slice(0, 8);
     const a = {
       id, short, name: name || agentsName(kind, prompt, cwd, short), spaceId, projectId, cwd, parent: null,
@@ -1538,6 +1731,7 @@ export async function fixtureRequest(method, rawPath, body) {
     const a = d.agents.find((x) => x.id === m[1] || x.short === m[1]);
     if (!a) throw new FixtureHttpError(404, { error: 'not_found', message: 'Agent not found' });
     const action = m[2];
+    if (method === 'GET' && !action) return { ...a };
     if (method === 'GET' && action === 'messages') return messagesView(a, q);
     if (method === 'GET' && action === 'commands') return { commands: fixtureCommands(a) };
     if (method === 'PATCH' && !action) {
@@ -1637,13 +1831,6 @@ export async function fixtureRequest(method, rawPath, body) {
     }
     if (method === 'POST' && action === 'send') {
       // like the server: a chat open in a VS Code terminal gets the text through the Contexts extension
-      // the first message of a Codex chat started empty: Codex writes its rollout, the chat takes its real id
-      if (body?.submit && a.id.startsWith('codex-new-')) {
-        const from = a.id;
-        a.id = uuid();
-        a.short = a.id.replace(/-/g, '').slice(-8);
-        emit({ type: 'agent_renamed', from, to: a.id });
-      }
       const via = sendViaOf(a);
       const resumes = via === 'resume' || a.status === 'failed';
       if (resumes) requireSignedIn(a.spaceId, a.agentKind);
@@ -1898,7 +2085,7 @@ export class FakeTermSocket {
     const c = this.cols;
     const codex = this.agent.agentKind === 'codex';
     this._out(
-      (globalThis.__orbitFixtureMouseTracking ? `${ESC}?1000h${ESC}?1006h` : '') +
+      (codex ? `${ESC}?1002h${ESC}?1006h` : globalThis.__orbitFixtureMouseTracking ? `${ESC}?1000h${ESC}?1006h` : '') +
       `${ESC}?2004h${ESC}H${ESC}2J${ESC}3J` + // bracketed paste on, as Claude Code and Codex turn it on
         (codex ? codexBanner(this.agent, c) : banner(this.agent, c)) + '\r\n' +
         (codex ? codexTranscript(this.agent, c) : transcript(this.agent, c)) + '\r\n' +
@@ -1923,8 +2110,8 @@ export class FakeTermSocket {
       return;
     }
     let s = String(data);
-    // A mouse-aware terminal program receives SGR reports for button presses and releases.
-    if (/^\x1b\[<\d+;\d+;\d+[Mm]$/.test(s)) {
+    // SGR mouse reports: a mouse-aware terminal program receives button presses and releases (kept for the smoke test).
+    if (/^\x1b\[<[0-9;]+[Mm]$/.test(s)) {
       (globalThis.__orbitFakeMouse ||= []).push(s);
       return;
     }
@@ -1985,6 +2172,14 @@ globalThis.__orbitFixtureFinish = (name) => {
   emitAgents();
   emit({ type: 'notify', agentId: a.id, kind: 'done', name: a.name });
   return true;
+};
+
+// Test hook: a connection loses its activity source without claiming the answer finished.
+globalThis.__orbitFixtureUnknown = (name) => {
+  const a = getDb().agents.find(x => x.name === name);
+  if (!a) return false;
+  a.status = 'unknown'; a.attachable = false; a.agentKind = 'codex';
+  emitAgents(); return a.id;
 };
 
 // Test hook: an account folder is signed in to another login outside Real (as /login in a chat does).

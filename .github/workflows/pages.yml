@@ -25,6 +25,15 @@ jobs:
         with:
           node-version: 22
       - uses: actions/configure-pages@v6
+      # The clip the video button opens is on a branch of its own, site-media, and never in main. Without the branch or the
+      # file the button opens the 40-second guide: delete the branch and run this workflow again to take the clip away.
+      - name: The clip from site-media, if there is one
+        run: |
+          if git fetch --depth=1 origin site-media; then
+            for f in clip.mp4 clip.webp; do
+              git show "FETCH_HEAD:site/static/media/$f" > "site/static/media/$f" || rm -f "site/static/media/$f"
+            done
+          fi
       - run: node site/build.mjs
         env:
           GITHUB_TOKEN: ${{ github.token }} # the download count from the releases API, without the anonymous rate limit

@@ -20,11 +20,14 @@ struct SpacesTab: View {
         VStack(alignment: .leading, spacing: 26) {
           let space = model.visibleSpaces.contains { $0.id == filter } ? filter : nil
           let home = ChatOrder.home(model.ordering.filter { space == nil || $0.spaceId == space })
+          let first = (home.needs + home.working + home.open + home.recent).first?.id  // the tour's chat step
           if model.visibleSpaces.count > 1 { SpaceChips(selected: $filter, current: space) }
-          group("Needs you", home.needs, color: Theme.needs, inSpace: space != nil)
-          group("Working", home.working, inSpace: space != nil)
-          group("Open", home.open, inSpace: space != nil)
-          group("Recent", home.recent, inSpace: space != nil)
+          // AJournal notes whose reminder came wait here too, before the chats
+          let due = model.journal.due().filter { space == nil || $0.spaceId == space }
+          group("Needs you", home.needs, color: Theme.needs, inSpace: space != nil, first: first, reminders: due)
+          group("Working", home.working, inSpace: space != nil, first: first)
+          group("Open", home.open, inSpace: space != nil, first: first)
+          group("Recent", home.recent, inSpace: space != nil, first: first)
           if !model.visibleSpaces.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
               HStack {
@@ -76,11 +79,12 @@ struct SpacesTab: View {
         ToolbarSpacer(.fixed, placement: .topBarTrailing)
         ToolbarItem(placement: .topBarTrailing) { MacMenu() }
       }
-      .onChange(of: model.opening) { _, id in
+      // initial: a chat opened from another tab before this one was first shown (Add to Chat, a note's Open Chat)
+      .onChange(of: model.opening, initial: true) { _, id in
         guard let id else { return }
         model.opening = nil
         model.tab = .spaces
-        path.append(.chat(id))
+        if path.last != .chat(id) { path.append(.chat(id)) }
       }
       .safeAreaInset(edge: .top, spacing: 0) { ConnectionBanner() }
       .routes()
@@ -101,17 +105,22 @@ struct SpacesTab: View {
   }
 
   /// One group of chats in a card; nothing when it is empty. `inSpace`: one Space's chip is on, so a row names only
-  /// the project.
-  @ViewBuilder private func group(_ title: String, _ chats: [Agent], color: Color = .primary, inSpace: Bool) -> some View {
-    if !chats.isEmpty {
+  /// the project. `first`: the chat on top of the home, which the tour points at; `reminders`: notes whose reminder came.
+  @ViewBuilder private func group(_ title: String, _ chats: [Agent], color: Color = .primary, inSpace: Bool, first: String?, reminders: [Note] = []) -> some View {
+    if !chats.isEmpty || !reminders.isEmpty {
       let open = more.contains(title) || chats.count <= rows
       VStack(alignment: .leading, spacing: 10) {
         SectionTitle(text: title, color: color)
         VStack(spacing: 0) {
-          ForEach(Array((open ? chats : Array(chats.prefix(rows))).enumerated()), id: \.element.id) { i, a in
+          ForEach(Array(reminders.enumerated()), id: \.element.id) { i, n in
             if i > 0 { Divider().padding(.leading, 38) }
+            ReminderRow(note: n, inSpace: inSpace)
+          }
+          ForEach(Array((open ? chats : Array(chats.prefix(rows))).enumerated()), id: \.element.id) { i, a in
+            if i > 0 || !reminders.isEmpty { Divider().padding(.leading, 38) }
             NavigationLink(value: Route.chat(a.id)) { LiveRow(agent: model.current(a), inSpace: inSpace) }
               .buttonStyle(.plain)
+              .tourTarget(.chat, a.id == first)
           }
           if !open {
             Divider().padding(.leading, 38)
@@ -190,6 +199,73 @@ private struct SpaceChips: View {
 
 /// A live chat on the home: status, name and when; where it lives (only the project when one Space's chip is on);
 /// one line of what happened last.
+/// A note whose reminder came, in Needs you: what it is, where, when it was due. A tap opens it in AJournal; its menu
+/// and a swipe mark it Done or remind later.
+private struct ReminderRow: View {
+  @Environment(AppModel.self) private var model
+  let note: Note
+  var inSpace = false
+
+  var body: some View {
+    let space = model.space(note.spaceId)
+    Button {
+      model.tab = .journal
+      JournalNotificationInbox.shared.entry = note.id
+    } label: {
+      HStack(alignment: .firstTextBaseline, spacing: 12) {
+        Image(systemName: "clock.fill")
+          .font(.caption)
+          .foregroundStyle(Theme.needs)
+          .frame(width: 9)
+        VStack(alignment: .leading, spacing: 3) {
+          HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(title).font(.body.weight(.semibold)).lineLimit(1)
+            Spacer(minLength: 8)
+            TimelineView(.everyMinute) { ctx in
+              Text(Theme.ago(note.remindAt.map { Date(timeIntervalSince1970: $0 / 1000) }, now: ctx.date))
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+            }
+          }
+          if let space {
+            HStack(spacing: 5) {
+              if !inSpace { Circle().fill(model.accent(space.id)).frame(width: 6, height: 6) }
+              Text(inSpace ? model.projectTitle(space, note.projectId) : note.projectId == nil ? space.title : "\(space.title) › \(model.projectTitle(space, note.projectId))")
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+          }
+          Text("Reminder · " + (note.remindAt.map { whenLabel($0) } ?? ""))
+            .font(.subheadline)
+            .foregroundStyle(Theme.needs)
+            .lineLimit(1)
+        }
+      }
+      .padding(.horizontal, 14)
+      .padding(.vertical, 12)
+      .contentShape(.rect)
+    }
+    .buttonStyle(.plain)
+    .contextMenu {
+      Button("Mark Done", systemImage: "checkmark") { remind(nil) }
+      Menu("Later", systemImage: "clock") { RemindPresets(current: nil) { remind($0) } }
+      Button("Add to Chat…", systemImage: "text.bubble") { model.addingToChat = note }
+    }
+    .accessibilityIdentifier("reminder-\(note.id)")
+  }
+
+  private var title: String {
+    if let t = note.title, !t.isEmpty { return t }
+    return (note.text ?? "").split(separator: "\n").first.map(String.init) ?? note.source?.quote ?? "Note"
+  }
+
+  private func remind(_ at: Double?) {
+    Task { _ = await model.journal.remind(note, at: at, api: model.api) }
+  }
+}
+
 private struct LiveRow: View {
   @Environment(AppModel.self) private var model
   let agent: Agent
@@ -552,7 +628,7 @@ struct SearchTab: View {
     NavigationStack(path: $path) {
       SwitcherList(current: nil, query: query) { path.open($0) }
         .navigationTitle("Search")
-        .searchable(text: $query, prompt: "Space, project or chat")
+        .searchable(text: $query, prompt: "Search chats")
         .routes()
     }
     .environment(\.openChat, OpenChat { path.open($0) })
@@ -576,7 +652,7 @@ struct ChatSwitcher: View {
       }
       .navigationTitle("Go to Chat")
       .navigationBarTitleDisplayMode(.inline)
-      .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Space, project or chat")
+      .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search chats")
       .toolbar {
         ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } }
       }
@@ -585,12 +661,14 @@ struct ChatSwitcher: View {
 }
 
 /// The switcher's lists. Before typing: Back to the chat before, this chat's project, Needs you, Recent (opened here).
-/// Typing: every word in the Space, project or chat name first, then in a prompt or reply.
+/// Typing: every word in the Space, project or chat name first, then in a prompt or reply, at once; then the Mac's chat
+/// search puts its chats first (conversations and older chats too), each with the passage that matched.
 struct SwitcherList: View {
   @Environment(AppModel.self) private var model
   let current: String?
   let query: String
   let pick: (String) -> Void
+  @State private var found: (q: String, hits: [ChatHit]) = ("", [])
 
   var body: some View {
     let q = query.trimmingCharacters(in: .whitespaces)
@@ -599,7 +677,14 @@ struct SwitcherList: View {
     }
     .listStyle(.insetGrouped)
     .overlay {
-      if !q.isEmpty && matches(q).isEmpty { ContentUnavailableView.search(text: q) }
+      if !q.isEmpty && results(q).isEmpty { ContentUnavailableView.search(text: q) }
+    }
+    .task(id: q) {
+      guard !q.isEmpty else { return }
+      try? await Task.sleep(for: .milliseconds(150))
+      if Task.isCancelled { return }
+      let hits = await model.searchChats(q)
+      if !Task.isCancelled { found = (q, hits) }
     }
   }
 
@@ -639,7 +724,16 @@ struct SwitcherList: View {
   }
 
   @ViewBuilder private func hits(_ q: String) -> some View {
-    ForEach(matches(q)) { row($0) }
+    ForEach(results(q), id: \.agent.id) { r in row(r.agent, hit: r.hit) }
+  }
+
+  /// The search's chats first, then the names and last messages it did not find.
+  private func results(_ q: String) -> [(agent: Agent, hit: ChatHit?)] {
+    var seen = Set<String>()
+    var out: [(agent: Agent, hit: ChatHit?)] = []
+    for h in found.q == q ? found.hits : [] where seen.insert(h.agent.id).inserted { out.append((model.agent(h.agent.id) ?? h.agent, h)) }
+    for a in matches(q) where seen.insert(a.id).inserted { out.append((a, nil)) }
+    return Array(out.prefix(50))
   }
 
   private func matches(_ q: String) -> [Agent] {
@@ -652,10 +746,20 @@ struct SwitcherList: View {
     return scored.sorted { ($0.1, $0.0.lastActive ?? 0) > ($1.1, $1.0.lastActive ?? 0) }.prefix(50).map(\.0)
   }
 
-  private func row(_ a: Agent, place: Bool = true) -> some View {
-    Button { pick(a.id) } label: { ChatRow(agent: a, showPlace: place, compact: true) }
-      .buttonStyle(.plain)
-      .disabled(a.id == current)
+  private func row(_ a: Agent, place: Bool = true, hit: ChatHit? = nil) -> some View {
+    Button {
+      if let hit { model.remember(hit.agent) }
+      pick(a.id)
+    } label: {
+      ChatRow(agent: a, showPlace: place, compact: true, passage: hit?.snippet.map(passage))
+    }
+    .buttonStyle(.plain)
+    .disabled(a.id == current)
+  }
+
+  /// The passage that matched, the words in bold; "You:" before a prompt of yours.
+  private func passage(_ s: ChatHit.Passage) -> AttributedString {
+    AttributedString(s.role == "user" ? "You: " : "") + Matched.text(s.text, s.ranges)
   }
 }
 
