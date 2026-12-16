@@ -118,6 +118,10 @@ let state = {
   spaceDrag: null, // the id of a Space being dragged from the activity bar (onto one half of the window)
   notes: [], // Journal: every note, newest first (loadNotes, then 'note' events)
   notesLoaded: false,
+  boards: [], // Boards: every board, newest first, without its drawing (loadBoards, then 'board' events)
+  boardsLoaded: false,
+  boardAsked: 0, // counts openBoard: the board opened gets the keyboard
+  boardBySpace: ls.get('boardBySpace', {}), // spaceId -> the board last open on its screen
   journalOpen: wls.get('journalOpen', false), // the Journal panel on the right (desktop)
   // all: every note by day (the default); here: the notes about the focused chat, its project and its Space
   // the journal on screen: null = the list of journals; { kind: 'all' | 'chat' | 'space' | 'unsorted', id }
@@ -477,6 +481,7 @@ export async function refresh() {
   if (!state.paletteMode) {
     loadAccounts();
     loadNotes();
+    loadBoards();
   }
 }
 
@@ -537,6 +542,12 @@ function startEvents() {
       } else if (msg.type === 'reminder' && msg.note) {
         upsertNote(msg.note);
         onReminder(msg.note);
+      } else if (msg.type === 'board') {
+        if (msg.deleted) dropBoard(msg.id);
+        else if (msg.board) {
+          upsertBoard(msg.board);
+          boardWatchers.forEach((fn) => fn(msg.board));
+        }
       } else if (msg.type === 'relay' && !RELAY_MODE) {
         loadRelay(); // the relay's status or the paired phones changed
       }
@@ -675,6 +686,94 @@ export function upsertNote(note) {
 }
 function dropNote(id) {
   if (state.notes.some((n) => n.id === id)) setState((s) => ({ notes: s.notes.filter((n) => n.id !== id) }));
+}
+
+// ------------------------------------------------------------------ boards
+
+// Boards live on the server (lib/boards.js); every page keeps the list (no drawings), and 'board' events keep it
+// current. The Board tab loads the drawing of the one it shows.
+export async function loadBoards() {
+  try {
+    const r = await api.boards();
+    setState({ boards: Array.isArray(r?.boards) ? r.boards : [], boardsLoaded: true });
+  } catch {
+    setState({ boardsLoaded: true }); // an older server without boards
+  }
+}
+// An open drawing hears of every change of a board as it comes (Board.jsx): the event brings the changed elements.
+const boardWatchers = new Set();
+export function watchBoards(fn) {
+  boardWatchers.add(fn);
+  return () => boardWatchers.delete(fn);
+}
+const byChanged = (x, y) => y.updatedAt - x.updatedAt;
+function upsertBoard(board) {
+  const { scene: _scene, elements: _elements, files: _files, missingFiles: _missing, by: _by, sceneChanged: _changed, ...b } = board;
+  const have = state.boards.find((x) => x.id === b.id);
+  if (have && b.rev < have.rev) return; // the answer to a save, after the event of a later one
+  setState((s) => ({ boards: [{ ...have, ...b }, ...s.boards.filter((x) => x.id !== b.id)].sort(byChanged) }));
+}
+function dropBoard(id) {
+  if (state.boards.some((b) => b.id === id)) setState((s) => ({ boards: s.boards.filter((b) => b.id !== id) }));
+}
+// The board a Space's screen shows: the one last opened there, else its newest.
+export function boardOnScreen(s, spaceId) {
+  const last = s.boardBySpace[spaceId || '-'];
+  if (last && s.boards.some((b) => b.id === last)) return last;
+  return s.boards.find((b) => b.spaceId === spaceId)?.id || null;
+}
+function rememberBoard(spaceId, id) {
+  const boardBySpace = { ...state.boardBySpace, [spaceId || '-']: id };
+  ls.set('boardBySpace', boardBySpace);
+  setState({ boardBySpace });
+}
+/** The Board tab, showing a board (or the one this Space's screen showed last). */
+export function openBoard(id = null, spaceId = state.selectedSpaceId) {
+  if (state.isMobile) return;
+  if (id) rememberBoard(spaceId, id);
+  if (!state.boardsLoaded) loadBoards();
+  setState({ boardAsked: state.boardAsked + 1 });
+  openTab('board');
+}
+export async function createBoard({ title, spaceId = null, projectId = null, scene } = {}) {
+  const b = await api.createBoard({ title, spaceId, projectId, scene });
+  upsertBoard(b);
+  openBoard(b.id, state.selectedSpaceId);
+  return b;
+}
+// The elements of a drawing that changed (Board.jsx waits for a pause in the edits; keepalive when the page is left).
+// by: the editor, which knows its own saves in the events. The answer: the board, with `elements` when someone else had
+// changed some of them first.
+export async function saveBoardElements(id, elements, by, opts) {
+  const b = await api.updateBoard(id, { elements, by }, opts);
+  upsertBoard(b);
+  return b;
+}
+export async function renameBoard(id, title) {
+  try {
+    upsertBoard(await api.updateBoard(id, { title }));
+  } catch (e) {
+    errorToast(e, 'Could not rename the board');
+  }
+}
+export async function moveBoard(id, place) {
+  try {
+    upsertBoard(await api.updateBoard(id, { spaceId: place.spaceId, projectId: place.projectId }));
+  } catch (e) {
+    errorToast(e, 'Could not move the board');
+  }
+}
+export async function deleteBoard(id) {
+  const b = state.boards.find((x) => x.id === id);
+  if (!b) return;
+  const ok = await confirmDialog({ title: `Delete “${b.title}”?`, body: 'The drawing, its picture and its words for agents go away. Notes made from it stay in AJournal.', ok: 'Delete' });
+  if (!ok) return;
+  try {
+    await api.deleteBoard(id);
+    dropBoard(id);
+  } catch (e) {
+    errorToast(e, 'Could not delete the board');
+  }
 }
 
 // Opened (⌘J, its button), AJournal's pane takes the keyboard: the open note, else its first row (Tab goes on from

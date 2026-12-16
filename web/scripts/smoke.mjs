@@ -2250,7 +2250,7 @@ try {
       await check('app: registers window.orbitApp and posts ready after boot', async () => {
         await a.waitForFunction(() => window.__posted.some((m) => m.type === 'ready'));
         const api = await a.evaluate(() => Object.keys(window.orbitApp || {}).sort().join(','));
-        expect(api === 'dropFiles,folderPicked,openAgent,openMap,openNote,openPalette,openSettings,selectSpace,spaceEvent,switchLayout,updateState,zoomChanged', `orbitApp: ${api}`);
+        expect(api === 'dropFiles,folderPicked,openAgent,openMap,openNote,openPalette,openSettings,openSuggestion,saveAll,selectSpace,spaceEvent,switchLayout,updateState,zoomChanged', `orbitApp: ${api}`);
       });
 
       await check('app: Spaces switch in place (no Space windows)', async () => {
@@ -6689,6 +6689,476 @@ try {
     } finally { await micBrowser.close(); }
   });
 
+  // ---------------------------------------------------------------- Board: a whiteboard tab
+  for (const scheme of ['dark', 'light']) {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: scheme });
+    const b = await ctx.newPage();
+    b.on('pageerror', (e) => errors.push(e.message));
+    b.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+    try {
+      await b.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await b.waitForSelector('.activity-bar');
+      await b.click('.ab-space[data-space="research"]');
+      await check(`Board (${scheme}): the activity bar opens the Board tab on the Space's newest board; the drawing is inverted only in the dark theme`, async () => {
+        await b.click('.ab-board');
+        await b.waitForSelector('.board-canvas .board-ink g[data-id]');
+        expect((await b.inputValue('.board-title')) === 'Voice latency', `title: ${await b.inputValue('.board-title')}`);
+        expect((await b.locator('.board-place').innerText()) === 'Research › voice-agents', `place: ${await b.locator('.board-place').innerText()}`);
+        expect((await b.locator('.tab:has-text("Board")').count()) === 1, 'no Board tab');
+        expect((await b.locator('.board-ink g[data-id]').count()) > 20, 'the demo drawing is not drawn');
+        const filter = await b.locator('.board-ink').evaluate((el) => getComputedStyle(el).filter);
+        expect(scheme === 'dark' ? /invert/.test(filter) : filter === 'none', `ink filter in ${scheme}: ${filter}`);
+      });
+      if (scheme === 'light') {
+        const ui = await b.locator('.board-ui').boundingBox();
+        const at = (x, y) => [ui.x + x, ui.y + y];
+        const lastScene = () => b.evaluate(() => globalThis.__orbitFixtureBoards('GET', '/api/boards/mfvoicefx').scene.elements.filter((e) => !e.isDeleted)); // the board as saved
+        await check('Board: a box (drag), its label (Enter, typed), a sticky (S, click, typed) and an arrow between them; saved as Excalidraw elements, the arrow bound at both ends', async () => {
+          await b.mouse.click(...at(900, 520)); // the canvas takes the keys
+          await b.keyboard.press('KeyR');
+          await b.mouse.move(...at(200, 600));
+          await b.mouse.down();
+          await b.mouse.move(...at(300, 660), { steps: 3 });
+          await b.mouse.move(...at(380, 700), { steps: 3 });
+          await b.mouse.up();
+          await b.keyboard.press('Enter');
+          await b.waitForSelector('.board-text-edit');
+          await b.keyboard.type('Interviews');
+          await b.keyboard.press('Escape');
+          await b.keyboard.press('KeyS');
+          await b.mouse.click(...at(760, 650));
+          await b.waitForSelector('.board-text-edit');
+          await b.keyboard.type('Users drop at setup');
+          await b.keyboard.press('Escape');
+          await b.keyboard.press('KeyA');
+          await b.mouse.move(...at(290, 650));
+          await b.mouse.down();
+          await b.mouse.move(...at(500, 650), { steps: 4 });
+          await b.mouse.move(...at(740, 650), { steps: 4 });
+          await b.mouse.up();
+          await b.waitForTimeout(1200);
+          const els = await lastScene();
+          const box = els.find((e) => e.type === 'rectangle' && els.some((t) => t.containerId === e.id && t.originalText === 'Interviews'));
+          const sticky = els.find((e) => e.customData?.real === 'sticky' && els.some((t) => t.containerId === e.id && t.originalText === 'Users drop at setup'));
+          const arrow = box && sticky && els.find((e) => e.type === 'arrow' && e.startBinding?.elementId === box.id && e.endBinding?.elementId === sticky.id);
+          expect(box && sticky, `box ${!!box}, sticky ${!!sticky} in ${els.length} saved elements`);
+          expect(arrow, 'no arrow bound from the box to the sticky');
+          expect(box.boundElements.some((x) => x.id === arrow.id) && sticky.boundElements.some((x) => x.id === arrow.id), 'the shapes do not list the arrow');
+        });
+        await check('Board: moving the box drags the bound arrow\'s end with it; ⌘Z puts it back, ⇧⌘Z again', async () => {
+          const isBox = (els) => (e) => e.type === 'rectangle' && els.some((t) => t.containerId === e.id && t.originalText === 'Interviews');
+          const was = await lastScene();
+          const start = was.find(isBox(was));
+          const arrows = () => b.evaluate(() => document.querySelectorAll('.board-ink g[data-id] path').length);
+          const n = await arrows();
+          await b.click('.board-tool[aria-label="Select"]');
+          await b.mouse.move(...at(230, 690));
+          await b.mouse.down();
+          await b.mouse.move(...at(230, 600), { steps: 3 });
+          await b.mouse.move(...at(230, 540), { steps: 3 });
+          await b.mouse.up();
+          await b.waitForTimeout(1000);
+          const els = await lastScene();
+          const box = els.find(isBox(els));
+          const arrow = els.find((e) => e.type === 'arrow' && e.startBinding?.elementId === box?.id);
+          expect(box && arrow && box.y < start.y - 50, `the box did not move up: ${start?.y} → ${box?.y}`);
+          expect(Math.abs(arrow.y - (box.y + box.height / 2)) < 40, `the arrow did not follow: arrow y ${arrow.y}, box middle ${box.y + box.height / 2}`);
+          await b.keyboard.press('Meta+KeyZ');
+          await b.waitForTimeout(1000);
+          const back = (await lastScene()).find((e) => e.id === box.id);
+          expect(back.y > box.y + 50, `⌘Z did not move the box back: ${back.y} vs ${box.y}`);
+          await b.keyboard.press('Meta+Shift+KeyZ');
+          await b.waitForTimeout(1000);
+          expect(Math.abs((await lastScene()).find((e) => e.id === box.id).y - box.y) < 1, '⇧⌘Z did not redo the move');
+          expect((await arrows()) === n, 'an arrow was lost on the way');
+        });
+        await check('Board: Add to Chat puts its picture (uploaded) and the path of its words into a chat\'s input, beside the board; Save as Note makes an AJournal note with the picture and the words', async () => {
+          await b.keyboard.press('Escape');
+          await b.click('.board-act:has-text("Add to Chat")');
+          await b.waitForSelector('.quick-pick');
+          await b.keyboard.press('Enter');
+          await b.waitForSelector('.toast-title:has-text("Board added to")', { timeout: 8000 });
+          const calls = await b.evaluate(() => globalThis.__orbitFixtureCalls || []);
+          expect(calls.some((c) => c === 'POST /api/uploads'), 'the picture was not uploaded');
+          expect((await b.locator('.group').count()) === 2 && (await b.locator('.tab.active:has-text("Board"), .group .tab:has-text("Board")').count()) >= 1, 'the chat did not open beside the board');
+          await b.click('.board-act:has-text("Save as Note")');
+          await b.waitForSelector('.toast-title:has-text("Saved to AJournal")', { timeout: 8000 });
+          const reqs = await b.evaluate(() => globalThis.__orbitFixtureRequests || []);
+          const note = reqs.filter((r) => r.method === 'POST' && r.path === '/api/notes').pop();
+          expect(note && note.body.title === 'Voice latency' && /Interviews/.test(note.body.text) && /Users drop at setup/.test(note.body.text) && note.body.spaceId === 'research', `note: ${JSON.stringify(note?.body).slice(0, 200)}`);
+          expect(reqs.some((r) => r.method === 'POST' && /^\/api\/notes\/[^/]+\/files$/.test(r.path) && r.body?.type === 'image/png'), 'the note has no picture');
+          expect(reqs.some((r) => r.method === 'PUT' && /\/api\/boards\/[^/]+\/image$/.test(r.path)), 'the board picture for agents was not kept');
+        });
+        await check('Board: New Board from the boards menu: empty, with a hint; its title renames it', async () => {
+          await b.click('.board-list-btn');
+          await b.click('.context-menu .cm-item:has-text("New Board")');
+          await b.waitForFunction(() => document.querySelector('.board-title')?.value === 'Untitled board');
+          await b.waitForSelector('.board-hint');
+          await b.click('.board-title');
+          await b.keyboard.press('Meta+KeyA');
+          await b.keyboard.type('Pricing ideas');
+          await b.keyboard.press('Enter');
+          await b.waitForTimeout(300);
+          const reqs = await b.evaluate(() => globalThis.__orbitFixtureRequests || []);
+          expect(reqs.some((r) => r.method === 'PATCH' && r.body?.title === 'Pricing ideas'), 'the title was not saved');
+          await b.click('.board-list-btn');
+          const items = await b.locator('.context-menu .cm-item').allInnerTexts();
+          expect(items.some((x) => x.includes('Pricing ideas')) && items.some((x) => x.includes('Voice latency')) && items.some((x) => x.includes('Atlas retro')), `menu: ${items.join(' | ')}`);
+          await b.keyboard.press('Escape');
+        });
+      }
+    } finally {
+      await ctx.close();
+    }
+  }
+  // Board: the keyboard is the canvas's as soon as the board is opened, and never taken from a field.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
+    const b = await ctx.newPage();
+    b.on('pageerror', (e) => errors.push(e.message));
+    const tool = () => b.evaluate(() => document.querySelector('.board-tool[aria-pressed="true"]')?.getAttribute('aria-label'));
+    const count = () => b.locator('.board-ink g[data-id]').count();
+    try {
+      await b.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await b.waitForSelector('.activity-bar');
+      await b.click('.ab-space[data-space="research"]');
+      await check('Board: R, O and S are tools right after the board opens, with no click on the canvas first; also after a button of the board and after another tab', async () => {
+        await b.click('.ab-board');
+        await b.waitForSelector('.board-canvas .board-ink g[data-id]');
+        await b.waitForTimeout(100);
+        const got = [];
+        for (const [key, name] of [['KeyR', 'Rectangle'], ['KeyO', 'Ellipse'], ['KeyS', 'Sticky note']]) {
+          await b.keyboard.press(key);
+          if ((await tool()) !== name) got.push(`${key} → ${await tool()}`);
+        }
+        await b.keyboard.press('Escape');
+        await b.click('.board-zoom .icon-btn[aria-label="Zoom out"]');
+        await b.keyboard.press('KeyR');
+        if ((await tool()) !== 'Rectangle') got.push(`R after Zoom out → ${await tool()}`);
+        await b.keyboard.press('Escape');
+        await b.click('.ab-map');
+        await b.waitForTimeout(200);
+        await b.click('.tab:has-text("Board")');
+        await b.waitForTimeout(100);
+        await b.keyboard.press('KeyO');
+        if ((await tool()) !== 'Ellipse') got.push(`O after another tab → ${await tool()}`);
+        await b.keyboard.press('Escape');
+        expect(!got.length, got.join('; '));
+      });
+      await check('Board: letters typed in a field (the title, the palette, a sticky) stay text: no tool changes, nothing is drawn or deleted', async () => {
+        const before = await count();
+        await b.keyboard.press('KeyV');
+        await b.click('.board-title');
+        await b.keyboard.press('Meta+KeyA');
+        await b.keyboard.type('rose');
+        expect((await b.inputValue('.board-title')) === 'rose' && (await tool()) === 'Select', `title: ${await b.inputValue('.board-title')}, tool: ${await tool()}`);
+        await b.keyboard.press('Enter');
+        await b.keyboard.press('Meta+KeyK');
+        await b.waitForSelector('.palette input');
+        await b.keyboard.type('rose');
+        await b.keyboard.press('Backspace');
+        expect((await b.inputValue('.palette input')) === 'ros' && (await tool()) === 'Select', `palette: ${await b.inputValue('.palette input')}, tool: ${await tool()}`);
+        await b.keyboard.press('Escape');
+        expect((await count()) === before, `elements: ${before} → ${await count()}`);
+        await b.waitForTimeout(100);
+        await b.keyboard.press('KeyR');
+        expect((await tool()) === 'Rectangle', `R after the palette closed → ${await tool()}`);
+        const ui = await b.locator('.board-ui').boundingBox();
+        await b.keyboard.press('KeyS');
+        await b.mouse.click(ui.x + 800, ui.y + 700);
+        await b.waitForSelector('.board-text-edit');
+        await b.keyboard.type('rose');
+        expect((await b.inputValue('.board-text-edit')) === 'rose' && (await count()) <= before + 2, `sticky: ${await b.inputValue('.board-text-edit')}, elements: ${before} → ${await count()}`);
+        await b.keyboard.press('Escape');
+      });
+    } finally {
+      await ctx.close();
+    }
+  }
+  // Board in two tabs at once. The fixture world is per page, so each page's saves are passed on to the other's world,
+  // as the server passes them on.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
+    const tabs = [await ctx.newPage(), await ctx.newPage()];
+    const [p1, p2] = tabs;
+    const BOARD = '/api/boards/mfvoicefx';
+    const ids = (p) => p.evaluate(() => [...document.querySelectorAll('.board-ink g[data-id]')].map((g) => g.dataset.id));
+    const stored = (p) => p.evaluate((path) => globalThis.__orbitFixtureBoards('GET', path).scene.elements.filter((e) => !e.isDeleted), BOARD);
+    const ask = (p, body) => p.evaluate(([path, x]) => globalThis.__orbitFixtureBoards('PATCH', path, x), [BOARD, body]);
+    const passed = new Map(tabs.map((p) => [p, 0]));
+    const pass = async () => {
+      for (const [p, other] of [[p1, p2], [p2, p1]]) {
+        const all = await p.evaluate((path) => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'PATCH' && r.path === path).map((r) => r.body), BOARD);
+        for (const body of all.slice(passed.get(p))) await ask(other, body);
+        passed.set(p, all.length);
+      }
+    };
+    const settled = async () => {
+      for (let i = 0; i < 8; i++) {
+        await wait(250);
+        await pass();
+      }
+    };
+    const box = async (p, x, y, key = 'KeyR') => {
+      const ui = await p.locator('.board-ui').boundingBox();
+      await p.keyboard.press(key);
+      await p.mouse.move(ui.x + x, ui.y + y);
+      await p.mouse.down();
+      await p.mouse.move(ui.x + x + 40, ui.y + y + 30, { steps: 2 });
+      await p.mouse.move(ui.x + x + 90, ui.y + y + 60, { steps: 2 });
+      await p.mouse.up();
+    };
+    try {
+      for (const p of tabs) {
+        p.on('pageerror', (e) => errors.push(e.message));
+        await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+        await p.waitForSelector('.activity-bar');
+        if (p === p2) {
+          // the same board in both worlds, made of the same elements
+          const mine = await stored(p1);
+          const other = await stored(p2);
+          await ask(p2, { elements: [...other.map((e) => ({ ...e, isDeleted: true, version: e.version + 1 })), ...mine] });
+        }
+        await p.click('.ab-space[data-space="research"]');
+        await p.click('.ab-board');
+        await p.waitForSelector('.board-canvas .board-ink g[data-id]');
+        await p.mouse.click(1200, 820); // the canvas has the keys
+      }
+      const start = new Set(await ids(p1));
+      let one;
+      let two;
+      await check('Board in two tabs: both draw at the same time, and each has both shapes a moment later, with no reload; so has the saved board', async () => {
+        expect((await ids(p2)).length === start.size, `the two tabs start apart: ${start.size} and ${(await ids(p2)).length}`);
+        await Promise.all([box(p1, 120, 620), box(p2, 320, 620, 'KeyO')]);
+        one = (await ids(p1)).find((id) => !start.has(id));
+        two = (await ids(p2)).find((id) => !start.has(id));
+        expect(one && two && one !== two, `drawn: ${one}, ${two}`);
+        await settled();
+        const has = await Promise.all(tabs.map(ids));
+        const saved = (await Promise.all(tabs.map(stored))).map((l) => l.map((e) => e.id));
+        const lacks = [...has.map((l, i) => [`tab ${i + 1}`, l]), ...saved.map((l, i) => [`board ${i + 1}`, l])].filter(([, l]) => !l.includes(one) || !l.includes(two) || l.length !== start.size + 2);
+        expect(!lacks.length, `missing in: ${lacks.map(([n, l]) => `${n} (first ${l.includes(one)}, second ${l.includes(two)}, ${l.length} of ${start.size + 2})`).join('; ')}`);
+      });
+      await check('Board in two tabs: ⌘Z takes back this tab\'s own last change and leaves the other\'s; ⇧⌘Z brings it back', async () => {
+        await box(p2, 520, 620);
+        await settled();
+        const three = (await ids(p2)).find((id) => !start.has(id) && id !== one && id !== two);
+        expect((await ids(p1)).includes(three), 'the third shape did not reach the first tab');
+        await p1.keyboard.press('Meta+KeyZ');
+        await settled();
+        for (const p of tabs) {
+          const l = await ids(p);
+          expect(!l.includes(one) && l.includes(two) && l.includes(three), `after ⌘Z tab ${tabs.indexOf(p) + 1}: own ${l.includes(one)}, theirs ${l.includes(two)} ${l.includes(three)}`);
+        }
+        await p1.keyboard.press('Meta+Shift+KeyZ');
+        await settled();
+        for (const p of tabs) expect((await ids(p)).includes(one) && (await ids(p)).length === start.size + 3, `after ⇧⌘Z tab ${tabs.indexOf(p) + 1}: ${(await ids(p)).length} of ${start.size + 3}`);
+      });
+      await check('Board: a sticky an agent adds (orbit sticky) during a drag shows up, and what the person was drawing stays', async () => {
+        const ui = await p1.locator('.board-ui').boundingBox();
+        const before = new Set(await ids(p1));
+        await p1.keyboard.press('KeyR');
+        await p1.mouse.move(ui.x + 120, ui.y + 720);
+        await p1.mouse.down();
+        await p1.mouse.move(ui.x + 160, ui.y + 740, { steps: 2 });
+        const at = { angle: 0, strokeColor: '#1e1e1e', isDeleted: false, version: 1, opacity: 100, strokeWidth: 1, strokeStyle: 'solid', groupIds: [] };
+        await ask(p1, { by: 'agent', elements: [
+          { ...at, id: 'agentnote', type: 'rectangle', x: 900, y: 0, width: 180, height: 110, backgroundColor: '#a5d8ff', versionNonce: 11, customData: { real: 'sticky', by: 'agent' } },
+          { ...at, id: 'agenttext', type: 'text', x: 910, y: 40, width: 160, height: 22, backgroundColor: 'transparent', versionNonce: 12, text: 'Ask five users', originalText: 'Ask five users', fontSize: 18, fontFamily: 5, lineHeight: 1.25, textAlign: 'center', verticalAlign: 'middle', containerId: 'agentnote' },
+        ] });
+        await p1.mouse.move(ui.x + 220, ui.y + 780, { steps: 3 });
+        await p1.mouse.up();
+        const now = await ids(p1);
+        const drawn = now.find((id) => !before.has(id) && !id.startsWith('agent'));
+        expect(drawn && now.includes('agentnote'), `on the page: drawn ${!!drawn}, sticky ${now.includes('agentnote')}`);
+        await settled();
+        const saved = (await stored(p1)).map((e) => e.id);
+        expect(saved.includes(drawn) && saved.includes('agentnote') && saved.includes('agenttext'), `saved: drawn ${saved.includes(drawn)}, sticky ${saved.includes('agentnote')}`);
+        await p1.keyboard.press('Meta+KeyZ');
+        await settled();
+        const left = await ids(p1);
+        expect(!left.includes(drawn) && left.includes('agentnote'), `after ⌘Z: drawn ${left.includes(drawn)}, sticky ${left.includes('agentnote')}`);
+      });
+    } finally {
+      await ctx.close();
+    }
+  }
+  // Board in Real for Windows: its keys and its words.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
+    await ctx.addInitScript(() => {
+      Object.defineProperty(navigator, 'platform', { get: () => 'Win32' });
+      window.chrome = { ...(window.chrome || {}), webview: { postMessage: () => {} } };
+    });
+    const b = await ctx.newPage();
+    b.on('pageerror', (e) => errors.push(e.message));
+    try {
+      await b.goto(`http://127.0.0.1:${PORT}/?fixtures=1&host=windows`);
+      await b.waitForSelector('.activity-bar');
+      await b.click('.ab-space[data-space="research"]');
+      await b.click('.ab-board');
+      await b.waitForSelector('.board-canvas .board-ink g[data-id]');
+      await check('Board on Windows: tooltips, menus and hints say Ctrl+, Shift+, Delete and File Explorer; no ⌘, ⇧, ⌫, Finder or Mac', async () => {
+        const said = () => b.evaluate(() => [...document.querySelectorAll('.board, .board *, .context-menu *')].flatMap((e) => [e.getAttribute('title'), e.getAttribute('aria-label'), e.getAttribute('placeholder'), ...[...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data)]).filter(Boolean));
+        const all = [...(await said())];
+        const ui = await b.locator('.board-ui').boundingBox();
+        await b.mouse.click(ui.x + 1000, ui.y + 700);
+        await b.keyboard.press('Control+KeyA');
+        await b.waitForSelector('.board-props');
+        all.push(...(await said()));
+        await b.locator('.board-ink g[data-id]').first().click({ button: 'right', force: true });
+        await b.waitForSelector('.context-menu');
+        all.push(...(await said()));
+        await b.keyboard.press('Escape');
+        await b.mouse.click(ui.x + 1000, ui.y + 700, { button: 'right' });
+        await b.waitForSelector('.context-menu');
+        all.push(...(await said()));
+        await b.keyboard.press('Escape');
+        await b.click('.board-head .icon-btn[aria-label="More"]');
+        await b.waitForSelector('.context-menu');
+        all.push(...(await said()));
+        await b.keyboard.press('Escape');
+        await b.click('.board-list-btn');
+        await b.click('.context-menu .cm-item:has-text("New Board")');
+        await b.waitForSelector('.board-hint');
+        all.push(...(await said()));
+        const mac = [...new Set(all)].filter((t) => /[⌘⇧⌥⌫]|Finder|\bMac\b/.test(t));
+        expect(!mac.length, mac.join(' | '));
+        expect(all.some((t) => t.includes('Ctrl+V')) && all.some((t) => t.includes('Shift+1')) && all.some((t) => t === 'Show in File Explorer'), `Ctrl+V ${all.some((t) => t.includes('Ctrl+V'))}, Shift+1 ${all.some((t) => t.includes('Shift+1'))}, File Explorer ${all.some((t) => t === 'Show in File Explorer')}`);
+      });
+    } finally {
+      await ctx.close();
+    }
+  }
+  // Board: what is drawn just before a reload (⌘R) or a closed window is kept, though saves wait for a pause in the edits.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
+    const b = await ctx.newPage();
+    b.on('pageerror', (e) => errors.push(e.message));
+    try {
+      const open = async () => {
+        await b.waitForSelector('.activity-bar');
+        await b.click('.ab-space[data-space="research"]');
+        await b.click('.ab-board');
+        await b.waitForSelector('.board-canvas .board-ink g[data-id]');
+      };
+      const ids = () => b.evaluate(() => [...document.querySelectorAll('.board-ink g[data-id]')].map((g) => g.dataset.id));
+      const three = async () => {
+        const ui = await b.locator('.board-ui').boundingBox();
+        const before = new Set(await ids());
+        await b.mouse.click(ui.x + 900, ui.y + 600); // the canvas takes the keys
+        for (const x of [150, 330, 510]) {
+          await b.keyboard.press('KeyR');
+          await b.mouse.click(ui.x + x, ui.y + 620);
+        }
+        return (await ids()).filter((id) => !before.has(id));
+      };
+      await b.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await open();
+      await check('Board: three shapes, then ⌘R at once: the board comes back with them', async () => {
+        const added = await three();
+        expect(added.length === 3, `drawn: ${added.length} of 3`);
+        await b.reload();
+        await open();
+        const now = new Set(await ids());
+        expect(added.every((id) => now.has(id)), `after the reload ${added.filter((id) => now.has(id)).length} of 3 shapes are there`);
+      });
+      await check('Board: leaving the page (pagehide) saves the drawing at once, not after the pause', async () => {
+        await b.waitForTimeout(1000); // the save of the restored drawing is done
+        const added = await three();
+        await b.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+        await b.waitForTimeout(150);
+        const saved = await b.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'PATCH' && /^\/api\/boards\/[^/]+$/.test(r.path) && r.body?.elements).pop()?.body.elements.map((e) => e.id) || []);
+        expect(added.length === 3 && added.every((id) => saved.includes(id)), `saved at once: ${added.filter((id) => saved.includes(id)).length} of 3`);
+      });
+      await check('Board: Real quits (⌘Q gives the page no pagehide): orbitApp.saveAll saves the last change, then answers', async () => {
+        await b.evaluate(() => window.dispatchEvent(new Event('pageshow')));
+        await b.waitForTimeout(400);
+        const added = await three();
+        const answer = await b.evaluate(() => (window.orbitApp?.saveAll ? window.orbitApp.saveAll() : 'no saveAll'));
+        const saved = await b.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'PATCH' && /^\/api\/boards\/[^/]+$/.test(r.path) && r.body?.elements).pop()?.body.elements.map((e) => e.id) || []);
+        expect(answer?.saved >= 1 && answer.failed === 0, `answer: ${JSON.stringify(answer)}`);
+        expect(added.length === 3 && added.every((id) => saved.includes(id)), `saved before the answer: ${added.filter((id) => saved.includes(id)).length} of 3`);
+      });
+    } finally {
+      await ctx.close();
+    }
+  }
+  // Board with a big picture (a 7 MB screenshot): it goes to the server once; the saves after it carry only the
+  // elements; the copy kept on leaving the page fits in localStorage; nothing goes out then that a reload would cut.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
+    const b = await ctx.newPage();
+    b.on('pageerror', (e) => errors.push(e.message));
+    try {
+      await b.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await b.waitForSelector('.activity-bar');
+      await b.click('.ab-space[data-space="research"]');
+      await b.click('.ab-board');
+      await b.waitForSelector('.board-canvas .board-ink g[data-id]');
+      const boardReqs = () => b.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.path.startsWith('/api/boards/')));
+      await check('Board: a pasted 7 MB picture goes to the server once (POST …/files); the saves after it carry only the elements', async () => {
+        const size = await b.evaluate(async () => {
+          const side = 1500;
+          const c = Object.assign(document.createElement('canvas'), { width: side, height: side });
+          const g = c.getContext('2d');
+          const d = g.createImageData(side, side);
+          for (let i = 0; i < d.data.length; i += 4) {
+            d.data[i] = Math.random() * 255;
+            d.data[i + 1] = Math.random() * 255;
+            d.data[i + 2] = Math.random() * 255;
+            d.data[i + 3] = 255;
+          }
+          g.putImageData(d, 0, 0);
+          const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+          const dt = new DataTransfer();
+          dt.items.add(new File([blob], 'screenshot.png', { type: 'image/png' }));
+          const keys = document.querySelector('.board-keys');
+          keys.focus();
+          keys.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+          return blob.size;
+        });
+        await b.waitForSelector('.board-ink g[data-id] image', { timeout: 10000 });
+        await b.waitForTimeout(1500); // the save after the paste
+        const reqs = await boardReqs();
+        const uploads = reqs.filter((r) => r.method === 'POST' && r.path.endsWith('/files'));
+        const patches = reqs.filter((r) => r.method === 'PATCH' && r.body?.elements);
+        const heavy = patches.filter((r) => JSON.stringify(r.body).length > 100000);
+        expect(size > 4e6, `the picture is only ${size} bytes`);
+        expect(uploads.length === 1 && Object.values(uploads[0].body.files || {}).some((f) => f.dataURL?.length > 4e6), `uploads: ${uploads.length}`);
+        expect(patches.length >= 1 && heavy.length === 0, `${heavy.length} of ${patches.length} saves carry the picture (${heavy.map((r) => JSON.stringify(r.body).length).join(', ')} chars)`);
+      });
+      let sentOnLeave = null;
+      await check('Board: leaving the page with that picture: the copy kept in localStorage has the new shapes (it fits: no picture in it)', async () => {
+        const ui = await b.locator('.board-ui').boundingBox();
+        const before = new Set(await b.evaluate(() => [...document.querySelectorAll('.board-ink g[data-id]')].map((g) => g.dataset.id)));
+        await b.mouse.click(ui.x + 1000, ui.y + 650);
+        for (const y of [80, 160, 240]) {
+          await b.keyboard.press('KeyR');
+          await b.mouse.click(ui.x + 1000, ui.y + y);
+        }
+        const added = (await b.evaluate(() => [...document.querySelectorAll('.board-ink g[data-id]')].map((g) => g.dataset.id))).filter((id) => !before.has(id));
+        const n = (await boardReqs()).length;
+        // the copy as it is the moment the page goes (it is dropped once the save arrives)
+        const draft = await b.evaluate(() => {
+          window.dispatchEvent(new Event('pagehide'));
+          const k = Object.keys(localStorage).find((x) => x.startsWith('orbit.boardDraft.'));
+          return k ? JSON.parse(localStorage.getItem(k)) : null;
+        });
+        await b.waitForTimeout(150);
+        sentOnLeave = (await boardReqs()).slice(n);
+        const kept = draft?.changes?.map((c) => c.el.id) || [];
+        expect(added.length === 3 && added.every((id) => kept.includes(id)), `the copy has ${added.filter((id) => kept.includes(id)).length} of ${added.length} new shapes (${draft ? 'a copy' : 'no copy'})`);
+        expect(JSON.stringify(draft).length < 100000, `the copy is ${JSON.stringify(draft).length} chars`);
+      });
+      await check('Board: on pagehide nothing goes out that the reload would cut (WebKit: "access control checks"): the save goes with keepalive', async () => {
+        const sent = sentOnLeave || [];
+        expect(sent.length >= 1 && sent.every((r) => r.keepalive === true), `sent on pagehide: ${sent.map((r) => `${r.method} ${r.path} keepalive=${r.keepalive} ${JSON.stringify(r.body).length} chars`).join('; ') || 'nothing'}`);
+      });
+    } finally {
+      await ctx.close();
+    }
+  }
 } finally {
   await browser.close();
   await new Promise((r) => server.httpServer.close(r));

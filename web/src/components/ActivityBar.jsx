@@ -1,11 +1,14 @@
 import Icon from '../icons.jsx';
 import {
-  useApp, getState, setState, listShown, selectSpace, showSidebarView, openMapAt, openSettings, openUsage, visibleSpaces, inboxItems, activeTabKey, screenTabs,
-  openSpaceBeside, spacesSideBySide, openContextMenu, setSpaceDrag, assignSpace, openNewSpace, openRenameSpace, removeSpace, toggleJournal,
+  useApp, getState, setState, listShown, selectSpace, showSidebarView, openMapAt, openSettings, openUsage, visibleSpaces, inboxItems, reminderNotes, activeTabKey, screenTabs,
+  openSpaceBeside, spacesSideBySide, openContextMenu, setSpaceDrag, assignSpace, openNewSpace, openRenameSpace, removeSpace, toggleJournal, openBoard, remoteAccess,
+  openWall, addToWall,
 } from '../state.js';
+import { RELAY_MODE } from '../api.js';
 import { useChatNoteCount } from './Journal.jsx';
+import { proactiveMenuItems, openNewSpaceMenu } from '../menus.js';
 import { useState } from 'react';
-import { initials, cx, MOD, isMac, spaceAccent, SPACE_DND, AGENT_DND } from '../lib.js';
+import { initials, cx, ALT_CLICK, MOD, isMac, spaceAccent, SPACE_DND, AGENT_DND, WALL_KBD } from '../lib.js';
 
 export default function ActivityBar() {
   const spaces = useApp((s) => s.spaces);
@@ -17,6 +20,7 @@ export default function ActivityBar() {
   const view = useApp((s) => s.sidebarView);
   const remoteOn = useApp((s) => !!s.remote?.enabled);
   const mapActive = useApp((s) => activeTabKey(s) === 'map');
+  const boardActive = useApp((s) => activeTabKey(s) === 'board');
   const settingsActive = useApp((s) => activeTabKey(s) === 'settings');
   const usageActive = useApp((s) => activeTabKey(s) === 'usage');
   const groups = useApp((s) => s.groups);
@@ -146,6 +150,9 @@ export default function ActivityBar() {
         <button type="button" className={cx('ab-item ab-map', on(mapActive) && 'active-tab')} title={`Map (${MOD}G)`} onClick={() => openMapAt()}>
           <Icon name="graph" size={22} strokeWidth={1.1} />
           {name('Map')}
+        </button>
+        <button type="button" className={cx('ab-item ab-board', boardActive && 'active-tab')} title="Board: sketch with boxes, arrows and sticky notes, then hand it to a chat" onClick={() => openBoard()}>
+          <Icon name="board" size={22} strokeWidth={1.1} />
         </button>
         <button
           type="button"

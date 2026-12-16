@@ -4,9 +4,10 @@ import { api } from '../api.js';
 import {
   useApp, getState, setState, closePalette, openAgent, showSidebarView, toggleSplit, toggleSidebar,
   setRemote, setTheme, refresh, closeActiveTab, closeAllTabs, closeOtherTabs, newAgentHere, openNewForm, selectSpace, toggleCollapsed,
-  agentById, rememberHistoryAgent, activeAgent, createAgent, sendToAgent, deliverText, toast, errorToast, visibleSpaces,
-  openMapAt, syncTheme, openSettings, openUsage, openQuickPick, switchLayout, openSpaceBeside, spacesSideBySide, closeSpaceSide,
-  openNewSpace, openRenameSpace, openNewProject, removeSpace, openAddAccount,
+  agentById, rememberHistoryAgent, activeAgent, createAgent, newChatKind, sendToAgent, deliverText, toast, errorToast, visibleSpaces,
+  openMapAt, openBoard, createBoard, syncTheme, openSettings, openUsage, openQuickPick, switchLayout, openSpaceBeside, spacesSideBySide, closeSpaceSide,
+  openNewSpace, openRenameSpace, openNewProject, removeSpace, openAddAccount, featureOn,
+  focusedSpaceId, activeTabKey, wallOf, wallPresets, fillWall, openWall, addToWall, loadWallLayout, toggleWallZoom, clearWall, nextNeedsInput,
 } from '../state.js';
 import { queueInput, peekSession, jumpToAgent } from '../terminals.js';
 import { post, panelHooks, enterSpace, closeSpace, saveSpace, isBusyOp } from '../app.js';
@@ -157,6 +158,8 @@ function buildCommands(s) {
     { id: 'new-agent', label: 'New Chat in Current Project', kbd: `${MOD}N`, run: newAgentHere },
     { id: 'new-space', label: 'Spaces: New Space…', run: () => openNewSpace() },
     { id: 'map', label: 'Open Map', kbd: `${MOD}G`, run: () => openMapAt() },
+    { id: 'board', label: 'Open Board', run: () => openBoard() },
+    { id: 'board-new', label: 'Boards: New Board', run: () => createBoard({ title: 'Untitled board', spaceId: sp && !sp.virtual ? sp.id : null }).catch((e) => errorToast(e, 'Could not make a board')) },
     { id: 'inbox', label: 'Show Inbox', kbd: `${MOD}I`, run: () => showSidebarView('inbox', { toggle: false }) },
     { id: 'split', label: 'Move Tab to Other Group', kbd: `${MOD}\\`, run: toggleSplit },
     { id: 'close', label: 'Close Tab', kbd: `${MOD}W`, run: closeActiveTab },

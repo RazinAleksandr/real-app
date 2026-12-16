@@ -18,6 +18,7 @@ import { StatusDot, Spinner, IconButton } from './common.jsx';
 import { SimpleBar, SimpleChat, SimpleEmpty, TouchKeys } from './Simple.jsx';
 
 const MapView = lazy(() => import('./MapView.jsx'));
+const BoardPane = lazy(() => import('./Board.jsx'));
 
 const DND = 'application/x-orbit-tab';
 
@@ -166,6 +167,9 @@ function readDrag(e) {
 function EditorGroup({ gi, group, active, count, pair, accent, flex, foldedPeer }) {
   const [zone, setZone] = useState(null); // 'center' | 'right'
   const hasMap = group.tabs.includes('map');
+  const hasWall = group.tabs.includes('wall'); // kept mounted while its tab is open: its terminals stay attached
+  const selectedSpaceId = useApp((s) => s.selectedSpaceId);
+  const hasBoard = group.tabs.includes('board'); // kept mounted while its tab is open: its undo and view survive tab switches
   const simple = useApp((x) => x.simple);
   const chatMode = useApp((x) => x.chatMode);
   const touch = useApp((x) => x.touch);
@@ -211,7 +215,14 @@ function EditorGroup({ gi, group, active, count, pair, accent, flex, foldedPeer 
             </Suspense>
           </div>
         )}
-        {group.active && group.active !== 'map' && (
+        {hasBoard && (
+          <div className="tab-pane" style={{ display: group.active === 'board' ? 'flex' : 'none' }}>
+            <Suspense fallback={<div className="pane-empty"><Spinner /></div>}>
+              <BoardPane spaceId={group.space} active={active && group.active === 'board'} />
+            </Suspense>
+          </div>
+        )}
+        {group.active && group.active !== 'map' && group.active !== 'board' && (
           <div className="tab-pane" key={group.active}>
             {group.active.startsWith('draft:') && <FirstMessage tab={group.active} active={active} />}
             {group.active.startsWith('agent:') ? simple && chatMode === 'chat' ? <SimpleChat id={group.active.slice(6)} active={active} /> : <AgentView id={group.active.slice(6)} active={active} mobile={simple && touch} /> : null}
@@ -253,6 +264,7 @@ function FirstMessage({ tab, active }) {
 export function tabInfo(key, agents, historyAgents) {
   if (key.startsWith('draft:')) return { label: getState().chatDrafts[key]?.name || 'New chat', icon: <Icon name="plus" size={14} /> };
   if (key === 'map') return { label: 'Map', icon: <Icon name="graph" size={14} className="tab-icon" /> };
+  if (key === 'board') return { label: 'Board', icon: <Icon name="board" size={14} className="tab-icon" /> };
   if (key === 'settings') return { label: 'Settings', icon: <Icon name="settings" size={14} className="tab-icon" /> };
   if (key === 'usage') return { label: 'Usage', icon: <Icon name="gauge" size={14} className="tab-icon" /> };
   if (key === 'home') return { label: 'Home', icon: <Icon name="home" size={14} className="tab-icon" /> };

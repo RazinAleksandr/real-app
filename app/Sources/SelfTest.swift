@@ -54,6 +54,7 @@ final class SelfTest {
         await testUpdater()
         await testLoginShell()
         await testServer()
+        await testQuitFromTask()
         print("\(failed == 0 ? "OK" : "FAILED"): \(passed) passed, \(failed) failed")
         return failed == 0
     }
@@ -394,6 +395,14 @@ final class SelfTest {
             check("spaceEvent payload", event == ["spaceId": "nw", "phase": "entering", "message": "Opening…"],
                   "\(String(describing: event))")
         }
+        let answer = await bridge.saveAll(timeout: 2)
+        check("Quit asks the page to save first: saveAll waits for its Promise and reads {saved, failed}",
+              (answer?["saved"] as? Int) == 2 && (answer?["failed"] as? Int) == 0, "\(String(describing: answer))")
+        _ = await Self.evaluate(webView, "window.orbitApp.saveAll = () => new Promise(() => {}); 'hung'")
+        let hangStarted = Date()
+        let none = await bridge.saveAll(timeout: 0.5)
+        let waited = Date().timeIntervalSince(hangStarted)
+        check("a page that never answers holds Quit only until the timeout", none == nil && waited < 1.5, String(format: "%.2f s", waited))
         bridge.pageWillLoad()
         bridge.call(.openPalette())
         check("navigation re-arms the queue", !bridge.isReady && bridge.queued.count == 1)
@@ -432,7 +441,8 @@ final class SelfTest {
     window.__calls = []; window.__readyPosted = false;
     const rec = (name) => (...args) => { window.__calls.push([name, args, window.__readyPosted]); };
     window.orbitApp = { openAgent: rec('openAgent'), selectSpace: rec('selectSpace'), openMap: rec('openMap'),
-                        openPalette: rec('openPalette'), spaceEvent: rec('spaceEvent') };
+                        openPalette: rec('openPalette'), spaceEvent: rec('spaceEvent'),
+                        saveAll: () => new Promise((r) => setTimeout(() => r({ saved: 2, failed: 0 }), 200)) };
     const h = window.webkit.messageHandlers.orbit;
     h.postMessage({type: 'enterSpace', spaceId: 'nw'});
     h.postMessage({type: 'closeSpace', spaceId: 'nw'});
@@ -799,6 +809,7 @@ final class SelfTest {
             check("GET / serves the web UI", false)
         }
         if let (status, _) = try? await client.text("/?palette=1") { check("GET /?palette=1", status == 200) }
+        await testQuitSavesThePage(endpoint: endpoint)
 
         let stream = EventStream(endpoint: endpoint)
         let agents = Box<Int?>(nil)
@@ -818,6 +829,47 @@ final class SelfTest {
             let answering = await client.health() != nil
             check("stop: SIGTERM, process gone, port free", server.state == .stopped && gone && !answering, "\(ms) ms")
         }
+    }
+
+    /// The web UI as the main window loads it answers Quit's call (orbitApp.saveAll), so Quit can wait for the page's
+    /// unsaved work (a board, a note) before it stops the server.
+    private func testQuitSavesThePage(endpoint: ServerEndpoint) async {
+        let bridge = WebBridge(name: "self-test-quit", endpoint: endpoint)
+        let webView = WebViews.make(bridge: bridge)
+        let window = Self.offscreenWindow(webView)
+        defer { window.close() }
+        webView.load(URLRequest(url: endpoint.origin))
+        let ready = await Self.waitUntil(seconds: 30) { bridge.isReady }
+        let answer = ready ? await bridge.saveAll(timeout: 2) : nil
+        check("the web UI answers Quit's saveAll with {saved, failed}", ready && (answer?["failed"] as? Int) == 0 && answer?["saved"] != nil,
+              ready ? "\(String(describing: answer))" : "the page never posted ready")
+    }
+
+    /// Quit from inside a Task (the alert of a server that did not start, --ui-smoke) hears the app delegate, which
+    /// answers from a Task of its own once the page is saved and the server stopped. The answer here is no.
+    private func testQuitFromTask() async {
+        section("Quit")
+        @MainActor final class Delegate: NSObject, NSApplicationDelegate {
+            var answeredBy: String?
+            func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+                Task { answer("the delegate's Task") }
+                // a Quit that holds the main queue would wait for ever: the run loop lets it go
+                let timer = Timer(timeInterval: 2, repeats: false) { _ in MainActor.assumeIsolated { self.answer("the timeout") } }
+                RunLoop.main.add(timer, forMode: .common)
+                return .terminateLater
+            }
+            private func answer(_ by: String) {
+                guard answeredBy == nil else { return }
+                answeredBy = by
+                NSApp.reply(toApplicationShouldTerminate: false)
+            }
+        }
+        let delegate = Delegate(), before = NSApp.delegate
+        NSApp.delegate = delegate
+        NSApp.quit()
+        _ = await Self.waitUntil(seconds: 5) { delegate.answeredBy != nil }
+        NSApp.delegate = before
+        check("Quit from a Task gets the app's answer", delegate.answeredBy == "the delegate's Task", delegate.answeredBy ?? "no answer")
     }
 
     /// Opening a second build used to kill the first one's server when this legacy file existed.

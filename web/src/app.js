@@ -281,8 +281,23 @@ function updateState(st) {
   }
 }
 
-// Register window.orbitApp, then post `ready` once the page has its data. Methods return nothing, so
-// evaluateJavaScript never has to serialise a value.
+// What the page has not saved yet when Real quits (a board's last strokes, the note being written): a WKWebView or
+// WebView2 page gets no pagehide when its app quits, so the app asks first (orbitApp.saveAll) and waits up to 2 s
+// before it stops the server. onBeforeQuit(fn) → unsubscribe; fn() → a Promise that settles once the data is on the
+// server (rejects when it could not be saved). Browsers without the app never call it: pagehide stays each part's own.
+const beforeQuit = new Set();
+export function onBeforeQuit(fn) {
+  beforeQuit.add(fn);
+  return () => beforeQuit.delete(fn);
+}
+async function saveAll() {
+  const results = await Promise.allSettled([...beforeQuit].map((fn) => fn()));
+  return { saved: results.filter((r) => r.status === 'fulfilled').length, failed: results.filter((r) => r.status === 'rejected').length };
+}
+
+// Register window.orbitApp, then post `ready` once the page has its data. Methods return nothing (evaluateJavaScript
+// never has to serialise a value), except saveAll: the app awaits its Promise (callAsyncJavaScript, or the DevTools
+// protocol in WebView2) and reads {saved, failed}.
 export function initBridge({ page = 'main' } = {}) {
   if (page === 'palette') {
     window.orbitApp = {
@@ -339,6 +354,10 @@ export function initBridge({ page = 'main' } = {}) {
     // The answer to pickFolder: { requestId, path } (path null when cancelled).
     folderPicked(result) {
       folderPicked(result);
+    },
+    // Real is quitting: everything not saved yet goes to the server now (see onBeforeQuit).
+    saveAll() {
+      return saveAll();
     },
   };
   // Real for Windows draws its title bar in the page's theme (dark or light).

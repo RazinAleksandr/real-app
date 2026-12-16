@@ -26,6 +26,9 @@ orbit spaces [--json]
 orbit notes [--space S] [--project P|general] [--chat NAME|ID] [--all] [--search T] [--json]   # Journal notes here
 orbit note "text" [--space S] [--project P] [--chat NAME|ID] [--attach FILE]...                 # a new note (Auto), with files
 orbit note --to ID --attach FILE...                                                              # files into a note
+orbit boards [--space S] [--project P|general] [--all] [--json]                                 # boards here
+orbit board <id|title> [--json]                                                                 # its words, arrows, picture
+orbit sticky <id|title> "text" ["text"…] [--to LABEL]                                           # sticky notes onto it
 ```
 
 Inside a Claude session `orbit send`/`orbit new` pass `CLAUDE_CODE_SESSION_ID` as the sender, so the graph shows who
