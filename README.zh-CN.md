@@ -28,7 +28,7 @@ brew install --cask razinaleksandr/real/real
 <a href="#安装"><picture><source media="(prefers-color-scheme: dark) and (max-width: 600px)" srcset="demo/assets/readme/zh-CN/end-dark-phone.svg"><source media="(max-width: 600px)" srcset="demo/assets/readme/zh-CN/end-light-phone.svg"><source media="(prefers-color-scheme: dark)" srcset="demo/assets/readme/zh-CN/end-dark.svg"><img align="top" width="100%" src="demo/assets/readme/zh-CN/end-light.svg" alt="这就是一天。你的一天现在开始。下一个版本：一块你和智能体都能写的白板，以及 Proactive：它会指出做到一半的工作。"></picture></a>
 </p>
 
-<sub>窗口是 Real 0.9.1，使用示例数据，深色或浅色跟随你的 GitHub 主题。可以操作的窗口和一段短视频在 [real-agents.dev](https://real-agents.dev/)。</sub>
+<sub>窗口是 Real 0.9.1，使用示例数据。可以操作的窗口和一段短视频在 [real-agents.dev](https://real-agents.dev/)。</sub>
 
 ## 用文字再讲一遍这一天
 

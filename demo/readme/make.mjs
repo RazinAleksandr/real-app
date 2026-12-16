@@ -43,9 +43,10 @@ const T = {
     end: ['这就是一天。<br>你的一天现在开始', '下一个版本', '一块你和智能体都能写的白板，以及 Proactive：它会指出做到一半的工作。'],
   },
 };
+// The windows are dark in both, as on the website; only the words and the thread follow GitHub's theme.
 const THEME = {
   dark: { fg: '#f0f6fc', fg2: '#9198a1', fg3: '#6e7681', blue: '#3794ff', line: 'rgba(240,246,252,.16)', shadow: '0 18px 50px rgba(1,4,9,.55)', green: '#3fb950', pill: '#151b23', edge: '#30363d' },
-  light: { fg: '#1f2328', fg2: '#59636e', fg3: '#818b98', blue: '#0969da', line: 'rgba(31,35,40,.16)', shadow: '0 16px 40px rgba(31,35,40,.14)', green: '#1a7f37', pill: '#ffffff', edge: '#d1d9e0' },
+  light: { fg: '#1f2328', fg2: '#59636e', fg3: '#818b98', blue: '#2f81f7', line: 'rgba(31,35,40,.16)', shadow: '0 8px 22px rgba(31,35,40,.16)', green: '#1a7f37', pill: '#ffffff', edge: '#d1d9e0' },
 };
 
 const css = (c, phone) => `
@@ -194,7 +195,7 @@ for (const lang of list('lang', Object.keys(T))) {
   for (const name of list('only', Object.keys(SLICES))) for (const theme of ['dark', 'light']) for (const phone of [false, true]) {
     const c = THEME[theme], s = SLICES[name](T[lang][name], phone), W = phone ? 390 : 860;
     let html = s.html;
-    for (const f of new Set([...html.matchAll(/\$(\w+)\$/g)].map((m) => m[1]))) html = html.replaceAll(`$${f}$`, await uri(f === 'iphone' ? f : `${f}-${theme}`));
+    for (const f of new Set([...html.matchAll(/\$(\w+)\$/g)].map((m) => m[1]))) html = html.replaceAll(`$${f}$`, await uri(f === 'iphone' ? f : `${f}-dark`));
     const p = await b.newPage({ viewport: { width: W, height: 900 }, deviceScaleFactor: 2 });
     await p.setContent(`<!doctype html><html lang="${lang}"><meta charset="utf-8"><style>${css(c, phone)}</style><div id="s">${html}</div>`, { waitUntil: 'load' });
     const r = await p.evaluate(route, { s, phone });

@@ -38,7 +38,7 @@ Mac и открыть Real в браузере телефона.
 <a href="#установка"><picture><source media="(prefers-color-scheme: dark) and (max-width: 600px)" srcset="demo/assets/readme/ru/end-dark-phone.svg"><source media="(max-width: 600px)" srcset="demo/assets/readme/ru/end-light-phone.svg"><source media="(prefers-color-scheme: dark)" srcset="demo/assets/readme/ru/end-dark.svg"><img align="top" width="100%" src="demo/assets/readme/ru/end-light.svg" alt="Это был один день. Ваш может начаться сейчас. В следующей версии: доска, на которой вы пишете вместе с агентом, и Proactive, который напомнит о работе, брошенной на полпути."></picture></a>
 </p>
 
-<sub>В окнах Real 0.9.1 на вымышленных данных, в тёмной или светлой теме, как ваш GitHub. Живые окна и короткое видео — на [real-agents.dev](https://real-agents.dev/ru/).</sub>
+<sub>В окнах Real 0.9.1 на вымышленных данных. Живые окна и короткое видео — на [real-agents.dev](https://real-agents.dev/ru/).</sub>
 
 ## Тот же день словами
 

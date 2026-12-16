@@ -37,7 +37,7 @@ up in them.
 <a href="#install"><picture><source media="(prefers-color-scheme: dark) and (max-width: 600px)" srcset="demo/assets/readme/en/end-dark-phone.svg"><source media="(max-width: 600px)" srcset="demo/assets/readme/en/end-light-phone.svg"><source media="(prefers-color-scheme: dark)" srcset="demo/assets/readme/en/end-dark.svg"><img align="top" width="100%" src="demo/assets/readme/en/end-light.svg" alt="That was one day. Yours can start now. In the next version: a board you both write on, and Proactive, which points at work left halfway."></picture></a>
 </p>
 
-<sub>The windows are Real 0.9.1 on sample data, dark or light like your GitHub. They are live, and there is a short video, on [real-agents.dev](https://real-agents.dev/).</sub>
+<sub>The windows are Real 0.9.1 on sample data. They are live, and there is a short video, on [real-agents.dev](https://real-agents.dev/).</sub>
 
 ## The same day, in words
 

@@ -35,7 +35,7 @@ Requirements: `web/node_modules` (Playwright with Chromium, from `npm install` i
 
 The three READMEs are one day along one blue thread, as on the website: slices that stand one under another without a
 gap, each an SVG with the words and a window of Real in it and the thread drawn over them. `readme/make.mjs` makes them
-in three languages, dark and light, wide and for a phone, from the windows in `assets/readme/shots/`, which
+in three languages, for GitHub's dark and light pages, wide and for a phone, from the dark windows in `assets/readme/shots/`, which
 `readme/shots.mjs` takes from a built web UI:
 
 ```sh
