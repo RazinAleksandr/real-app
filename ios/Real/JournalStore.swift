@@ -374,7 +374,8 @@ final class JournalStore {
     syncReminders()
   }
 
-  func fileURL(_ kept: Kept, _ name: String) -> URL { Self.dir.appending(path: kept.id).appending(path: name) }
+  func fileURL(_ kept: Kept, _ name: String) -> URL { Self.waitingFile(kept.id, name) }
+  static func waitingFile(_ noteId: String, _ name: String) -> URL { dir.appending(path: noteId).appending(path: name) }
 
   func discard(_ kept: Kept, synced: Bool = false) {
     if !synced { JournalNotificationInbox.clear(kept.id, host: Keychain.load()?.hostId) }
@@ -437,6 +438,8 @@ final class NoteFiles {
 
   func data(_ noteId: String, _ name: String, api: RealAPI?) async -> Data? {
     if demo { return demoFiles["\(noteId)/\(name)"] ?? Fixtures.image(name) }
+    // a note that waits for the Mac has its files on this iPhone only
+    if let d = try? Data(contentsOf: JournalStore.waitingFile(noteId, name)) { return d }
     let url = dir.appending(path: noteId).appending(path: name)
     if let d = try? Data(contentsOf: url) { return d }
     guard let api, let d = try? await api.file(noteId, name) else { return nil }
