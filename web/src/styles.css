@@ -4679,10 +4679,122 @@ button.crumb:hover {
 .ml-win.failed .ml-win-dot {
   background: var(--status-failed);
 }
+.sw-dot.needs {
+  background: var(--status-needs);
+}
+.sw-need {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: var(--status-needs);
+  cursor: pointer;
+  text-align: left;
+}
+.sw-need:hover {
+  text-decoration: underline;
+}
 .sw-actions {
   display: flex;
   align-items: center;
   gap: 6px;
+}
+
+/* The Space's Windows list in the sidebar: Desktop n, then its windows (as saved). */
+.row-desk .row-label {
+  flex: none;
+  color: var(--fg-muted);
+}
+.desk-here {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 6px;
+  font-size: 11px;
+  color: var(--fg-muted);
+  flex: 1;
+}
+.row-desk .count {
+  margin-left: auto;
+}
+.desk-here-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+.row-win .win-icon {
+  flex: none;
+  color: var(--fg-muted);
+  margin-right: 2px;
+}
+.row-win .row-label {
+  flex: 0 1 auto;
+  max-width: 55%;
+}
+.row-win {
+  position: relative;
+}
+.win-chev {
+  position: absolute;
+  margin-left: -14px;
+  padding: 4px 0;
+  display: flex;
+  color: var(--fg-muted);
+}
+.row-tab .row-label {
+  color: var(--fg-muted);
+}
+.win-detail {
+  flex: 1;
+  min-width: 0;
+  margin-left: 6px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  color: var(--fg-faint);
+}
+
+/* After Close: the windows with unsaved changes it left open. */
+.need-dialog {
+  width: min(520px, calc(100vw - 32px));
+}
+.need-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 0;
+  border-top: 1px solid var(--border);
+}
+.need-icon {
+  flex: none;
+  color: var(--fg-muted);
+}
+.need-text {
+  flex: 1;
+  min-width: 0;
+}
+.need-title {
+  color: var(--fg-strong);
+}
+.need-files {
+  font-size: 12px;
+  color: var(--fg-muted);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.need-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 0 12px;
+  border-top: 1px solid var(--border);
+}
+.need-hint {
+  font-size: 12px;
+  color: var(--fg-faint);
 }
 .sw-actions .btn {
   height: 26px;

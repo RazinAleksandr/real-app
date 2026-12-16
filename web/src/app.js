@@ -5,9 +5,10 @@ import { api } from './api.js';
 import {
   getState, setState, subscribeState, openMapAt, openPalette, closePalette, selectSpace, toast, dismissToast,
   loadNotes, openNote, refresh, refreshSpaces, openAgent, agentById, rememberHistoryAgent, windowAction, openSettings, openWhatsNew,
+  openWindowForm,
 } from './state.js';
 import { jumpToAgent, dropPaths } from './terminals.js';
-import { windowsOpen, releaseSummary } from './lib.js';
+import { windowsNeed, releaseSummary } from './lib.js';
 
 // Real.app on the Mac (WKWebView) or Real for Windows (WebView2, windows/): the same messages either way.
 const handler = () => window.webkit?.messageHandlers?.orbit || window.chrome?.webview || null;
@@ -34,11 +35,11 @@ export function post(type, payload = {}) {
 // In a browser there is no picker: null at once (the folder is typed instead).
 let pickSeq = 0;
 const picks = new Map(); // requestId → resolve
-export function pickFolder(start = '') {
+export function pickFolder(start = '', message = '') {
   const requestId = `folder-${++pickSeq}`;
   return new Promise((resolve) => {
     picks.set(requestId, resolve);
-    if (!post('pickFolder', { requestId, start })) {
+    if (!post('pickFolder', { requestId, start, ...(message && { message }) })) {
       picks.delete(requestId);
       resolve(null);
     }
@@ -80,6 +81,13 @@ function clearOp(spaceId) {
   setState({ spaceOps });
 }
 
+// The button Real.app asks for under "Entered …" (spaceEvent action). Without Accessibility the message stays until it
+// is closed or Enter goes on; the button does not close it.
+const ENTER_ACTIONS = {
+  accessibility: () => ({ label: 'Open Accessibility Settings', keep: true, run: () => post('grantAccessibility') }),
+  ownDesktops: (spaceId) => ({ label: 'Move to Its Own Desktops', run: () => post('moveSpaceToDesktops', { spaceId }) }),
+};
+
 // orbitApp.spaceEvent: progress of entering / closing a Space. Shows a toast (one per Space, updated in
 // place) and the spinner on the Space header and the Map label while it is busy.
 export function spaceEvent(ev) {
@@ -97,45 +105,112 @@ export function spaceEvent(ev) {
     closed: `Closed ${name}`,
     failed: closingFailed ? `Could not close ${name}` : `Could not enter ${name}`,
   }[phase];
+  const action = phase === 'entered' ? ENTER_ACTIONS[ev.action]?.(spaceId) : null;
   const id = toast({
     key: `space:${spaceId}`,
-    kind: phase === 'failed' ? 'error' : busy ? 'info' : 'success',
+    kind: phase === 'failed' ? 'error' : busy || action ? 'info' : 'success',
     title,
     body: message,
     mono: message.includes('\n'),
     spinner: busy,
-    timeout: busy ? 0 : phase === 'failed' ? 9000 : 4000,
+    timeout: busy || action?.keep ? 0 : action ? 20000 : phase === 'failed' ? 9000 : message ? 7000 : 4000,
+    actions: action ? [action] : undefined,
   });
   setState((s) => ({ spaceOps: { ...s.spaceOps, [spaceId]: { phase, message, at: Date.now(), toast: id } } }));
   // A busy phase ends by itself if the final event never comes; a final phase lingers briefly (failed: in red).
   clearTimeout(opTimers.get(spaceId));
   opTimers.set(spaceId, setTimeout(() => clearOp(spaceId), busy ? 120000 : phase === 'failed' ? 9000 : 1500));
-  if (!busy) refreshSpaces();
+  if (!busy) refreshSpaces().then(() => phase === 'closed' && showNeedYou(spaceId));
+}
+
+// After Close: the windows with unsaved changes it left open, in a dialog (nothing when there are none).
+export function showNeedYou(spaceId) {
+  const space = getState().spaces.find((s) => s.id === spaceId);
+  if (!windowsNeed(space).length || getState().dialog) return;
+  setState({ dialog: { kind: 'need', spaceId }, contextMenu: null });
+}
+
+// One window Close left open: bring it forward, or save its files and close it.
+export async function needWindow(spaceId, folder, action) {
+  try {
+    const res = await api.windowOne(spaceId, action === 'show' ? 'show' : 'close', { folder, save: action === 'save' });
+    if (res && res.ok === false) throw new Error(res.output || 'The window did not close.');
+  } catch (e) {
+    toast({ kind: 'error', title: 'Window', body: e.message, timeout: 8000 });
+  }
+  await refreshSpaces();
+}
+
+// A row of the Space's Windows list (Real.app): switch to its desktop and raise it, or only go to the desktop.
+export function showSpaceWindow(spaceId, desktop, wid) {
+  post('showSpaceWindow', { spaceId, desktop, ...(wid ? { wid } : {}) });
+}
+
+// Remove from Space (Real.app): the window stays open where it is; Close and Enter leave it out from now on.
+export function removeFromSpace(spaceId, item) {
+  if (!item?.wid) return;
+  post('removeSpaceWindow', { spaceId, wid: item.wid });
+  const name = getState().spaces.find((s) => s.id === spaceId)?.title || spaceId;
+  toast({ kind: 'info', title: `${item.title} is no longer in ${name}`, body: 'It stays open. To add it again, move it to another desktop and back.', timeout: 5000 });
+}
+
+// Change the saved windows (ctx edit): what Enter opens next. A toast says what changed, with Undo. → done?
+export async function editWindows(spaceId, edit) {
+  let res;
+  try {
+    res = await api.windows(spaceId, 'edit', edit);
+  } catch (e) {
+    toast({ kind: 'error', title: 'The Windows list did not change', body: e.message, timeout: 8000 });
+    await refreshSpaces();
+    return false;
+  }
+  await refreshSpaces();
+  if (res.undo) {
+    toast({
+      kind: 'info', title: res.summary, timeout: 10000,
+      actions: [{ label: 'Undo', run: () => editWindows(spaceId, res.undo) }],
+    });
+  }
+  return true;
+}
+
+const FOLDER_APPS = { code: 'VS Code', cursor: 'Cursor', finder: 'Finder' };
+// Add a folder's window: Real.app's folder picker, or a field in the list in a browser.
+export async function addFolderWindow(space, kind, desktop) {
+  if (!isApp()) return openWindowForm(space.id, { kind, desktop });
+  const folder = await pickFolder(space.root || '', `The folder Enter opens in ${FOLDER_APPS[kind]}.`);
+  if (folder) await editWindows(space.id, { op: 'add', kind, folder, desktop });
+}
+
+// orbitApp.spaceWindowAdded: the user moved a window onto a desktop of a Space.
+function spaceWindowAdded(ev) {
+  const { spaceId, wid, title } = ev || {};
+  if (!spaceId || !wid) return;
+  const name = getState().spaces.find((s) => s.id === spaceId)?.title || spaceId;
+  toast({
+    key: `added:${wid}`,
+    kind: 'info',
+    title: `${title || 'The window'} is now in ${name}`,
+    body: 'It is on a desktop of the Space, so Close and Enter include it.',
+    timeout: 8000,
+    actions: [{ label: 'Undo', run: () => post('removeSpaceWindow', { spaceId, wid }) }],
+  });
 }
 
 // ------------------------------------------------------------------ Enter / Close / Save
 
 // Enter a Space: in Orbit.app the native side opens (or switches to) the Space's desktop with its saved
-// windows. In a browser: focus the windows when they are open, else open them (ctx).
+// windows. In a browser ctx brings the open ones to the front and opens the rest.
 export async function enterSpace(spaceId) {
   if (isBusyOp(getState().spaceOps[spaceId])) return;
-  const space = getState().spaces.find((s) => s.id === spaceId);
   if (isApp()) {
     spaceEvent({ spaceId, phase: 'entering' });
     post('enterSpace', { spaceId });
     return;
   }
-  const focus = windowsOpen(space) === true;
-  spaceEvent({ spaceId, phase: 'entering', message: focus ? 'Bringing the windows to the front' : 'Opening the saved windows' });
+  spaceEvent({ spaceId, phase: 'entering', message: 'Opening the saved windows' });
   try {
-    let res;
-    try {
-      res = await api.windows(spaceId, focus ? 'focus' : 'open');
-    } catch (e) {
-      // a server without the focus action: open instead (ctx open raises what is already open)
-      if (!(focus && e.status === 404 && /windows\/focus/.test(e.message))) throw e;
-      res = await api.windows(spaceId, 'open');
-    }
+    const res = await api.windows(spaceId, 'open');
     if (res && res.ok === false) throw new Error(res.output || res.error || 'ctx failed');
     spaceEvent({ spaceId, phase: 'entered', message: (res && res.output) || '' });
   } catch (e) {
@@ -155,7 +230,7 @@ export async function closeSpace(spaceId) {
   try {
     const res = await api.windows(spaceId, 'close');
     if (res && res.ok === false) throw new Error(res.output || res.error || 'ctx failed');
-    spaceEvent({ spaceId, phase: 'closed', message: (res && res.output) || '' });
+    spaceEvent({ spaceId, phase: 'closed', message: ((res && res.output) || '').split('\n').pop() });
   } catch (e) {
     spaceEvent({ spaceId, phase: 'failed', message: e.message });
   }
@@ -320,6 +395,9 @@ export function initBridge({ page = 'main' } = {}) {
     },
     spaceEvent(ev) {
       spaceEvent(ev);
+    },
+    spaceWindowAdded(ev) {
+      whenBooted(() => spaceWindowAdded(ev));
     },
     // Files dragged in from Finder: their paths go into the chat under the pointer (terminals.js).
     dropFiles(paths, at) {

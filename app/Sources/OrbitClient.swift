@@ -17,26 +17,35 @@ enum OrbitClientError: LocalizedError, Equatable {
 }
 
 enum WindowsAction: String, Sendable {
-    case open, close, save, focus
+    case open, close, save, focus, autosave
 }
 
 /// The answer of `POST /api/spaces/:id/windows/:action`: ctx's exit status and its output.
 struct WindowsActionResult: Decodable, Sendable, Equatable {
+    /// A window Close left open because it has unsaved changes (VS Code or Cursor).
+    struct Need: Decodable, Sendable, Equatable {
+        let app: String
+        let title: String
+    }
+
     let ok: Bool
     let output: String
+    let need: [Need]
 
-    init(ok: Bool, output: String) {
+    init(ok: Bool, output: String, need: [Need] = []) {
         self.ok = ok
         self.output = output
+        self.need = need
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         ok = (try? c.decodeIfPresent(Bool.self, forKey: .ok)) ?? false
         output = (try? c.decodeIfPresent(String.self, forKey: .output)) ?? ""
+        need = ((try? c.decodeIfPresent([Lossy<Need>].self, forKey: .need)) ?? []).compactMap(\.value)
     }
 
-    private enum CodingKeys: String, CodingKey { case ok, output }
+    private enum CodingKeys: String, CodingKey { case ok, output, need }
 
     /// ctx prints its summary or its error last.
     var summary: String {
@@ -54,7 +63,14 @@ private struct APIErrorBody: Decodable {
 /// What SpaceController needs from the server; a protocol so the self-test can substitute a fake.
 protocol SpaceWindowsAPI: Sendable {
     func spaces() async throws -> [Space]
-    func windows(_ action: WindowsAction, space spaceId: String) async throws -> WindowsActionResult
+    /// `desktop` (open): only the windows saved on that desktop of the Space.
+    func windows(_ action: WindowsAction, space spaceId: String, desktop: Int?) async throws -> WindowsActionResult
+}
+
+extension SpaceWindowsAPI {
+    func windows(_ action: WindowsAction, space spaceId: String) async throws -> WindowsActionResult {
+        try await windows(action, space: spaceId, desktop: nil)
+    }
 }
 
 /// Stateless HTTP client for the Orbit API.
@@ -83,11 +99,12 @@ final class OrbitClient: SpaceWindowsAPI, NoteRemindersAPI {
     }
 
     /// Runs `ctx <action> <space>` through the server. ctx may take up to a minute (the server's own limit).
-    func windows(_ action: WindowsAction, space spaceId: String) async throws -> WindowsActionResult {
+    func windows(_ action: WindowsAction, space spaceId: String, desktop: Int?) async throws -> WindowsActionResult {
         var allowed = CharacterSet.urlPathAllowed
         allowed.remove("/")
         let id = spaceId.addingPercentEncoding(withAllowedCharacters: allowed) ?? spaceId
-        return try await request("api/spaces/\(id)/windows/\(action.rawValue)", method: "POST", timeout: 90,
+        let body = desktop.flatMap { try? JSONEncoder().encode(["desktop": $0]) }
+        return try await request("api/spaces/\(id)/windows/\(action.rawValue)", method: "POST", timeout: 90, body: body,
                                  as: WindowsActionResult.self)
     }
 

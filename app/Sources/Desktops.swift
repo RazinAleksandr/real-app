@@ -17,6 +17,16 @@ protocol DesktopManaging: AnyObject {
     func removeDesktop(_ id: Int) async throws
     func windowCount(onDesktop id: Int) -> Int?
     func exists(_ id: Int) -> Bool
+    func switchTo(_ id: Int) async throws
+}
+
+/// An app window as the window server sees it: number, owner, frame [x, y, w, h], the desktop it is on.
+struct SeenWindow: Equatable, Sendable {
+    let wid: Int
+    let pid: Int32
+    let app: String
+    let bounds: [Int]
+    let desktop: Int
 }
 
 enum DesktopError: LocalizedError {
@@ -70,6 +80,30 @@ private enum SkyLight {
             if spaces.contains(where: { $0.intValue == space }) { count += 1 }
         }
         return count
+    }
+
+    /// Ordinary windows (layer 0, larger than 100 pt) of the given apps, with the desktop each is on. Window numbers,
+    /// owners and frames need no Screen Recording permission.
+    static func windows(ofApps bundles: Set<String>) -> [SeenWindow] {
+        guard let conn = mainConnection, let spacesFor = copySpacesForWindows,
+              let info = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
+        else { return [] }
+        var bundleOf: [Int32: String?] = [:]
+        var out: [SeenWindow] = []
+        for w in info {
+            guard (w[kCGWindowLayer as String] as? Int) == 0,
+                  let id = w[kCGWindowNumber as String] as? Int,
+                  let pid = w[kCGWindowOwnerPID as String] as? Int32,
+                  let b = w[kCGWindowBounds as String] as? [String: CGFloat],
+                  (b["Width"] ?? 0) > 100, (b["Height"] ?? 0) > 100 else { continue }
+            if bundleOf[pid] == nil { bundleOf[pid] = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier }
+            guard let app = bundleOf[pid] ?? nil, bundles.contains(app) else { continue }
+            let spaces = (spacesFor(conn(), 7, [id] as CFArray)?.takeRetainedValue() as? [NSNumber]) ?? []
+            guard spaces.count == 1, let desktop = spaces.first?.intValue else { continue } // on every desktop: no one's
+            let frame = [b["X"] ?? 0, b["Y"] ?? 0, b["Width"] ?? 0, b["Height"] ?? 0].map { Int($0.rounded()) }
+            out.append(SeenWindow(wid: id, pid: pid, app: app, bounds: frame, desktop: desktop))
+        }
+        return out
     }
 
     static func currentSpace() -> Int? {
@@ -150,6 +184,55 @@ final class Desktops: DesktopManaging {
 
     func exists(_ id: Int) -> Bool { SkyLight.orderedSpacesOfCurrentDisplay().contains(id) }
 
+    func windows(ofApps bundles: Set<String>) -> [SeenWindow] { SkyLight.windows(ofApps: bundles) }
+
+    /// Titles of an app's windows on the current desktop, by window number (Accessibility; AX lists only the windows
+    /// of the current desktop). Empty without the permission.
+    func titles(pid: Int32) -> [Int: String] {
+        guard isAvailable, let getWindow = Self.axGetWindow else { return [:] }
+        let app = AXUIElementCreateApplication(pid)
+        var out: [Int: String] = [:]
+        for w in (app.attr(kAXWindowsAttribute) as [AXUIElement]?) ?? [] {
+            var wid: CGWindowID = 0
+            guard getWindow(w, &wid) == .success, wid != 0 else { continue }
+            out[Int(wid)] = w.title
+        }
+        return out
+    }
+
+    /// Brings one window to the front: its app, then the window (Accessibility). The caller switches desktops first.
+    func raise(wid: Int, pid: Int32) {
+        NSRunningApplication(processIdentifier: pid)?.activate()
+        guard isAvailable, let getWindow = Self.axGetWindow else { return }
+        let app = AXUIElementCreateApplication(pid)
+        for w in (app.attr(kAXWindowsAttribute) as [AXUIElement]?) ?? [] {
+            var id: CGWindowID = 0
+            if getWindow(w, &id) == .success, Int(id) == wid { w.perform(kAXRaiseAction as String); return }
+        }
+    }
+
+    /// The window number behind an AX window: HIServices' `_AXUIElementGetWindow`, loaded with dlsym like SkyLight.
+    private typealias AXGetWindowFn = @convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError
+    private static let axGetWindow: AXGetWindowFn? = {
+        guard let p = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_AXUIElementGetWindow") else { return nil }
+        return unsafeBitCast(p, to: AXGetWindowFn.self)
+    }()
+
+    /// Switches to one of the current display's desktops through Mission Control.
+    func switchTo(_ id: Int) async throws {
+        guard SkyLight.currentSpace() != id else { return }
+        guard isAvailable else { throw DesktopError.notTrusted }
+        guard exists(id) else { throw DesktopError.missionControlUnavailable("the desktop is gone") }
+        _ = try await openSpacesBar()
+        do {
+            try await switchInMissionControl(to: id)
+            try? await Task.sleep(nanoseconds: 300_000_000)
+        } catch {
+            await closeMissionControl()
+            throw error
+        }
+    }
+
     /// Adds a desktop at the end of the current display's desktops and switches to it. Returns its id.
     func createDesktopAndSwitch() async throws -> Int? {
         guard isAvailable else { throw DesktopError.notTrusted }
@@ -186,7 +269,7 @@ final class Desktops: DesktopManaging {
             items[index].perform(kAXPressAction as String)
             if (try? await poll(timeout: 1.5, what: "switch", { SkyLight.currentSpace() == id ? true : nil })) != nil { return }
         }
-        throw DesktopError.timeout("switch to the new desktop")
+        throw DesktopError.timeout("switch to the desktop")
     }
 
     /// Removes a desktop by id (its windows, if any, move to a neighbour desktop). No-op if it no longer exists or is

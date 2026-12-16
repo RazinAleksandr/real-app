@@ -54,11 +54,15 @@ messages; see [Real for Windows](#real-for-windows-windows)).
 | msg | Effect |
 |---|---|
 | `{type:'enterSpace', spaceId}` | Native "enter Space" flow (see below). Progress comes back via `orbitApp.spaceEvent`. |
-| `{type:'closeSpace', spaceId}` | Saves and closes the Space's windows, then removes its desktop. |
+| `{type:'closeSpace', spaceId}` | Saves and closes the Space's windows, then removes its emptied desktops. |
+| `{type:'showSpaceWindow', spaceId, desktop, wid?}` | A row of the sidebar's Windows list: switch to the Space's desktop `desktop` (1-based) and, with `wid`, raise that window (Go to Desktop n sends no `wid`). |
+| `{type:'removeSpaceWindow', spaceId, wid}` | Remove from Space, or Undo of `spaceWindowAdded`: the window stays where it is but leaves the Space (its number goes to the Space's `excluded` list), then the Space is saved. |
+| `{type:'grantAccessibility'}` | The button of Enter's message without Accessibility: asks macOS to list Real and opens System Settings → Privacy & Security → Accessibility. |
+| `{type:'moveSpaceToDesktops', spaceId}` | The button of Enter's message for a Space open on a shared desktop: Close, then Enter on its own desktops. Stops after Close when a window has unsaved changes. |
 | `{type:'openAgent', agentId, draft?, viewOnly?}` | Shows the main window and calls `orbitApp.openAgent` there (sent by the palette panel). |
 | `{type:'closePalette'}` | Hides the palette panel. |
 | `{type:'zoom', action}` | Interface zoom from the Settings tab: `action` is `in`, `out` or `reset`. |
-| `{type:'pickFolder'`, requestId, start?}` | New Space → Choose…: an `NSOpenPanel` sheet on the main window (folders only, New Folder allowed, opens in `start` when it is a folder). Answers with `folderPicked`. The palette panel gets `null` at once. |
+| `{type:'pickFolder'`, requestId, start?, message?}` | New Space → Choose…, and Windows → **+** → Folder in …: an `NSOpenPanel` sheet on the main window (folders only, New Folder allowed, opens in `start` when it is a folder). Answers with `folderPicked`. The palette panel gets `null` at once. |
 | `{type:'previewFile', path}` | A file link in a chat (`web/src/filelinks.js`), clicked: Quick Look shows the file (`FilePreview.swift`; the app's delegate controls the shared `QLPreviewPanel`). Only an absolute path to a file that exists; anything else is ignored. |
 | `{type:'openFile', path}` | A file link ⌘-clicked, or *Open* in its menu: `NSWorkspace.open`, the file's own app. Same check. |
 | `{type:'openFolder', path}` | A folder link clicked, or *Open in Finder* in its menu: the folder in Finder (`NSWorkspace.open`; a package such as an `.app` is selected in its parent instead, never launched). Only an absolute path to a folder that exists. |
@@ -81,7 +85,8 @@ messages; see [Real for Windows](#real-for-windows-windows)).
 | `folderPicked({requestId, path})` | The answer to `pickFolder`: the chosen folder's path, or `null` when cancelled. |
 | `updateState({phase, current, version, notesUrl, notes, message, canInstall, announce})` | Where Real's own update is: `phase` is `idle` \| `checking` \| `upToDate` \| `available` \| `downloading` \| `ready` \| `failed`. Sent on each change and when the main page is ready. `notes`: the release text (markdown, its CHANGELOG.md section); the page shows its New / Improved / Fixed lists in What's New. `announce`: the user asked (a "Check for Updates…" says "up to date" or why not). The page shows toasts and the Settings → About row. |
 | `dropFiles(paths, {x, y})` | Files dragged onto the main window (`FileDrop.swift`), by their own paths, with the drop point in page pixels; the page pastes them into the chat there. A file that lives only for the drag (the screenshot thumbnail's `…/T/TemporaryItems/NSIRD_screencaptureui_*/Screenshot ….png`, which macOS removes when the drop ends) is copied to a new folder under `ORBIT_HOME/uploads` during the drop; a drag that only promises its files (Photos, Mail) has them written there, one call per file as each is written; bare image data (PNG or TIFF from another app) is saved there as a PNG. Each drop's pasteboard types are logged (`log stream --predicate 'subsystem == "local.orbit.app" AND category == "drop"'`). |
-| `spaceEvent({spaceId, phase, message})` | `phase`: `entering` \| `entered` \| `closing` \| `closed` \| `failed`; the UI shows a toast or status. Sent to both pages, on every path (including "already open, just focus"). The page re-fetches `/api/spaces` after a final phase. |
+| `spaceWindowAdded({spaceId, wid, title, app})` | The user moved a window (Chrome, VS Code, Cursor, Finder) onto a desktop of the Space; not sent during Enter or Close. The page shows "X is now in Space" with Undo (→ `removeSpaceWindow`). |
+| `spaceEvent({spaceId, phase, message, action?})` | `action` (only with `entered`): `accessibility` or `ownDesktops`, the button the message shows; the main window comes forward with it. `phase`: `entering` \| `entered` \| `closing` \| `closed` \| `failed`; the UI shows a toast or status. Sent to both pages, on every path (including "already open, just focus"). The page re-fetches `/api/spaces` after a final phase. |
 
 The palette panel can post `enterSpace` / `closeSpace` too. Its WKWebView is transparent and shares the default data
 store with the main window, so the theme stays in sync. The server's `notify` frames carry `workedMs`, which the app
@@ -97,20 +102,58 @@ removed here.
 
 ## Enter / close a Space (native)
 
+A Space is a set of macOS desktops; its windows are the Chrome, VS Code, Cursor and Finder windows on them
+(`SpaceController.swift`, `SpaceWindows.swift`, ctx's snapshot version 2).
+
 `enterSpace(id)` runs these steps:
-1. If the Space's windows are open (`GET /api/spaces` → `windows`), focus them with `POST /api/spaces/:id/windows/focus`
-   (`ctx focus <id>`). macOS then switches
-   to their desktop.
-2. Otherwise:
-   1. Create a new desktop and switch to it. This uses Mission Control via the Accessibility API, and only runs when
-      Accessibility is granted; without it, the windows open on the current desktop.
-   2. `POST /api/spaces/:id/windows/open`, which runs ctx: Chrome windows with their saved tabs and bounds, the VS Code
-      window and the Claude terminals.
-   3. Remember the desktop's id for the Space.
+1. If the Space's windows are open (`GET /api/spaces` → `windows`), switch to its desktop the user was on last
+   (`here`), else its first one; a saved window that is not open any more opens on its desktop. Without Accessibility,
+   or without its desktops, `POST …/windows/open`: ctx brings the open ones forward and opens the missing ones here.
+   With Accessibility the message then offers the Space's own desktops (`ownDesktops`); nothing closes until the user
+   presses it, since a page may hold an unfinished form.
+2. Otherwise, for each saved desktop number n (`windows.desktops`, `[1]`… ; a snapshot from before desktops opens as
+   one):
+   1. Create a new desktop and switch to it (Mission Control via Accessibility), and remember it for the Space.
+   2. `POST /api/spaces/:id/windows/open {desktop: n}`: ctx opens the windows saved on desktop n (Chrome windows with
+      their tabs, groups and bounds, VS Code or Cursor windows with their Claude terminals, Finder windows).
+   3. Wait until that many windows are on the new desktop (at most 8 s), so none lands on the next one.
+   Progress goes out as `spaceEvent` `entering` ("Desktop 2 of 3: atlas, Chrome…"). Then switch back to the desktop
+   used last.
 3. Call `orbitApp.selectSpace(id)` in the main window.
 
-`closeSpace(id)` runs `POST /api/spaces/:id/windows/close` (ctx saves first), then removes the Space's desktop if
-Orbit created it and it is empty.
+Without Accessibility everything opens on the current desktop, and every Enter ends with a message that stays and has a
+button to the settings (`accessibility`). Real then looks once a second, for up to 30 min, whether it was allowed, and
+runs that Enter again by itself; another Enter or Close stops the wait.
+
+Fallback: when Mission Control refuses a desktop, the rest opens on the current desktop and
+the final message says so ("Opened on this desktop: …"). Such a Space has no desktops; ctx finds its windows by what
+they show (the Chrome profile's tabs, the saved folders).
+
+`closeSpace(id)` runs `POST …/windows/close` (ctx saves, closes the windows on the Space's desktops, and leaves a VS
+Code or Cursor window with unsaved changes open: `need`), then removes each of the Space's desktops that is empty.
+When `need` is not empty, the desktops still holding windows are kept; the watcher removes them once they are empty
+(`tidy`). A failed open removes the desktops it created.
+
+While Enter or Close runs on a Space, the window watcher does not save it, and for 6 s after (late windows).
+
+### The window watcher (`SpaceWindows.swift`)
+
+Every 2 s, and when the desktop changes, only while some Space has desktops:
+- reads the Chrome, VS Code, Cursor and Finder windows (`CGWindowListCopyWindowInfo` + `CGSCopySpacesForWindows`;
+  numbers, owners, frames, no Screen Recording needed) and, with Accessibility, the titles of the current desktop's
+  windows (`_AXUIElementGetWindow` maps an AX window to its number; titles are remembered, since AX lists only the
+  current desktop);
+- writes `desktops.json` next to `contexts.json` (`ORBIT_CONTEXTS_FILE`'s folder, else `CONTEXTS_HOME`, else
+  `~/.config/contexts`): `{pid, available, spaces: {id: {desktops: [ids in order], here, excluded: [wids], busy}},
+  windows: [{wid, pid, app, bounds: [x, y, w, h], desktop, title?}]}`. ctx trusts it only while that pid runs, and
+  pairs its own windows (AppleScript ids, the extension's folders) with these by frame and title, keeping a pair
+  once found (`.window-pairs.json`). Quitting Real removes the file;
+- when a Space's windows change (numbers, desktops, frames), sends `POST …/windows/autosave` after 2 s of quiet;
+- when a window moves from another desktop onto a Space's desktop, sends `spaceWindowAdded` (and takes it off the
+  Space's `excluded` list).
+
+`DesktopStore` keeps, per Space and boot, its desktop ids in order and its excluded window numbers (an entry of the
+older version with one `desktop` still reads).
 
 ### Desktops (`Desktops.swift`)
 
@@ -128,8 +171,9 @@ macOS has no public API for desktops. Orbit uses two techniques that work with S
 
 Measured: creating a desktop and switching to it takes about 1.1 s; removing one takes about 1.0 s.
 
-`spaceId → desktopId` is remembered only for desktops Orbit created. On close, a desktop is removed only if it still
-exists and has no ordinary windows left. All desktop operations run one at a time.
+A Space's desktops are remembered only for desktops Real created. On close, a desktop is removed only if it still
+exists and has no ordinary windows left. All desktop operations run one at a time (Enter, Close, Go to Desktop, the
+removal of emptied desktops).
 
 ## Interface zoom (`Zoom.swift`)
 
