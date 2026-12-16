@@ -75,7 +75,7 @@ function filesOf(all, registry) {
     const parent = a.branchOf && known.has(a.branchOf);
     return {
       chat: a.id,
-      kind: codex ? 'codex' : 'claude',
+      kind: a.agentKind || 'claude',
       path: registry.meta.get(a.id)?.transcript || null,
       skip: !parent ? 0 : codex ? a.branchedAt || 0 : COPIED,
     };

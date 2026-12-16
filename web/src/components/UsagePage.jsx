@@ -6,9 +6,8 @@ import Icon from '../icons.jsx';
 import { api } from '../api.js';
 import { useApp, openAddAccount, openSignIn } from '../state.js';
 import { Spinner } from './common.jsx';
-import { cx, relTime } from '../lib.js';
+import { AGENT_NAMES, cx, relTime } from '../lib.js';
 
-const AGENT = { claude: 'Claude Code', codex: 'Codex' };
 const ago = (t) => (relTime(t) === 'now' ? 'just now' : `${relTime(t)} ago`);
 
 export const money = (v) => (v == null ? '—' : v >= 100 ? `$${Math.round(v).toLocaleString('en-US')}` : `$${v.toFixed(2)}`);
@@ -81,6 +80,7 @@ function Limits({ a, now }) {
   }
   if (L.error) return <p className="us-msg us-error">Limits unavailable: {L.error}</p>;
   if (!L.available) {
+    if (a.agent === 'antigravity') return <p className="us-msg">Google quota is unavailable. Try Refresh.</p>;
     return (
       <p className="us-msg">
         {a.agent === 'codex' ? 'No Codex turn in the last week: the limits show after the next one.' : 'No plan limits for this account (an API key).'}
@@ -142,13 +142,13 @@ function AccountCard({ a, spaces, now }) {
   const claude = a.agent === 'claude';
   const models = (a.week?.models || []).slice(0, 4);
   return (
-    <section className="us-card" aria-label={`${a.label} (${AGENT[a.agent]})`}>
+    <section className="us-card" aria-label={`${a.label} (${AGENT_NAMES[a.agent]})`}>
       <header className="us-card-head">
         <Icon name={claude ? 'chat' : 'terminal'} size={14} />
         <span className="us-name" title={a.label}>
           {a.label}
         </span>
-        <span className="tag">{AGENT[a.agent]}</span>
+        <span className="tag">{AGENT_NAMES[a.agent]}</span>
         {a.plan && <span className="tag">{a.plan}</span>}
         <span className="us-spaces">{names.length ? names.join(', ') : 'No Space uses it'}</span>
       </header>
@@ -156,7 +156,9 @@ function AccountCard({ a, spaces, now }) {
         <div className="us-limits">
           <Limits a={a} now={now} />
         </div>
-        <div className="us-usage">
+        {a.agent === 'antigravity' ? (
+          <p className="us-note">Google reports quota by model group. All Spaces share this account.</p>
+        ) : <div className="us-usage">
           <div className="us-stats">
             {claude ? (
               <>
@@ -183,7 +185,7 @@ function AccountCard({ a, spaces, now }) {
               </tbody>
             </table>
           )}
-        </div>
+        </div>}
       </div>
       <Parts a={a} spaces={spaces} />
     </section>
@@ -234,7 +236,7 @@ export default function UsagePage() {
         </div>
         <div className="us-top-right">
           {data && <span className="us-updated">Updated {ago(data.scannedAt || now)}</span>}
-          <button type="button" className="btn small us-add" onClick={() => openAddAccount('claude')} title="Sign in to another Claude or Codex account; the others stay signed in">
+          <button type="button" className="btn small us-add" onClick={() => openAddAccount('claude')} title="Sign in to Claude Code, Codex or Antigravity">
             <Icon name="plus" size={12} /> Add Account…
           </button>
           <button type="button" className="btn small" onClick={() => load(true)} disabled={busy}>
@@ -254,10 +256,9 @@ export default function UsagePage() {
         ))}
         {data && (
           <p className="us-foot">
-            Cost is an estimate: the tokens in your transcripts at API prices (Claude Code’s own price table). On a plan you pay the
-            plan, not this. A chat counts for the account that runs it, else for its Space’s account. Folders signed in to the same
-            login and organization share one card. Codex shows tokens: its
-            models have no local price table. Limits come from the agents themselves; Codex reports them with each turn.
+            Claude Code costs are estimates based on token counts and API prices. Your plan determines the bill.
+            Codex reports tokens and limits with each turn. Antigravity reports quota by model group.
+            Folders with the same login and organization share one card.
           </p>
         )}
       </div>

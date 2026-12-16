@@ -233,7 +233,7 @@ export function StartPanel() {
       <h2>Start with a Space</h2>
       <p>
         A Space is a folder you work in, such as <code>~/work/acme</code>. The folders inside it are its projects, and every
-        Claude Code or Codex chat that ran there shows up in it.
+        Claude Code or Codex chat that ran there shows up in it. You can also start Antigravity chats here.
       </p>
       <div className="start-actions">
         <button type="button" className="btn primary start-new" onClick={() => openNewSpace()}>

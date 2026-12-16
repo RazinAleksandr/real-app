@@ -6844,11 +6844,14 @@ html.palette-page #root {
 }
 .acct-agents {
   margin-top: 8px;
+  max-width: 100%;
+  flex-wrap: wrap;
 }
 .acct-agents .seg-opt {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  padding-inline: 8px;
 }
 .seg-state.signed-out {
   color: var(--status-needs);

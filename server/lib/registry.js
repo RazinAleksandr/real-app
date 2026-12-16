@@ -7,6 +7,7 @@ import { listAgents, readSessionFiles } from './claude.js';
 import { accountDirs, accountIdForDir } from './accounts.js';
 import { readTranscript, scanTranscripts } from './transcripts.js';
 import { codexRuntime, codexShort, codexStatus, parseRollout, scanCodex } from './codex.js';
+import { antigravityRuntime, scanAntigravity } from './antigravity.js';
 import { discoverProjects, getSpace, loadSpaces, locate, projectIdIn } from './spaces.js';
 import { guessProject, updateTopics } from './topics.js';
 import { HOME, ORBIT_HOME, REAL_ORBIT_HOME, SMOKE_TEST_HOMES, isUnder, pidAlive, saveState } from './util.js';
@@ -75,21 +76,21 @@ export class Registry extends EventEmitter {
     this.inflight = (async () => {
       const t0 = Date.now();
       const dirs = accountDirs();
-      const [lists, transcripts, codex] = await Promise.all([
-        Promise.all(dirs.map((d) => listAgents(d))), scanTranscripts(), scanCodex(accountDirs('codex')),
+      const [lists, transcripts, codex, antigravity] = await Promise.all([
+        Promise.all(dirs.map((d) => listAgents(d))), scanTranscripts(), scanCodex(accountDirs('codex')), scanAntigravity(this.state.agents),
       ]);
       const keep = new Map();
       dirs.forEach((d, i) => { const k = d || ''; keep.set(k, lists[i] || this.live.get(k) || []); });
       this.live = keep;
-      this.build([...keep.values()].flat(), readSessionFiles(dirs), transcripts, codex);
+      this.build([...keep.values()].flat(), readSessionFiles(dirs), transcripts, codex, antigravity);
       this.lastScanMs = Date.now() - t0;
       this.updateTopicsInBackground();
     })().finally(() => { this.inflight = null; });
     return this.inflight;
   }
 
-  build(live, sessions, transcripts, codex = new Map()) {
-    this.inputs = [live, sessions, transcripts, codex];
+  build(live, sessions, transcripts, codex = new Map(), antigravity = new Map()) {
+    this.inputs = [live, sessions, transcripts, codex, antigravity];
     codex = new Map(codex);
     // Overlay current runtime state after asynchronous scans, so an old scan cannot roll back a protocol event.
     for (const proc of codexRuntime.procs.values()) if (proc.alive) codex.set(proc.id, { ...proc.info, file: proc.file, home: proc.home });
@@ -121,6 +122,7 @@ export class Registry extends EventEmitter {
       if (excluded(cwd)) return;
       const t = tx || transcripts.get(id);
       const isCodex = kind === 'codex';
+      const native = isCodex || kind === 'antigravity';
       const s = sessByld.get(id);
       const f = flags[id] || {};
       // The Space: the folder's, unless the user moved the chat to another one (Move to Space, from any folder).
@@ -134,7 +136,7 @@ export class Registry extends EventEmitter {
       // Claude resumed interactively while its id belongs to a job that runs a branch of it names it after that job, and
       // writes the branch's name into its transcript: a branch's name is never this chat's, the one before it counts.
       const own = t?.prevName && branchNames.get(id)?.has(t.name) ? { ...t, name: t.prevName } : t;
-      const displayName = isCodex ? name : pickName({ live: name || s?.name, derived: s?.nameSource === 'derived', t: own, cwd, short });
+      const displayName = native ? name : pickName({ live: name || s?.name, derived: s?.nameSource === 'derived', t: own, cwd, short });
       // projectId is the logical project: manual choice > the folder it runs in > inferred from files it touched.
       const runsIn = loc.projectId ? 'project' : 'root';
       let projectId = loc.projectId;
@@ -168,7 +170,7 @@ export class Registry extends EventEmitter {
         attachable,
         // The id `claude attach` and `claude stop` take: the job's, which stays when the session id changes (/clear,
         // compaction, /branch); null for a plain transcript.
-        job: attachable && !isCodex ? job || short : null,
+        job: attachable && !native ? job || short : null,
         pid: pid || null,
         // The last message, not when its process started: opening (resuming) a chat does not move it up. A chat with
         // no messages yet counts from its start.
@@ -179,9 +181,10 @@ export class Registry extends EventEmitter {
         pinned: !!f.pinned,
         pinnedAt: pinnedAtOf(f),
         archived: !!f.archived,
-        account: known ? accountIdForDir(dir, isCodex ? 'codex' : 'claude') : null,
+        account: kind === 'antigravity' ? kind : known ? accountIdForDir(dir, isCodex ? 'codex' : 'claude') : null,
         configDir: dir,
-        agentKind: isCodex ? 'codex' : 'claude',
+        agentKind: native ? kind : 'claude',
+        ...(kind === 'antigravity' && antigravityRuntime.get(id)?.pending && { pending: true }),
       });
       meta.set(id, { kind, state: state || null, inAgentList: !!inAgentList, transcript: t?.file || null, userCount: t?.userCount ?? 0 });
     };
@@ -243,6 +246,22 @@ export class Registry extends EventEmitter {
         t: { file: t.file, lastActive: t.lastActive, lastPrompt: t.lastPrompt, lastReply: t.lastReply, userCount: t.userCount, forkedFrom: t.forkedFrom, branchedAt: t.forkedFrom ? t.startedAt || null : null },
       });
     }
+    // agy owns its history. Only conversations opened in Real have a known Space and working folder.
+    const google = new Map();
+    for (const id of antigravity.keys()) if (flags[id]?.antigravity) google.set(id, flags[id].antigravity);
+    for (const [id, proc] of antigravityRuntime.procs) google.set(id, proc);
+    for (const [id, session] of google) {
+      if (agents.has(id)) continue;
+      const proc = antigravityRuntime.get(id);
+      const t = antigravity.get(id);
+      const first = t?.firstPrompt?.replace(/\s+/g, ' ').trim();
+      add(id, {
+        cwd: session.cwd, startedAt: session.startedAt, kind: 'antigravity', configDir: null,
+        name: flags[id]?.name || (first ? (first.length > 48 ? first.slice(0, 47) + '…' : first) : 'antigravity'),
+        status: proc?.status || 'dormant', attachable: !!proc, pid: proc?.pid,
+        t: t || {},
+      });
+    }
     this.agents = agents;
     this.meta = meta;
     this.detectTransitions(now);
@@ -254,9 +273,13 @@ export class Registry extends EventEmitter {
     }
   }
 
+  rebuild() {
+    if (this.inputs) this.build(...this.inputs);
+  }
+
   updateCodex(proc) {
     const a = proc && this.agents.get(proc.id);
-    if (!a) { if (this.inputs) this.build(...this.inputs); return; }
+    if (!a) return this.rebuild();
     Object.assign(a, codexStatus(null, proc), {
       lastActive: proc.info.lastActive || a.lastActive,
       lastPrompt: proc.info.lastPrompt || a.lastPrompt,
@@ -270,7 +293,7 @@ export class Registry extends EventEmitter {
     if (snapshot !== this.snapshot) { this.snapshot = snapshot; this.emit('agents', list); }
   }
 
-  notifyCodex(ev) {
+  notifyNative(ev) {
     const a = this.agents.get(ev.agentId);
     if (!a || (ev.kind === 'done' && a.status !== 'idle')) return;
     this.emit('notify', { type: 'notify', ...ev, name: a.name, reply: ev.reply?.slice(0, 400) || null });
@@ -283,7 +306,7 @@ export class Registry extends EventEmitter {
       const p = this.prev.get(a.id);
       const workingSince = a.status === 'working' ? (p?.status === 'working' ? p.workingSince : now) : null;
       next.set(a.id, { status: a.status, workingSince });
-      if (a.agentKind === 'codex' || first || !p || p.status !== 'working') continue;
+      if (a.agentKind !== 'claude' || first || !p || p.status !== 'working') continue;
       if (a.status === 'needs_input') this.notify(a, 'needs_input', now - p.workingSince);
       else if (a.status === 'idle' || a.status === 'dormant') this.notify(a, 'done', now - p.workingSince);
     }
@@ -311,7 +334,7 @@ export class Registry extends EventEmitter {
   // /branch or /clear in it; null when the id is free. While it does, `claude --resume <id> --bg` only starts a copy.
   // Returns {job, configDir, agent} (agent: that chat, if listed).
   heldBy(a) {
-    if (a.agentKind === 'codex' || a.attachable) return null;
+    if (a.agentKind !== 'claude' || a.attachable) return null;
     const j = this.jobs.get(a.short);
     return j && j.sessionId !== a.id ? { job: a.short, configDir: j.configDir, agent: this.agents.get(j.sessionId) || null } : null;
   }

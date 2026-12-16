@@ -243,7 +243,7 @@ function buildCommands(s) {
     { id: 'theme-s', label: 'Theme: Follow System', run: () => setTheme('system') },
     { id: 'settings', label: 'Open Settings', kbd: `${MOD},`, run: () => openSettings() },
     { id: 'usage', label: 'Open Usage (Limits and Cost)', run: () => openUsage() },
-    { id: 'add-account', label: 'Add Account… (Claude or Codex)', run: () => openAddAccount('claude') },
+    { id: 'add-account', label: 'Add Account… (Claude, Codex or Antigravity)', run: () => openAddAccount('claude') },
     { id: 'refresh', label: 'Reload Chats', run: () => refresh().catch((e) => errorToast(e)) },
   );
   return cmds;

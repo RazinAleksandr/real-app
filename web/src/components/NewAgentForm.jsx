@@ -21,7 +21,6 @@ export default function NewAgentForm({ form, space }) {
     typed = { nonce: form.nonce, name, projectId, prompt };
   }, [form.nonce, name, projectId, prompt]);
   const [busy, setBusy] = useState(false);
-  // Codex is offered when the server knows Codex accounts.
   const kinds = AGENT_KINDS.filter(k => k === 'claude' || spaceAccount(space, k));
   const offerAgents = kinds.length > 1;
   const missingCli = k => notInstalled(spaceAccount(space, k));
@@ -69,7 +68,7 @@ export default function NewAgentForm({ form, space }) {
       let agent;
       // A signed-out account keeps an empty chat as a draft tab until its first message. The narrow window shows no
       // tabs: there Create asks for the sign-in at once (the server refuses the chat until then) and opens the chat.
-      if (!isCodex && !options.prompt && isSignedOut(accountById(account)) && !getState().isMobile) openChatDraft(options);
+      if (agentKind === 'claude' && !options.prompt && isSignedOut(accountById(account)) && !getState().isMobile) openChatDraft(options);
       else agent = await createFromForm({ ...options, account: account !== spaceAccount(space, agentKind)?.id ? account : undefined });
       if (copies.length) rememberRunInCopy(space, project, pick);
       else if (projectId) rememberRunIn(space.id, effectiveRunIn);
@@ -101,7 +100,7 @@ export default function NewAgentForm({ form, space }) {
   const copyLabel = (c) => `${c.path === project?.path ? project.id : under(project?.path, c.path) || under(space.root, c.path) || shortPath(c.path)}/`;
   const mainName = copies[0] ? copies[0].path.split('/').pop() : '';
   // Outside the copies Claude still loads the main copy's CLAUDE.md (Real adds it); Codex reads no AGENTS.md there.
-  const outsideTitle = !outside ? '' : isCodex ? ` Codex will not read the repository's AGENTS.md here.` : ` Claude also loads ${mainName}'s CLAUDE.md.`;
+  const outsideTitle = !outside || agentKind === 'antigravity' ? '' : isCodex ? ` Codex will not read the repository's AGENTS.md here.` : ` Claude also loads ${mainName}'s CLAUDE.md.`;
 
   // the project's folder: after the copies when it holds them (a clone's folder is its first copy)
   const projectButton = !copies.some((c) => c.path === project?.path) && (
@@ -147,7 +146,7 @@ export default function NewAgentForm({ form, space }) {
                   className={cx('ri-opt', agentKind === k && 'on')}
                   disabled={missing}
                   onClick={() => setPickedKind(k)}
-                  title={missing ? (k === 'claude' ? `Install Claude Code to use it here (${claudeInstall().command})` : 'Install the Codex CLI to use it here (npm i -g @openai/codex)') : `Run this chat with ${AGENT_NAMES[k]}`}
+                  title={missing ? (k === 'claude' ? `Install Claude Code to use it here (${claudeInstall().command})` : k === 'antigravity' ? 'Install the Antigravity CLI (agy) to use it here' : 'Install the Codex CLI to use it here (npm i -g @openai/codex)') : `Run this chat with ${AGENT_NAMES[k]}`}
                 >
                   <span className="ri-agent">
                     <AgentMark kind={k} /> {AGENT_NAMES[k]}

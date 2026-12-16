@@ -10,7 +10,7 @@ import {
   run, saveRemoteConfig, saveState,
 } from './lib/util.js';
 import { Registry } from './lib/registry.js';
-import { Agents, trustFolder } from './lib/agents.js';
+import { Agents, terminalRuntime, trustFolder } from './lib/agents.js';
 import { searchChats, stopSearch } from './lib/history-search.js';
 import { Router } from './lib/router.js';
 import {
@@ -20,9 +20,10 @@ import { addViewer, closeAllSenders, refit, spawnAttach } from './lib/pty.js';
 import { flushCache } from './lib/transcripts.js';
 import { flushTopics } from './lib/topics.js';
 import {
-  accountEvents, accountForSpace, cancelLogin, claudeAccountsNow, claudeStateFile, getLogin, keepLoginChange, listAccounts, loginChanges, markCodexExpired, sendLoginCode, setSpaceAccount, startLogin, stopAllLogins,
+  AGENT_KINDS, accountEvents, accountForSpace, cancelLogin, claudeAccountsNow, claudeStateFile, getLogin, keepLoginChange, listAccounts, loginChanges, markCodexExpired, refreshStatus, sendLoginCode, setSpaceAccount, startLogin, stopAllLogins,
 } from './lib/accounts.js';
 import { codexRuntime } from './lib/codex.js';
+import { antigravityRuntime } from './lib/antigravity.js';
 import { allIPv4, isLoopback, redeemPairCode, remoteInfo, requestToken } from './lib/remote.js';
 import { addTerminalClient } from './lib/deliver.js';
 import { listCommands } from './lib/commands.js';
@@ -53,6 +54,10 @@ const boards = new Boards().load();
 const usage = new Usage({
   claudeAccounts: () => claudeAccountsNow(),
   codexAccounts: () => listAccounts('codex'),
+  antigravityAccount: async () => {
+    await refreshStatus(null, 'antigravity');
+    return listAccounts('antigravity')[0];
+  },
   claudeProjectsDir: (dir) => path.join(dir || CLAUDE_DIR, 'projects'),
   claudePricesFile: (dir) => claudeStateFile(dir),
   codexSessionsDir: (home) => path.join(home || CODEX_DIR, 'sessions'),
@@ -62,7 +67,7 @@ const usage = new Usage({
   cacheFile: path.join(ORBIT_HOME, 'usage-cache.json'),
   accountOfClaudeFile: ({ sessionId, cwd }) => {
     const a = registry.agents.get(sessionId);
-    if (a?.account && a.agentKind !== 'codex') return a.account;
+    if (a?.account && a.agentKind === 'claude') return a.account;
     return accountForSpace(a?.spaceId || (cwd ? locate(cwd).spaceId : null), 'claude').id;
   },
 });
@@ -191,7 +196,7 @@ function spacesPayload(windows) {
       savedAt: windows?.get(s.id)?.savedAt || null,
       autosave: { everySec: config.autosaveSeconds || 0 },
       account: spaceAccount(s.id),
-      accounts: { claude: spaceAccount(s.id, 'claude'), codex: spaceAccount(s.id, 'codex') },
+      accounts: { claude: spaceAccount(s.id, 'claude'), codex: spaceAccount(s.id, 'codex'), antigravity: spaceAccount(s.id, 'antigravity') },
     };
   });
   out.push({ id: OTHER_SPACE, title: 'Other', root: null, chromeProfile: null, folders: [], projects: [], windows: null, virtual: true });
@@ -511,13 +516,16 @@ async function api(req, res, url, auth = {}) {
     if (!hasCtx()) throw new HttpError(404, { error: 'not_available', message: 'Space windows need Real on a Mac.' });
     return ctxAction(space.id, mm[2]);
   }
-  if (m === 'GET' && p === '/api/accounts') return { accounts: listAccounts(), loginChanges: loginChanges() };
+  if (m === 'GET' && p === '/api/accounts') {
+    await refreshStatus(null, 'antigravity');
+    return { accounts: listAccounts(), loginChanges: loginChanges() };
+  }
   mm = p.match(/^\/api\/accounts\/login-changes\/([^/]+)\/keep$/);
   if (m === 'POST' && mm) return keepLoginChange(decodeURIComponent(mm[1]));
   if (m === 'PUT' && (mm = p.match(/^\/api\/spaces\/([^/]+)\/account$/))) {
     const b = await readBody(req);
     if (typeof b.account !== 'string' || !b.account) throw new HttpError(400, { error: 'bad_account', message: 'account is required' });
-    if (b.agent && b.agent !== 'claude' && b.agent !== 'codex') throw new HttpError(400, { error: 'bad_agent', message: 'agent must be "claude" or "codex"' });
+    if (b.agent && !AGENT_KINDS.includes(b.agent)) throw new HttpError(400, { error: 'bad_agent', message: 'Choose Claude Code, Codex or Antigravity.' });
     const account = await setSpaceAccount(decodeURIComponent(mm[1]), b.account, b.agent || 'claude');
     broadcast({ type: 'spaces' });
     return { ok: true, account };
@@ -718,13 +726,27 @@ onRelayChange(() => {
 accountEvents.on('changed', () => broadcast({ type: 'spaces' }));
 accountEvents.on('login_changed', (change) => broadcast({ type: 'account_login_changed', change }));
 accountEvents.on('login_resolved', (id) => broadcast({ type: 'account_login_resolved', id }));
-// A Codex session started or ended in Real: show it now rather than at the next scan.
-codexRuntime.on('exit', (proc) => {
-  // a chat closed before its first message is gone, its name with it
-  if (proc.pending) registry.moveFlags(proc.id, null);
-  registry.refresh().catch(() => {});
-});
-// A Codex chat started with no message got its real id: clients move what they show to it, then get the list.
+// Both terminals can open before the provider has allocated a conversation id.
+for (const runtime of [codexRuntime, antigravityRuntime]) {
+  runtime.on('exit', (proc) => {
+    if (proc.pending) registry.moveFlags(proc.id, null);
+    registry.refresh().catch(() => {});
+  });
+  runtime.on('notice', ev => registry.notifyNative(ev));
+  runtime.on('renamed', ({ from, to, pending = true }) => {
+    if (pending) {
+      journalWork.rename(from, to);
+      registry.moveFlags(from, to);
+    }
+    if (runtime === antigravityRuntime) {
+      const { cwd, startedAt } = runtime.get(to);
+      registry.setFlags(to, { antigravity: { cwd, startedAt } });
+    }
+    registry.rebuild();
+    broadcast({ type: 'agent_renamed', from, to });
+    registry.refresh(true).catch(() => {});
+  });
+}
 codexRuntime.on('activity', proc => registry.updateCodex(proc));
 codexRuntime.on('notice', ev => registry.notifyCodex(ev));
 codexRuntime.on('renamed', ({ from, to }) => {
@@ -744,6 +766,7 @@ brain.on('notify', (mo) => {
   osNotify(mo.title, mo.why);
   phoneNotify(null, momentPayload(mo)).catch((e) => console.error('[orbit] push:', e.message));
 });
+antigravityRuntime.on('activity', () => registry.rebuild());
 registry.on('notify', (ev) => {
   broadcast({ type: 'notify', agentId: ev.agentId, kind: ev.kind, name: ev.name, prompt: ev.prompt, reply: ev.reply, workedMs: ev.workedMs, turnId: ev.turnId });
   if (ev.kind === 'needs_input' || (ev.kind === 'done' && ev.workedMs >= 20000)) {
@@ -809,7 +832,7 @@ async function termSocket(ws, url) {
           cols = Math.max(10, Math.min(500, msg.cols | 0 || cols));
           rows = Math.max(5, Math.min(200, msg.rows | 0 || rows));
           // refit: the view is shown again; its size wins back over other attach clients of the session
-          if (p?.codex) msg.refit ? p.refit(cols, rows) : p.resize(cols, rows);
+          if (p?.shared) msg.refit ? p.refit(cols, rows) : p.resize(cols, rows);
           else if (p) { if (msg.refit) refit(p, cols, rows); else try { p.resize(cols, rows); } catch {} }
           return;
         }
@@ -840,7 +863,8 @@ async function termSocket(ws, url) {
     return;
   }
   if (closed) return;
-  if (agent.agentKind === 'codex') return runtimeTerm(codexRuntime, agent.id, ws, { cols, rows }, pending, (t) => { p = t; });
+  const runtime = terminalRuntime(agent.agentKind);
+  if (runtime) return runtimeTerm(runtime, agent.id, ws, { cols, rows }, pending, (t) => { p = t; });
   try {
     p = spawnAttach(agent, { cols, rows });
   } catch (e) {
@@ -862,7 +886,7 @@ async function termSocket(ws, url) {
   for (const s of pending) p.write(s);
 }
 
-// A viewer of a Codex session: it shares the PTY Real runs it in, and closing the view leaves
+// A viewer shares the interactive agent's PTY, and closing the view leaves
 // the session running.
 function runtimeTerm(runtime, id, ws, size, pending, setTerm) {
   const view = runtime.attach(id, {
@@ -874,7 +898,7 @@ function runtimeTerm(runtime, id, ws, size, pending, setTerm) {
     return;
   }
   // The socket handlers call write / resize / kill on the "pty"; kill only detaches this viewer.
-  setTerm({ write: view.write, resize: (c, r) => view.resize(c, r, false), kill: view.close, refit: (c, r) => view.resize(c, r, true), codex: true });
+  setTerm({ write: view.write, resize: (c, r) => view.resize(c, r, false), kill: view.close, refit: (c, r) => view.resize(c, r, true), shared: true });
   ws.on('close', view.close);
   for (const s of pending) view.write(s);
 }
@@ -958,6 +982,7 @@ function shutdown() {
   stopAllLogins();
   for (const ws of wss.clients) ws.close(1001, 'server stopping'); // before their terminals end: the page attaches again (1012 is unknown to WebKit)
   codexRuntime.stopAll();
+  antigravityRuntime.stopAll();
   for (const p of termPtys) { try { p.kill(); } catch {} }
   closeExternal();
   stopRelay();

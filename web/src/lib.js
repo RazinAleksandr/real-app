@@ -12,7 +12,7 @@ export const WALL_KBD = isMac
 export const modClick = (e) => !!(isMac ? e?.metaKey : e?.ctrlKey || e?.metaKey);
 export const ALT_CLICK = isMac ? '⌥-click' : 'Alt+click';
 // Real's computer in a text: "Open it on the Mac".
-export const hostName = () => (hostCaps.host === 'windows' ? 'PC' : 'Mac');
+export const hostName = () => ({ windows: 'PC', server: 'server' })[hostCaps.host] || 'Mac';
 
 export function cx(...parts) {
   return parts.filter(Boolean).join(' ');
@@ -453,25 +453,30 @@ export function savedAgoText(savedAt, now = Date.now()) {
 }
 
 // ---------------------------------------------------------------- Accounts (one per Space and coding agent)
-// Space.accounts = { claude, codex }, each { id, agent, configDir, label, loggedIn, email, orgName, plan, problem };
+// Space.accounts = { claude, codex, antigravity }, each { id, agent, configDir, label, loggedIn, email, orgName, plan, problem };
 // Space.account is the Claude one (older servers send only that). configDir null = the default (~/.claude, ~/.codex),
 // loggedIn null = not checked yet; label = orgName || email || dir name. GET /api/accounts adds isDefault, path
 // ("~/.claude-accounts/northwind"), authMethod and spaces. problem: 'expired' (Codex said its login no longer works),
-// 'not_installed' (the agent's CLI is not on Real's computer). Servers without accounts send none: nothing shows then.
-export const AGENT_KINDS = ['claude', 'codex'];
-export const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex' };
-export const AGENT_SHORT = { claude: 'Claude', codex: 'Codex' };
-const DEFAULT_DIRS = { claude: '~/.claude', codex: '~/.codex' };
-export const agentKindOf = (a) => (a?.agentKind === 'codex' ? 'codex' : 'claude');
-export const accountKind = (acc) => (acc?.agent === 'codex' || acc?.id === 'codex' ? 'codex' : 'claude');
+// 'not_installed' (the agent's CLI is not on the Space's computer) or 'unavailable' (the sign-in check failed).
+export const AGENT_KINDS = ['claude', 'codex', 'antigravity'];
+export const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' };
+export const AGENT_SHORT = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' };
+const DEFAULT_DIRS = { claude: '~/.claude', codex: '~/.codex', antigravity: '~/.gemini/antigravity-cli' };
+export const agentKindOf = (a) => AGENT_KINDS.includes(a?.agentKind) ? a.agentKind : 'claude';
+export function resumeCommand(a) {
+  if (a.agentKind === 'antigravity') return `agy --conversation ${a.id}`;
+  return a.agentKind === 'codex' ? `codex resume ${a.id}` : `claude --resume ${a.id}`;
+}
+export const accountKind = (acc) => AGENT_KINDS.includes(acc?.agent) ? acc.agent : AGENT_KINDS.includes(acc?.id) ? acc.id : 'claude';
 export const spaceAccount = (space, kind = 'claude') => space?.accounts?.[kind] || (kind === 'claude' ? space?.account : null) || null;
-export const isDefaultAccount = (acc) => !!acc && (acc.id === 'default' || acc.id === 'codex' || acc.isDefault === true);
+export const isDefaultAccount = (acc) => !!acc && (acc.id === 'default' || acc.id === 'codex' || acc.id === 'antigravity' || acc.isDefault === true);
 export const accountDir = (acc) => acc?.path || (acc?.configDir ? shortPath(acc.configDir) : DEFAULT_DIRS[accountKind(acc)]);
 export const accountLabel = (acc) => acc?.label || acc?.email || (isDefaultAccount(acc) ? 'Default' : acc?.id || '');
 export const notInstalled = (acc) => acc?.problem === 'not_installed';
 export const isSignedOut = (acc) => !!acc && acc.loggedIn === false && !notInstalled(acc); // a sign-in would help
-// Claude Code's own installer, for the computer Real runs on (a phone shows that computer's command too).
-export const claudeInstall = () => (hostCaps.host === 'windows'
+// Claude Code's own installer, for the computer the Space is on: another machine (machineFor), or the one Real runs on
+// (a phone shows that computer's command too).
+export const claudeInstall = (machine = null) => ((machine ? machine.host : hostCaps.host) === 'windows'
   ? { where: 'PowerShell', command: 'irm https://claude.ai/install.ps1 | iex' }
   : { where: 'a terminal', command: 'curl -fsSL https://claude.ai/install.sh | bash' });
 const planName = (p) => (p ? `ChatGPT ${p.charAt(0).toUpperCase()}${p.slice(1)}` : null);
@@ -491,6 +496,7 @@ export function accountDetail(acc) {
 export function accountProblem(acc) {
   if (!acc) return null;
   if (acc.problem === 'not_installed') return `${AGENT_SHORT[accountKind(acc)]} CLI not installed`;
+  if (acc.problem === 'unavailable') return 'Sign-in status unavailable';
   if (acc.problem === 'expired') return 'Signed out: the login expired';
   if (acc.loggedIn === false) return 'Not signed in';
   return null;
@@ -503,7 +509,8 @@ export function accountTooltip(acc) {
   if (accountProblem(acc)) lines.push(accountProblem(acc));
   else if (acc.loggedIn == null) lines.push('Sign-in not checked yet');
   else if (acc.email || acc.orgName || acc.plan) lines.push(accountWho(acc));
-  lines.push(isDefaultAccount(acc) ? `default account, ${DEFAULT_DIRS[kind]}` : `separate account, ${accountDir(acc)}`);
+  if (kind === 'antigravity') lines.push('One Google account for all Spaces on this computer');
+  else lines.push(isDefaultAccount(acc) ? `default account, ${DEFAULT_DIRS[kind]}` : `separate account, ${accountDir(acc)}`);
   return lines.join('\n');
 }
 // The agent runs on another account than its Space uses now (it started before a switch).

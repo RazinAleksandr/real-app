@@ -7,7 +7,8 @@ import {
   openNewProject, openRenameSpace, removeSpace, openAccountDialog, refresh, errorToast,
 } from './state.js';
 import { enterSpace, closeSpace, saveSpace, isBusyOp } from './app.js';
-import { MOD, hasWindows, windowsOpen, hostCaps, runsInOf, rootLabel, projectFolderLabel, projectTitle, shortPath } from './lib.js';
+import { RELAY_MODE } from './api.js';
+import { MOD, hasWindows, windowsOpen, hostCaps, runsInOf, rootLabel, projectFolderLabel, projectTitle, shortPath, agentKindOf, resumeCommand } from './lib.js';
 
 export function copy(text, label = 'Copied') {
   const done = () => toast({ kind: 'info', title: label, body: text, timeout: 2500, mono: true });
@@ -94,7 +95,7 @@ export function agentMenuItems(a, extra = []) {
   const running = a.attachable && a.status !== 'dormant';
   const canResume = a.status === 'dormant' || a.status === 'failed';
   const movable = canMoveProject(a);
-  const codex = a.agentKind === 'codex';
+  const claude = agentKindOf(a) === 'claude';
   return [
     { label: 'Open', run: () => openAgent(a.id) },
     { label: 'Open to the Side', run: () => openAgent(a.id, { side: true }), hidden: getState().isMobile },
@@ -106,13 +107,14 @@ export function agentMenuItems(a, extra = []) {
     {
       label: 'Open in VS Code',
       run: () => openInVscode(a.id),
-      hidden: getState().isMobile || a.spaceId === 'other' || codex || !hostCaps.vscode,
+      hidden: getState().isMobile || a.spaceId === 'other' || !claude || !hostCaps.vscode,
       disabled: a.status === 'live_elsewhere',
     },
     ...extra,
     { separator: true },
     {
       label: 'Branch…',
+      hidden: a.agentKind === 'antigravity',
       run: () => openBranchChat(a),
       // Nothing to copy before its first message (a Codex branch's history is its source's).
       disabled: !a.userCount && !a.lastPrompt && !a.branchOf,
@@ -133,16 +135,13 @@ export function agentMenuItems(a, extra = []) {
     { label: 'Resume', run: () => resumeAgent(a.id), disabled: !canResume },
     { label: 'Stop', run: () => stopAgent(a.id), disabled: !running },
     { separator: true },
-    { label: 'Copy Session ID', run: () => copy(a.id, 'Session ID copied') },
+    { label: 'Copy Session ID', run: () => copy(a.id, 'Session ID copied'), disabled: !!a.pending },
     {
-      label: running && !codex ? 'Copy Attach Command' : 'Copy Resume Command',
-      run: () =>
-        codex
-          ? copy(`codex resume ${a.id}`, 'Resume command copied')
-          : running
-            ? copy(`claude attach ${a.job || a.short}`, 'Attach command copied')
-            : copy(`claude --resume ${a.id}`, 'Resume command copied'),
-      disabled: a.status === 'live_elsewhere',
+      label: running && claude ? 'Copy Attach Command' : 'Copy Resume Command',
+      run: () => running && claude
+        ? copy(`claude attach ${a.job || a.short}`, 'Attach command copied')
+        : copy(resumeCommand(a), 'Resume command copied'),
+      disabled: !!a.pending || a.status === 'live_elsewhere',
     },
   ].filter((i) => !i.hidden);
 }

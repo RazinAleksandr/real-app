@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { commandFor } from './launch.js';
-import { realPath, renameReplacing } from './util.js';
+import { AGY_BIN, realPath, renameReplacing, run } from './util.js';
 
 const DAY_MS = 86400e3;
 const KEEP_DAYS = 8;
@@ -273,6 +273,20 @@ export function parseClaudeUsage(resp, now = Date.now()) {
   };
 }
 
+// agy reports remaining quota per model group. Real's meters show the percentage used.
+export function parseAntigravityUsage(resp) {
+  const more = [];
+  for (const group of resp?.command?.data?.groups || []) {
+    for (const b of group.buckets || []) {
+      if (!Number.isFinite(b.remaining_fraction)) continue;
+      const window = b.name?.replace(/\s*(limit\s+)?remaining$/i, '') || b.window;
+      more.push({ label: [group.name, window].filter(Boolean).join(' · '),
+        pct: pct((1 - b.remaining_fraction) * 100), resetsAt: Date.parse(b.reset_time) || null });
+    }
+  }
+  return { source: 'antigravity', available: more.length > 0, more };
+}
+
 // Codex rate_limits of the newest turn → the same shape. A window that has reset since shows 0.
 export function parseCodexLimits(found, now = Date.now()) {
   if (!found) return { source: 'last turn', asOf: null, plan: null, available: false, fiveHour: null, week: null, more: [] };
@@ -468,6 +482,21 @@ export class Usage {
     return value;
   }
 
+  async antigravityLimits(a, force) {
+    if (!a.loggedIn) {
+      this.limits.delete(a.id);
+      return { source: a.agent, available: false, signedOut: a.loggedIn === false };
+    }
+    const hit = this.limits.get(a.id);
+    if (hit && !force && hit.email === a.email && Date.now() - hit.at < LIMITS_TTL_MS) return hit.value;
+    const r = await run(AGY_BIN, ['usage', '--json'], { timeout: 10000 });
+    let value;
+    try { if (r.code === 0) value = parseAntigravityUsage(JSON.parse(r.stdout)); } catch {}
+    value ||= { source: a.agent, available: false, error: 'Could not read quota from agy usage. Try Refresh.' };
+    this.limits.set(a.id, { at: Date.now(), email: a.email, value });
+    return value;
+  }
+
   // The Claude accounts, grouped by login, and the limits of each group's first one. The names and the groups come from
   // the login a config dir had when the list was made, its limits from the one it had when Claude Code was asked. A
   // /login in a chat can fall between the two (asking takes seconds), so the list is read again after it, and what
@@ -490,6 +519,10 @@ export class Usage {
   }
 
   async report({ refresh = false } = {}) {
+    const google = Promise.resolve(this.o.antigravityAccount?.()).then(async a => a && ({
+      id: a.id, agent: a.agent, label: a.label, spaces: a.spaces, loggedIn: a.loggedIn,
+      limits: await this.antigravityLimits(a, refresh),
+    }));
     await this.ensureScanned(refresh);
     const now = Date.now();
     const today = dayKey(now);
@@ -533,6 +566,8 @@ export class Usage {
         accounts.push(card);
       }
     }
+    const card = await google;
+    if (card) accounts.push(card);
     return { accounts, today, weekFrom, scannedAt: this.scannedAt, scanMs: this.scanMs, priced: Object.keys(prices).length > 0 };
   }
 }

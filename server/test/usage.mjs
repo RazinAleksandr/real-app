@@ -20,8 +20,15 @@ Object.assign(process.env, {
   ORBIT_CLAUDE_BIN: LOGINS, ORBIT_CODEX_BIN: path.join(T, 'no-codex'),
   ORBIT_CLAUDE_ACCOUNTS_DIR: path.join(USER, '.claude-accounts'), ORBIT_CODEX_ACCOUNTS_DIR: path.join(USER, '.codex-accounts'),
 });
-const { Usage, dayKey } = await import('../lib/usage.js');
+const { Usage, dayKey, parseAntigravityUsage } = await import('../lib/usage.js');
 const { claudeAccountsNow, claudeStateFile } = await import('../lib/accounts.js');
+
+const quota = parseAntigravityUsage({ command: { data: { groups: [
+  { name: 'Gemini', buckets: [{ remaining_fraction: 0, window: 'daily' }, { remaining_fraction: 1, window: 'weekly' }, { remaining_fraction: null }] },
+] } } });
+check('Google quota is shown as used, ignoring unknown values', quota.available && quota.more.length === 2
+  && quota.more[0].pct === 100 && quota.more[1].pct === 0 && !parseAntigravityUsage({}).available);
+
 // The server keys its cache by the resolved path; on Windows that also expands 8.3 names (RUNNER~1).
 const realpath = process.platform === 'win32' ? fs.realpathSync.native : fs.realpathSync;
 const claudeDir = path.join(T, 'claude');
