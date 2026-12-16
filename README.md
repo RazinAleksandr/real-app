@@ -36,10 +36,10 @@ up in them.
 <a href="docs/guide.md"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/en/two-phone.svg"><img align="top" width="100%" src="demo/assets/readme/en/two.svg" alt="11:30. Two clients. Two Claude accounts. One computer. The Spaces Acme and Side project side by side, each with its own Claude and Codex sign-in; the thread goes through both."></picture></a>
 <a href="https://real-agents.dev/iphone/"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/en/answer-phone.svg"><img align="top" width="100%" src="demo/assets/readme/en/answer.svg" alt="13:10. Answer on your phone. Your terminal already has it. The chat dark-mode asks “Should dark mode follow the system setting?” on an iPhone and in the Mac’s terminal; one thread goes round “Yes, follow the system” in both."></picture></a>
 <a href="docs/guide.md"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/en/say-phone.svg"><img align="top" width="100%" src="demo/assets/readme/en/say.svg" alt="18:40. Say it once. You and your agents both have it. A note with a 13-second recording: the thread goes in at the recording, splits into its three ideas and comes out as one."></picture></a>
-<a href="#install"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/en/end-phone.svg"><img align="top" width="100%" src="demo/assets/readme/en/end.svg" alt="That was one day. Yours can start now. In the next version: a board you both write on, and Proactive, which points at work left halfway."></picture></a>
+<a href="#install"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/en/end-phone.svg"><img align="top" width="100%" src="demo/assets/readme/en/end.svg" alt="That was one day. Yours can start now."></picture></a>
 </p>
 
-<sub>The windows are Real 0.9.1 on sample data. They are live, and there is a short video, on [real-agents.dev](https://real-agents.dev/).</sub>
+<sub>The windows are Real's own, on sample data. They are live, and there is a short video, on [real-agents.dev](https://real-agents.dev/).</sub>
 
 ## The same day, in words
 
@@ -63,6 +63,14 @@ them sees only ciphertext.
 split several ideas into notes of their own, and attaches a project file you name; you check it all before it is saved.
 **Remind Me** brings a note back in Needs you, **Remember This** keeps a chat's words, and **Add to &lt;chat&gt;** puts
 a note into the chat you are in.
+
+**Many at once.** <kbd>⌘</kbd> <kbd>E</kbd> opens the Wall: up to 12 chats side by side, each its live terminal.
+
+**A drawing.** A Board is a whiteboard next to the chat: draw on it, add it to the chat, and the agent answers with a
+sticky note on it.
+
+**Work left halfway.** Proactive, off until you turn it on for a Space, points at a question you owe or a step left undone,
+right in its chat. You answer **Yes**, **Later** or **No**; nothing is sent without your Yes.
 
 More: [the guide](docs/guide.md) (every screen and shortcut), [how Real works](docs/how-it-works.md) (the parts,
 privacy and network, FAQ), [use cases](https://real-agents.dev/use-cases/), and
