@@ -108,8 +108,8 @@ final class OrbitClient: SpaceWindowsAPI, NoteRemindersAPI {
         var allowed = CharacterSet.urlPathAllowed
         allowed.remove("/")
         let id = spaceId.addingPercentEncoding(withAllowedCharacters: allowed) ?? spaceId
-        let body = desktop.map { ["desktop": $0] }
-        return try await request("api/spaces/\(id)/windows/\(action.rawValue)", method: "POST", body: body, timeout: 90,
+        let body = desktop.flatMap { try? JSONEncoder().encode(["desktop": $0]) }
+        return try await request("api/spaces/\(id)/windows/\(action.rawValue)", method: "POST", data: body, timeout: 90,
                                  as: WindowsActionResult.self)
     }
 

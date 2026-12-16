@@ -452,7 +452,7 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 // The Space's windows by desktop, as saved (Real.app saves them per desktop): [{ n, items }], desktop 1 first.
 export function windowsByDesktop(space) {
   const list = space?.windows?.list || [];
-  const by = new Map();
+  const by = new Map(list.length ? (space.windows.desktops || []).map((n) => [n, []]) : []); // one may be empty
   for (const w of list) {
     const n = w.desktop || 1;
     if (!by.has(n)) by.set(n, []);
@@ -460,6 +460,8 @@ export function windowsByDesktop(space) {
   }
   return [...by.entries()].sort((a, b) => a[0] - b[0]).map(([n, items]) => ({ n, items }));
 }
+// The list can be changed while the Space is not open on its own desktops (there the windows themselves are the list).
+export const windowsEditable = (space) => hasWindows(space) && !!space.windows && !(space.windows.mode === 'desktops' && windowsOpen(space));
 // Windows a Close left open because of unsaved changes.
 export const windowsNeed = (space) => space?.windows?.need || [];
 // "3 desktops · 7 windows", "Closed · 2 desktops · 5 windows", "Open · Chrome 2 · VS Code", "Closed", or
@@ -470,8 +472,10 @@ export function windowsSummary(space) {
   const w = space.windows;
   const desks = windowsByDesktop(space).length;
   if (desks) {
-    const count = open ? w.windowCount ?? w.list.length : w.list.length;
-    const parts = [desks > 1 ? plural(desks, 'desktop') : null, plural(count, 'window')].filter(Boolean);
+    const all = w.list.length;
+    const some = open && w.list.filter((x) => x.open).length;
+    const count = some && some < all ? `${some} of ${all} windows` : plural(open ? w.windowCount ?? all : all, 'window');
+    const parts = [desks > 1 ? plural(desks, 'desktop') : null, count].filter(Boolean);
     return open ? (desks > 1 ? parts.join(' · ') : `Open · ${parts.join(' · ')}`) : ['Closed', ...parts].join(' · ');
   }
   if (!open) return 'Closed';

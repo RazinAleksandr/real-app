@@ -135,8 +135,11 @@ final class WindowWatcher {
     private func write(spaces: [String: [Int]], windows: [SeenWindow]) {
         let current = desktops.currentDesktopId()
         var spaceEntries: [String: Any] = [:]
+        let now = Date()
         for (id, list) in spaces {
-            var entry: [String: Any] = ["desktops": list, "excluded": store.excluded(for: id).sorted(), "busy": busy.contains(id)]
+            // Busy a few seconds longer than Enter: a window that opens late must not be saved as gone.
+            let isBusy = busy.contains(id) || (quietUntil[id].map { now < $0 } ?? false)
+            var entry: [String: Any] = ["desktops": list, "excluded": store.excluded(for: id).sorted(), "busy": isBusy]
             if let current, let i = list.firstIndex(of: current) { entry["here"] = i + 1 }
             spaceEntries[id] = entry
         }

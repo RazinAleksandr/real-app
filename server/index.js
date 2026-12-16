@@ -15,7 +15,7 @@ import { Agents, branchFlags, terminalRuntime, trustFolder } from './lib/agents.
 import { searchChats, stopSearch } from './lib/history-search.js';
 import { Router } from './lib/router.js';
 import {
-  OTHER_SPACE, createProject, createSpace, ctxAction, ctxWindowAction, discoverProjects, inspectFolder, getSpace, getWindows, loadSpaces, locate, removeSpace, renameSpace, startAutosave, startProjectPolling,
+  OTHER_SPACE, createProject, createSpace, ctxAction, ctxEdit, ctxWindowAction, discoverProjects, inspectFolder, getSpace, getWindows, loadSpaces, locate, removeSpace, renameSpace, startAutosave, startProjectPolling,
 } from './lib/spaces.js';
 import { addViewer, closeAllSenders, refit, spawnAttach } from './lib/pty.js';
 import { flushCache } from './lib/transcripts.js';
@@ -597,6 +597,14 @@ async function api(req, res, url, auth = {}) {
     if (!hasCtx()) throw new HttpError(404, { error: 'not_available', message: 'Space windows need Real on a Mac.' });
     const b = mm[2] === 'open' ? await readBody(req) : {};
     return ctxAction(space.id, mm[2], { desktop: b.desktop });
+  }
+  if (m === 'POST' && (mm = p.match(/^\/api\/spaces\/([^/]+)\/windows\/edit$/))) {
+    const space = getSpace(decodeURIComponent(mm[1]));
+    if (!space) throw new HttpError(404, { error: 'not_found', message: 'unknown Space' });
+    if (!hasCtx()) throw new HttpError(404, { error: 'not_available', message: 'Space windows need Real on a Mac.' });
+    const result = await ctxEdit(space.id, await readBody(req));
+    broadcast({ type: 'spaces' });
+    return result;
   }
   if (m === 'POST' && (mm = p.match(/^\/api\/spaces\/([^/]+)\/windows\/window\/(show|close)$/))) {
     const space = getSpace(decodeURIComponent(mm[1]));
