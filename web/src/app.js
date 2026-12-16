@@ -284,14 +284,18 @@ function updateState(st) {
 // What the page has not saved yet when Real quits (a board's last strokes, the note being written): a WKWebView or
 // WebView2 page gets no pagehide when its app quits, so the app asks first (orbitApp.saveAll) and waits up to 2 s
 // before it stops the server. onBeforeQuit(fn) → unsubscribe; fn() → a Promise that settles once the data is on the
-// server (rejects when it could not be saved). Browsers without the app never call it: pagehide stays each part's own.
+// server (rejects when it could not be saved). One still saving when the app's time is nearly up counts as failed, so
+// the app hears the truth. Browsers without the app never call it: pagehide stays each part's own.
+const QUIT_MS = 1800;
 const beforeQuit = new Set();
 export function onBeforeQuit(fn) {
   beforeQuit.add(fn);
   return () => beforeQuit.delete(fn);
 }
 async function saveAll() {
-  const results = await Promise.allSettled([...beforeQuit].map((fn) => fn()));
+  const late = new Promise((_, reject) => setTimeout(() => reject(new Error('Not saved in time')), QUIT_MS));
+  late.catch(() => {}); // with nothing registered no one else hears it
+  const results = await Promise.allSettled([...beforeQuit].map((fn) => Promise.race([fn(), late])));
   return { saved: results.filter((r) => r.status === 'fulfilled').length, failed: results.filter((r) => r.status === 'rejected').length };
 }
 

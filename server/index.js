@@ -414,11 +414,12 @@ async function api(req, res, url, auth = {}) {
     return journalVoice.answerRequest(decodeURIComponent(mm[1]), decodeURIComponent(mm[2]), await readBody(req));
   }
   if (m === 'POST' && (mm = p.match(/^\/api\/notes\/([^/]+)\/place$/))) return journal.reclassify(decodeURIComponent(mm[1]), (await readBody(req)).context);
-  if (m === 'POST' && (mm = p.match(/^\/api\/notes\/([^/]+)\/files$/))) return journal.addFile(decodeURIComponent(mm[1]), req, q.get('name'));
+  if (m === 'POST' && (mm = p.match(/^\/api\/notes\/([^/]+)\/files$/))) return journal.addFile(decodeURIComponent(mm[1]), req, q.get('name'), q.get('key'));
   // Files dropped from Finder on Real.app's window come as paths: copied, from this Mac only.
   if (m === 'POST' && (mm = p.match(/^\/api\/notes\/([^/]+)\/files\/import$/))) {
     if (!isLoopback(req.socket.remoteAddress)) throw new HttpError(403, { error: 'local_only', message: 'Only this Mac can attach files by path.' });
-    return journal.importFile(decodeURIComponent(mm[1]), (await readBody(req)).path);
+    const b = await readBody(req);
+    return journal.importFile(decodeURIComponent(mm[1]), b.path, b.key);
   }
   if (m === 'DELETE' && (mm = p.match(/^\/api\/notes\/([^/]+)\/files\/([^/]+)$/))) return journal.removeFile(decodeURIComponent(mm[1]), decodeURIComponent(mm[2]));
   // Boards (lib/boards.js): whiteboards placed in Space → project, read by agents with `orbit boards`

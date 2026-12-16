@@ -1,6 +1,6 @@
 // Functional smoke test in fixtures mode (no server needed): npm run build && npm run smoke
 import { preview } from 'vite';
-import { chromium, devices } from 'playwright';
+import { chromium, webkit, devices } from 'playwright';
 import { fileURLToPath } from 'node:url';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -52,6 +52,7 @@ async function phoneChat(m, space, name, view = 'chat') {
 const expect = (cond, msg) => {
   if (!cond) throw new Error(msg);
 };
+const DOT = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='; // a 1×1 PNG
 
 try {
   await page.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
@@ -6558,6 +6559,394 @@ try {
     }
   });
 
+
+  await check('AJournal: Real quits (⌘Q gives the page no pagehide): orbitApp.saveAll saves the note being written, then answers', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1370, height: 900 } });
+    const p = await ctx.newPage();
+    watch(p);
+    p.setDefaultTimeout(6000);
+    const saves = () => p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => (r.method === 'POST' && r.path === '/api/notes') || (r.method === 'PATCH' && /^\/api\/notes\/[^/]+$/.test(r.path))).map((r) => r.body.text));
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.home');
+      await p.keyboard.press('Meta+KeyJ');
+      await p.click('.journal-panel button[aria-label="New Note"]');
+      await p.waitForFunction(() => document.activeElement?.matches('.jn-sheet .jn-text'));
+      // Nothing written yet: nothing to save, and the answer comes at once.
+      let answer = await p.evaluate(() => window.orbitApp.saveAll());
+      expect(answer?.saved === 1 && answer.failed === 0 && !(await saves()).length, `empty note: ${JSON.stringify(answer)}`);
+      // Quit right after typing, before the pause that saves it: the words are on the server when the answer comes.
+      await p.keyboard.type('Ask the lab for the A100 slot');
+      answer = await p.evaluate(() => window.orbitApp.saveAll());
+      let sent = await saves();
+      expect(answer?.saved === 1 && answer.failed === 0 && sent.at(-1) === 'Ask the lab for the A100 slot', `new note: ${JSON.stringify({ answer, sent })}`);
+      expect(!(await p.evaluate(() => localStorage.getItem('orbit.noteDraft'))), 'a copy stayed on this device after the quit save');
+      // A note the server does not answer for: it counts as failed before the app's 2 s are up, and the copy on this
+      // device stays for the next start.
+      await p.keyboard.type(' on Tuesday');
+      await p.evaluate(() => (globalThis.__orbitFixtureSilent = true));
+      answer = await p.evaluate(() => Promise.race([window.orbitApp.saveAll(), new Promise((r) => setTimeout(() => r('waited 2 s'), 2000))]));
+      const copy = await p.evaluate(() => JSON.parse(localStorage.getItem('orbit.noteDraft') || 'null'));
+      expect(answer?.failed === 1 && copy?.text === 'Ask the lab for the A100 slot on Tuesday', `silent server: ${JSON.stringify({ answer, copy })}`);
+    } finally {
+      await ctx.close();
+    }
+  });
+  // A picture or a file added to a note is in it at once, as a board's are: nothing waits for Back. Both engines, as
+  // for the recordings below.
+  for (const engine of [chromium, webkit]) {
+    const which = engine === webkit ? 'WebKit' : 'Chromium';
+    const withNote = async (fn, view = {}) => {
+      const b = await engine.launch();
+      const ctx = await b.newContext({ viewport: { width: 1370, height: 900 }, ...view });
+      const p = await ctx.newPage();
+      const real = (text) => !/access control checks/.test(text) && errors.push(text); // WebKit: an upload cut by a reload
+      p.on('pageerror', (e) => real(e.message));
+      p.on('console', (m) => m.type() === 'error' && real(m.text()));
+      p.setDefaultTimeout(6000);
+      const calls = (method, re) => p.evaluate(({ method, re }) => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === method && new RegExp(re).test(r.path)), { method, re });
+      const t = {
+        p,
+        calls,
+        uploads: async () => (await calls('POST', '^/api/notes/[^/]+/files')).map((r) => r.body?.path?.split('/').pop() || new URL(r.path, 'http://x').searchParams?.get('name') || r.path),
+        way: (way) => p.evaluate((w) => (globalThis.__orbitFixtureUpload = w), way),
+        quit: () => p.evaluate(() => window.orbitApp.saveAll()),
+        start: async () => {
+          await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+          await p.waitForSelector('.home, .m-screen, .app.narrow');
+          const tab = p.locator('.m-journal-btn, [data-tab="journal"]').first();
+          if (await tab.count()) await tab.click();
+          else if (!(await p.locator('.journal-panel').count())) await p.keyboard.press('Meta+KeyJ');
+        },
+        fresh: async (words = '') => {
+          await p.locator(':is(.journal-panel, .m-journal) button[aria-label="New Note"]').first().click();
+          await p.waitForFunction(() => document.activeElement?.matches('.jn-sheet .jn-text'));
+          if (words) await p.keyboard.type(words);
+        },
+        // ⌘V of a screenshot, a file dropped in a browser, Attach → File…, files from Finder in Real.app
+        paste: () => p.evaluate(async (b64) => {
+          const dt = new DataTransfer();
+          dt.items.add(new File([await (await fetch(`data:image/png;base64,${b64}`)).blob()], 'image.png', { type: 'image/png' }));
+          document.querySelector('.jn-sheet .jn-text').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+        }, DOT),
+        drop: (name, size = 4) => p.evaluate(({ name, size }) => {
+          const dt = new DataTransfer();
+          dt.items.add(new File([new Uint8Array(size).fill(65)], name, { type: 'text/csv' }));
+          document.querySelector('.jn-sheet .jn-editor').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+        }, { name, size }),
+        attach: (name) => p.locator('.jn-sheet input[type="file"]').last().setInputFiles({ name, mimeType: 'application/pdf', buffer: Buffer.from('%PDF') }),
+        finder: (path) => p.evaluate((path) => document.querySelector('.jn-sheet .jn-editor').dispatchEvent(new CustomEvent('orbit-paths', { detail: [path] })), path),
+        images: () => p.locator('.jn-sheet .jn-att-img').count(),
+        chips: () => p.locator('.jn-sheet .jn-file').allInnerTexts(),
+        until: async (n, what) => {
+          for (let i = 0; i < 40 && (await t.uploads()).length < n; i++) await p.waitForTimeout(100);
+          expect((await t.uploads()).length === n, `${what}: uploads ${await t.uploads()}`);
+        },
+        more: async (item) => {
+          await p.click('.jn-sheet button[aria-label="More"]');
+          await p.click(`.context-menu .cm-item:has-text("${item}")`);
+          await p.waitForSelector('.jn-sheet', { state: 'detached' });
+        },
+        back: async () => {
+          await p.click('.jn-sheet .jn-back');
+          await p.waitForSelector('.jn-sheet', { state: 'detached' });
+        },
+        // the next start finds nothing of these files on this device
+        clean: async (what) => {
+          await p.waitForTimeout(300);
+          await t.start();
+          await p.waitForTimeout(700);
+          expect(!(await t.uploads()).length && !(await calls('POST', '^/api/notes$')).length, `${what}: the next start saved something again: ${await t.uploads()}`);
+        },
+      };
+      try {
+        await t.start();
+        await fn(t);
+      } finally {
+        await b.close();
+      }
+    };
+    for (const [layout, view] of [['the pane', {}], ['a narrow window', { viewport: { width: 600, height: 900 } }], ['the phone page', { viewport: { width: 390, height: 844 }, hasTouch: true, ...(engine === chromium ? { isMobile: true } : {}) }]]) {
+      await check(`AJournal: a picture pasted and a file attached, dropped or brought from Finder are in the note at once, without Back: saveAll has them, the next start finds nothing left; a new note and a saved one (${layout}, ${which})`, () => withNote(async (t) => {
+        await t.fresh('The board under the lamp');
+        await t.paste();
+        let answer = await t.quit();
+        expect(answer.saved >= 1 && answer.failed === 0 && (await t.uploads()).length === 1, `⌘V, then Quit: ${JSON.stringify(answer)}, uploads: ${await t.uploads()}`);
+        const [made] = await t.calls('POST', '^/api/notes$');
+        expect(made?.body.text === 'The board under the lamp' && made.body.id, `the note: ${JSON.stringify(made?.body)}`);
+        await t.attach('plan.pdf');
+        await t.until(2, 'Attach → File…');
+        await t.drop('rates.csv');
+        await t.until(3, 'a drop');
+        await t.finder('/Users/dev/Downloads/invoice.pdf');
+        await t.until(4, 'a file from Finder');
+        await t.p.waitForFunction(() => document.querySelectorAll('.jn-sheet .jn-file').length === 3 && !document.querySelector('.jn-saving, .jn-att-stuck'));
+        expect((await t.images()) === 1, `pictures in the note: ${await t.images()}`);
+        await t.back();
+        await t.until(4, 'Back sent them again');
+        expect((await t.calls('POST', '^/api/notes$')).length === 1, 'more than one note');
+        // the saved note, opened again
+        await t.p.evaluate((id) => window.orbitApp.openNote(id), made.body.id);
+        await t.p.waitForFunction(() => document.querySelectorAll('.jn-sheet .jn-file').length === 3);
+        await t.attach('notes.pdf');
+        await t.paste();
+        answer = await t.quit();
+        expect(answer.failed === 0 && (await t.uploads()).length === 6, `a saved note: ${JSON.stringify(answer)}, uploads: ${await t.uploads()}`);
+        expect((await t.calls('POST', `^/api/notes/${made.body.id}/files`)).length === 6, 'a file went to another note');
+        await t.clean('after Quit');
+      }, view));
+    }
+    await check(`AJournal: a file on its way shows so and Quit waits for it, at most the app's 2 s (then it counts as failed); one the server did not take says so, Try Again and the next start attach it once; a closed pane's file is waited for too (${which})`, () => withNote(async (t) => {
+      await t.way({ ms: 2600 });
+      await t.fresh('Scope shots');
+      await t.paste();
+      await t.p.waitForSelector('.jn-sheet .jn-att-img .jn-saving');
+      const from = Date.now();
+      let answer = await t.quit();
+      expect(answer.failed === 1 && Date.now() - from < 2000, `a slow upload: ${JSON.stringify(answer)} after ${Date.now() - from} ms`);
+      await t.p.waitForSelector('.jn-sheet .jn-saving', { state: 'detached' });
+      answer = await t.quit();
+      expect(answer.failed === 0 && (await t.uploads()).length === 1 && (await t.images()) === 1, `after it got there: ${JSON.stringify(answer)}, uploads: ${await t.uploads()}`);
+      // The server is away: the note says so, Quit counts it, Try Again attaches it.
+      await t.way({ fail: true });
+      await t.attach('plan.pdf');
+      await t.p.waitForSelector('.jn-sheet .jn-att-stuck:has-text("plan.pdf is not in the note yet")');
+      answer = await t.quit();
+      expect(answer.failed === 1, `refused: ${JSON.stringify(answer)}`);
+      await t.way(null);
+      await t.p.click('.jn-sheet .jn-att-stuck button:has-text("Try Again")');
+      await t.p.waitForSelector('.jn-sheet a.jn-file-name:has-text("plan.pdf")');
+      expect((await t.chips()).length === 1 && !(await t.p.locator('.jn-att-stuck').count()), `Try Again: ${await t.chips()}`);
+      // Attached, but its answer got lost: the second try does not make a copy.
+      await t.way({ lost: true });
+      await t.attach('rates.pdf');
+      await t.p.waitForSelector('.jn-sheet .jn-att-stuck');
+      await t.way(null);
+      await t.p.click('.jn-sheet .jn-att-stuck button:has-text("Try Again")');
+      await t.p.waitForSelector('.jn-sheet a.jn-file-name:has-text("rates.pdf")');
+      expect((await t.chips()).join() === 'plan.pdf,rates.pdf', `a lost answer: ${await t.chips()}`);
+      // The pane closed right after a paste, then Quit.
+      await t.way({ ms: 700 });
+      await t.paste();
+      const n = (await t.uploads()).length;
+      await t.p.keyboard.press('Meta+KeyJ');
+      await t.p.waitForSelector('.jn-sheet', { state: 'detached' });
+      answer = await t.quit();
+      expect(answer.saved >= 1 && answer.failed === 0 && (await t.uploads()).length === Math.max(n, 1) && !(await t.p.locator('.toast:has-text("not in the note")').count()), `⌘J, then Quit: ${JSON.stringify(answer)}`);
+      // A reload while the server is away: the next start puts the file in its note, once.
+      await t.start();
+      await t.way({ fail: true });
+      await t.fresh();
+      await t.paste();
+      await t.p.waitForSelector('.jn-sheet .jn-att-stuck');
+      await t.p.waitForTimeout(300);
+      await t.start();
+      await t.p.waitForSelector('.toast:has-text("What you were adding to a note was saved")');
+      expect((await t.uploads()).length === 1, `the next start: ${await t.uploads()}`);
+      await t.clean('the start after it');
+    }));
+    await check(`AJournal: a file taken out of a new note, Discard Note and words erased leave no file and no empty note, also while the file is on its way; a file over 30 MB is refused at once (${which})`, () => withNote(async (t) => {
+      const left = async (what) => {
+        const [made, gone] = [await t.calls('POST', '^/api/notes$'), await t.calls('DELETE', '^/api/notes/[^/]+$')];
+        expect(made.length === gone.length, `${what}: ${made.length} notes made, ${gone.length} gone`);
+      };
+      const settle = () => t.p.waitForTimeout(500);
+      await t.fresh();
+      await t.paste();
+      await t.until(1, '⌘V');
+      await t.p.waitForFunction(() => !document.querySelector('.jn-sheet .jn-saving'));
+      await t.p.click('.jn-sheet .jn-att-img .jn-x', { force: true });
+      await settle();
+      await left('taken out');
+      await t.way({ ms: 700 });
+      await t.paste();
+      await t.p.click('.jn-sheet .jn-att-img .jn-x', { force: true });
+      expect((await t.images()) === 0, 'it stayed on show');
+      await t.p.waitForTimeout(1300);
+      await left('taken out on its way');
+      await t.back();
+      await left('Back');
+      await t.fresh('A thought');
+      await t.paste();
+      await t.more('Discard Note');
+      await t.p.waitForTimeout(1300);
+      await left('Discard Note');
+      await t.way(null);
+      await t.fresh('Typed, then erased');
+      await t.p.waitForTimeout(1200);
+      await t.p.locator('.jn-sheet .jn-text').fill('');
+      await t.back();
+      await settle();
+      await left('erased');
+      // One too big is not sent: the note says so and closes with Back.
+      const n = (await t.calls('POST', '^/api/notes')).length;
+      await t.fresh();
+      await t.drop('capture.csv', 31 * 1024 * 1024);
+      await t.p.waitForSelector('.jn-sheet .jn-att-stuck:has-text("The file is larger than 30 MB.")');
+      await t.back();
+      expect((await t.calls('POST', '^/api/notes')).length === n, 'it was sent');
+      // An attachment taken out of a note with words: only it goes, at once.
+      await t.fresh('Keep the words');
+      await t.attach('old.pdf');
+      await t.p.waitForSelector('.jn-sheet a.jn-file-name:has-text("old.pdf")');
+      await t.p.click('.jn-sheet .jn-file .jn-x', { force: true });
+      await settle();
+      expect((await t.calls('DELETE', '/files/old.pdf$')).length === 1 && (await t.calls('DELETE', '^/api/notes/[^/]+$')).length === n - (await t.uploads()).length + 1, 'the file stayed, or the note went');
+      await t.clean('after all that');
+    }));
+    await check(`AJournal: a sound file attached to an empty new note: its words come into the open note and Back keeps them; a note made for a picture is placed by the words written after it (${which})`, () => withNote(async (t) => {
+      await t.fresh();
+      await t.p.locator('.jn-sheet input[type="file"]').last().setInputFiles({ name: 'memo.m4a', mimeType: 'audio/mp4', buffer: Buffer.from('sound') });
+      await t.p.click('.jn-sheet .jn-split .btn:has-text("Keep One Note")', { timeout: 12000 });
+      await t.p.waitForFunction(() => document.querySelector('.jn-sheet .jn-text').value.length > 10);
+      const words = await t.p.locator('.jn-sheet .jn-text').inputValue();
+      await t.back();
+      const texts = (await t.calls('PATCH', '^/api/notes/[^/]+$')).map((r) => r.body.text).filter((x) => x !== undefined);
+      expect(texts.every((x) => x === words), `Back changed the words: ${JSON.stringify(texts)}`);
+      await t.fresh();
+      await t.paste();
+      await t.until(2, '⌘V');
+      await t.p.click('.jn-sheet .jn-place-btn');
+      if (await t.p.locator('.jn-sheet .jn-menu .jn-menu-back').count()) await t.p.click('.jn-sheet .jn-menu .jn-menu-back');
+      await t.p.click('.jn-sheet .jn-menu [data-place="auto"]');
+      await t.p.click('.jn-sheet .jn-text');
+      await t.p.keyboard.type('The vocoder rack in the lab');
+      await t.p.waitForTimeout(1200);
+      const placed = (await t.calls('POST', '/place$')).length;
+      await t.back();
+      expect((await t.calls('POST', '/place$')).length === placed + 1, 'Done did not place it by its words');
+    }));
+  }
+  // A recording being made is never lost without a word: only Cancel (or Discard Note) throws it away. Both engines:
+  // Real.app is WebKit, Real for Windows is Chromium. The microphone is a tone.
+  for (const engine of [chromium, webkit]) {
+    const which = engine === webkit ? 'WebKit' : 'Chromium';
+    const withMic = async (fn) => {
+      const b = await engine.launch();
+      const ctx = await b.newContext({ viewport: { width: 1370, height: 900 } });
+      await ctx.addInitScript(() => {
+        const tone = async () => {
+          const c = new AudioContext();
+          await c.resume();
+          const [o, d] = [c.createOscillator(), c.createMediaStreamDestination()];
+          o.connect(d);
+          o.start();
+          return d.stream;
+        };
+        if (globalThis.MediaDevices) Object.defineProperty(MediaDevices.prototype, 'getUserMedia', { configurable: true, value: tone });
+      });
+      const p = await ctx.newPage();
+      // WebKit: a reload cuts the demo recording's waveform being read, an "access control checks" error (the console's,
+      // now and then the page's too)
+      const real = (text) => !/access control checks/.test(text) && errors.push(text);
+      p.on('pageerror', (e) => real(e.message));
+      p.on('console', (m) => m.type() === 'error' && real(m.text()));
+      p.setDefaultTimeout(8000);
+      const sent = (method = 'POST', re = '^/api/notes/[^/]+/files') => p.evaluate(({ method, re }) => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === method && new RegExp(re).test(r.path)).map((r) => ({ path: r.path, size: r.body?.size || 0 })), { method, re });
+      const open = async () => {
+        await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+        await p.waitForSelector('.home');
+        if (!(await p.locator('.journal-panel').count())) await p.keyboard.press('Meta+KeyJ');
+        await p.click('.journal-panel .jn-seg-btn:has-text("All")');
+      };
+      const record = async (note, ms = 1000) => {
+        if (note) await p.click(`.journal-panel .jn-entry:has-text("${note}")`);
+        else await p.click('.journal-panel button[aria-label="New Note"]');
+        await p.click('.jn-sheet button[aria-label="Record Voice"]');
+        await p.waitForSelector('.jn-recorder .jn-rec-dot');
+        await p.waitForTimeout(ms);
+      };
+      const one = async (what, n = 1) => {
+        const files = await sent();
+        expect(files.length === n && files.every((f) => f.size > 1000), `${what}: ${JSON.stringify(files)}`);
+      };
+      try {
+        await open();
+        await fn({ p, ctx, sent, open, record, one });
+      } finally {
+        await b.close();
+      }
+    };
+    await check(`AJournal: a recording being made is saved in its note when the pane closes, another note opens, the window gets narrow or Real quits (${which})`, () => withMic(async ({ p, open, record, one, sent }) => {
+      const stopped = '.toast:has-text("The recording stopped and was saved")';
+      await record('Quarterly planning');
+      await p.keyboard.press('Meta+KeyJ');
+      await p.waitForSelector(stopped);
+      await one('⌘J');
+      await p.click(`${stopped} button:has-text("Open")`);
+      await p.waitForSelector('.journal-panel .jn-sheet .jn-voice');
+      await open();
+      await record('Quarterly planning');
+      await p.evaluate(() => [...document.querySelectorAll('.journal-panel .jn-entry')].find((e) => !e.innerText.includes('Quarterly planning')).click());
+      await p.waitForSelector(stopped);
+      await one('another note');
+      // The narrow window: the words and the recording are one note, shown there.
+      await open();
+      await record(null);
+      await p.click('.jn-sheet .jn-text');
+      await p.keyboard.type('Said on the way');
+      await p.setViewportSize({ width: 600, height: 900 });
+      await p.waitForSelector(stopped);
+      await one('a narrow window');
+      expect((await sent('POST', '^/api/notes$')).length === 1, 'the words and the recording are two notes');
+      // Quit: the sound is on the server when the answer comes.
+      await p.setViewportSize({ width: 1370, height: 900 });
+      await open();
+      await record(null);
+      const answer = await p.evaluate(() => window.orbitApp.saveAll());
+      expect(answer?.failed === 0, `saveAll: ${JSON.stringify(answer)}`);
+      await one('Quit');
+    }));
+    await check(`AJournal: a recording being made survives a reload and a Quit the server does not answer: the next start puts it in its note, once; Cancel and Discard Note throw it away; another window leaves it alone (${which})`, () => withMic(async ({ p, ctx, sent, open, record, one }) => {
+      const restored = '.toast:has-text("The recording you were making was saved")';
+      await record('Quarterly planning', 2500);
+      await p.reload();
+      await p.waitForSelector(restored);
+      await one('a reload');
+      await p.click(`${restored} button:has-text("Open")`);
+      await p.waitForSelector('.jn-sheet .jn-voice');
+      const seconds = await p.evaluate(async () => {
+        const data = await (await fetch(document.querySelector('.jn-sheet .jn-voice audio').src)).arrayBuffer();
+        return (await new AudioContext().decodeAudioData(data)).duration;
+      });
+      expect(seconds > 1.5, `the recording plays ${seconds} s of 2.5`);
+      await p.reload();
+      await p.waitForSelector('.journal-panel .jn-seg');
+      await p.waitForTimeout(600);
+      await one('the next start again', 0);
+      // Quit, and the server does not answer in the app's 2 s.
+      await open();
+      await record('Quarterly planning');
+      await p.evaluate(() => (globalThis.__orbitFixtureSilent = true));
+      const answer = await p.evaluate(() => Promise.race([window.orbitApp.saveAll(), new Promise((r) => setTimeout(() => r('waited 2 s'), 2000))]));
+      expect(answer?.failed === 1, `saveAll answered: ${JSON.stringify(answer)}`);
+      await p.reload();
+      await p.waitForSelector(restored);
+      await one('a Quit without an answer');
+      // Another window starts while this one records: it leaves the recording alone.
+      await open();
+      await record('Quarterly planning');
+      const q = await ctx.newPage();
+      await q.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await q.waitForSelector('.home');
+      await q.waitForTimeout(600);
+      expect(!(await q.evaluate(() => (globalThis.__orbitFixtureRequests || []).some((r) => r.method === 'POST' && r.path.includes('/files')))), 'the other window took the recording');
+      await q.close();
+      await p.click('.jn-recorder button:has-text("Cancel")');
+      await p.waitForSelector('.jn-recorder', { state: 'detached' });
+      await p.click('.jn-sheet .jn-back');
+      await record(null);
+      await p.click('.jn-sheet button[aria-label="More"]');
+      await p.click('.context-menu .cm-item:has-text("Discard Note")');
+      await p.waitForSelector('.jn-sheet', { state: 'detached' });
+      await one('Cancel and Discard Note', 0);
+      await p.waitForTimeout(200);
+      await p.reload();
+      await p.waitForSelector('.journal-panel .jn-seg');
+      await p.waitForTimeout(600);
+      await one('the start after Cancel and Discard Note', 0);
+    }));
+  }
   await check('Voice in a note: the mic records in the note (Cancel discards; Done saves and transcribes it, Stop stops); a recording with several ideas offers to split them in the note: a headline edited, one unchecked, Split makes the new note with its part of the audio, which opens its original; Keep One Note fills a blank note; a suggested project file attaches; the files asked for show what the voice understood (found, pick one, not found) and one tap fixes each', async () => {
     const micBrowser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
     try {

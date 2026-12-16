@@ -1316,6 +1316,8 @@ function notesRoute(d, method, path, q, body) {
       ...(b.source ? { source: b.source } : {}), ...(b.remindAt ? { remindAt: b.remindAt } : {}),
     };
     const words = !!(n.title || n.text.trim());
+    // nothing to read yet (files to come): the words that come later place it
+    if (!placed && !words && !b.source) n.placeLater = { spaceId: b.context?.spaceId || null, within: within?.id || null };
     if (within) Object.assign(n, { spaceId: within.id, placedBy: words ? null : 'user' });
     notes.unshift(n);
     // writing: saved while it is typed; placed by its whole words when it is done (Place), meanwhile where the user was
@@ -1436,7 +1438,7 @@ function notesRoute(d, method, path, q, body) {
       const b = body || {};
       if (typeof b.text === 'string') n.text = b.text;
       if (typeof b.title === 'string') n.title = b.title.trim();
-      if ('spaceId' in b || 'agentId' in b) Object.assign(n, notePlace(d, b), { placedBy: 'user', placing: false, reason: null });
+      if ('spaceId' in b || 'agentId' in b) Object.assign(n, notePlace(d, b), { placedBy: 'user', placing: false, reason: null, placeLater: undefined });
       if ('remindAt' in b) {
         n.remindAt = b.remindAt || null;
         delete n.reminded;
@@ -1471,14 +1473,17 @@ function notesRoute(d, method, path, q, body) {
   m = path.match(/^\/api\/notes\/([^/]+)\/files(\/import)?$/);
   if (m && method === 'POST') {
     const n = requireNote(d, decodeURIComponent(m[1]));
+    const key = m[2] ? body?.key : q.get('key');
+    if (key && n.attachments.some((f) => f.key === key)) return noteView(d, n);
     const raw = m[2] ? String(body?.path || '').split('/').pop() : q.get('name') || 'file';
     let name = raw;
     for (let i = 2; n.attachments.some((f) => f.name === name); i++) name = raw.replace(/(\.[^.]*)?$/, `-${i}$1`);
     const url = body?.blob && globalThis.URL?.createObjectURL ? URL.createObjectURL(body.blob) : /\.(png|jpe?g|gif|webp|svg|heic)$/i.test(name) ? DESK : null;
-    const file = attachment(name, { url, size: body?.size || 0, mime: body?.type });
+    const file = { ...attachment(name, { url, size: body?.size || 0, mime: body?.type }), ...(key ? { key } : {}) };
     n.attachments.push(file);
     if (file.kind === 'audio') transcribeLater(d, n, file);
     n.updatedAt = Date.now();
+    if (globalThis.__orbitFixtureUpload?.lost) throw new FixtureHttpError(0, { message: 'Network error: Failed to fetch' });
     emitNote(d, n);
     return noteView(d, n);
   }
@@ -1553,6 +1558,13 @@ export async function fixtureRequest(method, rawPath, body, { keepalive = false 
   }
   // test hook: a server that does not answer what changes notes (scripts/smoke.mjs sets __orbitFixtureSilent)
   if (globalThis.__orbitFixtureSilent && method !== 'GET' && path.startsWith('/api/notes')) return new Promise(() => {});
+  // test hook: an attachment on its way (__orbitFixtureUpload): { ms } a slow one, { fail: true } the server is away,
+  // { lost: true } attached, but its answer never comes (notesRequest)
+  if (method === 'POST' && globalThis.__orbitFixtureUpload && /^\/api\/notes\/[^/]+\/files/.test(path)) {
+    const way = globalThis.__orbitFixtureUpload;
+    if (way.ms) await delay(way.ms);
+    if (way.fail) throw new FixtureHttpError(0, { message: 'Network error: Failed to fetch' });
+  }
   await delay(method === 'GET' ? 40 : 160);
 
   if (method === 'POST' && path === '/api/uploads') {

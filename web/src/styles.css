@@ -7829,6 +7829,48 @@ html.palette-page #root {
 a.jn-file-name:hover {
   text-decoration: underline;
 }
+/* a file on its way into the note: only one that takes a while says so; one that did not get there is red */
+.jn-saving {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 12px;
+  animation: jn-saving 0.2s 0.4s backwards;
+}
+@keyframes jn-saving {
+  from {
+    opacity: 0;
+  }
+}
+.jn-att-img .jn-saving {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.45);
+  color: #fff;
+  pointer-events: none;
+}
+.jn-att-img .jn-saving .spinner {
+  border-color: rgba(255, 255, 255, 0.35);
+  border-top-color: #fff;
+}
+.jn-att-img.failed .jn-att-img-open,
+.jn-file.failed {
+  border-color: var(--status-failed);
+}
+.jn-att-img.failed img {
+  opacity: 0.55;
+}
+.jn-att-stuck {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  font-size: 12px;
+  color: var(--status-failed);
+  overflow-wrap: anywhere;
+}
 .jn-file.suggested {
   padding-right: 7px;
   border-style: dashed;
