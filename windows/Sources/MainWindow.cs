@@ -18,6 +18,7 @@ namespace Real
         readonly ServerController server;
         readonly Updater updater;
         readonly Settings settings;
+        readonly Func<string, string> pickFolder;
         CoreWebView2Environment environment;
         CoreWebView2Controller controller;
         CoreWebView2 web;
@@ -41,11 +42,12 @@ namespace Real
         public double Zoom => settings.Zoom;
         public CoreWebView2 Web => web;
 
-        public MainWindow(ServerController server, Updater updater, Settings settings)
+        public MainWindow(ServerController server, Updater updater, Settings settings, Func<string, string> pickFolder = null)
         {
             this.server = server;
             this.updater = updater;
             this.settings = settings;
+            this.pickFolder = pickFolder ?? (start => FolderPicker.Pick(Handle, start));
             Text = "Real";
             Icon = TrayIcon.AppIcon;
             MinimumSize = new Size(640, 420);
@@ -450,12 +452,13 @@ namespace Real
                     break;
                 case "pickFolder":
                 {
-                    var requestId = msg.Num("requestId") ?? 0;
+                    var requestId = msg.Str("requestId");
+                    if (string.IsNullOrEmpty(requestId)) return;
                     var start = msg.Str("start");
                     // Not inside the WebView2 event: a modal dialog there would nest its message loop.
                     BeginInvoke(new Action(() =>
                     {
-                        var path = FolderPicker.Pick(Handle, start);
+                        var path = pickFolder(start);
                         CallPage("folderPicked", Json.Stringify(new Dictionary<string, object> { ["requestId"] = requestId, ["path"] = path }));
                     }));
                     break;
