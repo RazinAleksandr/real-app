@@ -411,6 +411,8 @@ function windowItem(w) {
   return {
     desktop: Number(w.desktop) || 1, kind: w.kind, title: String(w.title || ''), detail: String(w.detail || ''),
     ...(w.folder && { folder: w.folder }), ...(w.wid && { wid: Number(w.wid) }),
+    ...(w.key && { key: String(w.key) }), ...(typeof w.open === 'boolean' && { open: w.open }),
+    ...(Array.isArray(w.tabs) && { tabs: w.tabs.map((t) => ({ title: String(t.title || ''), url: String(t.url || '') })) }),
   };
 }
 
@@ -493,19 +495,31 @@ function lastJson(stdout) {
 export async function ctxAction(spaceId, action, { desktop } = {}) {
   let args = [action, spaceId];
   if (action === 'open' && Number.isInteger(desktop) && desktop > 0) args.push('--desktop', String(desktop));
-  if (action === 'close') args.push('--json');
+  if (action === 'close' || action === 'open') args.push('--json');
   if (action === 'autosave') args = ['autosave', '--quiet', '--space', spaceId];
   let r = await run(CTX_BIN, args, { timeout: 60000, env: ctxEnv() });
-  if (action === 'close' && r.code === 2 && /unrecognized arguments/.test(r.stderr)) {
-    r = await run(CTX_BIN, ['close', spaceId], { timeout: 60000, env: ctxEnv() }); // an older ctx
+  if (args.includes('--json') && r.code === 2 && /unrecognized arguments/.test(r.stderr)) {
+    r = await run(CTX_BIN, args.filter((a) => a !== '--json'), { timeout: 60000, env: ctxEnv() }); // an older ctx
   }
   invalidateWindows();
-  const result = action === 'close' && r.code === 0 ? lastJson(r.stdout) : null;
+  const result = args.includes('--json') && r.code === 0 ? lastJson(r.stdout) : null;
   if (result) {
     const log = (r.stderr || '').trim();
     return { ok: true, output: [log, result.summary].filter(Boolean).join('\n'), need: result.need || [] };
   }
   return { ok: r.code === 0, output: (r.stdout + r.stderr).trim() };
+}
+
+// Change the saved windows of a Space that is not open on its own desktops: what Enter opens next. `edit` is ctx's
+// ({op: 'remove'|'restore'|'remove-tab'|'add-tab'|'add'|'move'|'add-desktop'|'remove-desktop', …}, SPEC.md); the answer
+// has the edit that takes it back.
+export async function ctxEdit(spaceId, edit) {
+  if (!edit || typeof edit !== 'object' || typeof edit.op !== 'string') throw new HttpError(400, { error: 'bad_edit', message: 'op is required' });
+  const r = await run(CTX_BIN, ['edit', spaceId, JSON.stringify(edit)], { timeout: 30000, env: ctxEnv() });
+  invalidateWindows();
+  const result = r.code === 0 ? lastJson(r.stdout) : null;
+  if (!result) throw new HttpError(400, { error: 'bad_edit', message: (r.stderr || r.stdout).trim().replace(/^ctx: /, '') || 'The list did not change.' });
+  return { ok: true, summary: result.summary || '', undo: result.undo || null };
 }
 
 // One VS Code or Cursor window that a Close left open: bring it forward, or save its files and close it.

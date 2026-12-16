@@ -169,7 +169,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             openAgent: { [weak self] id in self?.openAgent(id) },
             refresh: { [weak self] in self?.refreshSpaces() },
             toggleLaunchAtLogin: { [weak self] in self?.loginItem.toggle() },
-            grantAccessibility: { [weak self] in self?.desktops.requestAccess() },
+            grantAccessibility: { [weak self] in self?.grantAccessibility() },
             openServerLog: { [weak self] in
                 guard let self else { return }
                 NSWorkspace.shared.open(self.paths.serverLog)
@@ -288,10 +288,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             zoom.apply(action)
         case .update(let action):
             update(action)
-        case .pickFolder(let requestId, let start):
+        case .pickFolder(let requestId, let start, let message):
             // only the main window has the New Space dialog; the palette panel gets no picker
             guard page == .main else { return palette.bridge.call(.folderPicked(requestId: requestId, path: nil)) }
-            mainWindow.pickFolder(start: start) { [weak self] url in
+            mainWindow.pickFolder(start: start, message: message) { [weak self] url in
                 self?.mainWindow.bridge.call(.folderPicked(requestId: requestId, path: url?.path))
             }
         case .previewFile(let path):
@@ -314,6 +314,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case .removeSpaceWindow(let id, let wid):
             windowWatcher.exclude(wid: wid, from: id)
             autosaveSpace(id)
+        case .grantAccessibility: grantAccessibility()
+        case .moveSpaceToDesktops(let id): spaceController.moveToOwnDesktops(id)
         case .ready(let name):
             Log.bridge.info("\(page == .main ? "main" : "palette") page ready (page=\(name ?? "-"))")
             if page == .main {
@@ -349,6 +351,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         spaceController.enter(id)
     }
 
+    /// Puts Real in the Accessibility list (macOS may show its own question) and opens that page of System Settings.
+    private func grantAccessibility() {
+        desktops.requestAccess()
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
     private func closeSpace(_ id: String) {
         spaceController.close(id)
     }
@@ -365,10 +375,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// Progress goes to both pages (the palette can start Enter/Close too) and to the menu.
     private func spaceEvent(_ event: SpaceController.Event) {
         state.setPhase(event.phase, for: event.spaceId)
-        let call = BridgeCall.spaceEvent(spaceId: event.spaceId, phase: event.phase, message: event.message)
+        let call = BridgeCall.spaceEvent(spaceId: event.spaceId, phase: event.phase, message: event.message, action: event.action?.rawValue)
         mainWindow.bridge.call(call)
         palette.bridge.call(call)
         if !event.phase.isBusy { refreshSpaces() }
+        // The message has a button, and the Space's windows just came in front of it.
+        if event.action != nil { showMainWindow() }
     }
 
     // MARK: Windows and activation

@@ -4731,6 +4731,19 @@ button.crumb:hover {
   flex: 0 1 auto;
   max-width: 55%;
 }
+.row-win {
+  position: relative;
+}
+.win-chev {
+  position: absolute;
+  margin-left: -14px;
+  padding: 4px 0;
+  display: flex;
+  color: var(--fg-muted);
+}
+.row-tab .row-label {
+  color: var(--fg-muted);
+}
 .win-detail {
   flex: 1;
   min-width: 0;

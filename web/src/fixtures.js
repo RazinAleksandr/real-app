@@ -55,8 +55,15 @@ const SPACE_DEFS = [
     windows: {
       chromeWindows: 0, vscodeOpen: false, windowCount: 0, mode: 'single', desktops: [1], here: 1, need: [],
       list: [
-        { desktop: 1, kind: 'chrome', title: 'Chrome', detail: '8 tabs · Voice agent papers' },
-        { desktop: 1, kind: 'code', title: 'voice-agents', detail: 'VS Code · 4 files · 1 Claude chat', folder: `${HOME}/work/fabrikam/voice-agents` },
+        {
+          desktop: 1, kind: 'chrome', title: 'Chrome', detail: '3 tabs · Voice agent papers', key: 'chrome:1', open: false,
+          tabs: [
+            { title: 'Voice agent papers', url: 'https://papers.example/voice-agents' },
+            { title: 'Latency notes', url: 'https://wiki.example/latency' },
+            { title: 'Lab dashboard', url: 'https://lab.example/dashboard' },
+          ],
+        },
+        { desktop: 1, kind: 'code', title: 'voice-agents', detail: 'VS Code · 4 files · 1 Claude chat', folder: `${HOME}/work/fabrikam/voice-agents`, key: `code:${HOME}/work/fabrikam/voice-agents`, open: false },
       ],
     },
   },
@@ -1599,13 +1606,13 @@ export async function fixtureRequest(method, rawPath, body) {
     const w = s.windows || {};
     const saved = w.list?.length || 0;
     if (action === 'open') {
-      s.windows = { ...w, chromeWindows: Math.max(1, w.chromeWindows || 0), vscodeOpen: true, windowCount: saved || 2, need: [] };
+      s.windows = { ...w, chromeWindows: Math.max(1, w.chromeWindows || 0), vscodeOpen: true, windowCount: saved || 2, need: [], ...(w.list && { list: w.list.map((x) => ({ ...x, open: true })) }) };
     }
     let need = [];
     if (action === 'close') {
       // Northwind's atlas window has unsaved files: Close leaves it open (the need-you dialog).
       need = s.id === 'northwind' ? [{ kind: 'code', app: 'VS Code', folder: `${s.root}/atlas`, title: 'atlas', files: ['router.ts', 'eval.py', 'README.md'] }] : [];
-      s.windows = { ...w, chromeWindows: 0, vscodeOpen: need.length > 0, windowCount: need.length, need };
+      s.windows = { ...w, chromeWindows: 0, vscodeOpen: need.length > 0, windowCount: need.length, need, ...(w.list && { list: w.list.map((x) => ({ ...x, open: need.some((n) => n.folder === x.folder && n.kind === x.kind) })) }) };
     }
     const out = {
       open: `ctx open ${s.id}\nChrome (${s.chromeProfile}): restored ${s.windows.chromeWindows} window(s)\nVS Code: opened ${s.root.replace(HOME, '~')}`,
@@ -1615,6 +1622,13 @@ export async function fixtureRequest(method, rawPath, body) {
       autosave: '',
     }[action];
     return { ok: true, output: out, ...(action === 'close' && { need }) };
+  }
+  m = path.match(/^\/api\/spaces\/([^/]+)\/windows\/edit$/);
+  if (m && method === 'POST') {
+    const s = d.spaces.find((x) => x.id === m[1]);
+    if (!s) throw new FixtureHttpError(404, { error: 'not_found', message: `Unknown space ${m[1]}` });
+    await delay(60);
+    return editWindowsFixture(s, body || {});
   }
   m = path.match(/^\/api\/spaces\/([^/]+)\/windows\/window\/(show|close)$/);
   if (m && method === 'POST') {
@@ -2200,6 +2214,99 @@ globalThis.__orbitFixtureType = (name, text) => {
   const a = getDb().agents.find((x) => x.name === name);
   return a ? fixtureRequest('POST', `/api/agents/${a.id}/send`, { text, submit: true }).then(() => a.id) : null;
 };
+
+// The saved windows changed by hand, as `ctx edit` does it (SPEC.md): the answer has the edit that takes it back.
+const removedWindows = new Map();
+let windowSeq = 1;
+function editWindowsFixture(s, e) {
+  const fail = (message) => { throw new FixtureHttpError(400, { error: 'bad_edit', message }); };
+  const w = (s.windows = { mode: 'single', need: [], ...s.windows });
+  const list = (w.list = w.list || []);
+  if (!w.desktops?.length) w.desktops = [1];
+  const item = list.find((x) => x.key === e.key);
+  if (e.key && !item) fail('That window is not in the list any more');
+  const label = (x) => {
+    const t = x.tabs[0];
+    x.detail = `${x.tabs.length} tab${x.tabs.length === 1 ? '' : 's'} · ${t.title || new URL(t.url).hostname}`;
+  };
+  const address = () => {
+    const url = /:\/\//.test(e.url || '') ? e.url : `https://${e.url}`;
+    if (!/^https?:\/\/[^\s/]+\S*$/.test(url)) fail('Type a web address, such as github.com');
+    return url;
+  };
+  const keep = (rec) => {
+    const token = `r${windowSeq++}`;
+    removedWindows.set(token, rec);
+    return { op: 'restore', token };
+  };
+  const ok = (summary, undo = null) => {
+    s.savedAt = new Date().toISOString();
+    return { ok: true, summary, undo };
+  };
+  const last = w.desktops.length;
+  if (e.op === 'remove') {
+    const at = list.indexOf(item);
+    list.splice(at, 1);
+    return ok(`Removed ${item.kind === 'chrome' ? 'Chrome window' : item.title}`, keep({ at, item }));
+  }
+  if (e.op === 'restore') {
+    const r = removedWindows.get(e.token);
+    if (!r) fail('Too late to undo: the Space was opened or saved since');
+    removedWindows.delete(e.token);
+    if (r.tab) {
+      r.item.tabs.splice(r.at, 0, r.tab);
+      label(r.item);
+    } else list.splice(r.at, 0, r.item);
+    return ok('Put back');
+  }
+  if (e.op === 'remove-tab') {
+    if (item.tabs.length === 1) return editWindowsFixture(s, { op: 'remove', key: e.key });
+    const [tab] = item.tabs.splice(e.tab, 1);
+    label(item);
+    return ok('Removed the tab', keep({ at: e.tab, tab, item }));
+  }
+  if (e.op === 'add-tab') {
+    item.tabs.push({ title: '', url: address() });
+    label(item);
+    return ok('Added the tab', { op: 'remove-tab', key: e.key, tab: item.tabs.length - 1, url: item.tabs.at(-1).url });
+  }
+  if (e.op === 'add') {
+    const desktop = e.desktop || last;
+    let added;
+    if (e.kind === 'chrome') {
+      added = { desktop, kind: 'chrome', title: 'Chrome', key: `chrome:n${windowSeq++}`, open: false, tabs: [{ title: '', url: address() }] };
+      label(added);
+    } else {
+      const folder = String(e.folder || '').replace(/^~/, HOME);
+      if (!folder.startsWith('/')) fail(`${e.folder} is not a folder on this Mac`);
+      const app = { code: 'VS Code', cursor: 'Cursor', finder: `Finder · ${folder.replace(HOME, '~')}` }[e.kind];
+      added = { desktop, kind: e.kind, title: folder.split('/').pop(), detail: app, folder, key: `${e.kind}:${folder}`, open: false };
+      if (list.some((x) => x.key === added.key)) fail(`${added.title} is in the list already`);
+    }
+    list.push(added);
+    return ok(`Added ${e.kind === 'chrome' ? new URL(added.tabs[0].url).hostname : added.title}`, { op: 'remove', key: added.key });
+  }
+  if (e.op === 'move') {
+    const from = item.desktop;
+    if (e.desktop > last) w.desktops.push(last + 1);
+    item.desktop = e.desktop;
+    if (e.drop === last && !list.some((x) => x.desktop === last)) w.desktops.pop();
+    return ok(`Moved ${item.kind === 'chrome' ? 'Chrome window' : item.title} to Desktop ${e.desktop}`, { op: 'move', key: e.key, desktop: from, ...(e.desktop > last && { drop: e.desktop }) });
+  }
+  if (e.op === 'add-desktop') {
+    const n = e.desktop || last + 1;
+    for (const x of list) if (x.desktop >= n) x.desktop += 1;
+    w.desktops.push(last + 1);
+    return ok(`Added Desktop ${n}`, { op: 'remove-desktop', desktop: n });
+  }
+  if (e.op === 'remove-desktop') {
+    if (last === 1 || list.some((x) => x.desktop === e.desktop)) fail(`Desktop ${e.desktop} has windows: move or remove them first`);
+    for (const x of list) if (x.desktop > e.desktop) x.desktop -= 1;
+    w.desktops.pop();
+    return ok(`Removed Desktop ${e.desktop}`, { op: 'add-desktop', desktop: e.desktop });
+  }
+  return fail('Unknown edit');
+}
 
 // Demo hooks for demo/stage.js, which plays the native side (desktops, windows) in the recorded story.
 if (DEMO) {

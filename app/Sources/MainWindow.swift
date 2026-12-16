@@ -60,14 +60,14 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
     }
 
     /// The folder picker as a sheet on this window (New Space → Choose…). `start`: a path or ~/path to open in.
-    func pickFolder(start: String?, done: @escaping (URL?) -> Void) {
+    func pickFolder(start: String?, message: String? = nil, done: @escaping (URL?) -> Void) {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
         panel.allowsMultipleSelection = false
         panel.prompt = "Choose"
-        panel.message = "The Space's folder: the folders inside it are its projects."
+        panel.message = message ?? "The Space's folder: the folders inside it are its projects."
         if let start, !start.isEmpty {
             let url = URL(fileURLWithPath: (start as NSString).expandingTildeInPath, isDirectory: true)
             var isDir: ObjCBool = false

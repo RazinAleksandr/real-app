@@ -84,7 +84,7 @@ try {
     const out = JSON.stringify({ contexts: [
       { name: 'acme', live: { chrome_windows: 1, vscode_open: true, window_count: 3 }, saved_at: 't', mode: 'desktops', desktops: [1, 2], here: 2,
         windows: [
-          { desktop: 1, kind: 'chrome', title: 'Chrome', detail: '4 tabs', wid: 10 },
+          { desktop: 1, kind: 'chrome', title: 'Chrome', detail: '4 tabs', wid: 10, key: 'chrome:7', open: false, tabs: [{ title: 'A', url: 'https://a.example/' }] },
           { desktop: 2, kind: 'code', title: 'api', detail: 'VS Code', folder: '/w/api', wid: 11 },
           { desktop: 2, kind: 'slack', title: 'Slack' },
         ],
@@ -98,6 +98,7 @@ try {
     assert.equal(a.here, 2);
     assert.equal(a.windowCount, 3);
     assert.deepEqual(a.list.map((w) => [w.desktop, w.kind, w.wid || null]), [[1, 'chrome', 10], [2, 'code', 11]]);
+    assert.deepEqual([a.list[0].key, a.list[0].open, a.list[0].tabs, 'open' in a.list[1]], ['chrome:7', false, [{ title: 'A', url: 'https://a.example/' }], false]);
     assert.deepEqual(a.need[0].files, ['a.ts']);
     const r = m.get('research');
     assert.deepEqual([r.mode, r.desktops, r.here, r.list, r.need], ['single', [], null, [], []]);

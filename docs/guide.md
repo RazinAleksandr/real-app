@@ -189,22 +189,31 @@ windows, Finder windows.
 - **Windows** in the sidebar lists the Space's windows by desktop, as last saved: *Desktop 2 · here* is the one you
   are on. Click a window to go to its desktop and bring it forward; right-click for *Go to Desktop n*. The line at the
   top says how many desktops and windows the Space has and when it was saved.
+- **Change a closed Space**: **+** next to *Windows* adds a web page, a folder in VS Code, Cursor or Finder, or a
+  desktop. Right-click a window to add a tab, move it to another desktop or remove it; click a Chrome window to see its
+  tabs and right-click one to remove it. Each change can be undone from its message, and the next Enter opens exactly
+  this list. It works before the first save too. While a Space is open on its own desktops, change the windows
+  themselves.
 - **Enter** brings the Space back desktop by desktop: a new macOS desktop for each saved one, with its windows on it
   (Chrome with its tabs and tab groups and window bounds, VS Code or Cursor with its files and Claude terminals,
   Finder at its folder). The line shows the progress (*Desktop 2 of 3: atlas…*). At the end you are on the desktop
-  you used last. If the Space is already open, Enter switches to its desktop.
+  you used last. If the Space is already open, Enter switches to its desktop and
+  opens the saved windows that are missing.
 - **Close** saves the Space, closes its windows and removes its desktops. A VS Code or Cursor window with unsaved
   files stays open: Real lists it in *N windows need you*, with **Show** and **Save All and Close**. Its desktop stays
   until that window closes. Unsaved files in a new, never saved file stay open after Save All too.
 - Real saves the Space by itself when its windows change (opened, closed, moved, resized), and every 15 s while the
   server runs (`autosaveSeconds` in `~/.config/orbit/config.json`, 0 = off), only when something changed and never
   during Enter or Close. A copy every 5 min is kept in `~/.config/contexts/snapshots/history/<space>/` (last 30).
-- Real needs the Accessibility permission to make and switch desktops (menu-bar menu → *Grant Accessibility…*).
+- Real needs the Accessibility permission to make and switch desktops (menu-bar menu → *Grant Accessibility…*, or
+  the button in Enter's message; Enter then goes on by itself). If the Space's windows are already open on a desktop with
+  others, Enter offers **Move to Its Own Desktops**: it closes them and opens them again there, and does nothing until
+  you press it.
   Without it, or if macOS refuses a new desktop, Enter opens everything on the current desktop and says so; then the
   Space's windows are found by what they show (the Chrome profile's tabs, the folders).
 - Closing a VS Code or Cursor window only when nothing is unsaved needs the Contexts extension 0.1.7 or later in that
   editor. With an older one, Close closes the window as before, and VS Code asks about unsaved files itself.
-- In a plain browser, Enter and Close run `ctx open|focus|close` without desktops; *Windows* still shows what was
+- In a plain browser, Enter and Close run `ctx open|close` without desktops; *Windows* still shows what was
   saved.
 
 ## Lay out your folders

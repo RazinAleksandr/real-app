@@ -1271,15 +1271,15 @@ try {
     await page.waitForSelector('.toast:has-text("Save windows")');
   });
 
-  await check('browser: Enter focuses open windows, opens closed ones; Close closes (windows API)', async () => {
+  await check('browser: Enter brings open windows forward and opens the rest; Close closes (windows API)', async () => {
     const calls = () => page.evaluate(() => globalThis.__orbitFixtureCalls || []);
-    // Northwind is open: Enter = POST .../windows/focus, with a spinner on the header meanwhile
+    // Enter = POST .../windows/open, open or not (ctx opens only what is missing), with a spinner on the header meanwhile
     await page.click('.sw-enter');
     await page.waitForSelector('.space-view .pane-title .pane-title-busy');
     await page.waitForSelector('.toast:has-text("Entering Northwind")');
     await page.waitForSelector('.toast:has-text("Entered Northwind")', { timeout: 4000 });
     await page.waitForSelector('.space-view .pane-title .pane-title-busy', { state: 'detached' });
-    expect((await calls()).includes('POST /api/spaces/northwind/windows/focus'), `calls: ${(await calls()).join(', ')}`);
+    expect((await calls()).includes('POST /api/spaces/northwind/windows/open'), `calls: ${(await calls()).join(', ')}`);
     // Personal is closed: Close is disabled, Enter = POST .../windows/open
     await page.click('.ab-space[data-space="personal"]');
     await page.waitForSelector('.space-windows .sw-state:has-text("Closed")');
@@ -1318,6 +1318,86 @@ try {
     expect(await page.locator('.row-desk').count() === 0 && await page.locator('.row-win.dim').count() === 2, 'Research windows');
     await page.click('.ab-space[data-space="northwind"]');
     await page.waitForSelector('.space-view .pane-title:has-text("Northwind")');
+  });
+
+  await check('Windows of a closed Space: add, move, remove, tabs and desktops, each with Undo', async () => {
+    await page.click('.ab-space[data-space="research"]');
+    await page.waitForSelector('.space-windows .sw-state:has-text("Closed · 2 windows")');
+    const rows = () => page.locator('.row-desk .row-label, .row-win .row-label, .row-tab .row-label').allTextContents().then((x) => x.join(','));
+    const until = async (want) => {
+      await page.waitForFunction((w) => [...document.querySelectorAll('.row-desk .row-label, .row-win .row-label, .row-tab .row-label')].map((e) => e.textContent).join(',') === w, want, { timeout: 4000 })
+        .catch(async () => expect(false, `rows: ${await rows()}, not ${want}`));
+    };
+    const undo = async (title) => {
+      await page.click(`.toast:has-text("${title}") .btn:has-text("Undo")`);
+      await page.waitForSelector(`.toast:has-text("${title}")`, { state: 'detached' });
+    };
+    const menu = async (row, item) => {
+      await page.click(row, { button: 'right' });
+      await page.click(`.cm-item:has-text("${item}")`);
+    };
+    const plus = async (item) => {
+      await page.hover('.row-section:has-text("Windows")');
+      await page.click('.row-section:has-text("Windows") .row-action');
+      await page.click(`.cm-item:has-text("${item}")`);
+    };
+    const start = 'Chrome,voice-agents';
+    await until(start);
+    await menu('.row-win:has-text("voice-agents")', 'Remove from Space');
+    await until('Chrome');
+    await undo('Removed voice-agents');
+    await until(start);
+    await plus('Web Page…');
+    await page.keyboard.type('docs.example/start');
+    await page.keyboard.press('Enter');
+    await until(`${start},Chrome`);
+    await undo('Added docs.example');
+    await until(start);
+    for (const [item, path, name] of [['Folder in VS Code…', '~/work/fabrikam/wiki', 'wiki'], ['Folder in Cursor…', '~/work/fabrikam/proposals', 'proposals'], ['Folder in Finder…', '~/work/fabrikam/notes', 'notes']]) {
+      await plus(item);
+      await page.keyboard.type(path);
+      await page.keyboard.press('Enter');
+      await until(`${start},${name}`);
+      await undo(`Added ${name}`);
+      await until(start);
+    }
+    await page.click('.row-win:has-text("Chrome")');
+    await until('Chrome,Voice agent papers,Latency notes,Lab dashboard,voice-agents');
+    await menu('.row-tab:has-text("Latency notes")', 'Remove Tab');
+    await until('Chrome,Voice agent papers,Lab dashboard,voice-agents');
+    await undo('Removed the tab');
+    await menu('.row-win:has-text("Chrome")', 'Add Tab…');
+    await page.keyboard.type('new.example');
+    await page.keyboard.press('Enter');
+    await until('Chrome,Voice agent papers,Latency notes,Lab dashboard,new.example,voice-agents');
+    await undo('Added the tab');
+    await page.click('.row-win:has-text("Chrome")');
+    await until(start);
+    await plus('Desktop');
+    await until(`Desktop 1,${start},Desktop 2`);
+    await menu('.row-win:has-text("voice-agents")', 'Move to Desktop 2');
+    await until('Desktop 1,Chrome,Desktop 2,voice-agents');
+    await undo('Moved voice-agents');
+    await until(`Desktop 1,${start},Desktop 2`);
+    await undo('Added Desktop 2');
+    await until(start);
+    // A wrong address says so and keeps the field.
+    await plus('Web Page…');
+    await page.keyboard.type('not a page');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.toast:has-text("Type a web address")');
+    await page.keyboard.press('Escape');
+    // A Space that was never saved has the "+" too; one open on its own desktops does not.
+    await page.click('.ab-space[data-space="personal"]');
+    await page.waitForSelector('.row-empty:has-text("No saved windows")');
+    await plus('Web Page…');
+    await page.keyboard.type('first.example');
+    await page.keyboard.press('Enter');
+    await until('Chrome');
+    await undo('Added first.example');
+    await page.click('.ab-space[data-space="northwind"]');
+    await page.waitForSelector('.space-view .pane-title:has-text("Northwind")');
+    expect((await page.locator('.row-section:has-text("Windows") .row-action').count()) === 0, '"+" on a Space that is open on its desktops');
   });
 
   await check('Close leaves a window with unsaved files open: the need-you dialog, Save All and Close', async () => {
@@ -2236,6 +2316,19 @@ try {
         expect((await a.locator('.toast:has-text("Entering Northwind")').count()) === 0, 'the progress toast was not replaced');
         const calls = await a.evaluate(() => (globalThis.__orbitFixtureCalls || []).filter((c) => c.includes('/windows/')));
         expect(calls.length === 0, `the app called the windows API itself: ${calls}`);
+      });
+
+      await check('app: Enter without Accessibility: the message stays, its button opens the settings; the own-desktops button moves', async () => {
+        await a.evaluate(() => window.orbitApp.spaceEvent({ spaceId: 'northwind', phase: 'entered', message: 'Opened VS Code atlas.', action: 'accessibility' }));
+        await a.click('.toast:has-text("Entered Northwind") .btn:has-text("Open Accessibility Settings")');
+        let [m] = await lastPosted(a, 1);
+        expect(m && m.type === 'grantAccessibility', `posted: ${JSON.stringify(m)}`);
+        await a.waitForTimeout(7500); // longer than an ordinary message
+        expect((await a.locator('.toast:has-text("Opened VS Code atlas.")').count()) === 1, 'the message went away by itself');
+        await a.evaluate(() => window.orbitApp.spaceEvent({ spaceId: 'northwind', phase: 'entered', message: 'They share a desktop.', action: 'ownDesktops' }));
+        await a.click('.toast:has-text("They share a desktop.") .btn:has-text("Move to Its Own Desktops")');
+        [m] = await lastPosted(a, 1);
+        expect(m && m.type === 'moveSpaceToDesktops' && m.spaceId === 'northwind', `posted: ${JSON.stringify(m)}`);
       });
 
       await check('app: a window row shows the window; Remove from Space and the Undo of an added window post to the app', async () => {

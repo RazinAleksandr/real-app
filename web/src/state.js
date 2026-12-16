@@ -126,6 +126,7 @@ let state = {
   startingDrafts: {},
   newForm: null, // { spaceId, projectId, role }
   spaceDialog: null, // New Space: { root, title, nonce }; Rename Space also has id
+  windowForm: null, // the field in a Space's Windows list (openWindowForm)
   projectForm: null, // New Project, the name field at the top of a Space's Projects: { spaceId, nonce }
   quickPick: null, // { title, placeholder, items: [{ id, label, detail, current }], onPick }
   appUpdate: null, // Real.app's own update: { phase, current, version, notesUrl, notes, message, canInstall } (app.js)
@@ -1364,6 +1365,16 @@ export function openNewProject(spaceId = state.selectedSpaceId) {
   wls.set('sidebarVisible', true);
   toggleCollapsed(`sec:${spaceId}:projects`, false);
   setState({ projectForm: { spaceId, nonce: Date.now() }, sidebarView: 'space', sidebarVisible: true, contextMenu: null, palette: null });
+}
+// Windows list: a field for a web page, a tab or (in a browser, which has no folder picker) a folder.
+// form: { kind: 'chrome'|'tab'|'code'|'cursor'|'finder', desktop, key? }
+export function openWindowForm(spaceId, form) {
+  toggleCollapsed(`sec:${spaceId}:windows`, false);
+  toggleCollapsed(`desk:${spaceId}:${form.desktop}`, false);
+  setState({ windowForm: { ...form, spaceId, nonce: Date.now() }, contextMenu: null });
+}
+export function closeWindowForm() {
+  if (state.windowForm) setState({ windowForm: null });
 }
 export function closeNewProject() {
   if (state.projectForm) setState({ projectForm: null });

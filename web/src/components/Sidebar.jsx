@@ -6,15 +6,16 @@ import {
   useApp, getState, setState, openAgent, openNewForm, toggleCollapsed, openContextMenu,
   activeTabKey, setSidebarWidth, inboxItems, setRemote, loadRemote, refresh,
   errorToast, toast, openMapAt, openAccountDialog, accountNameOf, realSpaces, openNewSpace, openNewProject, closeNewProject,
+  openWindowForm, closeWindowForm,
   createProject, openRenameSpace, removeSpace, loadRelay, setRelayOn, branchedFrom, assignProject, projectSortMenu, openNote,
 } from '../state.js';
 import { api, RELAY_MODE } from '../api.js';
 import {
   store, relTime, fuzzyScore, cx, STATUS_LABEL, shortPath, MOD, runsInOf, projectSourceOf, rootLabel, runsInLabel,
   projectTitle, spaceAccent, hasWindows, windowsOpen, windowsSummary, savedAgoText, agentOtherAccount, stateOf, isOpenState,
-  AGENT_DND, sortChats, splitOlder, sortProjects, windowsByDesktop, windowsNeed,
+  AGENT_DND, sortChats, splitOlder, sortProjects, windowsByDesktop, windowsNeed, windowsEditable,
 } from '../lib.js';
-import { enterSpace, closeSpace, saveSpace, isBusyOp, isApp, showSpaceWindow, removeFromSpace, showNeedYou } from '../app.js';
+import { enterSpace, closeSpace, saveSpace, isBusyOp, isApp, showSpaceWindow, removeFromSpace, showNeedYou, editWindows, addFolderWindow } from '../app.js';
 import { agentMenuItems, projectMenuItems, copy, canMoveProject } from '../menus.js';
 import { StatusDot, useNow, Spinner, IconButton, Kbd } from './common.jsx';
 import NewAgentForm from './NewAgentForm.jsx';
@@ -139,6 +140,7 @@ function SpaceView() {
   const release = useRef(null);
   const newForm = useApp((s) => s.newForm);
   const projectForm = useApp((s) => s.projectForm);
+  const windowForm = useApp((s) => s.windowForm);
   const hasSpaces = useApp((s) => realSpaces(s).length > 0);
   const activeKey = useApp(activeTabKey);
   const accent = useApp((s) => spaceAccent(s.spaces, s.selectedSpaceId, s.resolvedTheme));
@@ -179,18 +181,31 @@ function SpaceView() {
 
     // Windows: what the Space brings back, by desktop (saved by Real.app; not while filtering chats)
     const desks = f || !hasWindows(space) ? [] : windowsByDesktop(space);
-    if (desks.length) {
+    const editable = !f && windowsEditable(space);
+    if (desks.length || editable) {
       const kWin = `sec:${sid}:windows`;
       const total = desks.reduce((n, d) => n + d.items.length, 0);
       const here = windowsOpen(space) ? space.windows.here : null;
-      out.push({ key: kWin, type: 'section', label: 'Windows', count: total, collapsed: isCol(kWin), windows: true });
+      out.push({ key: kWin, type: 'section', label: 'Windows', count: total, collapsed: isCol(kWin), windows: true, add: editable ? 'window' : null });
       if (!isCol(kWin)) {
+        const form = editable && windowForm && windowForm.spaceId === sid ? windowForm : null;
+        const formRow = (depth) => ({ key: `wform:${form.nonce}`, type: 'wform', form, depth });
+        if (!desks.length) out.push(form ? formRow(1) : { key: `${kWin}:empty`, type: 'empty', text: 'No saved windows' });
         for (const d of desks) {
           const kDesk = `desk:${sid}:${d.n}`;
           const many = desks.length > 1;
           if (many) out.push({ key: kDesk, type: 'desk', n: d.n, count: d.items.length, here: here === d.n, depth: 1, collapsed: isCol(kDesk) });
-          if (!many || !isCol(kDesk))
-            d.items.forEach((w, i) => out.push({ key: `win:${sid}:${d.n}:${w.wid || i}:${w.title}`, type: 'win', item: w, n: d.n, depth: many ? 2 : 1 }));
+          if (many && isCol(kDesk)) continue;
+          const depth = many ? 2 : 1;
+          d.items.forEach((w, i) => {
+            const key = `win:${sid}:${w.key || `${d.n}:${w.wid || i}:${w.title}`}`;
+            const adding = form?.kind === 'tab' && form.key === w.key;
+            const folded = w.tabs?.length ? isCol(key, true) && !adding : undefined; // a Chrome window opens into its tabs
+            out.push({ key, type: 'win', item: w, n: d.n, depth, collapsed: folded });
+            if (folded === false) w.tabs.forEach((t, j) => out.push({ key: `${key}:${j}`, type: 'tab', item: w, tab: t, at: j, n: d.n, depth: depth + 1 }));
+            if (adding) out.push(formRow(depth + 1));
+          });
+          if (form && form.kind !== 'tab' && form.desktop === d.n) out.push(formRow(depth));
         }
       }
     }
@@ -273,7 +288,7 @@ function SpaceView() {
       if (row.agent) row.title = agentTooltip(row.agent, space);
     }
     return out;
-  }, [space, agents, collapsed, newForm, projectForm, filter, expanded, projectSort, held]);
+  }, [space, agents, collapsed, newForm, projectForm, windowForm, filter, expanded, projectSort, held]);
 
   const navRows = rows.filter((r) => r.type !== 'form' && r.type !== 'empty' && r.type !== 'pform');
 
@@ -285,6 +300,7 @@ function SpaceView() {
 
   if (!space || (!hasSpaces && !space.virtual)) return <StartPanel />;
 
+  const winOpen = (w) => w.open ?? !!windowsOpen(space);
   const activate = (r, e) => {
     setCursor(r.key);
     if (r.type === 'agent') {
@@ -295,7 +311,8 @@ function SpaceView() {
     } else if (r.type === 'section' || r.type === 'desk') {
       toggleCollapsed(r.key, !r.collapsed);
     } else if (r.type === 'win') {
-      if (isApp() && windowsOpen(space)) showSpaceWindow(space.id, r.n, r.item.wid);
+      if (isApp() && winOpen(r.item) && r.item.wid) showSpaceWindow(space.id, r.n, r.item.wid);
+      else if (r.collapsed !== undefined) toggleCollapsed(r.key, !r.collapsed);
     } else if (r.type === 'add') {
       if (r.act === 'space') openNewSpace();
       else if (r.act === 'project') openNewProject(space.id);
@@ -340,17 +357,8 @@ function SpaceView() {
 
   const showMenu = (r, x, y) => {
     setCursor(r.key);
-    if (r.type === 'win' || r.type === 'desk') {
-      // Real.app moves between desktops and windows; a browser only lists them.
-      const app = isApp();
-      const open = !!windowsOpen(space);
-      const many = windowsByDesktop(space).length > 1;
-      return openContextMenu(x, y, [
-        r.type === 'win' && { label: 'Show Window', run: () => showSpaceWindow(space.id, r.n, r.item.wid), disabled: !app || !open || !r.item.wid },
-        many && { label: `Go to Desktop ${r.n}`, run: () => showSpaceWindow(space.id, r.n), disabled: !app || !open },
-        r.type === 'win' && { separator: true },
-        r.type === 'win' && { label: 'Remove from Space', run: () => removeFromSpace(space.id, r.item), disabled: !app || !open || !r.item.wid },
-      ]);
+    if (r.type === 'win' || r.type === 'desk' || r.type === 'tab') {
+      return openContextMenu(x, y, windowMenuItems(space, r, windowsEditable(space)));
     }
     if (r.type === 'agent') openContextMenu(x, y, agentMenuItems(r.agent));
     else if (r.type === 'project') {
@@ -384,7 +392,7 @@ function SpaceView() {
   const depthOf = (r) => (r.type === 'section' ? 0 : r.type === 'project' ? 1 : r.depth);
   const winTip = (r) =>
     [`${r.item.title}${r.item.detail ? ` · ${r.item.detail}` : ''}`, windowsByDesktop(space).length > 1 && `Desktop ${r.n}`,
-      isApp() && windowsOpen(space) ? 'Click to show it. Right-click for more.' : !windowsOpen(space) && 'Enter opens it again.']
+      winOpen(r.item) ? isApp() && 'Click to show it. Right-click for more.' : 'Not open: Enter opens it.']
       .filter(Boolean).join('\n');
 
   const onTreeKey = (e) => {
@@ -415,13 +423,13 @@ function SpaceView() {
         }
         return;
       case 'ArrowRight':
-        if (cur && (cur.type === 'project' || cur.type === 'section') && cur.collapsed) {
+        if (cur && cur.collapsed) {
           e.preventDefault();
           toggleCollapsed(cur.key, false);
         } else go(i + 1);
         return;
       case 'ArrowLeft':
-        if (cur && (cur.type === 'project' || cur.type === 'section') && !cur.collapsed) {
+        if (cur && cur.collapsed === false) {
           e.preventDefault();
           toggleCollapsed(cur.key, true);
         } else if (cur) {
@@ -537,6 +545,7 @@ function SpaceView() {
         {rows.map((r) => {
           if (r.type === 'form') return <NewAgentForm key={`form-${newForm.nonce}`} form={newForm} space={space} />;
           if (r.type === 'pform') return <NewProjectRow key={r.key} space={space} />;
+          if (r.type === 'wform') return <WindowFormRow key={r.key} space={space} form={r.form} depth={r.depth} />;
           if (r.type === 'empty')
             return (
               <div key={r.key} className="row row-empty" style={{ paddingLeft: 28 }}>
@@ -599,10 +608,14 @@ function SpaceView() {
                   <IconButton
                     className="row-action"
                     icon={<Icon name="plus" size={13} />}
-                    title={r.add === 'project' ? `New project: a folder in ${rootLabel(space)}, one per product or repository. A repository's copies (clone, worktrees) go inside it.` : `New General chat in ${rootLabel(space)}`}
+                    title={r.add === 'window' ? 'Add a window, a web page or a desktop for Enter to open' : r.add === 'project' ? `New project: a folder in ${rootLabel(space)}, one per product or repository. A repository's copies (clone, worktrees) go inside it.` : `New General chat in ${rootLabel(space)}`}
                     onClick={(e) => {
                       e.stopPropagation();
-                      if (r.add === 'project') openNewProject(space.id);
+                      if (r.add === 'window') {
+                        const b = e.currentTarget.getBoundingClientRect();
+                        const last = windowsByDesktop(space).length || 1;
+                        openContextMenu(b.left, b.bottom + 2, [...addWindowItems(space, last), { separator: true }, { label: 'Desktop', run: () => editWindows(space.id, { op: 'add-desktop' }) }]);
+                      } else if (r.add === 'project') openNewProject(space.id);
                       else add();
                     }}
                   />
@@ -642,7 +655,8 @@ function SpaceView() {
                 key={r.key}
                 ref={ref}
                 role="treeitem"
-                className={cx('row row-win', isCursor && 'cursor', !windowsOpen(space) && 'dim')}
+                aria-expanded={r.collapsed === undefined ? undefined : !r.collapsed}
+                className={cx('row row-win', isCursor && 'cursor', !winOpen(r.item) && 'dim')}
                 style={{ paddingLeft: 10 + r.depth * 12 }}
                 onClick={(e) => activate(r, e)}
                 onContextMenu={(e) => {
@@ -651,9 +665,38 @@ function SpaceView() {
                 }}
                 title={winTip(r)}
               >
+                {r.collapsed !== undefined && (
+                  <span
+                    className="win-chev"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleCollapsed(r.key, !r.collapsed);
+                    }}
+                  >
+                    <Icon name={r.collapsed ? 'chevronRight' : 'chevronDown'} size={12} className="chev" />
+                  </span>
+                )}
                 <Icon name={WINDOW_ICONS[r.item.kind] || 'windowOpen'} size={13} className="win-icon" />
                 <span className="row-label">{r.item.title}</span>
                 {r.item.detail && <span className="win-detail">{r.item.detail}</span>}
+              </div>
+            );
+          if (r.type === 'tab')
+            return (
+              <div
+                key={r.key}
+                ref={ref}
+                role="treeitem"
+                className={cx('row row-tab', isCursor && 'cursor', !winOpen(r.item) && 'dim')}
+                style={{ paddingLeft: 10 + r.depth * 12 }}
+                onClick={() => setCursor(r.key)}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  showMenu(r, e.clientX, e.clientY);
+                }}
+                title={[r.tab.title, r.tab.url].filter(Boolean).join('\n')}
+              >
+                <span className="row-label">{r.tab.title || r.tab.url.replace(/^https?:\/\//, '')}</span>
               </div>
             );
           if (r.type === 'more')
@@ -805,6 +848,96 @@ function NewProjectRow({ space }) {
 // The line icon of a window in the Windows list.
 const WINDOW_ICONS = { chrome: 'globe', code: 'code', cursor: 'code', finder: 'folder' };
 
+// Add to the Windows list on desktop n ("+" adds to the last one).
+function addWindowItems(space, n) {
+  return [
+    { label: 'Web Page…', run: () => openWindowForm(space.id, { kind: 'chrome', desktop: n }) },
+    { label: 'Folder in VS Code…', run: () => addFolderWindow(space, 'code', n) },
+    { label: 'Folder in Cursor…', run: () => addFolderWindow(space, 'cursor', n) },
+    { label: 'Folder in Finder…', run: () => addFolderWindow(space, 'finder', n) },
+  ];
+}
+
+// The menu of a window (r.type 'win'), a tab of it or a desktop in that list. Real.app moves between windows and
+// desktops; a browser only lists them. `edit`: the list can be changed (windowsEditable).
+function windowMenuItems(space, r, edit = false) {
+  const app = isApp();
+  const open = !!windowsOpen(space);
+  const desks = windowsByDesktop(space).map((d) => d.n);
+  const w = r.item;
+  const change = (op) => () => editWindows(space.id, op);
+  // The tabs of an open window are changed in Chrome: what it shows is what is saved.
+  if (r.type === 'tab') return [{ label: 'Remove Tab', run: change({ op: 'remove-tab', key: w.key, tab: r.at, url: r.tab.url }), disabled: !edit || w.open }];
+  const goTo = desks.length > 1 && { label: `Go to Desktop ${r.n}`, run: () => showSpaceWindow(space.id, r.n), disabled: !app || !open || space.windows.mode !== 'desktops' };
+  if (r.type === 'desk') {
+    return [
+      goTo,
+      ...(edit ? [{ separator: true }, ...addWindowItems(space, r.n), { separator: true }, { label: 'Remove Desktop', run: change({ op: 'remove-desktop', desktop: r.n }), disabled: r.count > 0 }] : []),
+    ];
+  }
+  return [
+    { label: 'Show Window', run: () => showSpaceWindow(space.id, r.n, w.wid), disabled: !app || !(w.open ?? open) || !w.wid },
+    goTo,
+    { separator: true },
+    ...(edit ? [
+      w.kind === 'chrome' && { label: 'Add Tab…', run: () => openWindowForm(space.id, { kind: 'tab', desktop: r.n, key: w.key }), disabled: w.open },
+      ...desks.filter((n) => n !== r.n).map((n) => ({ label: `Move to Desktop ${n}`, run: change({ op: 'move', key: w.key, desktop: n }) })),
+      { label: 'Move to New Desktop', run: change({ op: 'move', key: w.key, desktop: desks.length + 1 }) },
+      { separator: true },
+      { label: 'Remove from Space', run: change({ op: 'remove', key: w.key }) },
+    ] : [{ label: 'Remove from Space', run: () => removeFromSpace(space.id, w), disabled: !app || !open || !w.wid }]),
+  ];
+}
+
+// The field of the Windows list: a web address for a new window or tab, or (in a browser) a folder's path.
+function WindowFormRow({ space, form, depth }) {
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const inputRef = useRef(null);
+  useEffect(() => inputRef.current?.focus(), []);
+  const page = form.kind === 'chrome' || form.kind === 'tab';
+  const submit = async () => {
+    const value = text.trim();
+    if (!value) return closeWindowForm();
+    if (busy) return;
+    setBusy(true);
+    const edit = form.kind === 'tab' ? { op: 'add-tab', key: form.key, url: value }
+      : { op: 'add', kind: form.kind, desktop: form.desktop, ...(page ? { url: value } : { folder: value }) };
+    if (await editWindows(space.id, edit)) return closeWindowForm();
+    setBusy(false);
+    inputRef.current?.select();
+  };
+  return (
+    <div className="new-project" style={{ paddingLeft: 10 + depth * 12 }} onKeyDown={(e) => e.stopPropagation()}>
+      <div className="np-row">
+        <Icon name={WINDOW_ICONS[form.kind] || 'globe'} size={13} className="np-icon" />
+        <input
+          ref={inputRef}
+          className="input np-input"
+          placeholder={page ? 'web address' : 'folder path'}
+          aria-label={form.kind === 'tab' ? 'Address of the new tab' : page ? 'Address of the web page' : 'Path of the folder'}
+          value={text}
+          readOnly={busy}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              closeWindowForm();
+            } else if (e.key === 'Enter' && !e.isComposing) {
+              e.preventDefault();
+              submit();
+            }
+          }}
+          onBlur={() => !text.trim() && !busy && closeWindowForm()}
+          spellCheck={false}
+          autoComplete="off"
+        />
+        {busy && <Spinner size={10} />}
+      </div>
+    </div>
+  );
+}
+
 // Window state and the Space actions: "3 desktops · 7 windows · saved 12s ago", then Enter / Close / Save.
 // While Orbit.app (or the server) enters or closes the Space, the line shows the progress instead.
 function SpaceWindows({ space, op }) {
@@ -816,12 +949,12 @@ function SpaceWindows({ space, op }) {
   const desks = windowsByDesktop(space).length;
   const enterTip = app
     ? open
-      ? `Switch to the ${name} desktop`
+      ? `Bring the ${name} windows forward (or go to their desktop) and open the saved ones that are missing`
       : desks > 1
         ? `Open ${desks} desktops with the saved ${name} windows: Chrome, VS Code or Cursor with its Claude terminals, Finder`
         : `Open a desktop with the saved ${name} windows: Chrome, VS Code or Cursor with its Claude terminals, Finder`
     : open
-      ? `Bring the ${name} windows to the front (ctx focus ${space.id})`
+      ? `Bring the ${name} windows to the front and open the saved ones that are missing (ctx open ${space.id})`
       : `Open the saved ${name} windows (ctx open ${space.id})`;
   const closeTip = `Save, then close the ${name} windows${app ? ' and remove the desktops Real made for them' : ` (ctx close ${space.id})`}. A window with unsaved changes stays open.`;
   let line;

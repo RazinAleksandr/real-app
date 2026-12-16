@@ -15,6 +15,8 @@ struct Space: Decodable, Sendable, Identifiable, Equatable {
             let kind: String
             let title: String
             let wid: Int?
+            /// Open now; nil from an older server.
+            var open: Bool?
         }
 
         let chromeWindows: Int

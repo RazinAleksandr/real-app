@@ -112,18 +112,29 @@ final class SpaceController {
         let spaceId: String
         let phase: SpacePhase
         let message: String
+        var action: Action?
+    }
+
+    /// What an `entered` message offers as a button.
+    enum Action: String, Sendable {
+        /// Open the Accessibility settings; Enter goes on by itself once Real is allowed.
+        case accessibility
+        /// Close the Space and enter it on its own desktops (`moveToOwnDesktops`).
+        case ownDesktops
     }
 
     enum Operation: Equatable, Sendable {
         case enter(String)
         case close(String)
+        /// Close, then Enter on the Space's own desktops: its windows were open on a shared one.
+        case move(String)
         /// Removes a Space's emptied desktops once the windows a Close left open are closed.
         case tidy(String)
         /// Switches to the Space's desktop n (1-based).
         case show(String, desktop: Int)
 
         var spaceId: String {
-            switch self { case .enter(let id), .close(let id), .tidy(let id), .show(let id, _): return id }
+            switch self { case .enter(let id), .close(let id), .move(let id), .tidy(let id), .show(let id, _): return id }
         }
     }
 
@@ -137,6 +148,8 @@ final class SpaceController {
     var emptyDesktopTimeout: TimeInterval = 3
     /// How long to wait for one desktop's windows to appear before Enter moves on to the next desktop.
     var windowsTimeout: TimeInterval = 8
+    /// How often to look whether Accessibility was allowed, after an Enter that needed it, and for how long.
+    var accessPoll: (every: TimeInterval, for: TimeInterval) = (1, 1800)
 
     private let api: any SpaceWindowsAPI
     private let desktops: any DesktopManaging
@@ -147,6 +160,7 @@ final class SpaceController {
     private var worker: Task<Void, Never>?
     /// Spaces a Close left partly open (unsaved files): their desktops go once those windows close.
     private(set) var leftOpen: Set<String> = []
+    private var accessWait: Task<Void, Never>?
 
     init(api: any SpaceWindowsAPI, desktops: any DesktopManaging, store: DesktopStore = DesktopStore()) {
         self.api = api
@@ -157,6 +171,7 @@ final class SpaceController {
 
     func enter(_ spaceId: String) { submit(.enter(spaceId)) }
     func close(_ spaceId: String) { submit(.close(spaceId)) }
+    func moveToOwnDesktops(_ spaceId: String) { submit(.move(spaceId)) }
     func show(_ spaceId: String, desktop: Int) { submit(.show(spaceId, desktop: desktop)) }
 
     /// Called by the window watcher: a Space left open by Close whose desktops are now empty loses them.
@@ -178,7 +193,9 @@ final class SpaceController {
         }
         // A newer Enter or Close for a Space replaces its waiting one (e.g. Enter, then Close before it started).
         switch operation {
-        case .enter, .close: queue.removeAll { $0.spaceId == id && $0.isEnterOrClose }
+        case .enter, .close, .move:
+            queue.removeAll { $0.spaceId == id && $0.isEnterOrClose }
+            accessWait?.cancel() // the user moved on
         case .tidy, .show: break
         }
         queue.append(operation)
@@ -194,7 +211,8 @@ final class SpaceController {
                 self.onBusyChange?(next.spaceId, true)
                 switch next {
                 case .enter(let id): await self.performEnter(id)
-                case .close(let id): await self.performClose(id)
+                case .close(let id): _ = await self.performClose(id)
+                case .move(let id): if await self.performClose(id) { await self.performEnter(id, afterClose: true) }
                 case .tidy(let id): await self.performTidy(id)
                 case .show(let id, let n): await self.performShow(id, desktop: n)
                 }
@@ -207,7 +225,7 @@ final class SpaceController {
 
     // MARK: Enter
 
-    private func performEnter(_ id: String) async {
+    private func performEnter(_ id: String, afterClose: Bool = false) async {
         emit(id, .entering, "Looking at the Space's windows…")
         leftOpen.remove(id)
         do {
@@ -215,16 +233,25 @@ final class SpaceController {
             let remembered = store.desktops(for: id).filter(desktops.exists)
             if remembered.count != store.desktops(for: id).count { store.remember(remembered, for: id) }
 
-            // 1. Windows open: go to the Space's desktop (the one the user was on last), or bring them forward.
-            if space.hasOpenWindows {
+            // 1. Windows open: go to the Space's desktop (the one the user was on last), or bring them forward; the
+            // saved ones that are missing open.
+            if space.hasOpenWindows, !afterClose {
                 if desktops.isAvailable, let target = desktop(number: space.windows?.here, of: remembered) ?? remembered.first {
                     emit(id, .entering, "Switching to the Space's desktop…")
-                    if (try? await missionControl.switchTo(target)) != nil { return finishEnter(id, "") }
+                    let wasThere = desktops.currentDesktopId() == target
+                    if (try? await missionControl.switchTo(target)) != nil {
+                        let opened = try await openMissing(of: space, on: remembered, backTo: target)
+                        return finishEnter(id, !opened.isEmpty ? "Opened \(opened.joined(separator: ", "))."
+                            : wasThere ? "You are on its desktop already, and all its windows are open." : "")
+                    }
                 }
-                emit(id, .entering, "Bringing the windows to the front…")
-                let result = try await api.windows(.focus, space: id)
+                emit(id, .entering, "Bringing its windows forward, opening what is missing…")
+                let result = try await api.windows(.open, space: id)
                 guard result.ok else { throw SpaceError.ctx(result.summary) }
-                return finishEnter(id, result.summary)
+                if !desktops.isAvailable { return finishWithoutAccess(space, result.summary) }
+                guard remembered.isEmpty else { return finishEnter(id, "\(result.summary) Its desktop could not be shown.") }
+                return finishEnter(id, "\(result.summary) They share a desktop with other windows. Real can close them and open "
+                    + "them again on \(space.title)'s own desktops; pages reload, so finish any form first.", action: .ownDesktops)
             }
 
             // Real's desktops for this Space are still there but its windows are gone: they are replaced below.
@@ -240,14 +267,11 @@ final class SpaceController {
             let numbers: [Int?] = (space.windows?.desktops ?? []).isEmpty ? [nil] : (space.windows?.desktops ?? []).map { $0 }
             var created: [Int] = []
             var note = ""
-            if !desktops.isAvailable {
-                note = "Opened on this desktop. To give each Space its own desktops, choose Grant Accessibility… in "
-                    + "Real's menu-bar menu."
-            }
+            let allowed = desktops.isAvailable
             var summary = ""
             for (i, n) in numbers.enumerated() {
                 let step = numbers.count > 1 ? "Desktop \(i + 1) of \(numbers.count)" : ""
-                if note.isEmpty {
+                if allowed, note.isEmpty {
                     emit(id, .entering, step.isEmpty ? "Creating a desktop…" : "\(step): creating it…")
                     do {
                         if let d = try await missionControl.createAndSwitch() {
@@ -260,6 +284,7 @@ final class SpaceController {
                     }
                 }
                 let names = (space.windows?.list ?? []).filter { n == nil || $0.desktop == n }.map(\.title)
+                if names.isEmpty, numbers.count > 1 { continue } // a desktop the user added and left empty
                 let what = names.isEmpty ? "the saved windows" : names.prefix(3).joined(separator: ", ")
                     + (names.count > 3 ? " and \(names.count - 3) more" : "")
                 emit(id, .entering, step.isEmpty ? "Opening \(what)…" : "\(step): \(what)…")
@@ -276,15 +301,16 @@ final class SpaceController {
                 }
                 summary = result.summary
                 // Windows open a moment after ctx returns; the next desktop waits for them, or they would land there.
-                if i < numbers.count - 1, note.isEmpty, let d = created.last {
+                if i < numbers.count - 1, allowed, note.isEmpty, let d = created.last {
                     await waitForWindows(on: d, count: max(1, names.count))
                 }
             }
             // 3. Back to the desktop the user was on last.
-            if numbers.count > 1, note.isEmpty, let here = space.windows?.here,
+            if numbers.count > 1, allowed, note.isEmpty, let here = space.windows?.here,
                let index = numbers.firstIndex(of: here), index < created.count, index != created.count - 1 {
                 try? await missionControl.switchTo(created[index])
             }
+            if !allowed { return finishWithoutAccess(space, numbers.count > 1 ? "Opened its windows on this desktop." : summary) }
             if numbers.count > 1 { summary = "Opened \(numbers.count) desktops." }
             finishEnter(id, [summary, note].filter { !$0.isEmpty }.joined(separator: "\n"))
         } catch {
@@ -300,9 +326,47 @@ final class SpaceController {
         return list[n - 1]
     }
 
-    private func finishEnter(_ id: String, _ message: String) {
-        emit(id, .entered, message)
+    private func finishEnter(_ id: String, _ message: String, action: Action? = nil) {
+        emit(id, .entered, message, action: action)
         onSelectSpace?(id)
+    }
+
+    /// Enter did what it can on this desktop. The message stays with a button to the settings; once Real is allowed,
+    /// Enter runs again by itself (it then offers the Space's own desktops).
+    private func finishWithoutAccess(_ space: Space, _ summary: String) {
+        let id = space.id
+        finishEnter(id, "\(summary) To give \(space.title) its own desktops, Real needs Accessibility: turn on Real in "
+            + "System Settings, and Enter goes on by itself.", action: .accessibility)
+        accessWait?.cancel()
+        let poll = accessPoll
+        accessWait = Task { [weak self] in
+            let end = Date().addingTimeInterval(poll.for)
+            while Date() < end {
+                try? await Task.sleep(for: .seconds(poll.every))
+                guard !Task.isCancelled, let self else { return }
+                if self.desktops.isAvailable { return self.enter(id) }
+            }
+        }
+    }
+
+    /// The Space is open on its desktops, but some saved windows are not: opens each on its desktop. Their names.
+    private func openMissing(of space: Space, on mine: [Int], backTo target: Int) async throws -> [String] {
+        let missing = (space.windows?.list ?? []).filter { $0.open == false }
+        var at = target
+        for n in Set(missing.map(\.desktop)).sorted() {
+            let names = missing.filter { $0.desktop == n }.map(\.title)
+            emit(space.id, .entering, "Opening \(names.joined(separator: ", "))…")
+            if let d = desktop(number: n, of: mine), d != at {
+                try await missionControl.switchTo(d)
+                at = d
+            }
+            let before = desktops.windowCount(onDesktop: at) ?? 0
+            let result = try await api.windows(.open, space: space.id, desktop: n)
+            guard result.ok else { throw SpaceError.ctx(result.summary) }
+            await waitForWindows(on: at, count: before + names.count)
+        }
+        if at != target { try? await missionControl.switchTo(target) }
+        return missing.map(\.title)
     }
 
     /// Removes the desktops created for an enter that then failed, if nothing landed on them.
@@ -324,7 +388,8 @@ final class SpaceController {
 
     // MARK: Close
 
-    private func performClose(_ id: String) async {
+    /// True when every window of the Space closed.
+    private func performClose(_ id: String) async -> Bool {
         emit(id, .closing, "Saving, then closing the windows…")
         do {
             let result = try await api.windows(.close, space: id)
@@ -364,9 +429,11 @@ final class SpaceController {
                 }
             }
             emit(id, .closed, notes.filter { !$0.isEmpty }.joined(separator: "\n"))
+            return result.need.isEmpty
         } catch {
             Log.spaces.error("close \(id) failed: \(error.localizedDescription)")
             emit(id, .failed, error.localizedDescription)
+            return false
         }
     }
 
@@ -396,13 +463,13 @@ final class SpaceController {
         }
     }
 
-    private func emit(_ spaceId: String, _ phase: SpacePhase, _ message: String) {
-        onEvent?(Event(spaceId: spaceId, phase: phase, message: message))
+    private func emit(_ spaceId: String, _ phase: SpacePhase, _ message: String, action: Action? = nil) {
+        onEvent?(Event(spaceId: spaceId, phase: phase, message: message, action: action))
     }
 }
 
 private extension SpaceController.Operation {
     var isEnterOrClose: Bool {
-        switch self { case .enter, .close: return true; case .tidy, .show: return false }
+        switch self { case .enter, .close, .move: return true; case .tidy, .show: return false }
     }
 }
