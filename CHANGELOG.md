@@ -14,7 +14,7 @@ one). How to write it: `.claude/skills/release/SKILL.md`. Releases before 0.5.0 
   Space starts at Off, and you pick its level.
 - **Board.** A whiteboard in a tab next to the chat, under the Map in the left bar. Draw, add the board to a chat, and
   the agent can answer with sticky notes on it.
-- **Wall.** ⌘E (Ctrl+Shift+E on Windows) shows up to 12 chats side by side, each with its live terminal. One click adds
+- **Wall.** ⌘E (Ctrl+Shift+E on Windows) shows up to 12 chats side by side, each with its live terminal. Fill adds
   every chat that waits for you.
 - **Google Antigravity.** Run Antigravity chats next to Claude Code and Codex. Install its command line tool, `agy`, then
   pick Antigravity in New Chat.
