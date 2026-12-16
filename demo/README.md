@@ -31,16 +31,20 @@ headless Chromium and one ffmpeg process. The languages render one after the oth
 
 Requirements: `web/node_modules` (Playwright with Chromium, from `npm install` in web/) and `ffmpeg` on PATH.
 
-## The GitHub README's GIF
+## The READMEs' pictures
 
-The READMEs open with the guide as a silent GIF (`assets/readme-demo-{en,ru}.gif`, 960×600, 8 fps, under 10 MB so
-GitHub shows it inline); a click plays the video with the voice-over from the website. After a re-render:
+The three READMEs are one day along one blue thread, as on the website: slices that stand one under another without a
+gap, each an SVG with the words and a window of Real in it and the thread drawn over them. `readme/make.mjs` makes them
+in three languages, dark and light, wide and for a phone, from the windows in `assets/readme/shots/`, which
+`readme/shots.mjs` takes from a built web UI:
 
 ```sh
-for l in en ru; do ffmpeg -y -i web/public/demo/real-guide-$l.mp4 -vf "fps=8,scale=960:-2:flags=lanczos,split[a][b];\
-[a]palettegen=max_colors=160:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle" \
-demo/assets/readme-demo-$l.gif; done
+node demo/readme/shots.mjs http://127.0.0.1:47830/   # only when the UI changed
+node demo/readme/make.mjs                            # the words are at the top of this file
 ```
+
+Only what is released goes in; the last slice says "In the next version". When that is out, change it there and in the
+READMEs' alt texts.
 
 ## Voice-over
 
