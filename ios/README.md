@@ -123,12 +123,15 @@ Store Connect API, with the key in `~/.config/real/asc/`. The whole path (What's
 ```sh
 cd ios/RealKit && swift run realkit-check      # Noise NK test vector, tampering, wire format, QR links, a sealed notification
 cd ios/RealKit && node scripts/e2e.mjs         # the Swift client pairs with a scratch Mac server through a relay;
-                                               # notifications reach a stand-in Apple
+                                               # notifications reach a stand-in Apple; a stand-in claude is the
+                                               # proactive layer's model (no model is called)
 xcodebuild -project ios/Real.xcodeproj -scheme Real -destination 'generic/platform=iOS Simulator' build
 # From ios/RealKit, run the offline note, reconnect, Add to Chat and reminder test on a simulator:
 # E2E_JOURNAL_SIMULATOR=<simulator-UDID> node scripts/e2e.mjs
 # AJournal on a simulator (Remember This, Needs you, Add to Chat, voice in a note):
 xcodebuild test -project ios/Real.xcodeproj -scheme Real -destination 'id=<simulator-UDID>' -parallel-testing-enabled NO
+# The proactive layer only (the orb, its sheet, the card in a chat and over the terminal):
+xcodebuild test -project ios/Real.xcodeproj -scheme Real -destination 'id=<simulator-UDID>' -only-testing:RealUITests
 xcodebuild -project ios/Real.xcodeproj -scheme Real -configuration Release -destination 'generic/platform=iOS' \
   -archivePath /tmp/Real.xcarchive archive   # what goes to the App Store: no DEBUG code
 ```
@@ -158,6 +161,10 @@ Debug builds take launch arguments for design work and screenshots (Xcode → Sc
   `-RealChatFile <name>` and a file, `-RealChatNotes '(<note id>,…)'` and those Journal notes as cards.
 - `-RealAuto <seconds>` then answers the opened chat's question with option `-RealAutoAnswer N`, or sends its draft;
   `-RealMapAfter <seconds>` delays `-RealMapFocus` (the app preview's moves, `ios/AppStore/preview.mjs`).
+- `-RealProactive on|off|quiet|paused|looking|away|none` shows the proactive layer with four moments waiting (`a12`,
+  `a8`, `a3` and an idea; the same without this argument), off in every Space, with nothing waiting, in its quiet hours,
+  looking now, with the Mac away, or a Mac without it (no orb). `-RealOrb YES` starts with the orb's sheet open; `-RealPush <chat id>|idea` as if the
+  notification about that chat's moment, or about an idea, was tapped.
 - `-RealTermScroll N` sends N mouse-wheel ticks (up when positive) once the terminal shows something, as a swipe
   does in a full-screen app: against a scratch Mac whose stand-in `claude attach` turns on mouse mode and prints what
   it gets, the screen shows the wheel sequences arriving.

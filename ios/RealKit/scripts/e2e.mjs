@@ -44,14 +44,30 @@ if (simulator) {
   fs.writeFileSync(path.join(transcriptDir, sourceId + '.jsonl'), [...prompts, reply].map((m) => JSON.stringify(m)).join('\n') + '\n');
 }
 const FAKE = path.join(TMP, 'claude');
+// What the running chat was typed, and the message of the moment that is sent to it.
+const TYPED = path.join(TMP, 'typed.log');
+const DRAFT = 'Run the whole suite once more.';
+const LOOKED = path.join(TMP, 'looked');
 fs.writeFileSync(
   FAKE,
   `#!/usr/bin/env node
 const [cmd] = process.argv.slice(2);
 if (cmd === 'agents') {
   console.log(JSON.stringify([{ sessionId: '0e2e0000-0000-4000-8000-000000000001', id: 'e2ejob01', kind: 'background', pid: process.ppid,
-    cwd: ${JSON.stringify(WORK)}, status: 'idle', name: 'e2e-term', startedAt: Date.now() }]));
+    cwd: ${JSON.stringify(WORK)}, status: 'idle', name: 'e2e-term', startedAt: ${Date.now()} }]));
+} else if (cmd === '-p' && process.argv.some((a) => a.includes('silent_reason'))) {
+  // the proactive layer's model (one moment a chat): its first look finds an idea and something owed in the running
+  // chat, the second one a step to send there, the third nothing
+  const fs = require('node:fs');
+  fs.appendFileSync(${JSON.stringify(LOOKED)}, '.');
+  const look = fs.statSync(${JSON.stringify(LOOKED)}).size;
+  const m = (kind, title, draft, chat) => ({ kind, chat, project: null, title, why: 'It stopped yesterday.', evidence: 'attached', draft, confidence: 0.6 });
+  const out = { moments: look === 1 ? [m('owed', 'Check the build', 'Checked the build: …', '0e2e0000'), m('idea', 'Measure the start', 'Measure the cold start.', null)]
+    : look === 2 ? [m('next_step', 'Run the suite', ${JSON.stringify(DRAFT)}, '0e2e0000')] : [], silent_reason: 'All handled.' };
+  process.stdin.resume();
+  process.stdin.on('end', () => setTimeout(() => console.log(JSON.stringify({ structured_output: out, total_cost_usd: 0.001, duration_ms: 5, modelUsage: { 'stand-in': {} } })), 150));
 } else if (cmd === 'attach') {
+  process.stdin.on('data', (d) => require('node:fs').appendFileSync(${JSON.stringify(TYPED)}, String(d)));
   const size = () => process.stdout.columns + 'x' + process.stdout.rows;
   process.stdout.write('\\x1b[32m\\u23fa\\x1b[0m attached ' + size() + '\\r\\n\\u276f ');
   process.on('SIGWINCH', () => process.stdout.write('\\r\\n\\u23fa resized ' + size() + '\\r\\n'));
@@ -113,6 +129,13 @@ try {
   const ok = devices.length === 1 && devices[0].label === 'iPhone';
   console.log(`${ok ? 'PASS' : 'FAIL'}  the Mac lists the Swift phone as a paired device  — ${devices.map((d) => d.label).join(', ')}`);
   if (!ok) code = 1;
+  if (!simulator) {
+    const typed = fs.existsSync(TYPED) ? fs.readFileSync(TYPED, 'utf8') : '';
+    const times = typed.split(DRAFT).length - 1;
+    const once = times === 1 && !typed.includes('Checked the build') && !typed.includes('cold start');
+    console.log(`${once ? 'PASS' : 'FAIL'}  the Yes typed its message into the chat once; nothing else was sent  — ${times} time(s)`);
+    if (!once) code = 1;
+  }
   if (!process.env.RELAY_TEST_URL) {
     const push = apple.pushes.at(-1);
     const sent = push && JSON.parse(push.body);

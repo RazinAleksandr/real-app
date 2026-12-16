@@ -12,6 +12,8 @@ const HOME = '/Users/dev';
 const DEMO = new URLSearchParams(globalThis.location?.search || '').get('demo') === 'simple';
 // `?fixtures=1&demo=new`: a first start: no Space yet, and chats from earlier in folders that are in no Space (Other).
 const NEW_USER = new URLSearchParams(globalThis.location?.search || '').get('demo') === 'new';
+// `?proactive=off`: the proactive layer off everywhere; `?proactive=quiet`: on, with nothing to show.
+const PROACTIVE = new URLSearchParams(globalThis.location?.search || '').get('proactive') || '';
 const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
@@ -1548,6 +1550,177 @@ function agentsName(kind, prompt, cwd, short) {
   return p.toLowerCase().replace(/[^a-z0-9\s-]/g, '').split(' ').filter(Boolean).slice(0, 4).join('-');
 }
 
+// ---------------------------------------------------------------- the proactive layer
+
+// Northwind on High (every kind, ideas too), Research on Light, Personal off; moments on chats of the fixture world:
+// a check failing on CI left alone, a manual check the user owes, the next step after finished work, an idea for a
+// project, one back later and one answered (for a rating).
+let proactive = null;
+function proactiveDb() {
+  if (proactive) return proactive;
+  const now = Date.now();
+  const d = getDb();
+  const chat = (name) => d.agents.find((a) => a.name === name) || null;
+  const mk = (name, o) => {
+    const a = name ? chat(name) : null;
+    return { id: `mo-${o.kind}-${name || o.projectId}`, spaceId: a?.spaceId || o.spaceId, projectId: a ? a.projectId : o.projectId, agentId: a?.id || null, confidence: 0.6, model: 'claude-haiku-4-5', status: 'shown', ...o, createdAt: now - (o.ago || 30) * MIN, shownAt: now - (o.ago || 30) * MIN };
+  };
+  const moments = PROACTIVE ? [] : [
+    mk('ledger-flaky-tests', { kind: 'unfinished', action: 'send', ago: 50, title: 'Finish the CI-only sort test fix', why: 'The agent stopped on a failing check 5 hours ago and nobody came back to it.', evidence: 'sort.test.ts fails on CI only', draft: 'Pick up the CI-only failure of sort.test.ts: reproduce it with the CI locale and timezone, fix it and run the whole suite. Stop before pushing.', confidence: 0.64 }),
+    mk('atlas-ui-polish', { kind: 'owed', action: 'draft', ago: 35, title: 'Check the sticky scroll in the test build', why: 'The agent finished PR #4821 and asked for a check by hand; no answer since.', evidence: 'Scroll now sticks unless you scrolled up; added a "jump to latest" pill. PR #4821.', draft: 'Checked the sticky scroll in the test build: …', confidence: 0.58 }),
+    mk('atlas-context-window', { kind: 'next_step', action: 'send', ago: 20, title: 'Add a test for summarising old turns', why: 'Summaries work since yesterday, but nothing checks a chat that crosses the limit twice.', evidence: 'Summarise old turns when a chat gets close to the context limit', draft: 'Add a test where a chat crosses the context limit twice and check that both summaries keep the open tasks. Run it and the existing suite.', confidence: 0.47 }),
+    mk(null, { kind: 'idea', action: 'new_chat', spaceId: 'northwind', projectId: 'atlas', ago: 12, title: 'Measure the cold start of atlas', why: 'Two chats this week guessed at the start time; none measured it.', evidence: 'probably the cold start again', draft: 'Measure the cold start of atlas on a clean build and tell me where the time goes. Do not change code yet.', confidence: 0.36 }),
+    { ...mk('atlas-latency-trace', { kind: 'unfinished', action: 'send', ago: 200, title: 'Pick up the latency trace again', why: 'The trace stopped on an error 7 hours ago.', evidence: 'Trace where the first-token latency goes', draft: 'Pick up the latency trace where it stopped and tell me where the first token waits.' }), status: 'snoozed', snoozedUntil: now + 2 * HOUR },
+    { ...mk('atlas-evals', { kind: 'next_step', action: 'send', ago: 26 * 60, title: 'Rerun the evals with the old prompt', why: 'The staging drop was all in multi-tool questions.', evidence: 'the drop is all in multi-tool questions', draft: 'Rerun the eval suite with the old system prompt.' }), status: 'accepted', answer: 'sent', answeredAt: now - 25 * HOUR },
+  ];
+  proactive = {
+    spaces: PROACTIVE === 'off' ? {} : { northwind: 'high', research: 'light' },
+    projects: {},
+    muted: {},
+    quiet: { from: 22, to: 9 },
+    moments,
+    today: { date: '', spaces: PROACTIVE === 'off' ? {} : { northwind: { looks: 6, costUsd: 0.021 }, research: { looks: 2, costUsd: 0.006 } } },
+    looking: [],
+  };
+  return proactive;
+}
+
+function proactiveView() {
+  const p = proactiveDb();
+  return { spaces: p.spaces, projects: p.projects, muted: p.muted, quiet: p.quiet, moments: p.moments.map((m) => ({ ...m })), today: p.today, looking: p.looking, learned: {} };
+}
+// What a change of the level or the quiet hours answers, as the server: no moments in it.
+function proactiveSettings() {
+  const { moments, today, looking, learned, ...settings } = proactiveView();
+  return settings;
+}
+function emitProactive() {
+  emit({ type: 'proactive', proactive: proactiveView() });
+}
+
+// As the server: a shown or snoozed moment its level no longer allows (turned off or down, its kind muted) is dropped.
+const LEVEL_KINDS = { off: [], light: ['owed', 'unfinished'], medium: ['owed', 'unfinished', 'next_step'], high: ['owed', 'unfinished', 'next_step', 'idea'] };
+function dropDisallowed(p) {
+  for (const m of p.moments) {
+    if (!['shown', 'snoozed'].includes(m.status)) continue;
+    const lv = p.projects[`${m.spaceId}/${m.projectId}`] || p.spaces[m.spaceId] || 'off';
+    if (!LEVEL_KINDS[lv].includes(m.kind) || (p.muted[m.spaceId] || []).includes(m.kind)) m.status = 'dropped';
+  }
+}
+
+async function proactiveRequest(method, path, body) {
+  // ?proactive=none: a server without the feature (or with it off), so the UI shows no orb
+  if (PROACTIVE === 'none') throw new FixtureHttpError(404, { error: 'feature_off', message: 'Proactive is off on this server.' });
+  const p = proactiveDb();
+  if (method === 'GET' && path === '/api/proactive') return proactiveView();
+  if (method === 'PUT' && path === '/api/proactive/level') {
+    const ok = ['off', 'light', 'medium', 'high'].includes(body?.level) || (body?.projectId && body.level === null);
+    if (!ok) throw new FixtureHttpError(400, { error: 'bad_level', message: 'Level is one of off, light, medium, high.' });
+    if (body.projectId && body.level === null) delete p.projects[`${body.spaceId}/${body.projectId}`];
+    else if (body.projectId) p.projects[`${body.spaceId}/${body.projectId}`] = body.level;
+    else p.spaces[body.spaceId] = body.level;
+    dropDisallowed(p);
+    emitProactive();
+    return proactiveSettings();
+  }
+  if (method === 'PUT' && path === '/api/proactive/quiet') {
+    p.quiet = body?.quiet ?? null;
+    emitProactive();
+    return proactiveSettings();
+  }
+  if (method === 'POST' && path === '/api/proactive/unmute') {
+    p.muted[body.spaceId] = (p.muted[body.spaceId] || []).filter((k) => k !== body.kind);
+    emitProactive();
+    return proactiveSettings();
+  }
+  if (method === 'POST' && path === '/api/proactive/run') {
+    p.looking = [body.spaceId];
+    emitProactive();
+    await delay(1200);
+    p.looking = [];
+    const t = (p.today.spaces[body.spaceId] ||= { looks: 0, costUsd: 0 });
+    t.looks += 1;
+    t.costUsd = Number((t.costUsd + 0.0034).toFixed(4));
+    emitProactive();
+    return { moments: [], costUsd: 0.0034, model: 'claude-haiku-4-5', silentReason: 'Everything recent is handled or done.' };
+  }
+  const mm = path.match(/^\/api\/proactive\/moments\/([^/]+)\/(yes|later|no|seen|closed|feedback)$/);
+  const mo = mm && p.moments.find((m) => m.id === decodeURIComponent(mm[1]));
+  if (method !== 'POST' || !mo) throw new FixtureHttpError(404, { error: 'not_found', message: 'That moment is gone.' });
+  const now = Date.now();
+  const open = ['shown', 'snoozed'].includes(mo.status);
+  const answered = () => new FixtureHttpError(409, { error: 'answered', message: 'This moment was already answered.' });
+  if (mm[2] === 'yes') {
+    if (!open) throw answered();
+    const a = mo.agentId ? getDb().agents.find((x) => x.id === mo.agentId) : null;
+    let action = mo.action;
+    if (action === 'send' && (body?.edit || a?.status === 'needs_input')) action = 'draft';
+    if (action === 'send' && a?.status === 'working') throw new FixtureHttpError(409, { error: 'chat_working', message: `${a.name} is working now. Answer when it stops, or choose Edit First.` });
+    // an idea's Yes opens the New chat form; it is taken when that chat starts (`started`)
+    if (action === 'new_chat' && typeof body?.started !== 'string') {
+      return { action, agentId: null, spaceId: mo.spaceId, projectId: mo.projectId, draft: mo.draft, name: mo.title, moment: { ...mo } };
+    }
+    if (action === 'new_chat') mo.agentId = body.started;
+    if (action === 'send' && a) {
+      a.status = 'working';
+      a.lastActive = now;
+      a.lastPrompt = mo.draft;
+      emitAgents();
+    }
+    Object.assign(mo, { status: 'accepted', answer: action === 'send' ? 'sent' : action, answeredAt: now });
+    emitProactive();
+    return { action, agentId: mo.agentId, spaceId: mo.spaceId, projectId: mo.projectId, draft: mo.draft, name: mo.kind === 'idea' ? mo.title : null, moment: { ...mo } };
+  }
+  if (mm[2] === 'later') {
+    if (!open) throw answered();
+    Object.assign(mo, { status: 'snoozed', snoozedUntil: body?.until || now + 3 * HOUR });
+  } else if (mm[2] === 'no') {
+    if (!['done', 'not_useful', 'mute'].includes(body?.reason || 'not_useful')) throw new FixtureHttpError(400, { error: 'bad_reason', message: 'No is done, not_useful or mute.' });
+    Object.assign(mo, { status: 'dismissed', answer: body?.reason || 'not_useful', answeredAt: now, ...(body?.comment ? { comment: body.comment } : {}) });
+    if (body?.reason === 'mute') {
+      p.muted[mo.spaceId] = [...new Set([...(p.muted[mo.spaceId] || []), mo.kind])];
+      dropDisallowed(p);
+    }
+  } else if (mm[2] === 'seen') mo.seenAt ||= now;
+  else if (mm[2] === 'feedback') {
+    if (body?.rating !== undefined && body.rating !== null) mo.rating = body.rating;
+    if (body?.comment) mo.comment = body.comment;
+  }
+  emitProactive();
+  return { ...mo };
+}
+
+// The folders of the fixture world's home, for GET /api/dirs: the Spaces' folders and projects and a few more. Another
+// computer (machine: its short id) has its own home, /home/dev, with its Spaces' folders and a few more.
+const REMOTE_HOME = '/home/dev';
+function fixtureDirs(asked, hidden, machine = null) {
+  const d = getDb();
+  const home = machine ? REMOTE_HOME : HOME;
+  const known = new Set(machine
+    ? [`${home}/.config/orbit`, `${home}/projects/api`, `${home}/projects/api/server`, `${home}/projects/api/web`, `${home}/projects/notes`, `${home}/data`]
+    : [`${home}/.config/orbit`, `${home}/Documents`, `${home}/Downloads`, `${home}/work/sandbox`]);
+  for (const sp of d.spaces) {
+    if (!sp.root || (sp.machine || null) !== machine) continue;
+    known.add(sp.root);
+    for (const p of sp.projects || []) known.add(`${sp.root}/${typeof p === 'string' ? p : p.id}`);
+  }
+  const dir = (asked.replace(/^~(?=\/|$)/, home) || home).replace(/\/+$/, '');
+  if (!asked.match(/^(~|\/|$)/)) throw new FixtureHttpError(400, { error: 'bad_path', message: 'Give a full path, such as ~/work.' });
+  if (dir !== home && !dir.startsWith(`${home}/`)) throw new FixtureHttpError(403, { error: 'outside_home', message: 'Only folders in your home folder or in a Space can be browsed.' });
+  const names = new Set();
+  let exists = dir === home;
+  for (const k of known) {
+    if (k === dir) exists = true;
+    if (k.startsWith(`${dir}/`)) {
+      exists = true;
+      names.add(k.slice(dir.length + 1).split('/')[0]);
+    }
+  }
+  if (!exists) throw new FixtureHttpError(404, { error: 'not_found', message: `${asked} does not exist.` });
+  const dirs = [...names].filter((n) => hidden || !n.startsWith('.')).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+  return { path: dir, home: home, parent: dir === home ? null : dir.slice(0, dir.lastIndexOf('/')), dirs, truncated: false };
+}
+
 export async function fixtureRequest(method, rawPath, body, { keepalive = false } = {}) {
   const d = getDb();
   const url = new URL(rawPath, 'http://fixtures.local');
@@ -1575,6 +1748,7 @@ export async function fixtureRequest(method, rawPath, body, { keepalive = false 
   }
 
   if (method === 'GET' && path === '/api/health') return { ok: true, version: 'fixtures' };
+  if (path === '/api/proactive' || path.startsWith('/api/proactive/')) return proactiveRequest(method, path, body);
   // "Star Real on GitHub": the smoke test sets globalThis.__orbitFixtureStar = { starred, ok } to play gh's answers
   if (path === '/api/star') {
     const gh = globalThis.__orbitFixtureStar || {};

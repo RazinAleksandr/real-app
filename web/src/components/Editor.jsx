@@ -2,6 +2,7 @@ import { Markdown } from './Markdown.jsx';
 import { Fragment, useEffect, useReducer, useRef, useState, lazy, Suspense } from 'react';
 import { api } from '../api.js';
 import Icon from '../icons.jsx';
+import { ChatMoment } from './Proactive.jsx';
 import Home from './Home.jsx';
 import SettingsPage from './SettingsPage.jsx';
 import UsagePage from './UsagePage.jsx';
@@ -539,9 +540,19 @@ export function AgentView({ id, active, mobile, fontSize, wall = false }) {
       </div>
     );
   }
-  if (!agent.attachable && agent.status === 'live_elsewhere') return <LiveElsewherePanel agent={agent} />;
-  if (!agent.attachable) return <DormantPanel agent={agent} takeFocus={!wall || active} />;
-  return <TerminalView agent={agent} active={active} mobile={mobile} fontSize={fontSize} />;
+  // A moment of this chat shows over it (the phone's chat screen shows it itself; a wall of chats keeps its tiles
+  // clear: there the orb and the row's mark say it).
+  const panel = !agent.attachable && agent.status === 'live_elsewhere' ? <LiveElsewherePanel agent={agent} />
+    : !agent.attachable ? <DormantPanel agent={agent} takeFocus={!wall || active} /> : <TerminalView agent={agent} active={active} mobile={mobile} fontSize={fontSize} />;
+  if (mobile || wall) return panel;
+  // over a terminal the card floats (the terminal keeps its size); above a panel it takes its place in the flow
+  return (
+    <div className="agent-view">
+      {!agent.attachable && <ChatMoment agentId={agent.id} inline />}
+      {panel}
+      {agent.attachable && <ChatMoment agentId={agent.id} />}
+    </div>
+  );
 }
 
 function AgentFacts({ agent }) {

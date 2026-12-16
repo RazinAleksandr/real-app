@@ -7,8 +7,9 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 're
 import Icon from '../icons.jsx';
 import {
   useApp, setState, getState, counts, agentById, openContextMenu, visibleSpaces, toast, errorToast,
-  setJournalAt, openNoteSheet, openAgent, openNewForm, openRenameSpace, branchedFrom, projectSortMenu, openMapAt, isDue, openNote,
-  mobileChatId, setChatMode, activeTabKey, openNewSpace, closeNewProject, noteOpened,
+  setJournalAt, openAgent, openNewForm, openRenameSpace, branchedFrom, projectSortMenu, openMapAt, isDue, reminderNotes, openNote,
+  mobileChatId, setChatMode, activeTabKey, closeNewProject, noteOpened,
+  toggleProactivePanel,
 } from '../state.js';
 import { api } from '../api.js';
 import { windowOpen } from '../focus.js';
@@ -101,6 +102,19 @@ export default function Mobile() {
       <NewSpaceScreen />
       <NewChatScreen />
       <NoteSheet />
+      <MobileProactive />
+    </>
+  );
+}
+
+// The orb's panel as a sheet over the phone's screen.
+function MobileProactive() {
+  const open = useApp((s) => s.proactivePanel);
+  if (!open) return null;
+  return (
+    <>
+      <div className="pv-backdrop" onClick={() => toggleProactivePanel(false)} />
+      <ProactivePanel mobile />
     </>
   );
 }
@@ -314,7 +328,12 @@ function MobileHome() {
         sub={sub}
         large
         scrolled={scrolled}
-        actions={newChatSpace && <Round icon="compose" label="New Chat" className="m-compose" onClick={() => openNewForm({ spaceId: newChatSpace })} />}
+        actions={
+          <>
+            {!simple && <MobileOrb />}
+            {newChatSpace && <Round icon="compose" label="New Chat" className="m-compose" onClick={() => openNewForm({ spaceId: newChatSpace })} />}
+          </>
+        }
       />
       <div className="m-scroll" ref={scroll}>
         {!simple && <LargeTitle title="Real" sub={sub} />}
@@ -1032,6 +1051,7 @@ function MobileAgent({ id }) {
           </button>
         )}
       </div>
+      <ChatMoment agentId={id} mobile />
       {view === 'chat' ? (
         agent ? (
           <ChatView agent={agent} chat={chat} />

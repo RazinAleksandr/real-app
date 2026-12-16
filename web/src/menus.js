@@ -147,6 +147,39 @@ export function agentMenuItems(a, extra = []) {
   ].filter((i) => !i.hidden);
 }
 
+// The proactive layer in a Space's menu (it opens the orb's panel on that Space) and in a project's (its own level, or
+// its Space's).
+export function proactiveMenuItems(spaceId, projectId = null) {
+  const st = getState();
+  if (!spaceId || spaceId === 'other' || !st.proactive) return [];
+  const { level, own } = proactiveLevel(spaceId, projectId);
+  const name = (lv) => `${lv[0].toUpperCase()}${lv.slice(1)}`;
+  if (!projectId) return [{ separator: true }, { label: `Proactive: ${name(level)}…`, hint: 'Choose what Real points out in this Space’s chats.', run: () => toggleProactivePanel(true, null, spaceId) }];
+  const spaceLv = proactiveLevel(spaceId, null).level;
+  return [
+    { separator: true },
+    {
+      label: `Proactive: ${name(level)}${own ? '' : ' (Space)'}…`,
+      hint: 'This project’s own level, or its Space’s.',
+      run: () => openQuickPick({
+        title: 'Proactive in this project',
+        placeholder: 'What Real points out in its chats',
+        items: [
+          { id: null, label: `Like the Space (${name(spaceLv)})`, detail: 'follows the Space’s level', current: !own },
+          ...PROACTIVE_LEVELS.map((lv) => ({ id: lv, label: name(lv), detail: LEVEL_HINT[lv], current: own && lv === level })),
+        ],
+        onPick: (item) => setProactiveLevel(spaceId, projectId, item.id),
+      }),
+    },
+  ];
+}
+const LEVEL_HINT = {
+  off: 'Nothing',
+  light: 'Only what is stuck',
+  medium: 'Also next steps',
+  high: 'Also ideas, a look every morning',
+};
+
 export function projectMenuItems(space, project, collapsedKey, isCollapsed) {
   return [
     { label: 'New Chat Here', run: () => openNewForm({ spaceId: space.id, projectId: project.id }) },
@@ -154,6 +187,7 @@ export function projectMenuItems(space, project, collapsedKey, isCollapsed) {
     { label: 'Show on Map', run: () => openMapAt(space.id, project.id) },
     { separator: true },
     { label: 'Copy Path', run: () => copy(project.path, 'Path copied') },
+    ...proactiveMenuItems(space.id, project.id),
   ];
 }
 

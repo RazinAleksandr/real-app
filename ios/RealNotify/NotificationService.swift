@@ -10,6 +10,7 @@ final class NotificationService: UNNotificationServiceExtension {
     if let e = content.userInfo["e"] as? String, let key = PushKey.load(), let m = try? PushBox.open(e, key: key) {
       content.title = m.t
       content.body = m.b
+      if let kind = m.k { content.userInfo["kind"] = kind }
       if let chat = m.a {
         content.userInfo["agentId"] = chat
         content.threadIdentifier = chat

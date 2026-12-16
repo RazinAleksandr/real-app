@@ -4,6 +4,7 @@ import { appHost } from '../app.js';
 import { MOD, cx, STATUS_LABEL } from '../lib.js';
 import { StatusDot } from './common.jsx';
 import { HelpButton } from './Guide.jsx';
+import { OrbButton } from './Proactive.jsx';
 
 // Real for Windows has a system title bar with the icon and the name right above this one, so here the button to Home is
 // a plain icon there.
@@ -28,6 +29,7 @@ export function TitleBar() {
       </button>
       <div className="titlebar-right">
         {simple && <Offline />}
+        <OrbButton />
         <HelpButton />
       </div>
     </header>

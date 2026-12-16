@@ -14,12 +14,13 @@ import {
   projectTitle, spaceAccent, hasWindows, windowsOpen, windowsSummary, savedAgoText, agentOtherAccount, stateOf, isOpenState,
   AGENT_DND, sortChats, splitOlder, sortProjects,
 } from '../lib.js';
-import { enterSpace, closeSpace, saveSpace, isBusyOp, isApp } from '../app.js';
+import { enterSpace, closeSpace, saveSpace, isBusyOp, isApp, showNeedYou } from '../app.js';
 import { agentMenuItems, projectMenuItems, spaceMenuItems, copy } from '../menus.js';
 import { dragAgent, endDrag, takesChat, dropChat } from './drag.js';
 import { StatusDot, useNow, Spinner, IconButton, Kbd } from './common.jsx';
 import { useFocusReturn } from '../focus.js';
 import NewAgentForm from './NewAgentForm.jsx';
+import { MomentMark } from './Proactive.jsx';
 import { AccountChip, ChatAgentMark } from './Accounts.jsx';
 import { StartPanel } from './SpaceDialog.jsx';
 import { noteMenuItems, placeParts, summaryOf, whenLabel } from './Journal.jsx';
@@ -607,6 +608,7 @@ function SpaceView() {
               <span className="row-label">
                 {a.name}
               </span>
+              <MomentMark agentId={a.id} />
               {rootRun && <RootMark agent={a} space={space} />}
               {a.pinned && <Icon name="pin" size={11} className="pin" />}
               <ChatAgentMark agent={a} />

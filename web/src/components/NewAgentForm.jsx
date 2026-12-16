@@ -12,7 +12,7 @@ let typed = null;
 // Inline form: optional name and first message, coding agent, project and working folder. Enter in the name field (or Mod+Enter anywhere) creates.
 export default function NewAgentForm({ form, space }) {
   const kept = typed?.nonce === form.nonce ? typed : null;
-  const [name, setName] = useState(kept?.name || '');
+  const [name, setName] = useState(kept ? kept.name : form.name || '');
   const [projectId, setProjectId] = useState(kept ? kept.projectId : form.projectId || '');
   const [runIn, setRunIn] = useState(() => defaultRunIn(space.id));
   const [copyPick, setCopyPick] = useState({}); // per project in Git: a copy's path, 'project' or 'root'

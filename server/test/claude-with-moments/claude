@@ -1,0 +1,16 @@
+#!/bin/sh
+# Claude Code with one question answered here: the proactive layer's "what is worth a moment?" goes to judge.mjs, which
+# names the Space's own chats at once and without a model. Everything else is the real claude, so the chats, and what a
+# Yes sends to them, are live. For trying a moment's card by hand: Yes, Edit first, Later, No.
+#
+#   ORBIT_CLAUDE_BIN="$PWD/test/claude-with-moments/claude" ORBIT_HOME=<scratch> ORBIT_PORT=<free> node index.js
+#
+# Put a Space with your test chats on High and choose Look now: up to two chats and an idea get a moment. Look again for
+# other kinds in the same chats. MOMENTS_CHATS=<name>[,<name>]: only chats whose name has one of these.
+# MOMENTS_KIND=owed|unfinished|next_step|idea: only that kind. REAL_CLAUDE_BIN: the claude to run (default: in PATH).
+# A kind shown or answered in a chat is not repeated there for days: stop the server and remove <scratch>/brain to start
+# over.
+case "$*" in
+  *silent_reason*) exec node "$(dirname "$0")/judge.mjs" ;;
+  *) exec "${REAL_CLAUDE_BIN:-claude}" "$@" ;;
+esac

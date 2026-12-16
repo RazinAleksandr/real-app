@@ -114,10 +114,22 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: local.real.uitests.journalvoice
         GENERATE_INFOPLIST_FILE: YES
+  # The proactive layer tapped in the demo world (-only-testing:RealUITests); debug builds only.
+  RealUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [RealUITests]
+    dependencies:
+      - target: Real
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: local.real.uitests.spaces
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "6.0"
 schemes:
   Real:
     build:
       targets:
         Real: all
     test:
-      targets: [JournalTests, JournalUITests, JournalVoiceUITests]
+      targets: [JournalTests, JournalUITests, JournalVoiceUITests, RealUITests]

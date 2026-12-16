@@ -22,6 +22,7 @@ import { SpaceDialog } from './components/SpaceDialog.jsx';
 import { HelpLayer } from './components/Guide.jsx';
 import Tour from './components/Tour.jsx';
 import { WhatsNew } from './components/WhatsNew.jsx';
+import { ProactivePanel } from './components/Proactive.jsx';
 import { ZoomHud } from './components/SettingsPage.jsx';
 import { Spinner } from './components/common.jsx';
 import PairScreen from './components/Pair.jsx';
@@ -143,6 +144,7 @@ export default function App() {
           {!simple && <StatusBar />}
           {simple && <NewChatScreen />}
           <Palette />
+          <ProactivePanel />
         </>
       )}
       {RELAY_MODE && <RelayBanner />}
