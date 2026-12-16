@@ -212,9 +212,11 @@ A Space has a root folder, a browser profile and its windows. Projects are the f
 - **New Space**: **+** under the Spaces in the left bar → *New Space…* (also ⌘K → *Spaces: New Space…*, and at first
   launch the sidebar's *Start with a Space*). **Where** comes first: *This Mac*, or another computer you added (an
   offline one is greyed and cannot be picked; *Add Computer…* adds one and comes back here with it picked). On
-  another computer the folder, *Choose…*, the suggestions and the folder check are that computer's. Pick a folder (*Choose…* opens the Mac's folder picker in Real.app; in a browser, and on Real on a server, it lists the
-  folders of the machine Real runs on: a click opens a folder, `..` goes up, *Use This Folder* picks it) or one of the
-  folders your chats ran in, and a unique name (case and surrounding spaces do not make a name different; Other is reserved).
+  another computer the folder, *Choose…*, the suggestions and the folder check are that computer's. On the desktop,
+  *Choose…* opens the local folder picker on Mac and Windows. In a browser or on a server it lists folders on the
+  computer running Real. Click a folder to open it, `..` to go up, or *Use This Folder* to pick it. You can also type a path
+  or pick a folder your chats ran in. Real suggests a name from the folder you pick. Choose a unique name
+  (case and surrounding spaces do not make a name different, and Other is reserved).
   The folder is created if it does not exist; the home folder itself is
   refused. Its folders become projects, and the chats that ran in it leave Other for it. Pick the folder that holds
   your projects, not a repository: the dialog warns when the folder is a Git repository (its `src` and `docs` would
