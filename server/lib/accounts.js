@@ -6,6 +6,7 @@
 //   codex:  a Codex home (CODEX_HOME): the default ~/.codex, every folder in ~/.codex-accounts, and any other one a
 //           Space names in contexts.json ("codex_home", written here). config.toml, AGENTS.md, skills, plugins, prompts
 //           and rules are symlinks to ~/.codex; the login and the sessions are per account.
+//   antigravity: the Google login managed by agy on this computer, shared by every Space.
 // Every account is listed whether a Space uses it or not, so one person can stay signed in to several logins, and to
 // several organizations of one login (each sign-in picks its organization in the browser), at once.
 //
@@ -16,21 +17,24 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import {
-  CLAUDE_ACCOUNTS_DIR, CLAUDE_BIN, CLAUDE_DIR, CODEX_ACCOUNTS_DIR, CODEX_BIN, CODEX_DIR, CONTEXTS_FILE, CTX_BIN, HOME, HttpError, ORBIT_HOME,
+  AGY_BIN, CLAUDE_ACCOUNTS_DIR, CLAUDE_BIN, CLAUDE_DIR, CODEX_ACCOUNTS_DIR, CODEX_BIN, CODEX_DIR, CONTEXTS_FILE, CTX_BIN, HOME, HttpError, ORBIT_HOME,
   claudeEnv, codexEnv, readJson, run, stripAnsi, writeJsonAtomic,
 } from './util.js';
 import { getSpace, loadSpaces, OTHER_SPACE } from './spaces.js';
 import { spawnPty } from './pty.js';
 import { hasCtx } from './host.js';
-import { IS_WINDOWS } from './launch.js';
+import { IS_WINDOWS, notFound } from './launch.js';
 
 const STATUS_TTL_MS = 5 * 60 * 1000;
+const MISSING_TTL_MS = 5000; // a CLI that is not there: one installed while Real runs is found within seconds
 const LOGIN_TIMEOUT_MS = 10 * 60 * 1000;
 
-export const AGENT_KINDS = ['claude', 'codex'];
-export const AGENT_TITLES = { claude: 'Claude Code', codex: 'Codex' };
+export const AGENT_TITLES = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' };
+export const AGENT_KINDS = Object.keys(AGENT_TITLES);
 
 const KINDS = {
+  // agy manages one local Google sign-in itself. It is never a target of Real's account switcher.
+  antigravity: { defaultDir: path.join(HOME, '.gemini', 'antigravity-cli') },
   claude: {
     defaultDir: CLAUDE_DIR,
     accountsDir: CLAUDE_ACCOUNTS_DIR,
@@ -55,7 +59,7 @@ const CLAUDE_ACCOUNT_KEYS = new Set(['oauthAccount', 'knownAccounts', 'userID', 
   'orgModelDefaultCache', 'apiCreditLinkStatusCache', 'cachedExtraUsageDisabledReason', 'additionalModelCostsCache',
   'additionalModelOptionsCache', 'managedSettingsNoticeSeenOrg']);
 
-const status = new Map(); // "<kind>:<dir>" -> {loggedIn, email, orgId, orgName, authMethod, plan, problem, checkedAt}
+const status = new Map(); // "<kind>:<dir>" -> {loggedIn, email, orgId, orgName, authMethod, plan, problem, checkedAt, savedLogin}
 const checking = new Map(); // "<kind>:<dir>" -> Promise
 const expired = new Map(); // "codex:<dir>" -> when Codex said the saved login no longer works
 const logins = new Map(); // loginId -> login
@@ -63,9 +67,60 @@ const logins = new Map(); // loginId -> login
 // 'changed': a sign-in state changed outside a request (the Space chips should refresh).
 export const accountEvents = new EventEmitter();
 
-const kindOf = (k) => (k === 'codex' ? 'codex' : 'claude');
-const key = (configDir, kind = 'claude') => `${kindOf(kind)}:${configDir || ''}`;
+const kindOf = (k) => AGENT_KINDS.includes(k) ? k : 'claude';
+const key = (configDir, kind = 'claude') => `${kind}:${configDir || ''}`;
 const tilde = (p) => (p && p.startsWith(HOME + path.sep) ? '~' + p.slice(HOME.length) : p);
+
+// The agent's CLI is not on this computer: the error says how to install it (Claude Code's own installer puts it in
+// ~/.local/bin, which util.js adds to PATH).
+const NOT_INSTALLED = {
+  claude: IS_WINDOWS
+    ? 'Claude Code is not installed. Install it in PowerShell: irm https://claude.ai/install.ps1 | iex'
+    : 'Claude Code is not installed. Install it in a terminal: curl -fsSL https://claude.ai/install.sh | bash',
+  codex: 'The Codex CLI is not installed (npm i -g @openai/codex, or brew install codex).',
+  antigravity: 'Install the Antigravity CLI (agy) to sign in.',
+};
+const notInstalled = (kind) => new HttpError(400, { error: 'not_installed', agent: kind, message: NOT_INSTALLED[kind] });
+
+// Claude Code was removed since its last check: the same error, and the accounts say so too.
+export function claudeGone(configDir) {
+  refreshStatus(configDir, 'claude');
+  return notInstalled('claude');
+}
+
+// Where Claude Code keeps a config dir's state (its login's e-mail and organization, model prices…; no token).
+export const claudeStateFile = (configDir) => (configDir ? path.join(configDir, '.claude.json') : path.join(HOME, '.claude.json'));
+
+// The login a Claude folder has now: the e-mail and organization in its .claude.json, which `claude auth status`
+// reports too. Comparing it costs a stat (and a read when the file changed), so Real sees a /login made in a chat at
+// once without running `claude`. A sign-in writes the organization's name last, after the token, so a status checked in
+// the middle of one is checked again.
+const savedLogins = new Map(); // configDir|'' -> {mtimeMs, size, login}
+function savedLogin(configDir) {
+  const file = claudeStateFile(configDir);
+  const k = configDir || '';
+  let st;
+  try { st = fs.statSync(file); } catch { return ''; }
+  const seen = savedLogins.get(k);
+  if (seen && seen.mtimeMs === st.mtimeMs && seen.size === st.size) return seen.login;
+  const state = readJson(file, null);
+  if (!state) return seen?.login || ''; // being written
+  const o = state.oauthAccount;
+  const login = o ? [o.emailAddress, o.organizationUuid, o.organizationName].join('\n') : '';
+  savedLogins.set(k, { mtimeMs: st.mtimeMs, size: st.size, login });
+  return login;
+}
+
+// The status was read for another login than the folder has now (or never read). Codex has no such record of its login.
+function loginMoved(configDir, kind) {
+  const st = status.get(key(configDir, kind));
+  return !st || (kind === 'claude' && st.savedLogin !== savedLogin(configDir));
+}
+function statusOld(configDir, kind) {
+  if (loginMoved(configDir, kind)) return true;
+  const st = status.get(key(configDir, kind));
+  return Date.now() - st.checkedAt > (st.problem === 'not_installed' ? MISSING_TTL_MS : STATUS_TTL_MS);
+}
 
 // The account folders in an accounts dir (~/.claude-accounts, ~/.codex-accounts), by name. Not accounts: hidden
 // entries, files, and the `<name>.lock` folder Claude Code makes next to a config dir while it writes to it. Running claude with such a folder would make it a config dir of its own (claude writes .claude.json there),
@@ -87,13 +142,22 @@ const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch { retu
 
 // [{id, agent, configDir, isDefault, path, label, loggedIn, email, orgId, orgName, authMethod, plan, problem, spaces}]:
 // every Claude account (the default first, then the ones Spaces use, then the other folders of the accounts dir),
-// then every Codex account the same way. Ids are unique and stay the same when an account gets its first Space.
+// then every Codex account the same way, then the shared Google login if installed.
 export function listAccounts(kind) {
-  const used = new Set();
+  const used = new Set(['antigravity']);
   const out = [];
+  const spaces = loadSpaces();
   for (const k of AGENT_KINDS) {
+    if (k === 'antigravity') {
+      if (!kind || kind === k) {
+        const a = describe(k, k, null, spaces.map(s => s.id));
+        if (a.problem !== 'not_installed') out.push(a);
+      }
+      continue;
+    }
+    if (kind === 'antigravity') continue;
     const byDir = new Map([['', { configDir: null, spaces: [] }]]);
-    for (const s of loadSpaces()) {
+    for (const s of spaces) {
       const dir = KINDS[k].spaceDir(s);
       if (!byDir.has(dir || '')) byDir.set(dir || '', { configDir: dir, spaces: [] });
       byDir.get(dir || '').spaces.push(s.id);
@@ -139,8 +203,8 @@ function distinctLabels(list) {
 
 function describe(kind, id, configDir, spaces) {
   const st = status.get(key(configDir, kind));
-  if (!st || Date.now() - st.checkedAt > STATUS_TTL_MS) refreshStatus(configDir, kind);
-  const fallback = configDir ? path.basename(configDir) : 'Default';
+  if (statusOld(configDir, kind)) refreshStatus(configDir, kind);
+  const fallback = kind === 'antigravity' ? 'Google account' : configDir ? path.basename(configDir) : 'Default';
   const label = kind === 'codex' ? st?.email || fallback : st?.orgName || st?.email || fallback;
   return {
     id,
@@ -166,6 +230,7 @@ export function getAccount(id) {
 
 // The account of a Space for one agent (the default for unknown Spaces and for "other").
 export function accountForSpace(spaceId, kind = 'claude') {
+  if (kind === 'antigravity') return describe(kind, kind, null, []);
   kind = kindOf(kind);
   const space = spaceId && spaceId !== OTHER_SPACE ? getSpace(spaceId) : null;
   const dir = (space && KINDS[kind].spaceDir(space)) || null;
@@ -173,6 +238,7 @@ export function accountForSpace(spaceId, kind = 'claude') {
 }
 
 export function accountIdForDir(configDir, kind = 'claude') {
+  if (kind === 'antigravity') return kind;
   kind = kindOf(kind);
   return listAccounts(kind).find((a) => (a.configDir || '') === (configDir || ''))?.id || KINDS[kind].idOf(configDir);
 }
@@ -182,15 +248,32 @@ export function accountDirs(kind = 'claude') {
   return listAccounts(kindOf(kind)).map((a) => a.configDir);
 }
 
+// The Claude accounts with the login each folder has now: one that changed since its last check is checked first (the
+// list alone shows the old one until a check in the background ends). `claude` runs only for those.
+export async function claudeAccountsNow() {
+  await Promise.all(accountDirs('claude').map(async (dir) => {
+    // Twice at most: a check that was already running may have started before the change.
+    for (let i = 0; i < 2 && loginMoved(dir, 'claude'); i++) await refreshStatus(dir, 'claude');
+  }));
+  return listAccounts('claude');
+}
+
+// What open windows show of a sign-in state: they are told when it changes, not at every check.
+const shown = (st) => JSON.stringify(st && [st.loggedIn, st.email, st.orgId, st.orgName, st.plan, st.problem].map((v) => v ?? null));
+
 // Sign-in state of one account; concurrent calls share one run.
 export function refreshStatus(configDir, kind = 'claude') {
   kind = kindOf(kind);
+  if (kind === 'antigravity') configDir = null;
   const k = key(configDir, kind);
   if (checking.has(k)) return checking.get(k);
-  const p = (kind === 'codex' ? codexStatus(configDir) : claudeStatus(configDir))
+  const login = kind === 'claude' ? savedLogin(configDir) : ''; // before the check: one saved during it is checked again
+  const p = (kind === 'antigravity' ? antigravityStatus() : kind === 'codex' ? codexStatus(configDir) : claudeStatus(configDir))
     .then((st) => {
-      if (st) status.set(k, { ...st, checkedAt: Date.now() });
-      if (st && kind === 'claude') noteLogin(configDir, st);
+      const before = shown(status.get(k));
+      if (st) status.set(k, { ...st, checkedAt: Date.now(), savedLogin: login });
+      if (st && kind === 'claude') noteLogin(configDir, st); // first: the list the windows load names the change
+      if (shown(status.get(k)) !== before) accountEvents.emit('changed'); // the first check too: until it nothing is known
       return status.get(k) || null;
     })
     .finally(() => checking.delete(k));
@@ -198,8 +281,17 @@ export function refreshStatus(configDir, kind = 'claude') {
   return p;
 }
 
+async function antigravityStatus() {
+  const r = await run(AGY_BIN, ['login', '--status'], { timeout: 10000 });
+  if (notFound(r)) return { loggedIn: false, problem: 'not_installed' };
+  if (r.code !== 0 && r.code !== 1) return { loggedIn: null, problem: 'unavailable' };
+  const email = stripAnsi(r.stdout + r.stderr).match(/Signed in as ([^\s()]+@[^\s()]+)/i)?.[1];
+  return { loggedIn: r.code === 0, email: r.code === 0 ? email || null : null, authMethod: r.code === 0 ? 'google' : null };
+}
+
 async function claudeStatus(configDir) {
   const r = await run(CLAUDE_BIN, ['auth', 'status', '--json'], { env: claudeEnv(configDir), timeout: 20000 });
+  if (notFound(r)) return { loggedIn: false, problem: 'not_installed' };
   let st = null;
   try { st = JSON.parse(r.stdout); } catch {}
   if (!st) return null;
@@ -235,7 +327,7 @@ function authSavedAt(home) {
 async function codexStatus(home) {
   const r = await run(CODEX_BIN, ['login', 'status'], { env: codexEnv(home), timeout: 20000 });
   const out = `${r.stdout}\n${r.stderr}`;
-  if (r.code === -1 && /ENOENT/.test(r.stderr)) return { loggedIn: false, problem: 'not_installed' };
+  if (notFound(r)) return { loggedIn: false, problem: 'not_installed' };
   if (r.code === -1) return null; // timed out: keep the last state
   const loggedIn = r.code === 0 && /logged in/i.test(out) && !/not logged in/i.test(out);
   const since = expired.get(key(home, 'codex'));
@@ -261,6 +353,7 @@ export function markCodexExpired(home) {
 
 // choice: 'default' | '<accountId>' | 'new'.
 export async function setSpaceAccount(spaceId, choice, kind = 'claude') {
+  if (kind === 'antigravity') throw new HttpError(400, { error: 'bad_account', message: 'Antigravity uses the same Google account in every Space.' });
   kind = kindOf(kind);
   const space = getSpace(spaceId);
   if (!space || spaceId === OTHER_SPACE) throw new HttpError(404, { error: 'not_found', message: `no Space ${spaceId}` });
@@ -325,9 +418,9 @@ function linkClaudeShared(dir) {
     try { fs.lstatSync(dst); exists = true; } catch {}
     if (!exists && fs.existsSync(src)) linkShared(src, dst);
   }
-  const state = path.join(dir, '.claude.json');
+  const state = claudeStateFile(dir);
   if (!fs.existsSync(state)) {
-    const base = readJson(path.join(HOME, '.claude.json'), {}) || {};
+    const base = readJson(claudeStateFile(null), {}) || {};
     const kept = Object.fromEntries(Object.entries(base).filter(([k]) => !CLAUDE_ACCOUNT_KEYS.has(k)));
     fs.writeFileSync(state, JSON.stringify(kept, null, 2), { mode: 0o600 });
   }
@@ -422,26 +515,30 @@ const loginOf = (st) => (st?.loggedIn ? [st.email, st.orgName, st.authMethod].jo
 // accounts' folders and logins are never touched. A new folder whose sign-in does not finish is removed again.
 export function startLogin(accountIdArg, { email, sso, agent } = {}) {
   let created = null;
+  // The Google CLI has one login on this computer, including when opened from Add Account.
+  if (accountIdArg === 'new' && agent === 'antigravity') accountIdArg = 'antigravity';
   if (accountIdArg === 'new') {
-    if (agent && !AGENT_KINDS.includes(agent)) throw new HttpError(400, { error: 'bad_agent', message: 'agent must be "claude" or "codex"' });
-    if (agent === 'codex' && getAccount(KINDS.codex.idOf(null))?.problem === 'not_installed') {
-      throw new HttpError(400, { error: 'not_installed', message: 'The Codex CLI is not installed (npm i -g @openai/codex, or brew install codex).' });
-    }
+    if (agent && !AGENT_KINDS.includes(agent)) throw new HttpError(400, { error: 'bad_agent', message: 'Choose Claude Code, Codex or Antigravity.' });
+    if (getAccount(KINDS[kindOf(agent)].idOf(null))?.problem === 'not_installed') throw notInstalled(kindOf(agent));
     created = newAccountDir(kindOf(agent));
   }
   const acc = created ? listAccounts(kindOf(agent)).find((a) => a.configDir === created) : getAccount(accountIdArg);
+  if (!acc && accountIdArg === 'antigravity') {
+    throw notInstalled('antigravity');
+  }
   if (!acc) throw new HttpError(404, { error: 'not_found', message: `no account ${accountIdArg}` });
   const kind = acc.agent;
-  if (kind === 'codex' && acc.problem === 'not_installed') {
-    throw new HttpError(400, { error: 'not_installed', message: 'The Codex CLI is not installed (npm i -g @openai/codex, or brew install codex).' });
-  }
+  if (acc.problem === 'not_installed') throw notInstalled(kind);
   // `codex login` listens on a fixed local port: only one Codex sign-in at a time.
   for (const l of logins.values()) {
     if ((l.accountId === acc.id || (kind === 'codex' && l.kind === 'codex')) && (l.state === 'starting' || l.state === 'waiting')) finish(l, 'cancelled');
   }
   let args;
   let env;
-  if (kind === 'codex') {
+  if (kind === 'antigravity') {
+    args = ['login'];
+    env = process.env;
+  } else if (kind === 'codex') {
     if (acc.configDir) fs.mkdirSync(acc.configDir, { recursive: true, mode: 0o700 });
     args = ['login'];
     env = codexEnv(acc.configDir);
@@ -454,7 +551,8 @@ export function startLogin(accountIdArg, { email, sso, agent } = {}) {
   const id = crypto.randomBytes(6).toString('hex');
   const l = { id, kind, accountId: acc.id, configDir: acc.configDir, created: !!created, state: 'starting', url: null, needsCode: false, output: '', startedAt: Date.now() };
   // Wide enough that the long sign-in URL is printed on one line.
-  l.pty = spawnPty(kind === 'codex' ? CODEX_BIN : CLAUDE_BIN, args, { cwd: HOME, cols: 1000, rows: 40, env });
+  const bin = kind === 'antigravity' ? AGY_BIN : kind === 'codex' ? CODEX_BIN : CLAUDE_BIN;
+  l.pty = spawnPty(bin, args, { cwd: HOME, cols: 1000, rows: 40, env });
   l.raw = '';
   l.pty.onData((d) => {
     l.raw = (l.raw + d).slice(-16000);
@@ -599,17 +697,16 @@ export function stopAllLogins() {
   for (const l of logins.values()) if (l.pty) finish(l, 'cancelled');
 }
 
-// Throws 401 when the account is known to be signed out: the agent would start a session that only waits.
+// Throws 401 when the account is known to be signed out (the agent would start a session that only waits), 400 when
+// the agent's CLI is not installed.
 export async function requireSignedIn(configDir, kind = 'claude') {
   kind = kindOf(kind);
   let st = status.get(key(configDir, kind));
-  if (!st || Date.now() - st.checkedAt > STATUS_TTL_MS) st = await refreshStatus(configDir, kind);
-  if (kind === 'codex' && st?.problem === 'not_installed') {
-    throw new HttpError(400, { error: 'not_installed', message: 'The Codex CLI is not installed (npm i -g @openai/codex, or brew install codex).' });
-  }
+  if (statusOld(configDir, kind)) st = await refreshStatus(configDir, kind);
+  if (st?.problem === 'not_installed') throw notInstalled(kind);
   if (st && st.loggedIn === false) {
     const acc = listAccounts(kind).find((a) => (a.configDir || '') === (configDir || ''));
-    const name = kind === 'codex' ? 'Codex' : 'Claude';
+    const name = kind === 'claude' ? 'Claude' : AGENT_TITLES[kind];
     throw new HttpError(401, {
       error: 'not_signed_in',
       agent: kind,

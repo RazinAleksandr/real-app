@@ -6,9 +6,9 @@ import Icon from '../icons.jsx';
 import { api, uploadFile } from '../api.js';
 import { openContextMenu, deliverText, errorToast, useApp, branchSource, openAgent, captureQuote } from '../state.js';
 import { pastedFiles, uploadName } from '../terminals.js';
-import { noteItems, messageWith, isImagePath } from '../attachments.js';
+import { noteItems, messageWith, isImagePath, readAttached, saveAttached } from '../attachments.js';
 import { AttachTray, SentText } from './Attachments.jsx';
-import { cx } from '../lib.js';
+import { MOD, cx, hostName } from '../lib.js';
 import { Spinner } from './common.jsx';
 import { ChatNotesSheet, useNotesFor } from './Journal.jsx';
 
@@ -35,7 +35,7 @@ export const viaLabel = (sendVia) => VIA[sendVia] || 'read-only';
 const norm = (s) => String(s || '').trim().replace(/\s+/g, ' ');
 
 function sendError(e) {
-  if (e?.code === 'live_elsewhere' || e?.code === 'not_reachable') return 'This chat is open in a terminal Real can’t reach. Open it on the Mac.';
+  if (e?.code === 'live_elsewhere' || e?.code === 'not_reachable') return `This chat is open in a terminal Real can’t reach. Open it on the ${hostName()}.`;
   return e?.message || 'Could not send.';
 }
 
@@ -240,7 +240,7 @@ function answerIndex(q) {
   return n >= 0 ? n : undefined;
 }
 
-function Question({ q, answered, chosen, disabled, onPick }) {
+function Question({ q, answered, chosen, disabled, keys, onPick }) {
   const off = answered || chosen != null || disabled;
   return (
     <div className={cx('c-question', off && 'answered')}>
@@ -258,40 +258,31 @@ function Question({ q, answered, chosen, disabled, onPick }) {
         ))}
       </div>
       {answered && <div className="c-q-note">{q.answer && chosen == null ? `Answered: ${q.answer}` : 'Answered'}</div>}
-      {q.multiSelect && !off && <div className="c-q-note">Several answers allowed: use the keys or the Terminal to pick more than one.</div>}
+      {q.multiSelect && !off && <div className="c-q-note">Several answers allowed: use {keys ? 'the keys or ' : ''}the Terminal to pick more than one.</div>}
     </div>
   );
 }
 
 // What is typed and not sent yet, per chat: it is still there after leaving the chat (and after a reload).
 const draftKey = (id) => `orbit.chatDraft.${id}`;
-function readDraft(id) {
+export function readDraft(id) {
   try {
     return localStorage.getItem(draftKey(id)) || '';
   } catch {
     return '';
   }
 }
-function saveDraft(id, text) {
+// A draft put into a chat's message field from elsewhere (Yes on a moment that the user finishes); an open Chat view
+// takes it at once.
+export function setChatDraft(id, text) {
+  saveDraft(id, text);
+  window.dispatchEvent(new CustomEvent('orbit-chat-draft', { detail: { id, text } }));
+}
+
+export function saveDraft(id, text) {
   try {
     if (text) localStorage.setItem(draftKey(id), text);
     else localStorage.removeItem(draftKey(id));
-  } catch {}
-}
-// …and what is attached to it (a pasted picture's preview lives only as long as the page).
-const attachKey = (id) => `orbit.chatAttach.${id}`;
-function readAttached(id) {
-  try {
-    const list = JSON.parse(localStorage.getItem(attachKey(id)) || '[]');
-    return Array.isArray(list) ? list : [];
-  } catch {
-    return [];
-  }
-}
-function saveAttached(id, items) {
-  try {
-    if (items.length) localStorage.setItem(attachKey(id), JSON.stringify(items.map(({ thumb, ...it }) => (thumb && !thumb.startsWith('blob:') ? { ...it, thumb } : it))));
-    else localStorage.removeItem(attachKey(id));
   } catch {}
 }
 
@@ -375,11 +366,33 @@ function SlashList({ sections, sel, onPick }) {
 
 const COMPOSER_MAX = 6 * 22 + 14 + 2; // 6 lines of 22 px, padding and border (.c-text)
 
-export function ChatView({ agent, chat }) {
+// Where each chat is scrolled, unless it is at the end: the first message on screen, and how far down it (or how far
+// above it) the screen starts. It survives a new width, where every line wraps anew, and the view being rebuilt.
+const places = new Map(); // chat id -> { id, in, gap }
+function placeIn(el) {
+  const top = el.getBoundingClientRect().top;
+  const all = [...el.querySelectorAll('[data-m]')];
+  const at = all.find((x) => x.getBoundingClientRect().bottom > top) || all[all.length - 1];
+  if (!at) return null;
+  const r = at.getBoundingClientRect();
+  return r.top < top ? { id: at.dataset.m, in: (top - r.top) / r.height, gap: 0 } : { id: at.dataset.m, in: 0, gap: r.top - top };
+}
+function goToPlace(el, place) {
+  const at = [...el.querySelectorAll('[data-m]')].find((x) => x.dataset.m === place.id);
+  if (!at) return false;
+  const r = at.getBoundingClientRect();
+  el.scrollTop += r.top - el.getBoundingClientRect().top + r.height * place.in - place.gap;
+  return true;
+}
+
+// `onTerminal`: on a computer the chat's terminal takes the keys, so it is offered in place of the phone's key row.
+export function ChatView({ agent, chat, onTerminal = null }) {
   const id = agent.id;
   const list = useRef(null);
   const input = useRef(null);
-  const near = useRef(true);
+  const near = useRef(!places.has(id));
+  const returning = useRef(places.has(id)); // go back to its place once the messages are there
+  const width = useRef(0);
   const anchor = useRef(null); // scroll position to keep while older messages are prepended
   const lastCount = useRef(0);
   const [atBottom, setAtBottom] = useState(true);
@@ -387,6 +400,11 @@ export function ChatView({ agent, chat }) {
   const [openSteps, setOpenSteps] = useState(() => new Set());
   const [text, setText] = useState(() => readDraft(id));
   useEffect(() => saveDraft(id, text), [id, text]);
+  useEffect(() => {
+    const take = (e) => e.detail.id === id && setText(e.detail.text);
+    window.addEventListener('orbit-chat-draft', take);
+    return () => window.removeEventListener('orbit-chat-draft', take);
+  }, [id]);
   const [keys, setKeys] = useState(false);
   const [error, setError] = useState(null);
   const [chosen, setChosen] = useState({}); // question id -> option index tapped here
@@ -485,12 +503,24 @@ export function ChatView({ agent, chat }) {
     near.current = n;
     setAtBottom(n);
     if (n) setUnseen(false);
+    if (returning.current || el.clientWidth !== width.current) return; // the new width's own scroll, not the reader's
+    const at = n ? null : placeIn(el);
+    if (at) places.set(id, at);
+    else places.delete(id);
   };
 
   // follow the bottom when new messages arrive while the reader is there; keep the place when older ones load
   useLayoutEffect(() => {
     const el = list.current;
     if (!el) return;
+    if (returning.current && chat.messages.length) {
+      returning.current = false;
+      width.current = el.clientWidth;
+      lastCount.current = chat.messages.length;
+      if (goToPlace(el, places.get(id))) return setAtBottom(false);
+      places.delete(id);
+      near.current = true;
+    }
     if (anchor.current && chat.messages[0]?.id !== anchor.current.first) {
       el.scrollTop = anchor.current.top + (el.scrollHeight - anchor.current.height);
       anchor.current = null;
@@ -503,7 +533,12 @@ export function ChatView({ agent, chat }) {
   useEffect(() => {
     const el = list.current;
     if (!el || typeof ResizeObserver === 'undefined') return undefined;
-    const ro = new ResizeObserver(() => near.current && toBottom(false));
+    const ro = new ResizeObserver(() => {
+      const at = el.clientWidth !== width.current && places.get(id);
+      width.current = el.clientWidth;
+      if (near.current) toBottom(false);
+      else if (at && !returning.current) goToPlace(el, at);
+    });
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
@@ -606,7 +641,7 @@ export function ChatView({ agent, chat }) {
     const selection = window.getSelection();
     const quote = selection && e.currentTarget.contains(selection.anchorNode) && e.currentTarget.contains(selection.focusNode) && selection.toString() || m.text;
     openContextMenu(e.clientX, e.clientY, [
-      { label: 'Copy', icon: 'copy', kbd: '⌘C', run: () => navigator.clipboard?.writeText(quote).catch(() => {}) },
+      { label: 'Copy', icon: 'copy', kbd: `${MOD}C`, run: () => navigator.clipboard?.writeText(quote).catch(() => {}) },
       { separator: true },
       { label: 'Remember This…', icon: 'journal', run: () => captureQuote({ agentId: id, messageId: m.id, role: m.role, quote }) },
     ]);
@@ -625,7 +660,7 @@ export function ChatView({ agent, chat }) {
     prevTs = it.ts || prevTs;
     if (it.kind === 'user') {
       rows.push(
-        <div key={it.key} className="c-user" onContextMenu={(e) => remember(e, it.msg)}>
+        <div key={it.key} data-m={it.msg.id} className="c-user" onContextMenu={(e) => remember(e, it.msg)}>
           <div className="c-bubble">
             <SentText text={it.msg.text} />
           </div>
@@ -633,7 +668,7 @@ export function ChatView({ agent, chat }) {
       );
     } else if (it.kind === 'assistant') {
       rows.push(
-        <div key={it.key} className="c-assistant" onContextMenu={(e) => remember(e, it.msg)}>
+        <div key={it.key} data-m={it.msg.id} className="c-assistant" onContextMenu={(e) => remember(e, it.msg)}>
           <Markdown text={it.msg.text} agentId={agent.id} />
         </div>,
       );
@@ -645,6 +680,7 @@ export function ChatView({ agent, chat }) {
           answered={it.index < lastUser || !!it.msg.question.answered}
           chosen={chosen[it.key] ?? answerIndex(it.msg.question)}
           disabled={!keysAllowed}
+          keys={!onTerminal}
           onPick={(n) => pick(it.key, n)}
         />,
       );
@@ -730,11 +766,11 @@ export function ChatView({ agent, chat }) {
           <div className="c-banner" role="status">
             <span className="dot dot-needs_input" />
             <span className="c-banner-text">
-              <b>Needs your input.</b> {openQuestion ? 'Pick an answer above.' : 'It may be asking for permission: answer with the keys.'}
+              <b>Needs your input.</b> {openQuestion ? 'Pick an answer above.' : onTerminal ? 'It may be asking for permission: answer in the terminal.' : 'It may be asking for permission: answer with the keys.'}
             </span>
-            {!openQuestion && keysAllowed && !keys && (
-              <button type="button" className="c-banner-btn" onClick={() => setKeys(true)}>
-                Keys
+            {!openQuestion && (onTerminal || (keysAllowed && !keys)) && (
+              <button type="button" className="c-banner-btn" onClick={() => (onTerminal ? onTerminal() : setKeys(true))}>
+                {onTerminal ? 'Terminal' : 'Keys'}
               </button>
             )}
           </div>
@@ -753,18 +789,20 @@ export function ChatView({ agent, chat }) {
         {slash.length > 0 && !readOnly && <SlashList sections={slash} sel={slashSel} onPick={pickSlash} />}
         {!readOnly && <AttachTray items={attached} onRemove={detach} />}
         <div className="c-input-row">
-          <button
-            type="button"
-            className={cx('c-kbd', keys && keysAllowed && 'on')}
-            aria-label="Keys"
-            aria-pressed={keys && keysAllowed}
-            title={keysAllowed ? 'Esc, arrows, Enter, Tab, Ctrl+C' : 'Keys work once the chat is running'}
-            disabled={!keysAllowed}
-            onPointerDown={(e) => e.preventDefault()}
-            onClick={() => setKeys(!keys)}
-          >
-            <Icon name="keyboard" size={20} />
-          </button>
+          {!onTerminal && (
+            <button
+              type="button"
+              className={cx('c-kbd', keys && keysAllowed && 'on')}
+              aria-label="Keys"
+              aria-pressed={keys && keysAllowed}
+              title={keysAllowed ? 'Esc, arrows, Enter, Tab, Ctrl+C' : 'Keys work once the chat is running'}
+              disabled={!keysAllowed}
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={() => setKeys(!keys)}
+            >
+              <Icon name="keyboard" size={20} />
+            </button>
+          )}
           <button
             type="button"
             className={cx('c-notes', notesFor > 0 && 'has')}

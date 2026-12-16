@@ -1,7 +1,9 @@
 // Where Real for Windows finds its parts and keeps its data. The installer puts the app in
 // %LOCALAPPDATA%\Programs\Real (Real.exe, resources\node, resources\server, resources\web); Real's settings, chats'
 // metadata and logs live where the server keeps them on every platform (%USERPROFILE%\.config\orbit), and the shell's
-// own state (window, zoom, WebView2 profile, downloaded updates) in %LOCALAPPDATA%\Real.
+// own state (window, zoom, WebView2 profile, downloaded updates) in %LOCALAPPDATA%\Real. The Microsoft Store version runs
+// node, the server and the web UI from a copy outside its package and keeps the shell's state in the package's data folder
+// (StorePackage.cs).
 using System;
 using System.IO;
 using System.Reflection;
@@ -13,8 +15,11 @@ namespace Real
         public static readonly string AppDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
         public static readonly string ExePath = Assembly.GetExecutingAssembly().Location;
 
-        public static string Resources => Path.Combine(AppDir, "resources");
-        public static string Node => Path.Combine(Resources, "node", "node.exe");
+        /// What came with the app.
+        public static string Bundled => Path.Combine(AppDir, "resources");
+        /// What the server runs from.
+        public static string Resources => StorePackage.IsPackaged ? StoreRuntime.Current.AppDir : Bundled;
+        public static string Node => Path.Combine(StorePackage.IsPackaged ? StoreRuntime.Current.NodeDir : Path.Combine(Bundled, "node"), "node.exe");
         public static string ServerScript => Path.Combine(Resources, "server", "index.js");
         public static string WebDist => Path.Combine(Resources, "web");
 
@@ -40,7 +45,7 @@ namespace Real
             {
                 var env = Environment.GetEnvironmentVariable("REAL_LOCAL_DATA");
                 if (!string.IsNullOrEmpty(env)) return Path.GetFullPath(env);
-                return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Real");
+                return Path.Combine(StorePackage.IsPackaged ? StorePackage.DataDir : Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Real");
             }
         }
 
@@ -59,7 +64,7 @@ namespace Real
             }
         }
 
-        /// True for an app that came with the installer (it has its bundled server), false for a bare build.
-        public static bool HasBundledServer => File.Exists(Node) && File.Exists(ServerScript);
+        /// True for an app that came with the installer or from the Store (it has its bundled server), false for a bare build.
+        public static bool HasBundledServer => File.Exists(Path.Combine(Bundled, "node", "node.exe")) && File.Exists(Path.Combine(Bundled, "server", "index.js"));
     }
 }

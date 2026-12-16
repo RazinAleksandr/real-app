@@ -231,6 +231,11 @@ namespace Real
 
         void StartOwn()
         {
+            if (StorePackage.IsPackaged)
+            {
+                var copied = StoreRuntime.Current.Prepare();
+                if (copied > 0) Log.Info($"{copied} files copied to {AppPaths.Resources} and {Path.GetDirectoryName(AppPaths.Node)}");
+            }
             var psi = new ProcessStartInfo(AppPaths.Node)
             {
                 Arguments = Quote(AppPaths.ServerScript),

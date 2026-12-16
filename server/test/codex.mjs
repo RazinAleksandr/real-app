@@ -112,7 +112,11 @@ async function main() {
   await parserChecks();
 
   fs.rmSync(SANDBOX, { recursive: true, force: true });
+  // The Space uses a symlink. Native Codex can resolve it in the fork response only.
+  fs.mkdirSync(path.join(SANDBOX, 'physical'), { recursive: true });
+  fs.symlinkSync(path.join(SANDBOX, 'physical'), WORK, 'dir');
   fs.mkdirSync(path.join(WORK, 'alpha'), { recursive: true });
+  fs.mkdirSync(path.join(WORK, 'beta'), { recursive: true });
   fs.mkdirSync(HOME_DIR, { recursive: true });
   const ctxFile = path.join(HOME_DIR, 'contexts.json');
   fs.writeFileSync(ctxFile, JSON.stringify({ contexts: { cxdemo: { title: 'Codex demo (sandbox)', folders: [WORK] } } }, null, 2));
@@ -224,7 +228,7 @@ async function main() {
   const vs = await api('POST', `/api/agents/${a.id}/vscode`);
   check('Open in VS Code → 400 for Codex', vs.status === 400 && vs.data.error === 'not_supported', `${vs.status} ${vs.data.error}`);
 
-  // No first message: Codex runs at once under a stand-in id; its first message gives it its real id.
+  // A Codex chat has its own stable thread id from launch.
   const ne = await api('POST', '/api/agents', { spaceId: 'cxdemo', projectId: 'alpha', runIn: 'root', name: 'cx-empty', agentKind: 'codex' });
   const tmp = ne.data;
   check('a Codex chat with no first message → stable native ID before any rollout, with its name and project', ne.status === 200 && /^[0-9a-f-]{36}$/.test(tmp.id || '') && tmp.attachable === true && tmp.status === 'idle' && tmp.name === 'cx-empty' && tmp.projectId === 'alpha' && tmp.agentKind === 'codex',
@@ -236,6 +240,7 @@ async function main() {
   await tt.opened;
   check('… its terminal shows Codex', await waitFor(() => /Fake Codex/.test(strip(tt.text)), 5000), strip(tt.text).replace(/\s+/g, ' ').slice(0, 120));
   const firstSend = await api('POST', `/api/agents/${tmp.id}/send`, { text: 'first words', submit: true });
+  check('a blinking cursor does not prevent input at the Codex prompt', tt.text.includes('\x1b[?25h') && firstSend.data.ok);
   await sleep(500);
   const renamed = events.frames.map(f => JSON.parse(f)).find(e => e.type === 'agent_renamed' && e.from === tmp.id);
   check('the first message keeps its ID and terminal connection', firstSend.data.ok && !renamed && tt.readyState === WebSocket.OPEN);
@@ -347,6 +352,64 @@ async function main() {
   const unnamed = await api('POST', '/api/agents', { spaceId: 'cxdemo', projectId: 'alpha', runIn: 'root', prompt: 'tidy the readme', agentKind: 'codex' });
   check('New Codex chat without a name: Codex names it (its first message)', unnamed.status === 200 && unnamed.data.name === 'tidy the readme', `${unnamed.status} ${unnamed.data.name || unnamed.data.message}`);
   if (unnamed.data.id) await api('POST', `/api/agents/${unnamed.data.id}/stop`);
+  // The native terminal can move between several persistent threads. Their identities must stay separate.
+  const create = async opts => (await api('POST', '/api/agents', { spaceId: 'cxdemo', agentKind: 'codex', ...opts })).data;
+  const agent = async id => (await api('GET', `/api/agents/${id}`)).data;
+  const target = await create({ projectId: 'beta', prompt: 'beta notes' });
+  const source = await create({ projectId: 'alpha', runIn: 'root', name: 'planning', prompt: 'alpha notes' });
+  await waitFor(async () => (await agent(source.id)).lastReply && (await agent(target.id)).lastReply, 8000);
+  await api('POST', `/api/agents/${target.id}/stop`);
+  await api('PATCH', `/api/agents/${source.id}`, { pinned: true, name: 'Pinned plan' });
+  const viewer = openWs(`/ws/term?agent=${source.id}&cols=100&rows=30`);
+  await viewer.opened;
+  const switchTo = async (from, command) => {
+    const at = events.frames.length;
+    viewer.send(command + '\r');
+    const ev = await waitFor(() => events.frames.slice(at).map(f => JSON.parse(f)).find(e => e.type === 'agent_renamed' && e.from === from), 5000, 40);
+    if (!ev) throw new Error(`No terminal switch for ${command}`);
+    return agent(ev.to);
+  };
+  const fork = await switchTo(source.id, '/fork');
+  check('/fork keeps the Space when Codex reports its resolved path',
+    fork.cwd === WORK && fork.spaceId === source.spaceId && fork.projectId === 'alpha', `${fork.spaceId}/${fork.projectId}`);
+  const original = await agent(source.id);
+  check('/fork keeps the source name, project and pin on the original thread',
+    original.name === 'Pinned plan' && original.pinned && original.projectId === 'alpha' && !original.attachable);
+  check('/fork keeps the project and records the direct parent, with fresh activity and no copied pin or title',
+    fork.id !== source.id && fork.pid === source.pid && fork.branchOf === source.id && fork.projectId === 'alpha' &&
+    !fork.pinned && fork.name === 'alpha notes' && !fork.lastPrompt && !fork.lastReply && fork.userCount === 0);
+  viewer.send('fork only\r');
+  const finished = await waitFor(async () => (await agent(fork.id)).lastReply === 'PONG: fork only', 8000);
+  check('a turn from the same terminal updates only the fork', finished && (await agent(source.id)).lastReply === 'PONG: alpha notes');
+  const resumedTarget = await switchTo(fork.id, `/resume ${target.id}`);
+  check('/resume does not send the launch project brief into another chat',
+    protocol().at(-1)[1] === 'thread/resume' && protocol().at(-1)[2] === null);
+  check('/resume in another project restores the target identity and its own last turn',
+    resumedTarget.id === target.id && resumedTarget.pid === source.pid && resumedTarget.projectId === 'beta' &&
+    resumedTarget.name === 'beta notes' && !resumedTarget.pinned && !resumedTarget.branchOf &&
+    resumedTarget.lastPrompt === 'beta notes' && resumedTarget.lastReply === 'PONG: beta notes' && resumedTarget.userCount === 1,
+    JSON.stringify([resumedTarget.lastPrompt, resumedTarget.lastReply, resumedTarget.userCount]));
+  const savedFork = await agent(fork.id);
+  check('the fork keeps its own branch and project after switching away', savedFork.branchOf === source.id && savedFork.projectId === 'alpha' && !savedFork.attachable);
+  const graph = async () => (await api('GET', '/api/graph?space=cxdemo')).data.edges;
+  const fromSource = (e) => e.source === source.id && e.target === fork.id;
+  const links = (await graph()).filter(fromSource);
+  check('Map links the original to the fork exactly once as a branch', links.length === 1 && links[0].type === 'branches');
+  await api('PATCH', `/api/agents/${fork.id}`, { archived: true });
+  check('Map drops the branch link when the fork is archived', !(await graph()).some(fromSource));
+  const backToSource = await switchTo(target.id, `/resume ${source.id}`);
+  check('/resume returns to the original chat with its own flags', backToSource.id === source.id && backToSource.pinned &&
+    backToSource.name === 'Pinned plan' && backToSource.projectId === 'alpha' && !backToSource.branchOf);
+  const fresh = await switchTo(source.id, '/new');
+  check('/new starts empty without renaming the previous chat', fresh.attachable && !fresh.pinned && !fresh.lastReply &&
+    !fresh.lastPrompt && !fresh.userCount && fresh.name !== 'Pinned plan' && (await agent(source.id)).name === 'Pinned plan');
+  const existing = await switchTo(fresh.id, `/resume ${a.id}`);
+  const reused = events.frames.map(f => JSON.parse(f)).find(e => e.type === 'agent_renamed' && e.from === fresh.id);
+  check('/resume of an open chat reuses its own terminal and releases the previous socket',
+    reused?.reuse && existing.id === a.id && existing.pid === pr.data.pid && existing.pid !== fresh.pid &&
+    await waitFor(() => viewer.readyState === WebSocket.CLOSED, 5000));
+  viewer.close();
+  check('an unsent /new leaves no chat', await waitFor(async () => (await api('GET', `/api/agents/${fresh.id}`)).status === 404, 5000));
   const keepNoName = await api('POST', '/api/agents', { spaceId: 'cxdemo', projectId: 'alpha', agentKind: 'codex', persistEmpty: true });
   check('… but one kept without a first message needs a name (400 bad_name)', keepNoName.status === 400 && keepNoName.data.error === 'bad_name', String(keepNoName.status));
 
@@ -384,6 +447,15 @@ async function main() {
   const ctx2 = JSON.parse(fs.readFileSync(ctxFile, 'utf8')).contexts.cxdemo;
   check('PUT account default → back to ~/.codex (codex_home removed)', back.status === 200 && back.data.account?.id === 'codex' && !('codex_home' in ctx2), `${back.status} ${back.data.account?.id}`);
   events.close();
+
+  // The server stops under an open terminal: the page must see that the server went away, not that the chat ended.
+  const last = (await api('POST', '/api/agents', { spaceId: 'cxdemo', projectId: 'alpha', name: 'cx-last', prompt: 'hi', agentKind: 'codex' })).data;
+  const open = openWs(`/ws/term?agent=${last.id}&cols=100&rows=30`);
+  await waitFor(() => /Fake Codex/.test(strip(open.text)), 5000);
+  const code = new Promise((resolve) => open.once('close', resolve));
+  server.kill('SIGTERM');
+  const closed = await Promise.race([code, sleep(5000)]);
+  check('the server stops → its terminals close with 1001 (attach again), not 1000 (the chat ended)', closed === 1001, closed);
 }
 
 async function cleanup() {

@@ -58,13 +58,15 @@ messages; see [Real for Windows](#real-for-windows-windows)).
 | `{type:'openAgent', agentId, draft?, viewOnly?}` | Shows the main window and calls `orbitApp.openAgent` there (sent by the palette panel). |
 | `{type:'closePalette'}` | Hides the palette panel. |
 | `{type:'zoom', action}` | Interface zoom from the Settings tab: `action` is `in`, `out` or `reset`. |
+| `{type:'layout', mobile, narrow}` | The page's layout, on load and after each change: the checkmark of View → Mobile Layout (`mobile`), and whether the window is too narrow for another one (`narrow`, the item is disabled). |
 | `{type:'pickFolder'`, requestId, start?}` | New Space → Choose…: an `NSOpenPanel` sheet on the main window (folders only, New Folder allowed, opens in `start` when it is a folder). Answers with `folderPicked`. The palette panel gets `null` at once. |
 | `{type:'previewFile', path}` | A file link in a chat (`web/src/filelinks.js`), clicked: Quick Look shows the file (`FilePreview.swift`; the app's delegate controls the shared `QLPreviewPanel`). Only an absolute path to a file that exists; anything else is ignored. |
 | `{type:'openFile', path}` | A file link ⌘-clicked, or *Open* in its menu: `NSWorkspace.open`, the file's own app. Same check. |
 | `{type:'openFolder', path}` | A folder link clicked, or *Open in Finder* in its menu: the folder in Finder (`NSWorkspace.open`; a package such as an `.app` is selected in its parent instead, never launched). Only an absolute path to a folder that exists. |
-| `{type:'update', action}` | Updates (`Updater.swift`): `check`, `download` (only after the user chose Update), `install` (Restart to update) or `notes` (the release page). |
+| `{type:'update', action}` | Updates (`Updater.swift`): `check`, `download` (only after the user chose Update), `install` (Restart to update) or `notes` (the release page). Real from the Microsoft Store handles only `store`: its page in the Store. |
 | `{type:'ready', page?}` | Page finished booting (lets native flush queued calls). The palette panel sends `page:'palette'`; the main window sends no `page`. |
-| `{type:'theme', dark}` | Real for Windows only: the page's theme, sent before `ready` and on each change; the window's title bar follows it. |
+| `{type:'theme', dark}` | The page's theme, sent before `ready` and on each change. Windows: the title bar follows it. Mac: the window's buttons are drawn for it. |
+| `{type:'windowDrag'}` | Mac only: an empty place in the page's top bar was pressed (also over a dialog's shade or an open picture). The window moves with the mouse; on a double click it does what System Settings says (zoom, minimise or nothing). |
 
 **Native → web**: `webView.evaluateJavaScript("window.orbitApp && window.orbitApp.X(...)")`. The web registers
 `window.orbitApp` at boot with these methods:
@@ -75,13 +77,16 @@ messages; see [Real for Windows](#real-for-windows-windows)).
 | `selectSpace(spaceId)` | Switch the sidebar to that Space. |
 | `openMap(spaceId?)` | Focus the Map (zoomed to the Space if given). |
 | `openSettings()` | Open the Settings tab (app menu → Settings…, ⌘,). |
+| `switchLayout()` | View → Mobile Layout: the mobile layout on, or the desktop one back. |
 | `zoomChanged(level, {announce})` | The interface zoom (1 = 100 %), sent after each change and when the main page is ready. With `announce` the page shows the level for a moment. |
 | `openPalette()` | Main window: open the in-window palette. Panel: reset and focus the input; native calls it every time it shows the panel. |
 | `openNote(noteId)` | A reminder notification tapped: the note opens in AJournal (the page loads the notes first if it has to). |
+| `openSuggestion(id)` | A proactive moment's notification was clicked; the page opens the moment's chat with its card (Yes / Later / No), or the orb's panel on an idea. Real.app posts these notifications from `{type:'suggestion'}` frames (title, and `why` as the body; category `proactive.suggestion`); closing one unopened posts `/api/proactive/moments/:id/closed`. |
 | `folderPicked({requestId, path})` | The answer to `pickFolder`: the chosen folder's path, or `null` when cancelled. |
 | `updateState({phase, current, version, notesUrl, notes, message, canInstall, announce})` | Where Real's own update is: `phase` is `idle` \| `checking` \| `upToDate` \| `available` \| `downloading` \| `ready` \| `failed`. Sent on each change and when the main page is ready. `notes`: the release text (markdown, its CHANGELOG.md section); the page shows its New / Improved / Fixed lists in What's New. `announce`: the user asked (a "Check for Updates…" says "up to date" or why not). The page shows toasts and the Settings → About row. |
 | `dropFiles(paths, {x, y})` | Files dragged onto the main window (`FileDrop.swift`), by their own paths, with the drop point in page pixels; the page pastes them into the chat there. A file that lives only for the drag (the screenshot thumbnail's `…/T/TemporaryItems/NSIRD_screencaptureui_*/Screenshot ….png`, which macOS removes when the drop ends) is copied to a new folder under `ORBIT_HOME/uploads` during the drop; a drag that only promises its files (Photos, Mail) has them written there, one call per file as each is written; bare image data (PNG or TIFF from another app) is saved there as a PNG. Each drop's pasteboard types are logged (`log stream --predicate 'subsystem == "local.orbit.app" AND category == "drop"'`). |
 | `spaceEvent({spaceId, phase, message})` | `phase`: `entering` \| `entered` \| `closing` \| `closed` \| `failed`; the UI shows a toast or status. Sent to both pages, on every path (including "already open, just focus"). The page re-fetches `/api/spaces` after a final phase. |
+| `saveAll()` → `Promise<{saved, failed}>` | Real is quitting: the page saves what it has not saved yet (a board's last change, the note being written with its files still on their way, and a recording being made in it; each part registers with `onBeforeQuit(fn)` in `web/src/app.js`, its `fn` settling once the data is on the server). What is not saved after 1.8 s counts as `failed`, so the answer comes before the app stops waiting. A WKWebView page gets no `pagehide` when the app quits, so `applicationShouldTerminate` calls this through `callAsyncJavaScript`, waits for the answer at most 2 s (`WebBridge.saveAll`), and only then stops the server. The only method with a value. |
 
 The palette panel can post `enterSpace` / `closeSpace` too. Its WKWebView is transparent and shares the default data
 store with the main window, so the theme stays in sync. The server's `notify` frames carry `workedMs`, which the app
@@ -131,12 +136,31 @@ Measured: creating a desktop and switching to it takes about 1.1 s; removing one
 `spaceId → desktopId` is remembered only for desktops Orbit created. On close, a desktop is removed only if it still
 exists and has no ordinary windows left. All desktop operations run one at a time.
 
+## The window's one bar (`WindowBar.swift`)
+
+The main window has no title bar of its own, as in VS Code: the page is drawn up to the window's edge, and the close,
+minimise and zoom buttons stand in the page's top bar (`.titlebar`, 32 px), in its middle at every interface zoom.
+AppKit puts them back on a resize, so they are placed again after each event. The window keeps its name for the Dock,
+the Window menu and Mission Control.
+
+- **Room for the buttons**: the app sets `data-lights` and `--lights` (the room in the page's pixels) on the page's root
+  before anything is drawn. In full screen there are none: macOS shows its own bar with the menu bar.
+- **Moving the window**: an empty place in the bar (`windowDrag`), from the first press in a window that is not active
+  too. While the page is loading, or no server answers, the app does it without the page.
+- A narrow window drops the name "Real"; at 150 % and more also the layout switch, which is off there anyway.
+
 ## Interface zoom (`Zoom.swift`)
 
 View → Actual Size ⌘0, Zoom In ⌘+ (⌘= works too) and Zoom Out ⌘− set WebKit's `pageZoom`, as in Safari. The levels
 are 50–200 % in browser-like steps. One level applies to the main window and the palette panel (the panel grows with
 it), and it is kept in the app's defaults (`interfaceZoom`). The web page never handles these keys, so in a browser
 they stay the browser's own zoom.
+
+## Mobile layout
+
+View → Mobile Layout calls `orbitApp.switchLayout()`: the page goes to the mobile layout, or back to the
+desktop one, as the switch next to Real in its title bar does. The page keeps the choice (SPEC.md, *The mobile layout*) and reports it with the `layout`
+message. In a window narrower than 768 px the item is checked and disabled: there is no other layout.
 
 ## Menu bar
 
@@ -224,7 +248,10 @@ are uploaded (`POST /api/uploads`) as in a browser. Notifications are Windows to
 sign-in would have it (the system's and the user's from the registry, then the app's own), `ORBIT_WEB_DIST`,
 `ORBIT_NO_OSNOTIFY=1`, `ORBIT_APP=1`, `ORBIT_PORT`, `ORBIT_PARENT_PID`, and `ORBIT_STDIN_LIFELINE=1`; `CLAUDE_CONFIG_DIR`
 and `NODE_OPTIONS` are removed. Windows has no SIGTERM: Quit closes the server's stdin, which stops it as SIGTERM does,
-and kills it after 3 s. Its output goes to `%USERPROFILE%\.config\orbit\server.log` (5 MB, then `server.log.1`); the
+and kills it after 3 s. Before that, Quit (from the notification area, an update's install, `--quit`) asks the page to
+save what it has not saved yet: `orbitApp.saveAll()` through the DevTools protocol's `Runtime.evaluate` with
+`awaitPromise` (ExecuteScriptAsync does not wait for a Promise), at most 2 s. When Windows shuts down or signs out the
+call goes without waiting. Its output goes to `%USERPROFILE%\.config\orbit\server.log` (5 MB, then `server.log.1`); the
 shell's own log is `windows-app.log` next to it. A healthy server already on the port is shared; Real's own is
 restarted with backoff (1 → 30 s) when it exits and replaced when it stops answering for 30 s. It is not put in a job
 object, so Claude Code's background sessions outlive Real, as on the Mac.
@@ -242,7 +269,14 @@ loopback TCP with a random token each, because Node on Windows has no Unix socke
 dialog), `openFile` and `previewFile` (the file's app), `openFolder` (File Explorer), `update`, `openAgent`;
 `enterSpace`/`closeSpace` answer `spaceEvent` `failed`.
 
-**Window.** The title bar takes the page's colours (`theme`). Ctrl+= (Ctrl++), Ctrl+- and Ctrl+0 zoom 50–200 % like
+**The demo.** Try the Demo (the first screen before any Space, and Settings → About) loads `/?fixtures=1&demo=app` in
+the same window: the sample world of `web/src/fixtures.js`, for a look around without Claude Code or Codex. The page
+keeps the demo's layout and settings under its own keys (`orbit.demo.*`) and posts only `ready`, `theme`, `zoom` and
+`update`, so nothing it shows reaches the computer. A bar above every view, wide or narrow, says the
+chats are samples and has Leave the Demo (also in Settings → About), which loads Real again; so does a click on a real chat's notification, at that chat.
+
+**Window.** The title bar takes the page's colours (`theme`) and shows the icon and "Real", so the page's own title row
+has a home icon instead of them (`appHost()` in `web/src/app.js`). Ctrl+= (Ctrl++), Ctrl+- and Ctrl+0 zoom 50–200 % like
 Real.app (WebView2's own zoom, browser keys, autofill and the browser's context-menu items are off). Closing the
 window keeps Real in the notification area (a one-time toast says so); its menu has Open Real, the chats that need
 input or just finished, Launch at Login (the per-user Run key, `Real.exe --background`), Check for Updates… and Quit
@@ -288,12 +322,61 @@ point at Real.exe, and keeps the PNGs as the `icons` artifact.
 order, release parsing (a draft, a pre-release, no installer, no SHA-256 digest), update checks against feed files,
 the downloaded-installer checks (digest and version), the file-opening rules, the icon (every size in `Real.ico`, the
 window's at the system's size, Real.exe's own resource), Launch at Login (under a test name),
-the instance pipe, the zoom steps, then the bundled server (started, healthy, a Windows host, the app's version), the
-event stream, the web UI in WebView2 (`ready` through the bridge, `orbitApp`, zoom both ways, a message from the page)
-and Quit stopping the server within 6 s.
+the instance pipe, the zoom steps, the Store version's rules (below), then the bundled server (started, healthy, a Windows host, the app's version), the
+event stream, the web UI in WebView2 (`ready` through the bridge, `orbitApp`, zoom both ways, a message from the page,
+`saveAll` answering, a page that never answers holding Quit only until the timeout, the demo opened and left) and Quit stopping the server
+within 6 s.
 
 **Signing.** Releases are not code-signed yet, so Windows SmartScreen warns on the first run of a downloaded
 `Real-Setup.exe` ("More info" → "Run anyway"). With a code-signing certificate (Azure Trusted Signing or an OV/EV
 certificate), `build.ps1` should sign `Real.exe` and the installer, and the updater should then also require the
-installer's signer to be the running app's.
+installer's signer to be the running app's. The Microsoft Store version has no such warning: the Store signs it.
+
+### The Microsoft Store version (`windows/msix.ps1`, `windows/store/`)
+
+The same build as an MSIX package, `windows/build/Real.msix` (x64, Windows 10 2004 or later), next to
+`Real-Setup.exe`, which does not change. `StorePackage.IsPackaged` (the process has a package family name) is what the
+shell asks; everything else is the same code. What to send to the Store is in [windows/store/README.md](windows/store/README.md).
+
+**Outside the package.** Windows gives a packaged app, and every program it starts, a private copy of AppData and of
+`HKCU\Software`: Claude Code, Codex and npm started from such a Real would save their sign-ins and packages where no other
+terminal sees them. Programs outside the package are not redirected, but cannot run files that are in it. So
+Real.exe stays in the package, and at its start copies `resources\` to its data folder and runs the server from there:
+
+```
+%LOCALAPPDATA%\Packages\<package family>\LocalCache\
+  runtime\node-<12 digits of its SHA-256>\node.exe    the same path until Node changes: Windows Firewall remembers it
+  runtime\<Real's version>\server, web
+  Real\                                               settings.json and the WebView2 profile
+```
+
+The copied `node.exe` has no package identity, so it and all it starts work with the user's own files, as from any
+terminal, and a chat made in one can go on in the other. `StoreRuntime.Prepare()` compares every file with
+`resources\files.sha256` at each start, puts back what is missing or changed, refuses to run when the package's own file
+is damaged, and deletes other versions. Windows removes the whole data folder when Real is uninstalled; settings, Spaces
+and chats in the user's profile stay. The package asks for one restricted capability, `runFullTrust`. (Turning the
+redirection off needs another one, `unvirtualizedResources`, which Microsoft intends for games.)
+
+**Next to the installer's version.** Both use the same `%USERPROFILE%\.config\orbit`, mutex, pipe and port: one Real
+runs at a time, a second start shows the first one's window, and both have the same Spaces and chats.
+
+**Version.** The Store wants a first number above 0 and keeps the fourth for itself: Real `a.b.c` is package
+`a+1.b.c.0`, so 0.9.1 is 1.9.1.0 and 1.0.0 is 2.0.0.0. Real itself always shows its own version.
+
+**Updates and sign-in.** The Store updates it: Real neither checks nor downloads, the notification-area menu has no
+Check for Updates…, and Settings → About says "The Microsoft Store updates Real" with a button to its page there
+(`updateState` has `store: true`). Launch at Login is the package's startup task (`RealAtLogin`, off at first); when the user
+turned it off in Windows, only Windows can turn it on again, so Real opens that page of Settings.
+
+**Identity.** The package's name and publisher are the ones Partner Center gives: `REAL_STORE_NAME`,
+`REAL_STORE_PUBLISHER`, `REAL_STORE_PUBLISHER_NAME` and, when the name is another one, `REAL_STORE_DISPLAY_NAME`
+(repository variables in the workflow). Without them the package has test values.
+
+**Build and checks.** `windows\build.ps1`, then `windows\msix.ps1` (the Windows SDK's makepri and makeappx). The package is
+not signed: the Store signs it. The `windows` workflow signs a copy with a test certificate, installs it and runs
+the self-test as the package (the copy and its repair, the version, that what the server starts is outside the package and
+writes to the user's own AppData, the startup task, the demo). Then it starts it next to the installer's version, updates it
+while it runs, quits it, removes it and runs the Windows App Certification Kit. `Real.msix`, the kit's report and a
+picture of the demo are its `Real-msix` artifact. Started by hand, the workflow also makes the listing's pictures
+(`Real-store-pictures`).
 

@@ -3,6 +3,8 @@ import Icon from '../icons.jsx';
 import { useApp, getState, renameChat, branchChat, closeContextMenu, dismissToast, resolveDialog, closeQuickPick } from '../state.js';
 import { cx, shortPath, fuzzyScore } from '../lib.js';
 import { Spinner } from './common.jsx';
+import { useFocusReturn } from '../focus.js';
+import { copy } from '../menus.js';
 import { useStarAsk, starFromCard, starLater, starNever } from '../star.js';
 
 export function ContextMenu() {
@@ -13,6 +15,7 @@ export function ContextMenu() {
 
 function ContextMenuInner({ menu }) {
   const ref = useRef(null);
+  useFocusReturn(ref);
   const [pos, setPos] = useState({ left: menu.x, top: menu.y });
   const items = menu.items.filter(Boolean);
   const actionable = items.map((it, i) => (!it.separator && !it.disabled ? i : -1)).filter((i) => i >= 0);
@@ -27,7 +30,14 @@ function ContextMenuInner({ menu }) {
     const left = Math.max(4, Math.min(menu.x, window.innerWidth - r.width - 4));
     const top = Math.max(4, menu.y + r.height > window.innerHeight - 4 ? menu.y - r.height : menu.y);
     setPos({ left, top });
+    const opener = document.activeElement;
     el.focus();
+    // Closed with the keyboard still in it, or nowhere (a copy through a hidden field): back to where it was, so the next
+    // key (Esc in a note) is heard there. An item that moved the focus itself keeps it.
+    return () => {
+      const at = document.activeElement;
+      if ((!at || at === document.body || el.contains(at)) && opener?.isConnected) opener.focus({ preventScroll: true });
+    };
   }, [menu]);
 
   useEffect(() => {
@@ -133,6 +143,13 @@ export function Toasts() {
                 ))}
               </div>
             )}
+            {t.command && (
+              <div className="toast-actions">
+                <button type="button" className="btn small" onClick={() => copy(t.command)}>
+                  Copy Command
+                </button>
+              </div>
+            )}
           </div>
           <button type="button" className="icon-btn toast-close" aria-label="Dismiss" onClick={() => dismissToast(t.id)}>
             <Icon name="close" size={12} />
@@ -184,7 +201,9 @@ function RenameChatDialog({ dialog }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const input = useRef(null);
-  useEffect(() => { input.current.select(); }, []);
+  const box = useRef(null);
+  useFocusReturn(box);
+  useEffect(() => { input.current.focus(); input.current.select(); }, []); // not autoFocus: it is there before useFocusReturn looks
   const close = () => resolveDialog(false);
   const submit = async e => {
     e.preventDefault();
@@ -205,11 +224,11 @@ function RenameChatDialog({ dialog }) {
     <div className="modal-backdrop" onMouseDown={e => e.target === e.currentTarget && close()} onKeyDown={e => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
     }}>
-      <form className="modal" role="dialog" aria-modal="true" aria-labelledby="rename-title" onSubmit={submit}>
+      <form ref={box} className="modal" role="dialog" aria-modal="true" aria-labelledby="rename-title" onSubmit={submit}>
         <h3 id="rename-title">{branch ? 'Branch Chat' : 'Rename Chat'}</h3>
         {branch && <p className="muted">A new chat with {dialog.from}’s conversation so far. {dialog.from} goes on as it is.</p>}
         <input ref={input} className="input rename-input" aria-label="Chat name" value={name} placeholder={branch ? 'Name (optional)' : undefined}
-          onChange={e => { setName(e.target.value); setError(''); }} readOnly={busy} autoFocus />
+          onChange={e => { setName(e.target.value); setError(''); }} readOnly={busy} />
         {error && <p className="muted" role="alert">{error}</p>}
         <div className="btn-row right">
           <button type="button" className="btn" onClick={close}>Cancel</button>
@@ -225,6 +244,8 @@ export function Dialog() {
   const dialog = useApp((s) => s.dialog);
   const [busy, setBusy] = useState(false);
   const okRef = useRef(null);
+  const box = useRef(null);
+  useFocusReturn(box, !!dialog && dialog.kind !== 'rename' && dialog.kind !== 'branch');
   useEffect(() => {
     setBusy(false);
     if (dialog) setTimeout(() => okRef.current?.focus(), 0);
@@ -241,7 +262,7 @@ export function Dialog() {
   if (dialog.kind === 'confirm') {
     return (
       <div className="modal-backdrop" onKeyDown={onKey} onMouseDown={(e) => e.target === e.currentTarget && resolveDialog(false)}>
-        <div className="modal" role="alertdialog" aria-labelledby="dlg-title" aria-describedby="dlg-body">
+        <div ref={box} className="modal" role="alertdialog" aria-labelledby="dlg-title" aria-describedby="dlg-body">
           <h3 id="dlg-title">{dialog.title}</h3>
           <p id="dlg-body" className="muted">
             {dialog.body}
@@ -260,7 +281,7 @@ export function Dialog() {
   }
   return (
     <div className="modal-backdrop" onKeyDown={onKey} onMouseDown={(e) => e.target === e.currentTarget && resolveDialog(false)}>
-      <div className="modal" role="alertdialog" aria-labelledby="dlg-title">
+      <div ref={box} className="modal" role="alertdialog" aria-labelledby="dlg-title">
         <h3 id="dlg-title">The agent has not trusted {shortPath(dialog.path) || 'this folder'} yet</h3>
         <p className="muted">
           The agent asks once per folder before it runs there. Trusting it records the folder as trusted for the agent (the same as
@@ -300,6 +321,7 @@ function QuickPickInner({ qp }) {
   const [text, setText] = useState('');
   const [sel, setSel] = useState(() => Math.max(0, qp.items.findIndex((i) => i.current)));
   const inputRef = useRef(null);
+  useFocusReturn(inputRef);
   const q = text.trim();
   const items = q
     ? qp.items
@@ -337,7 +359,7 @@ function QuickPickInner({ qp }) {
     }
   };
   return (
-    <div className="palette-backdrop" onMouseDown={(e) => e.target === e.currentTarget && closeQuickPick()}>
+    <div className="palette-backdrop" onMouseDown={(e) => e.target === e.currentTarget && (e.preventDefault(), closeQuickPick())}>
       <div className="palette quick-pick" role="dialog" aria-label={qp.title}>
         <div className="qp-title">{qp.title}</div>
         <div className="pal-input-row">

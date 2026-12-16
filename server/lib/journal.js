@@ -19,10 +19,12 @@ import { EventEmitter } from 'node:events';
 import { CLAUDE_BIN, HOME, HttpError, ORBIT_HOME, readJson, relTime, run, writeJsonAtomic } from './util.js';
 import { OTHER_SPACE, discoverProjects, getSpace, loadSpaces, locate } from './spaces.js';
 import { MAX_UPLOAD, uploadName, writeBody } from './uploads.js';
+import { requestView } from './voice-requests.js';
 
 export const JOURNAL_DIR = path.join(ORBIT_HOME, 'journal');
 const EXAMPLES_FILE = path.join(JOURNAL_DIR, 'examples.json');
 const CLASSIFY_DIR = path.join(JOURNAL_DIR, '.classify'); // the haiku call's cwd: no project files around it
+const PARTS_DIR = path.join(JOURNAL_DIR, '.parts'); // attachments still coming in; each moves into its note once it is whole
 const TIMEOUT_MS = 25000;
 const MAX_TEXT = 100000;
 const MAX_TITLE = 500;
@@ -31,7 +33,6 @@ const noteWords = (n) => [n.title, n.topic, n.text, n.source?.quote, n.recording
 const EXCERPTS = 'excerpts';
 // A path as a chat shows it: ~/… under the home folder, so the reference stays short in the message.
 const tilde = (p) => (p.startsWith(HOME + path.sep) ? '~' + p.slice(HOME.length) : p);
-const clientId = (id) => typeof id === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
 const MAX_CHATS = 120;
 const MAX_EXAMPLES = 40;
 // A reminder is a time in ms; one far ahead waits in steps, so a sleeping Mac or a changed clock is caught up.
@@ -68,7 +69,9 @@ const clip = (s, n) => {
   return t.length > n ? t.slice(0, n - 1) + '…' : t;
 };
 const newId = () => `${Date.now().toString(36)}${crypto.randomBytes(3).toString('hex')}`;
+const clientId = (id) => typeof id === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
 const validId = (id) => typeof id === 'string' && (/^[a-z0-9]{8,24}$/.test(id) || clientId(id));
+const fileKey = (key) => (typeof key === 'string' && /^[\w-]{8,64}$/.test(key) ? key : null);
 const words = (s) => String(s || '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 3);
 
 export class Journal extends EventEmitter {
@@ -82,6 +85,7 @@ export class Journal extends EventEmitter {
 
   load() {
     fs.mkdirSync(JOURNAL_DIR, { recursive: true, mode: 0o700 });
+    fs.rmSync(PARTS_DIR, { recursive: true, force: true }); // cut short by a stop: the page sends them again
     for (const e of fs.readdirSync(JOURNAL_DIR, { withFileTypes: true })) {
       if (!e.isDirectory() || !validId(e.name)) continue;
       const n = readJson(path.join(JOURNAL_DIR, e.name, 'meta.json'), null);
@@ -115,6 +119,7 @@ export class Journal extends EventEmitter {
       title: n.title || '',
       mdPath: path.join(dir, 'note.md'),
       attachments: n.attachments.map((f) => ({ ...f, path: path.join(dir, f.name) })),
+      ...(n.fileRequests && { fileRequests: n.fileRequests.map(requestView) }),
     };
   }
 
@@ -271,7 +276,7 @@ export class Journal extends EventEmitter {
   // within: a Space the note goes in for sure (written in that Space's journal); Real picks the project in it.
   // createdAt: when it was written, for a note a phone kept while the Mac was away (a time in the past; else now).
   // source: words kept from a chat ({ agentId, quote, messageId?, role? }); remindAt: a reminder (ms).
-  create({ id, source, title = '', text = '', spaceId, projectId, agentId, within, context, createdAt, remindAt } = {}) {
+  create({ id, source, title = '', text = '', spaceId, projectId, agentId, within, context, createdAt, remindAt, writing = false } = {}) {
     if (id !== undefined && !clientId(id)) throw new HttpError(400, { error: 'bad_note_id', message: 'Use a UUID for an offline entry.' });
     if (id && this.notes.has(id)) return this.view(this.require(id));
     if (source && !(typeof source.agentId === 'string' && source.agentId.length > 0 && source.agentId.length <= 160 &&
@@ -290,7 +295,9 @@ export class Journal extends EventEmitter {
     const now = Date.now();
     const written = Number.isFinite(createdAt) && createdAt > Date.UTC(2020, 0, 1) && createdAt < now ? createdAt : now;
     const words = !!(title || text.trim() || source);
-    const auto = !place.spaceId && words && this.config.classifyNotes !== false;
+    // writing: the page saves a note while it is still being typed; it is placed by its whole words when it is done (the
+    // page's Place), not by its first ones, and meanwhile it stays where the user was.
+    const auto = !place.spaceId && words && !writing && this.config.classifyNotes !== false;
     const quote = source && { agentId: source.agentId, quote: source.quote, ...(source.messageId && { messageId: source.messageId }), ...(source.role && { role: source.role }) };
     const n = {
       id: id ?? newId(), ...(quote && { source: quote }), title, text, createdAt: written, updatedAt: now, ...place, ...(inSpace ? { spaceId: inSpace.id } : {}),
@@ -346,31 +353,46 @@ export class Journal extends EventEmitter {
     return { ok: true };
   }
 
-  // An attachment from the request body (?name=). The name stays unique within the note.
-  async addFile(id, req, name) {
-    const n = this.require(id);
-    const file = this.freeName(n, uploadName(name || 'attachment'));
-    const size = await writeBody(req, path.join(this.dir(n.id), file));
-    return this.attach(n.id, file, size);
+  // An attachment from the request body (?name=). The name stays unique within the note. key: the page's id for the
+  // file, so one sent again (its answer was lost, the page was loaded again) is attached once.
+  async addFile(id, req, name, key) {
+    this.require(id);
+    fs.mkdirSync(PARTS_DIR, { recursive: true, mode: 0o700 });
+    const part = path.join(PARTS_DIR, crypto.randomUUID());
+    const size = await writeBody(req, part);
+    try {
+      const n = this.require(id); // re-read: the note may have changed, or gone, while the body arrived
+      if (this.hasFile(n, key)) return this.view(n);
+      const file = this.freeName(n, uploadName(name || 'attachment'));
+      fs.renameSync(part, path.join(this.dir(n.id), file));
+      return this.attach(n.id, file, size, key);
+    } finally {
+      fs.rmSync(part, { force: true });
+    }
+  }
+
+  hasFile(n, key) {
+    return !!fileKey(key) && n.attachments.some((f) => f.key === key);
   }
 
   // An attachment copied from a path on this Mac (files dropped from Finder on Real.app's window).
-  importFile(id, from) {
+  importFile(id, from, key) {
     const n = this.require(id);
+    if (this.hasFile(n, key)) return this.view(n);
     let st;
     try { st = fs.statSync(String(from || '')); } catch { throw new HttpError(400, { error: 'bad_path', message: 'no such file' }); }
     if (!st.isFile()) throw new HttpError(400, { error: 'bad_path', message: 'not a file' });
     if (st.size > MAX_UPLOAD) throw new HttpError(413, { error: 'too_large', message: 'The file is larger than 30 MB.' });
     const file = this.freeName(n, uploadName(path.basename(from)));
     fs.copyFileSync(from, path.join(this.dir(n.id), file));
-    return this.attach(n.id, file, st.size);
+    return this.attach(n.id, file, st.size, key);
   }
 
-  attach(id, file, size) {
-    const n = this.require(id); // re-read: the note may have changed while the body arrived
+  attach(id, file, size, key) {
+    const n = this.require(id);
     const kind = kindOf(file);
     const voice = kind === 'audio' ? { key: crypto.randomUUID(), status: 'queued' } : null;
-    const next = { ...n, attachments: [...n.attachments, { name: file, kind, mime: mimeOf(file), size, addedAt: Date.now(), ...(voice && { voice }) }], updatedAt: Date.now() };
+    const next = { ...n, attachments: [...n.attachments, { name: file, kind, mime: mimeOf(file), size, addedAt: Date.now(), ...(fileKey(key) && { key }), ...(voice && { voice }) }], updatedAt: Date.now() };
     this.save(next);
     if (voice) this.emit('voice', id, file, voice.key);
     return this.view(next);
@@ -380,7 +402,9 @@ export class Journal extends EventEmitter {
     const n = this.require(id);
     if (!n.attachments.some((f) => f.name === name)) throw new HttpError(404, { error: 'not_found', message: 'no such attachment' });
     fs.rmSync(path.join(this.dir(n.id), name), { force: true });
-    const next = { ...n, attachments: n.attachments.filter((f) => f.name !== name), updatedAt: Date.now() };
+    // A file the speaker asked for, removed: the request is answered with none.
+    const fileRequests = n.fileRequests?.map((r) => (r.attached === name ? { ...r, status: 'dismissed', picked: null, attached: null } : r));
+    const next = { ...n, attachments: n.attachments.filter((f) => f.name !== name), ...(fileRequests && { fileRequests }), updatedAt: Date.now() };
     this.save(next);
     return this.view(next);
   }

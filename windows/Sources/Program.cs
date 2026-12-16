@@ -29,8 +29,9 @@ namespace Real
                 return 0;
             }
 
-            // The same id as the Start menu shortcut: the taskbar groups Real's window with its pinned icon.
-            SetCurrentProcessExplicitAppUserModelID("Real.App");
+            // The same id as the Start menu shortcut: the taskbar groups Real's window with its pinned icon. A package has
+            // its own.
+            if (!StorePackage.IsPackaged) SetCurrentProcessExplicitAppUserModelID("Real.App");
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
@@ -125,7 +126,7 @@ namespace Real
 
         public RealApp(int? port, bool background)
         {
-            Log.Info($"Real {AppPaths.Version} starting{(background ? " in the background" : "")}");
+            Log.Info($"Real {AppPaths.Version} starting{(background ? " in the background" : "")}{(StorePackage.IsPackaged ? $" ({StorePackage.FullName})" : "")}");
             server = new ServerController(ServerController.ChoosePort(port));
             updater = new Updater(AppPaths.Version);
             window = new MainWindow(server, updater, settings);
@@ -172,7 +173,7 @@ namespace Real
             }
         }
 
-        void Quit()
+        async void Quit()
         {
             if (quitting) return;
             quitting = true;
@@ -183,6 +184,14 @@ namespace Real
             events.Stop();
             window.Hide();
             tray.Dispose();
+            // First the page saves what it has not saved yet (a board's last strokes, the note being written): it gets
+            // no pagehide when the app quits, and the server it saves to stops next. Shutdown does not wait for this
+            // (MainWindow.OnFormClosing); everything else waits at most 2 s.
+            if (!window.ShuttingDown)
+            {
+                var answer = await window.SaveAll(2000);
+                Log.Info($"quit: saveAll answered {(answer == null ? "nothing" : Json.Stringify(answer))}");
+            }
             server.Stop();
             window.CloseWebView();
             ExitThread();

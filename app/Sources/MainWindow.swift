@@ -1,5 +1,5 @@
-// The main window: one WKWebView with the Orbit UI, full-size content. Closing it hides it (the app stays in the
-// menu bar); links that leave the app open in the default browser.
+// The main window: one WKWebView with the Orbit UI up to the window's edges (WindowBar.swift: its one bar). Closing it
+// hides it (the app stays in the menu bar); links that leave the app open in the default browser.
 import AppKit
 import WebKit
 
@@ -17,6 +17,7 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
     var onVisibilityChange: (() -> Void)?
 
     private let window: NSWindow
+    private let bar: WindowBar
     private let endpoint: ServerEndpoint
     private var content: Content = .placeholder
 
@@ -27,12 +28,14 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1440, height: 900),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                           backing: .buffered, defer: false)
-        super.init()
         window.title = "Real"
+        window.contentView = webView
+        bar = WindowBar(window: window, webView: webView)
+        super.init()
+        bar.pageIsUp = { [weak self] in self?.content == .app && self?.bridge.isReady == true }
         window.tabbingMode = .disallowed
         window.isReleasedWhenClosed = false
         window.minSize = NSSize(width: Self.minWidth, height: 420)
-        window.contentView = webView
         window.delegate = self
         if !window.setFrameUsingName("Orbit-home") { window.center() }
         window.setFrameAutosaveName("Orbit-home")
@@ -44,7 +47,12 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
     /// Interface zoom (InterfaceZoom): WebKit's page zoom, as ⌘+ / ⌘− do in Safari.
     func setZoom(_ level: Double) {
         webView.pageZoom = level
+        bar.setZoom(level)
     }
+
+    /// The page was pressed on an empty place in its bar.
+    func barPressed() { bar.pagePressed() }
+    func setTheme(dark: Bool) { bar.setTheme(dark: dark) }
 
     /// On screen or in the Dock.
     var isShown: Bool { window.isVisible || window.isMiniaturized }
@@ -124,6 +132,12 @@ final class MainWindowController: NSObject, NSWindowDelegate, WKNavigationDelega
 
     func windowDidMiniaturize(_ notification: Notification) { onVisibilityChange?() }
     func windowDidDeminiaturize(_ notification: Notification) { onVisibilityChange?() }
+
+    func windowDidResize(_ notification: Notification) { bar.update() }
+    func windowDidUpdate(_ notification: Notification) { bar.update() }
+    func windowWillEnterFullScreen(_ notification: Notification) { bar.setFullScreen(true) }
+    func windowDidFailToEnterFullScreen(_ window: NSWindow) { bar.setFullScreen(false) }
+    func windowDidExitFullScreen(_ notification: Notification) { bar.setFullScreen(false) }
 
     // MARK: WKNavigationDelegate
 

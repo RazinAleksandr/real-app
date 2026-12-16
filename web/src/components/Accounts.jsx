@@ -1,24 +1,24 @@
-// Accounts, one per Space and coding agent (a CLAUDE_CONFIG_DIR / CODEX_HOME on the server): the Space header
-// chips, the "Accounts…" dialog, the sign-in dialog (`claude auth login` / `codex login` in a server PTY, also
-// "Add Account…" from Usage and Settings) and the new-chat line.
+// The Space header, Accounts, browser sign-in, and New Chat use the same account data.
+// Claude and Codex allow separate accounts per Space. Antigravity shares the computer's Google sign-in.
 
 import { useEffect, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import { api } from '../api.js';
+import { copy } from '../menus.js';
 import {
   useApp, closeAccountDialog, closeSignIn, openSignIn, openAccountDialog, setSpaceAccount, accountSignedIn, accountById, errorToast, loadAccounts,
 } from '../state.js';
 import {
-  cx, accountLabel, accountWho, accountDetail, accountTooltip, accountDir, accountKind, accountProblem, isDefaultAccount, isSignedOut, spaceAccount,
-  AGENT_KINDS, AGENT_NAMES, AGENT_SHORT,
+  cx, accountLabel, accountWho, accountDetail, accountTooltip, accountDir, accountKind, accountProblem, isDefaultAccount, isSignedOut, notInstalled, spaceAccount, claudeInstall,
+  AGENT_KINDS, AGENT_NAMES, AGENT_SHORT, agentKindOf,
 } from '../lib.js';
 import { Spinner } from './common.jsx';
+import { useFocusReturn } from '../focus.js';
 
-// Sidebar Space header: "Claude · user@fabrikam.example · Fabrikam" and "Codex · user@…" (click: change the account).
-// Signed out: an amber "Claude · Sign in" that starts the sign-in. No Codex CLI: no Codex chip.
+// The Space header shows one chip per installed agent. Signed-out accounts open sign-in directly.
 export function AccountChip({ space }) {
   if (!space?.account) return null;
-  const chips = AGENT_KINDS.map((k) => [k, spaceAccount(space, k)]).filter(([, acc]) => acc && acc.problem !== 'not_installed');
+  const chips = AGENT_KINDS.map((k) => [k, spaceAccount(space, k)]).filter(([, acc]) => acc && !notInstalled(acc));
   return (
     <div className="acct-chips">
       {chips.map(([kind, acc]) => (
@@ -54,21 +54,27 @@ function OneChip({ kind, acc, space }) {
       type="button"
       className={cx('acct-chip', acc.loggedIn == null && 'unchecked')}
       data-agent={kind}
-      title={`${accountTooltip(acc)}\nClick to change the ${name} account of ${space.title}`}
+      title={`${accountTooltip(acc)}\n${kind === 'antigravity' ? 'View the Google account' : `Click to change the ${name} account of ${space.title}`}`}
       onClick={() => openAccountDialog(space.id, kind)}
     >
       <AgentMark kind={kind} />
       <span className="acct-text">
         <span className="acct-k">{name} · </span>
-        {kind === 'codex' ? acc.email || accountLabel(acc) : accountWho(acc)}
+        {kind === 'antigravity' && acc.loggedIn == null ? accountProblem(acc) || 'Checking sign-in…' : kind === 'codex' ? acc.email || accountLabel(acc) : accountWho(acc)}
       </span>
     </button>
   );
 }
 
-// A small mark that tells the agents apart: a person for Claude (as before), ">_" for Codex.
-// The coding agent's micro mark: Claude Code's ✻ (its own TUI mark), Codex's >_ prompt. Grey: color is for status.
+// Small, neutral agent marks leave colour for activity.
 export function AgentMark({ kind, size = 12, className }) {
+  if (kind === 'antigravity') {
+    return (
+      <svg className={cx('agent-mark', kind, className)} width={size} height={size} viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M1 13C5 13 5 3 8 3s3 10 7 10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+      </svg>
+    );
+  }
   if (kind === 'codex') {
     return (
       <span className={cx('agent-mark codex', className)} style={{ fontSize: size - 2 }} aria-hidden="true">
@@ -83,11 +89,38 @@ export function AgentMark({ kind, size = 12, className }) {
 // Which agent runs a chat, in the chat list and Inbox: every chat carries its mark, in one column before the time.
 // Tabs leave it out (status and name only); their tooltip names the agent.
 export function ChatAgentMark({ agent }) {
-  const kind = agent?.agentKind === 'codex' ? 'codex' : 'claude';
+  const kind = agentKindOf(agent);
   return (
     <span className={cx('chat-agent', kind)} title={AGENT_NAMES[kind]}>
       <AgentMark kind={kind} size={11} />
     </span>
+  );
+}
+
+// No Claude Code on Real's computer: what to run there (a click copies it). Real offers it as soon as it is there.
+export function InstallClaude() {
+  const { where, command } = claudeInstall();
+  return (
+    <p className="install-cli">
+      Claude Code is not installed. Run this in {where}:
+      <button type="button" title="Copy" onClick={() => copy(command, 'Copied')}>
+        <code>{command}</code>
+      </button>
+    </p>
+  );
+}
+
+// Claude Code has not been told yet that it may run without permission questions (409 permissions_not_accepted): what to
+// run, as above. The user accepts its warning there; Real does not do it for them.
+export function AcceptPermissions({ where, command }) {
+  return (
+    <p className="install-cli accept-cli" role="alert">
+      <b>Claude Code has a warning for you to accept first.</b> Real starts it without permission questions: it edits files and
+      runs commands on its own. On the computer with Real, run this in {where}, accept if you agree, then press Create again:
+      <button type="button" title="Copy" onClick={() => copy(command, 'Copied')}>
+        <code>{command}</code>
+      </button>
+    </p>
   );
 }
 
@@ -98,9 +131,12 @@ export function NewChatAccount({ space, kind = 'claude', value, onChange }) {
   const own = spaceAccount(space, kind);
   const choices = (all || []).filter((a) => accountKind(a) === kind);
   const acc = choices.find((a) => a.id === value) || own;
-  if (!acc) return null;
+  if (!acc || notInstalled(acc)) return null; // the form says how to install it
   const problem = accountProblem(acc);
-  const out = isSignedOut(acc) || acc.problem === 'not_installed';
+  const out = isSignedOut(acc);
+  const identity = kind === 'antigravity'
+    ? ['Google', acc.email || (acc.loggedIn == null ? problem || 'Checking sign-in…' : null)].filter(Boolean).join(' · ')
+    : `Account: ${accountLabel(acc)}`;
   const pick = choices.length > 1 && (
     <label className="nf-field">
       <span className="nf-label">Account</span>
@@ -120,15 +156,13 @@ export function NewChatAccount({ space, kind = 'claude', value, onChange }) {
     <>
     {pick}
     <div className={cx('nf-account', out && 'signed-out')} title={`${accountTooltip(acc)}\nNew ${AGENT_SHORT[kind]} chats in ${space.title} use this account`}>
-      {!pick && <span className="nf-account-text">Account: {accountLabel(acc)}</span>}
+      {!pick && <span className="nf-account-text">{identity}</span>}
       {out && (
         <>
-          <span className="nf-account-out">{pick ? '' : '· '}{problem?.toLowerCase() || 'not signed in'}{acc.problem === 'not_installed' ? '' : ' ·'}</span>
-          {acc.problem !== 'not_installed' && (
-            <button type="button" className="link" onClick={() => openSignIn(space.id, acc.id)}>
-              Sign in
-            </button>
-          )}
+          <span className="nf-account-out">{pick ? '' : '· '}{problem?.toLowerCase() || 'not signed in'} ·</span>
+          <button type="button" className="link" onClick={() => openSignIn(space.id, acc.id)}>
+            Sign in
+          </button>
         </>
       )}
     </div>
@@ -146,7 +180,7 @@ function accountsFromSpaces(spaces, kind) {
     e.spaces.push(sp.id);
     map.set(acc.id, e);
   }
-  const def = kind === 'codex' ? 'codex' : 'default';
+  const def = kind === 'claude' ? 'default' : kind;
   if (!map.has(def)) map.set(def, { id: def, agent: kind, configDir: null, isDefault: true, label: 'Default', loggedIn: null, email: null, orgName: null, spaces: [] });
   return [...map.values()];
 }
@@ -172,12 +206,17 @@ function useEscape(fn) {
 export function AccountDialog() {
   const d = useApp((s) => s.accountDialog);
   if (!d) return null;
-  return <AccountDialogOuter key={d.nonce} spaceId={d.spaceId} initial={d.agent === 'codex' ? 'codex' : 'claude'} />;
+  return <AccountDialogOuter key={d.nonce} spaceId={d.spaceId} initial={d.agent || 'claude'} />;
 }
+
+// The agents a Space can use: with an account there, and their CLI installed.
+const installedKinds = (space) => AGENT_KINDS.filter((k) => spaceAccount(space, k) && !notInstalled(spaceAccount(space, k)));
 
 // One page per coding agent; switching the agent starts that page afresh.
 function AccountDialogOuter({ spaceId, initial }) {
-  const [kind, setKind] = useState(initial);
+  const kinds = installedKinds(useApp((s) => s.spaces.find((x) => x.id === spaceId)));
+  const [picked, setKind] = useState(initial);
+  const kind = kinds.includes(picked) ? picked : kinds[0] || picked;
   return <AccountDialogInner key={kind} spaceId={spaceId} kind={kind} setKind={setKind} />;
 }
 
@@ -186,11 +225,14 @@ function AccountDialogInner({ spaceId, kind, setKind }) {
   const loaded = useApp((s) => s.accounts);
   const space = spaces.find((x) => x.id === spaceId) || null;
   const spaceAcc = spaceAccount(space, kind);
-  const current = spaceAcc?.id || (kind === 'codex' ? 'codex' : 'default');
+  const current = spaceAcc?.id || (kind === 'claude' ? 'default' : kind);
+  const google = kind === 'antigravity';
   const [choice, setChoice] = useState(current);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const listRef = useRef(null);
+  const box = useRef(null);
+  useFocusReturn(box);
 
   useEffect(() => {
     listRef.current?.querySelector('[aria-checked="true"]')?.focus();
@@ -198,20 +240,22 @@ function AccountDialogInner({ spaceId, kind, setKind }) {
   useEscape(closeAccountDialog);
 
   if (!space) return null;
-  const list = defaultFirst((loaded && loaded.filter((a) => accountKind(a) === kind)) || accountsFromSpaces(spaces, kind));
+  const list = defaultFirst(loaded?.filter((a) => accountKind(a) === kind) || accountsFromSpaces(spaces, kind));
   const name = AGENT_SHORT[kind];
-  const hasCodex = spaces.some((sp) => spaceAccount(sp, 'codex'));
+  const kinds = installedKinds(space);
+  const missing = notInstalled(spaceAcc);
   // A Space with an account of its own (not the default, used by no other Space) has nothing to separate: "+ Separate
   // account" would give it the same folder. It signs that account in to another login instead.
   const own = list.find((a) => a.id === current);
   const ownAccount = !!own && !isDefaultAccount(own) && (own.spaces || []).every((id) => id === space.id);
-  const ids = [...list.map((a) => a.id), ...(ownAccount ? [] : ['new'])];
+  const canSeparate = !google && !ownAccount;
+  const ids = [...list.map((a) => a.id), ...(canSeparate ? ['new'] : [])];
   const titleOf = (id) => spaces.find((s) => s.id === id)?.title || id;
   const chosen = list.find((a) => a.id === choice) || null;
   const unchanged = choice === current;
   const signInOnly = unchanged && isSignedOut(spaceAcc);
-  const signInAgain = unchanged && ownAccount && !signInOnly;
-  const willSignIn = choice === 'new' || isSignedOut(chosen);
+  const signInAgain = unchanged && ownAccount && !signInOnly && !missing;
+  const willSignIn = !missing && (choice === 'new' || isSignedOut(chosen));
 
   const apply = async () => {
     if (busy) return;
@@ -247,11 +291,11 @@ function AccountDialogInner({ spaceId, kind, setKind }) {
 
   return (
     <div className="modal-backdrop" onKeyDown={onKey} onMouseDown={(e) => e.target === e.currentTarget && closeAccountDialog()}>
-      <div className="modal acct-dialog" role="dialog" aria-labelledby="acct-title">
+      <div ref={box} className="modal acct-dialog" role="dialog" aria-labelledby="acct-title">
         <h3 id="acct-title">Accounts for {space.title}</h3>
-        {hasCodex && (
+        {kinds.length > 1 && (
           <div className="seg acct-agents" role="tablist" aria-label="Coding agent">
-            {AGENT_KINDS.map((k) => (
+            {kinds.map((k) => (
               <button
                 key={k}
                 type="button"
@@ -263,7 +307,7 @@ function AccountDialogInner({ spaceId, kind, setKind }) {
               >
                 <AgentMark kind={k} /> {AGENT_NAMES[k]}
                 <span className={cx('seg-state', isSignedOut(spaceAccount(space, k)) && 'signed-out')}>
-                  {accountProblem(spaceAccount(space, k)) ? '· sign in' : ''}
+                  {isSignedOut(spaceAccount(space, k)) ? '· sign in' : ''}
                 </span>
               </button>
             ))}
@@ -288,7 +332,7 @@ function AccountDialogInner({ spaceId, kind, setKind }) {
               >
                 <span className="ao-line">
                   <span className="ao-label">{accountLabel(a)}</span>
-                  {isDefaultAccount(a) && <span className="tag">default</span>}
+                  {!google && isDefaultAccount(a) && <span className="tag">default</span>}
                   {a.id === current && <span className="ao-current">current</span>}
                   <code className="ao-dir">{accountDir(a)}</code>
                 </span>
@@ -299,7 +343,7 @@ function AccountDialogInner({ spaceId, kind, setKind }) {
               </button>
             );
           })}
-          {!ownAccount && (
+          {canSeparate && (
             <button
               type="button"
               role="radio"
@@ -320,17 +364,18 @@ function AccountDialogInner({ spaceId, kind, setKind }) {
             </button>
           )}
         </div>
+        {missing && kind === 'claude' && <InstallClaude />}
         <p className="acct-note">
-          {kind === 'codex'
+          {google ? 'All Spaces use the Google account signed in through the Antigravity CLI on this computer.' : kind === 'codex'
             ? 'New Codex chats in this Space use this account. A Codex chat keeps the account it started with: its history lives there.'
             : 'New Claude chats in this Space use this account. Chats already running in the background keep the account they started with. VS Code windows of the Space switch within a few seconds (new terminals and new Claude sessions).'}
         </p>
         {error && <div className="acct-error">{error}</div>}
         <div className="btn-row right">
           <button type="button" className="btn" onClick={() => closeAccountDialog()}>
-            Cancel
+            {google ? 'Close' : 'Cancel'}
           </button>
-          <button
+          {(!google || signInOnly) && <button
             type="button"
             className="btn primary acct-apply"
             disabled={busy || (unchanged && !signInOnly && !signInAgain)}
@@ -339,7 +384,7 @@ function AccountDialogInner({ spaceId, kind, setKind }) {
           >
             {busy && <Spinner size={10} />}
             {signInOnly ? 'Sign in…' : signInAgain ? 'Sign In Again…' : willSignIn && !unchanged ? 'Apply and sign in' : 'Apply'}
-          </button>
+          </button>}
         </div>
       </div>
     </div>
@@ -361,14 +406,18 @@ function SignInInner({ si }) {
   const spaces = useApp((s) => s.spaces);
   // Add Account: the server makes the account's folder when the sign-in starts (and removes it if it does not finish).
   const isNew = si.accountId === 'new';
-  const [newKind, setNewKind] = useState(si.agent === 'codex' ? 'codex' : 'claude');
+  const [pickedKind, setNewKind] = useState(si.agent || 'claude');
   const [accountId, setAccountId] = useState(isNew ? null : si.accountId);
   const [started, setStarted] = useState(null); // the account POST …/login answered with
   const known = useApp((s) => accountById(accountId, s));
-  const codexOk = useApp((s) => (s.accounts || []).some((a) => accountKind(a) === 'codex' && a.problem !== 'not_installed'));
+  const accounts = useApp(s => s.accounts);
+  const kinds = accounts ? AGENT_KINDS.filter((k) => accounts.some((a) => accountKind(a) === k && !notInstalled(a))) : ['claude'];
+  const newKind = kinds.includes(pickedKind) ? pickedKind : kinds[0] || pickedKind;
   const space = spaces.find((x) => x.id === si.spaceId) || null;
-  const kind = isNew ? newKind : known ? accountKind(known) : si.accountId === 'codex' || String(si.accountId).startsWith('codex-') ? 'codex' : 'claude';
-  const isCodex = kind === 'codex';
+  const kind = isNew ? newKind : known ? accountKind(known) : String(si.accountId).startsWith('codex-') ? 'codex' : accountKind({ id: si.accountId });
+  const google = kind === 'antigravity';
+  const missing = kind === 'claude' && (accounts || []).some((a) => accountKind(a) === kind && notInstalled(a)); // nothing to sign in with
+  const loginCommand = google ? 'agy login' : kind === 'codex' ? 'codex login' : 'claude auth login';
   const sharedWith = spaces.filter((x) => x.id !== si.spaceId && spaceAccount(x, kind)?.id === accountId).map((x) => x.title);
   const [method, setMethod] = useState('claude'); // 'claude' | 'sso'
   const [email, setEmail] = useState('');
@@ -383,8 +432,10 @@ function SignInInner({ si }) {
   const startRef = useRef(null);
   const codeRef = useRef(null);
   const cancelRef = useRef(null);
+  const box = useRef(null);
+  useFocusReturn(box);
 
-  const account = status?.account || known || started;
+  const account = status?.account || (google ? accountById('antigravity') : known) || started;
   const state = status?.state || null;
   const phase = !loginId ? 'choose' : state === 'done' || state === 'failed' || state === 'cancelled' ? state : 'waiting';
 
@@ -460,10 +511,10 @@ function SignInInner({ si }) {
     setCodeSent(false);
     try {
       const body = {};
-      if (!isCodex && email.trim()) body.email = email.trim();
-      if (!isCodex && method === 'sso') body.sso = true;
-      if (isNew) body.agent = kind;
-      const res = await api.login(isNew ? 'new' : accountId, body);
+      if (kind === 'claude' && email.trim()) body.email = email.trim();
+      if (kind === 'claude' && method === 'sso') body.sso = true;
+      if (isNew && !google) body.agent = kind;
+      const res = await api.login(google ? 'antigravity' : isNew ? 'new' : accountId, body);
       if (!res || !res.loginId) throw new Error('The server did not start a sign-in.');
       if (res.accountId) setAccountId(res.accountId);
       if (res.account) setStarted(res.account);
@@ -514,12 +565,12 @@ function SignInInner({ si }) {
 
   return (
     <div className="modal-backdrop" onKeyDown={onKey} onMouseDown={(e) => e.target === e.currentTarget && phase !== 'waiting' && cancel()}>
-      <div className="modal sign-in" role="dialog" aria-labelledby="si-title" data-phase={phase}>
+      <div ref={box} className="modal sign-in" role="dialog" aria-labelledby="si-title" data-phase={phase}>
         <h3 id="si-title">
-          {isNew ? `Add a ${AGENT_SHORT[kind]} account` : `Sign in to ${AGENT_SHORT[kind]}${space ? ` for ${space.title}` : ''}`}
+          {google ? 'Antigravity · Google account' : isNew ? `Add a ${AGENT_SHORT[kind]} account` : `Sign in to ${AGENT_SHORT[kind]}${space ? ` for ${space.title}` : ''}`}
         </h3>
         <p className="si-sub">
-          {isNew && !account ? (
+          {google ? 'All Spaces on this computer share this Google sign-in.' : isNew && !account ? (
             'A new account in a folder of its own. Your other accounts stay signed in.'
           ) : account ? (
             <>
@@ -530,9 +581,9 @@ function SignInInner({ si }) {
             <code>{si.accountId}</code>
           )}
         </p>
-        {isNew && phase === 'choose' && codexOk && (
+        {isNew && phase === 'choose' && kinds.length > 1 && (
           <div className="seg acct-agents" role="tablist" aria-label="Coding agent">
-            {AGENT_KINDS.map((k) => (
+            {kinds.map((k) => (
               <button key={k} type="button" role="tab" aria-selected={k === kind} className={cx('seg-opt', k === kind && 'on')} data-agent={k} onClick={() => setNewKind(k)}>
                 <AgentMark kind={k} /> {AGENT_NAMES[k]}
               </button>
@@ -540,25 +591,38 @@ function SignInInner({ si }) {
           </div>
         )}
 
-        {phase === 'choose' && isCodex && (
+        {phase === 'choose' && kind !== 'claude' && (
           <>
             <p className="si-codex">
-              {account?.problem === 'expired' ? 'Codex said this login no longer works. ' : ''}
-              Sign in with your ChatGPT account: <code>codex login</code> opens the sign-in page in your browser and finishes on its own.
+              {google && account?.loggedIn ? `Signed in as ${accountLabel(account)}.` : <>
+                {account?.problem === 'expired' ? 'Codex said this login no longer works. ' : ''}
+                <code>{loginCommand}</code> opens your browser to sign in with {google ? 'Google' : 'ChatGPT'}.
+              </>}
             </p>
             {error && <div className="acct-error">{error}</div>}
             <div className="btn-row right">
               <button type="button" className="btn" onClick={cancel}>
-                Cancel
+                {google && account?.loggedIn ? 'Close' : 'Cancel'}
               </button>
-              <button type="button" ref={startRef} className="btn primary si-start" disabled={starting} onClick={start}>
+              {!(google && account?.loggedIn) && <button type="button" ref={startRef} className="btn primary si-start" disabled={starting} onClick={start}>
                 {starting && <Spinner size={10} />} Start
+              </button>}
+            </div>
+          </>
+        )}
+
+        {phase === 'choose' && missing && (
+          <>
+            <InstallClaude />
+            <div className="btn-row right">
+              <button type="button" ref={startRef} className="btn" onClick={cancel}>
+                Close
               </button>
             </div>
           </>
         )}
 
-        {phase === 'choose' && !isCodex && (
+        {phase === 'choose' && kind === 'claude' && !missing && (
           <>
             {isNew && (
               <p className="si-codex si-orgs">
@@ -606,7 +670,7 @@ function SignInInner({ si }) {
           <>
             <div className="si-wait">
               <Spinner size={12} />
-              <span>{state === 'starting' ? `Starting ${isCodex ? 'codex login' : 'claude auth login'}…` : 'Finish signing in in your browser'}</span>
+              <span>{state === 'starting' ? `Starting ${loginCommand}…` : 'Finish signing in in your browser'}</span>
             </div>
             {status?.url && (
               <div className="si-url">

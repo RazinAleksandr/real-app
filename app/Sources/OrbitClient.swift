@@ -101,6 +101,15 @@ final class OrbitClient: SpaceWindowsAPI, NoteRemindersAPI {
         _ = try await request("api/notes/\(path)", method: "PATCH", body: body, as: Ack.self)
     }
 
+    /// A moment's notification was closed unopened (the proactive layer learns from it).
+    func closeSuggestion(_ id: String) async throws {
+        struct Closed: Decodable { let id: String }
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.remove("/")
+        let path = id.addingPercentEncoding(withAllowedCharacters: allowed) ?? id
+        _ = try await request("api/proactive/moments/\(path)/closed", method: "POST", as: Closed.self)
+    }
+
     /// Raw GET, for checks of static files (self-test).
     func text(_ path: String) async throws -> (status: Int, body: String) {
         let (data, response) = try await load(URLRequest(url: endpoint.url(path), timeoutInterval: 5))

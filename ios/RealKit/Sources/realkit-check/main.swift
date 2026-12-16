@@ -227,6 +227,26 @@ func offline() throws {
   ],
     found.map { "\($0.path) \($0.chats)/\($0.projects)" }.joined(separator: ", "))
 
+  // 409 untrusted (server codex.js, claude.js): the folder and the agent, so the phone asks and sends POST /api/trust
+  let codexUntrusted = APIError.decode(status: 409, body: Data(
+    #"{"error":"untrusted","agent":"codex","path":"/home/dev/work/api","message":"Trust this folder before opening it in Codex."}"#.utf8))
+  check("409 untrusted from Codex decodes: its folder, the agent and the message",
+    codexUntrusted.isUntrusted && codexUntrusted.path == "/home/dev/work/api" && codexUntrusted.agent == "codex"
+      && codexUntrusted.errorDescription == "Trust this folder before opening it in Codex.",
+    "\(codexUntrusted.code ?? "") \(codexUntrusted.agent ?? "-") \(codexUntrusted.path ?? "-")")
+  let claudeUntrusted = APIError.decode(status: 409, body: Data(
+    #"{"error":"untrusted","path":"/Users/dev/work/northwind","message":"Claude Code does not trust /Users/dev/work/northwind yet.","output":"…"}"#.utf8))
+  check("409 untrusted from Claude Code decodes without an agent (Claude's)",
+    claudeUntrusted.isUntrusted && claudeUntrusted.path == "/Users/dev/work/northwind" && claudeUntrusted.agent == nil)
+  let others = [
+    APIError.decode(status: 409, body: Data(#"{"error":"exists","message":"x","spaceId":"acme"}"#.utf8)),
+    APIError.decode(status: 400, body: Data(#"{"error":"untrusted"}"#.utf8)),
+    APIError.decode(status: 502, body: Data("Bad Gateway".utf8)),
+  ]
+  check("other refusals are not untrusted; a body that is not JSON keeps its status",
+    others.allSatisfy { !$0.isUntrusted } && others[0].spaceId == "acme" && others[2].status == 502 && others[2].code == nil)
+  let chat = try! JSONDecoder().decode(Agent.self, from: Data(#"{"id":"c1","status":"dormant","agentKind":"codex","account":"codex-work"}"#.utf8))
+  check("a chat's account decodes (trusting its folder for it)", chat.account == "codex-work" && chat.isCodex)
   // Notifications: a payload sealed by the Mac (server/lib/relay.js sealPush, key 00…1f, nonce 07×12) opens here.
   let pushKey = Data(0..<32)
   let sealed = "BwcHBwcHBwcHBwcH3XbpjQkQPuDQ8JeEeZ+9jznQ456FIgSDGo9YFfrwmbJI0fI1Ka6JyfMoAqTfbIb6LgWWDnRjpjkuwo+bSl+pddvCtMCv18n4SqaolnCz7AXCvXNeuv23Jm9K1hlkS0R2Sk65KNKxBwpZytPnX5I="
@@ -522,6 +542,24 @@ func e2e(_ link: String) async {
   } catch {
     check("a new chat from the phone reaches POST /api/agents", false, "\(error)")
   }
+  // A folder the agent has not trusted yet (the stand-in `claude --bg` of scripts/e2e.mjs refuses it): 409 untrusted
+  // with that folder, POST /api/trust through the same session, then the same New chat again starts it.
+  do {
+    let body: [String: Any] = ["spaceId": "phone-space", "name": "trust-me", "agentKind": "claude"]
+    var refused: APIError?
+    do { _ = try await api.createAgent(body) } catch let e as APIError { refused = e }
+    check(
+      "New chat in a folder the agent doesn't trust: 409 untrusted with that folder",
+      refused?.isUntrusted == true && (refused?.path ?? "").hasSuffix("/work/phone-space"),
+      "\(refused?.status ?? 0) \(refused?.code ?? "") \(refused?.path ?? "")")
+    if let e = refused, e.isUntrusted, let path = e.path {
+      try await api.trust(path: path, agentKind: e.agent ?? "claude")
+      let chat = try await api.createAgent(body)
+      check("Trust and Start: POST /api/trust through the session, then New chat again starts the chat", chat.name == "trust-me", "\(chat.id) \(chat.name ?? "")")
+    }
+  } catch {
+    check("Trust and Start through the session", false, "\(error)")
+  }
   // Branch… from the phone: POST /api/agents/:id/branch through the session; a chat the Mac doesn't know is refused.
   do {
     _ = try await api.branchAgent("e2e-missing-chat", name: "try-b")
@@ -580,6 +618,8 @@ func e2e(_ link: String) async {
       check("what \"/\" lists for a chat", false, "\(error)")
     }
     await fileLinksE2E(api, chat)
+    // the stand-in chat's folder as a Space
+    if let root = chat.cwd { await proactiveE2E(api, c, chat, root: root) }
   } else {
     check("a chat's terminal through the session", false, "the stand-in chat e2e-term is not listed")
   }
@@ -612,6 +652,28 @@ func e2e(_ link: String) async {
 }
 
 /// The chat's live line and the reply shown as if typed (ChatText), and Select Text's text.
+func journalHomeChecks() {
+  let note = { (id: String, project: String?) in Note(id: id, title: id, text: "", createdAt: 0, spaceId: "northwind", projectId: project) }
+  let titles = ["atlas": "atlas", "billing": "billing", "docs": "docs", "old": "archive"]
+  let title = { (id: String) in titles[id] ?? id }
+  let order = ["docs", "atlas", "billing"]  // the Spaces tab's: the newest chat first
+  let notes = [note("1", nil), note("2", "billing"), note("3", "old"), note("4", "docs")]
+  let places = JournalHome.places(notes, order: order, title: title)
+  check("AJournal: a Space's projects with notes in the Spaces tab's order, others by name, General last", places == ["docs", "billing", "old", nil], "\(places)")
+  let after = JournalHome.places([note("5", "billing")] + notes, order: order, title: title)
+  check("AJournal: a new note moves no project", after == places, "\(after)")
+
+  let utc = TimeZone(identifier: "UTC")!
+  let day = { (s: String) in try! Date(s + "T12:00:00Z", strategy: .iso8601) }
+  let seen = ["2025-12-30", "2026-01-02", "2026-01-05", "2026-01-05", "2026-01-14"].map(day)
+  let now = JournalHome.insights(seen, now: day("2026-01-16"), timeZone: utc)
+  check("Insights: weeks in a row across the new year, this year's notes and days", now == .init(weeks: 3, notes: 4, days: 3), "\(now)")
+  let next = JournalHome.insights(seen, now: day("2026-01-20"), timeZone: utc)
+  check("Insights: a new week without a note yet keeps the row, the one after ends it",
+    next.weeks == 3 && JournalHome.insights(seen, now: day("2026-01-27"), timeZone: utc).weeks == 0, "\(next)")
+  check("Insights: none without notes", JournalHome.insights([], now: day("2026-01-16"), timeZone: utc) == .init())
+}
+
 func chatTextChecks() {
   let page = try? JSONDecoder().decode(MessagesPage.self, from: Data(#"{"messages":[],"live":{"detail":"Running npm test"}}"#.utf8))
   let idle = try? JSONDecoder().decode(MessagesPage.self, from: Data(#"{"messages":[],"live":null}"#.utf8))
@@ -647,6 +709,8 @@ do {
     fileLinkChecks()
     await fileLinkCacheChecks()
     chatTextChecks()
+    proactiveChecks()
+    journalHomeChecks()
   }
 } catch {
   check("no exception", false, "\(error)")

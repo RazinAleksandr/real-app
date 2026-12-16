@@ -9,6 +9,15 @@ enum Theme {
   static let open = Color(hex: 0x3FB950)
   static let failed = Color(hex: 0xF14C4C)
 
+  /// The proactive layer's own hues (the orb's sphere; web --orb-1…3), clear of the status colors, and one of them
+  /// for its controls.
+  static let orb = [dynamic(dark: 0x2FD3C0, light: 0x12A594), dynamic(dark: 0x4C8DFF, light: 0x2F6FDE), dynamic(dark: 0xA274FF, light: 0x7D4FE0)]
+  static let proactive = dynamic(dark: 0x7A6BF5, light: 0x5F54E0)
+
+  private static func dynamic(dark: UInt32, light: UInt32) -> Color {
+    Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(Color(hex: dark)) : UIColor(Color(hex: light)) })
+  }
+
   static func color(_ status: String) -> Color {
     switch status {
     case "working": working
@@ -30,7 +39,7 @@ enum Theme {
     let pair: (dark: UInt32, light: UInt32) =
       spaceId == "other" || spaceId == nil
       ? (0xA0A0A0, 0x839496) : accents[max(0, spaces.firstIndex { $0.id == spaceId } ?? 0) % accents.count]
-    return Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(Color(hex: pair.dark)) : UIColor(Color(hex: pair.light)) })
+    return dynamic(dark: pair.dark, light: pair.light)
   }
 
   /// "Northwind" → "NO", "Side project" → "SP" (web/src/lib.js initials)

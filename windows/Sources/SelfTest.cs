@@ -2,9 +2,11 @@
 // on the Mac. It runs against a scratch home (ORBIT_HOME, unless the caller set one) and its own port, window data and
 // names, so a running Real and the user's settings are not touched: the update rules, file opening rules, the icon
 // (every size in Real.ico, the window's, the exe's own), Launch at Login (under a test name), the instance pipe, then
-// the bundled server (started, healthy, a Windows host), the web UI in WebView2 (loads, reaches `ready` through the
-// bridge, zooms, posts back), the event stream, and a clean stop.
-// Prints one line per check (to the console it was started from, and to --out) and exits 0 when all pass.
+// the Microsoft Store version's rules (and, when it runs from the Store package, that what the server starts is outside
+// it), the bundled server (started, healthy, a Windows host), the web UI in WebView2 (loads, reaches `ready` through the
+// bridge, zooms, posts back, opens the demo and leaves it), the event stream, and a clean stop.
+// Prints one line per check (to the console it was started from, and to --out) and exits 0 when all pass. With --out it
+// also saves a picture of the demo next to that file (<name>.demo.png).
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -48,7 +50,8 @@ namespace Real
             if (i >= 0 && i + 1 < args.Length) outFile = Path.GetFullPath(args[i + 1]);
             if (outFile != null) try { File.WriteAllText(outFile, ""); } catch { outFile = null; }
 
-            var scratch = Path.Combine(Path.GetTempPath(), $"real-self-test-{Process.GetCurrentProcess().Id}");
+            // In the Store package %TEMP% is a private copy its server would not see.
+            var scratch = Path.Combine(StorePackage.IsPackaged ? StorePackage.DataDir : Path.GetTempPath(), $"real-self-test-{Process.GetCurrentProcess().Id}");
             if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ORBIT_HOME")))
             {
                 Directory.CreateDirectory(Path.Combine(scratch, "home"));
@@ -64,7 +67,8 @@ namespace Real
             {
                 Rules();
                 IconCheck();
-                LoginItemCheck();
+                StoreCheck();
+                if (StorePackage.IsPackaged) StartupTaskCheck(); else LoginItemCheck();
                 PipeCheck();
                 Live(port);
             }
@@ -233,6 +237,86 @@ namespace Real
             }
         }
 
+        /// The Microsoft Store version (StorePackage.cs): its version numbers and the copy its server runs from; then, when
+        /// this is that version, that the server's programs really are outside the package.
+        static void StoreCheck()
+        {
+            Section("Microsoft Store version");
+            Check("Real 0.9.1 is package 1.9.1.0, 1.0.0 is 2.0.0.0", StorePackage.VersionFor("0.9.1") == "1.9.1.0" && StorePackage.VersionFor("1.0.0") == "2.0.0.0");
+            var versions = new[] { "0.9.1", "0.9.2", "0.10.0", "1.0.0", "1.0.1", "2.0.0" }.Select(v => new Version(StorePackage.VersionFor(v))).ToList();
+            Check("a later Real is a later package", versions.SequenceEqual(versions.OrderBy(v => v)) && versions.Distinct().Count() == versions.Count);
+
+            var source = Path.Combine(AppPaths.LocalData, "store", "resources");
+            var root = Path.Combine(AppPaths.LocalData, "store", "runtime");
+            var content = new Dictionary<string, string> { [@"node\node.exe"] = "node", [@"server\index.js"] = "server", [@"web\assets\app.js"] = "web" };
+            var list = new List<string>();
+            foreach (var f in content)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(source, f.Key)));
+                File.WriteAllText(Path.Combine(source, f.Key), f.Value);
+                using (var h = SHA256.Create())
+                    list.Add(string.Concat(h.ComputeHash(System.Text.Encoding.UTF8.GetBytes(f.Value)).Select(b => b.ToString("x2"))) + "  " + f.Key);
+            }
+            File.WriteAllLines(Path.Combine(source, StoreRuntime.ListName), list);
+            Directory.CreateDirectory(Path.Combine(root, "0.0.1", "server"));
+            Directory.CreateDirectory(Path.Combine(root, "node-000000000000"));
+            var runtime = new StoreRuntime(source, root, "0.0.2");
+            var first = runtime.Prepare();
+            var node = Path.Combine(runtime.NodeDir, "node.exe");
+            var app = Path.Combine(runtime.AppDir, "web", "assets", "app.js");
+            Check("the first start copies node, the server and the web UI", first == 3 && File.ReadAllText(node) == "node" && File.ReadAllText(app) == "web", $"{first} files");
+            Check("folders of older versions are gone", Directory.GetDirectories(root).Length == 2, string.Join(", ", Directory.GetDirectories(root)));
+            Check("the next start copies nothing", runtime.Prepare() == 0);
+            File.WriteAllText(node, "changed");
+            File.Delete(app);
+            Check("a changed file and a missing one are put back", runtime.Prepare() == 2 && File.ReadAllText(node) == "node" && File.ReadAllText(app) == "web");
+            Check("a new version keeps node.exe where it is", new StoreRuntime(source, root, "0.0.3").NodeDir == runtime.NodeDir);
+            File.WriteAllText(Path.Combine(source, @"server\index.js"), "damaged");
+            File.Delete(Path.Combine(runtime.AppDir, "server", "index.js"));
+            var refused = false;
+            try { runtime.Prepare(); } catch (InvalidDataException) { refused = true; }
+            Check("a damaged file in the package is not run", refused && !File.Exists(Path.Combine(runtime.AppDir, "server", "index.js")));
+            if (!StorePackage.IsPackaged) return;
+
+            Check("the package's version is this Real's", StorePackage.FullName.Contains($"_{StorePackage.VersionFor(AppPaths.Version)}_"), StorePackage.FullName);
+            var updater = new Updater(AppPaths.Version, Path.Combine(AppPaths.LocalData, "no-feed.json"));
+            Check("the Store updates it: Real's own updater is off", !Updater.CanInstall && Equals(updater.State(false)["store"], true));
+            var copied = StoreRuntime.Current.Prepare();
+            Write($"({copied} files copied, node in {Path.GetDirectoryName(AppPaths.Node)}, the server in {AppPaths.Resources})");
+            // What the server starts must use the user's own AppData, not the package's private copy of it.
+            const string script = "const p=require('path'),c=require('child_process');const f=p.join(process.env.APPDATA,'real-self-test-'+process.pid+'.txt');"
+                + "c.execFileSync('cmd.exe',['/d','/c','echo x>'+f]);console.log(fs.realpathSync.native(f)===f);fs.unlinkSync(f);process.stdin.resume();process.stdin.on('end',()=>process.exit(0));";
+            using (var p = Process.Start(new ProcessStartInfo(AppPaths.Node, $"-e \"{script}\"")
+            {
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            }))
+            {
+                var seen = p.StandardOutput.ReadLine();
+                using (var me = Process.GetCurrentProcess())
+                    Check("the server's node.exe runs outside the package", StorePackage.FamilyNameOf(me.Handle) == StorePackage.FamilyName && StorePackage.FamilyNameOf(p.Handle) == null, StorePackage.FamilyNameOf(p.Handle));
+                p.StandardInput.Close();
+                Check("a program it starts writes to the user's own AppData", seen == "true", seen ?? p.StandardError.ReadToEnd());
+                p.WaitForExit(5000);
+            }
+        }
+
+        static void StartupTaskCheck()
+        {
+            Section("launch at login (the package's startup task)");
+            var before = StoreStartup.Current;
+            if (before != StoreStartup.State.Disabled)
+            {
+                // The user's own choice: read, not changed.
+                Check("its state is read", true);
+                return;
+            }
+            Check("off at first", !LoginItem.IsEnabled);
+            LoginItem.SetEnabled(true);
+            Check("on", LoginItem.IsEnabled, StoreStartup.Current.ToString());
+            LoginItem.SetEnabled(false);
+            Check("off again", StoreStartup.Current == StoreStartup.State.Disabled, StoreStartup.Current.ToString());
+        }
+
         static void PipeCheck()
         {
             Section("one Real per session");
@@ -291,6 +375,21 @@ namespace Real
                 return condition();
             }
 
+            /// A script that clicks the button with this text: true once there was one.
+            static string Press(string text) =>
+                $"(() => {{ const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === '{text}'); if (b) b.click(); return !!b; }})()";
+
+            static async Task<bool> PageHas(MainWindow window, string script)
+            {
+                var sw = Stopwatch.StartNew();
+                while (sw.ElapsedMilliseconds < 15000)
+                {
+                    if (await window.Web.ExecuteScriptAsync(script) == "true") return true;
+                    await Task.Delay(200);
+                }
+                return false;
+            }
+
             async Task Steps()
             {
                 var server = new ServerController(port);
@@ -336,6 +435,26 @@ namespace Real
                     Check("a bad openFile is ignored without harm", await Until(() => bridge.Contains("openFile"), 3000));
                     var title = await window.Web.ExecuteScriptAsync("document.querySelector('#root') && document.querySelector('#root').children.length > 0");
                     Check("the UI rendered", title == "true", title);
+                    var saved = await window.SaveAll(2000);
+                    Check("Quit asks the page to save first: orbitApp.saveAll answers {saved, failed}",
+                        saved != null && saved.ContainsKey("saved") && saved.Num("failed") == 0, saved == null ? "no answer" : Json.Stringify(saved));
+                    await window.Web.ExecuteScriptAsync("window.orbitApp.saveAll = () => new Promise(() => {})");
+                    var sw2 = Stopwatch.StartNew();
+                    var none = await window.SaveAll(500);
+                    Check("a page that never answers holds Quit only until the timeout", none == null && sw2.ElapsedMilliseconds < 1500, $"{sw2.ElapsedMilliseconds} ms");
+
+                    // What someone without Claude Code or Codex can look at (the Store's testers too).
+                    Section("the demo");
+                    var readies = 0;
+                    window.PageReady += () => readies++;
+                    Check("Try the Demo is on the first screen", await PageHas(window, Press("Try the Demo")));
+                    Check("it opens the sample chats in this window", await Until(() => readies == 1, 30000)
+                        && await PageHas(window, "location.search.includes('demo=app') && document.body.innerText.includes('dark-mode')"));
+                    if (outFile != null)
+                        using (var shot = File.Create(Path.ChangeExtension(outFile, ".demo.png")))
+                            await window.Web.CapturePreviewAsync(Microsoft.Web.WebView2.Core.CoreWebView2CapturePreviewImageFormat.Png, shot);
+                    Check("Leave the Demo goes back to Real", await PageHas(window, Press("Leave the Demo")) && await Until(() => readies == 2, 30000)
+                        && await PageHas(window, "location.search === '' && !document.body.innerText.includes('dark-mode')"));
                 }
                 window.Quitting = true;
                 window.CloseWebView();

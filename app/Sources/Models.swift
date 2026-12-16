@@ -142,6 +142,14 @@ struct AgentNotice: Decodable, Sendable, Equatable {
 }
 
 /// A frame from /ws/events.
+/// A moment of the proactive layer that its level lets interrupt: a notification whose click opens the moment's
+/// chat with its card (the page asks the server where it is). `why` is the line under the title.
+struct SuggestionNotice: Decodable, Sendable, Equatable {
+    let id: String
+    let title: String
+    let why: String?
+}
+
 enum ServerEvent: Sendable, Equatable {
     case agents([Agent])
     case notify(AgentNotice)
@@ -149,6 +157,7 @@ enum ServerEvent: Sendable, Equatable {
     case reminder(NoteReminder)
     /// A note changed (its reminder may be done): its id and whether its reminder is still due.
     case note(id: String, due: Bool)
+    case suggestion(SuggestionNotice)
 
     /// Decodes one frame; nil for unknown frame types or malformed JSON.
     static func decode(_ data: Data) -> ServerEvent? {
@@ -160,6 +169,7 @@ enum ServerEvent: Sendable, Equatable {
             let note: Note?
             let id: String?
         }
+        struct SuggestionFrame: Decodable { let suggestion: SuggestionNotice }
         let decoder = JSONDecoder()
         guard let envelope = try? decoder.decode(Envelope.self, from: data) else { return nil }
         switch envelope.type {
@@ -173,6 +183,8 @@ enum ServerEvent: Sendable, Equatable {
             guard let frame = try? decoder.decode(NoteFrame.self, from: data), let id = frame.note?.id ?? frame.id else { return nil }
             let due = frame.note.map { $0.remindAt != nil && $0.remindAt == $0.reminded } ?? false
             return .note(id: id, due: due)
+        case "suggestion":
+            return (try? decoder.decode(SuggestionFrame.self, from: data)).map { .suggestion($0.suggestion) }
         default:
             return nil
         }

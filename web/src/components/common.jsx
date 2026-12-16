@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { MOD, cx, stateOf, STATE_LABEL } from '../lib.js';
+import { isMac, cx, stateOf, STATE_LABEL } from '../lib.js';
 
 // A status dot. Pass the agent (preferred: "open" needs to know whether the process runs), a raw `status`,
 // or a `state` from stateOf(): open · working · needs_input · failed · elsewhere · off.
@@ -8,12 +8,14 @@ export function StatusDot({ agent, status, state, className, title }) {
   return <span className={cx('dot', `dot-${st || 'none'}`, className)} title={title ?? (STATE_LABEL[st] || '')} />;
 }
 
+// Keys as this computer's keyboard names them.
+const KEY = isMac ? { Mod: '⌘' } : { Mod: 'Ctrl', '⌥': 'Alt', '⇧': 'Shift' };
 export function Kbd({ children }) {
   const parts = Array.isArray(children) ? children : [children];
   return (
     <span className="kbd-group">
       {parts.map((p, i) => (
-        <kbd key={i}>{p === 'Mod' ? MOD.replace('+', '') : p}</kbd>
+        <kbd key={i}>{KEY[p] || p}</kbd>
       ))}
     </span>
   );

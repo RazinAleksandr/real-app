@@ -9,6 +9,13 @@ enum UpdateAction: String, Sendable {
     case check, download, install, notes
 }
 
+/// How the page is laid out (View → Mobile Layout).
+struct PageLayout: Equatable, Sendable {
+    var mobile = false
+    /// Under 768 px the page is always mobile.
+    var narrow = false
+}
+
 /// A message the page posts to the native side.
 enum BridgeMessage: Equatable, Sendable {
     case enterSpace(spaceId: String)
@@ -26,6 +33,12 @@ enum BridgeMessage: Equatable, Sendable {
     case openFile(path: String)
     /// A folder link in a chat: a click opens it in Finder.
     case openFolder(path: String)
+    /// The page's layout, for View → Mobile Layout: its checkmark, and whether the window is too narrow for another one.
+    case layout(PageLayout)
+    /// An empty place in the page's bar was pressed: move the window, or on a double click what the Mac does (WindowBar.swift).
+    case windowDrag
+    /// The page's theme: the window's buttons are drawn for it.
+    case theme(dark: Bool)
     /// The page booted. The palette panel sends page = "palette", the main window none.
     case ready(page: String?)
 
@@ -66,6 +79,14 @@ enum BridgeMessage: Equatable, Sendable {
         case "openFolder":
             guard let path = text("path") else { return nil }
             self = .openFolder(path: path)
+        case "layout":
+            guard let mobile = fields["mobile"] as? Bool, let narrow = fields["narrow"] as? Bool else { return nil }
+            self = .layout(PageLayout(mobile: mobile, narrow: narrow))
+        case "windowDrag":
+            self = .windowDrag
+        case "theme":
+            guard let dark = fields["dark"] as? Bool else { return nil }
+            self = .theme(dark: dark)
         case "ready":
             self = .ready(page: text("page"))
         default:
@@ -100,6 +121,8 @@ struct BridgeCall: Equatable, Sendable {
     }
 
     static func openNote(_ id: String) -> BridgeCall { BridgeCall("openNote", [json(id)]) }
+    /// A moment's notification was clicked: the page opens the moment's chat with its card (or the panel on an idea).
+    static func openSuggestion(_ id: String) -> BridgeCall { BridgeCall("openSuggestion", [json(id)]) }
 
     static func selectSpace(_ spaceId: String) -> BridgeCall {
         BridgeCall("selectSpace", [json(spaceId)])
@@ -115,6 +138,11 @@ struct BridgeCall: Equatable, Sendable {
 
     static func openSettings() -> BridgeCall {
         BridgeCall("openSettings", [])
+    }
+
+    /// View → Mobile Layout: to the mobile layout, or back to the desktop one.
+    static func switchLayout() -> BridgeCall {
+        BridgeCall("switchLayout", [])
     }
 
     /// The zoom level (1 = 100 %); `announce` when the user just changed it, so the page shows it for a moment.
@@ -238,6 +266,28 @@ final class WebBridge {
         pending.forEach(evaluate)
     }
 
+    /// Real is quitting: asks the page to save what it has not saved yet (`orbitApp.saveAll()`, a Promise; a WKWebView
+    /// page gets no pagehide when the app quits) and waits for its answer `{saved, failed}`, at most `timeout`
+    /// seconds. Nil when the page is not ready, has no saveAll, fails or is too slow: Quit goes on either way.
+    func saveAll(timeout: TimeInterval) async -> [String: Any]? {
+        guard isReady, let webView else { return nil }
+        let script = "return window.orbitApp && window.orbitApp.saveAll ? await window.orbitApp.saveAll() : null"
+        let once = Once()
+        return await withCheckedContinuation { (continuation: CheckedContinuation<[String: Any]?, Never>) in
+            let finish: @MainActor ([String: Any]?) -> Void = { value in
+                guard !once.done else { return }
+                once.done = true
+                continuation.resume(returning: value)
+            }
+            webView.callAsyncJavaScript(script, arguments: [:], in: nil, in: .page) { result in
+                MainActor.assumeIsolated { finish((try? result.get()) as? [String: Any]) }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + timeout) {
+                MainActor.assumeIsolated { finish(nil) }
+            }
+        }
+    }
+
     private func evaluate(_ call: BridgeCall) {
         guard let webView else { return }
         let name = self.name
@@ -245,6 +295,12 @@ final class WebBridge {
             if let error { Log.bridge.error("\(name): orbitApp.\(call.method) failed: \(error.localizedDescription)") }
         }
     }
+}
+
+/// Whether a wait (saveAll) has been answered: by the page or by its timeout, whichever comes first.
+@MainActor
+private final class Once {
+    var done = false
 }
 
 /// Forwards script messages to a bridge without retaining it, which breaks the cycle
@@ -274,12 +330,13 @@ enum WebViews {
         return configuration
     }
 
-    /// `acceptsFiles`: files dragged in from Finder go to the page by path (the main window; FileDrop.swift).
+    /// `acceptsFiles`: the main window's view: files dragged in from Finder go to the page by path (FileDrop.swift), and
+    /// its bar moves the window (WindowBar.swift).
     @MainActor
     static func make(bridge: WebBridge, acceptsFiles: Bool = false) -> WKWebView {
         let webView: WKWebView
         if acceptsFiles {
-            let dropView = FileDropWebView(frame: .zero, configuration: configuration(bridge: bridge))
+            let dropView = MainWebView(frame: .zero, configuration: configuration(bridge: bridge))
             dropView.onDropFiles = { [weak bridge] paths, point in bridge?.call(.dropFiles(paths, at: point)) }
             webView = dropView
         } else {

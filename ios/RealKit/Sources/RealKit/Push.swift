@@ -6,7 +6,7 @@ import Foundation
 import Security
 
 /// What a notification says, once opened: title, text, the chat it is about (nil for a test) and its kind
-/// (needs_input · done · test).
+/// (needs_input · done · moment · test).
 public struct PushMessage: Decodable, Sendable, Equatable {
   public let t: String
   public let b: String
@@ -29,6 +29,13 @@ public enum PushBox {
     if let id = userInfo["agentId"] as? String { return id }
     guard let e = userInfo["e"] as? String, let key else { return nil }
     return (try? open(e, key: key))?.a
+  }
+
+  /// What a notification is about (`moment`: its chat opens with the card), found the same way.
+  public static func kind(_ userInfo: [AnyHashable: Any], key: Data?) -> String? {
+    if let k = userInfo["kind"] as? String { return k }
+    guard let e = userInfo["e"] as? String, let key else { return nil }
+    return (try? open(e, key: key))?.k
   }
 
   /// The device token as APNs and the Mac write it.

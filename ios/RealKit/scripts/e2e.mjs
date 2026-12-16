@@ -24,13 +24,16 @@ const { startFakeApns } = await import(path.join(repo, 'server', 'test', 'fake-a
 const apple = await startFakeApns();
 const relay = process.env.RELAY_TEST_URL ? { url: process.env.RELAY_TEST_URL.replace(/\/+$/, ''), close: async () => {} } : await startDevRelay({ apns: apple.relay });
 
-const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'real-ios-e2e-'));
+// its real path: the stand-in `claude` sees /private/var/… as its folder, the server the path it was given
+const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'real-ios-e2e-')));
 const home = path.join(TMP, 'orbit');
 fs.mkdirSync(home);
 fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ port: PORT, activeDays: 1, remote: { enabled: false }, classifyNotes: false }));
 fs.writeFileSync(path.join(TMP, 'contexts.json'), JSON.stringify({ contexts: {} }));
 // A stand-in `claude` in a scratch HOME, so the scratch Mac sees no real chats: one running background chat
-// ("e2e-term"), whose `claude attach` prints its size and ⏺ lines for what it is typed and for a resize.
+// ("e2e-term"), whose `claude attach` prints its size and ⏺ lines for what it is typed and for a resize. `claude --bg`
+// refuses a folder it has not trusted ("workspace not trusted", as Claude Code does); `claude` alone there asks "Do you
+// trust the files in this folder?" and Down, Enter records it in ~/.claude.json, as POST /api/trust answers it.
 const WORK = path.join(TMP, 'work');
 fs.mkdirSync(WORK);
 const transcriptDir = path.join(TMP, '.claude', 'projects', WORK.replace(/[^a-zA-Z0-9]/g, '-'));
@@ -44,14 +47,65 @@ if (simulator) {
   fs.writeFileSync(path.join(transcriptDir, sourceId + '.jsonl'), [...prompts, reply].map((m) => JSON.stringify(m)).join('\n') + '\n');
 }
 const FAKE = path.join(TMP, 'claude');
+const STARTED = path.join(TMP, 'started.json');
+// What the running chat was typed, and the message of the moment that is sent to it.
+const TYPED = path.join(TMP, 'typed.log');
+const DRAFT = 'Run the whole suite once more.';
+const LOOKED = path.join(TMP, 'looked');
 fs.writeFileSync(
   FAKE,
   `#!/usr/bin/env node
-const [cmd] = process.argv.slice(2);
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const args = process.argv.slice(2);
+const [cmd] = args;
+const TRUST = path.join(os.homedir(), '.claude.json');
+const STARTED = ${JSON.stringify(STARTED)};
+const read = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
+const trusted = () => !!(read(TRUST, {}).projects || {})[process.cwd()]?.hasTrustDialogAccepted;
 if (cmd === 'agents') {
   console.log(JSON.stringify([{ sessionId: '0e2e0000-0000-4000-8000-000000000001', id: 'e2ejob01', kind: 'background', pid: process.ppid,
-    cwd: ${JSON.stringify(WORK)}, status: 'idle', name: 'e2e-term', startedAt: Date.now() }]));
+    cwd: ${JSON.stringify(WORK)}, status: 'idle', name: 'e2e-term', startedAt: ${Date.now()} }, ...read(STARTED, [])]));
+} else if (args.includes('--bg')) {
+  if (!trusted()) {
+    console.error('Error: workspace not trusted. Run claude in this folder first and accept the trust dialog.');
+    process.exit(1);
+  }
+  const list = read(STARTED, []);
+  const id = 'e2e0000' + (list.length + 2);
+  const name = args.includes('-n') ? args[args.indexOf('-n') + 1] : id;
+  list.push({ sessionId: id.slice(0, 8) + '-0000-4000-8000-000000000000', id, kind: 'background', pid: process.ppid, cwd: process.cwd(), status: 'idle', name, startedAt: Date.now() });
+  fs.writeFileSync(STARTED, JSON.stringify(list));
+  console.log('backgrounded \u00b7 ' + id);
+} else if (args.length === 0) {
+  process.stdout.write('Do you trust the files in this folder?\\r\\n\\u276f 1. No, exit\\r\\n  2. Yes, I trust this folder\\r\\n');
+  let down = false;
+  process.stdin.setRawMode(true);
+  process.stdin.on('data', (d) => {
+    const s = String(d);
+    if (s.includes('\\x03')) process.exit(0);
+    if (s.includes('\\x1b[B')) down = true;
+    if (s.includes('\\r') && down) {
+      const cfg = read(TRUST, {});
+      cfg.projects = { ...cfg.projects, [process.cwd()]: { hasTrustDialogAccepted: true } };
+      fs.writeFileSync(TRUST, JSON.stringify(cfg));
+      process.stdout.write('\\r\\n? for shortcuts\\r\\n');
+    }
+  });
+  process.on('SIGHUP', () => process.exit(0));
+} else if (cmd === '-p' && args.some((a) => a.includes('silent_reason'))) {
+  // the proactive layer's model (one moment a chat): its first look finds an idea and something owed in the running
+  // chat, the second one a step to send there, the third nothing
+  fs.appendFileSync(${JSON.stringify(LOOKED)}, '.');
+  const look = fs.statSync(${JSON.stringify(LOOKED)}).size;
+  const m = (kind, title, draft, chat) => ({ kind, chat, project: null, title, why: 'It stopped yesterday.', evidence: 'attached', draft, confidence: 0.6 });
+  const out = { moments: look === 1 ? [m('owed', 'Check the build', 'Checked the build: …', '0e2e0000'), m('idea', 'Measure the start', 'Measure the cold start.', null)]
+    : look === 2 ? [m('next_step', 'Run the suite', ${JSON.stringify(DRAFT)}, '0e2e0000')] : [], silent_reason: 'All handled.' };
+  process.stdin.resume();
+  process.stdin.on('end', () => setTimeout(() => console.log(JSON.stringify({ structured_output: out, total_cost_usd: 0.001, duration_ms: 5, modelUsage: { 'stand-in': {} } })), 150));
 } else if (cmd === 'attach') {
+  process.stdin.on('data', (d) => fs.appendFileSync(${JSON.stringify(TYPED)}, String(d)));
   const size = () => process.stdout.columns + 'x' + process.stdout.rows;
   process.stdout.write('\\x1b[32m\\u23fa\\x1b[0m attached ' + size() + '\\r\\n\\u276f ');
   process.on('SIGWINCH', () => process.stdout.write('\\r\\n\\u23fa resized ' + size() + '\\r\\n'));
@@ -113,6 +167,13 @@ try {
   const ok = devices.length === 1 && devices[0].label === 'iPhone';
   console.log(`${ok ? 'PASS' : 'FAIL'}  the Mac lists the Swift phone as a paired device  — ${devices.map((d) => d.label).join(', ')}`);
   if (!ok) code = 1;
+  if (!simulator) {
+    const typed = fs.existsSync(TYPED) ? fs.readFileSync(TYPED, 'utf8') : '';
+    const times = typed.split(DRAFT).length - 1;
+    const once = times === 1 && !typed.includes('Checked the build') && !typed.includes('cold start');
+    console.log(`${once ? 'PASS' : 'FAIL'}  the Yes typed its message into the chat once; nothing else was sent  — ${times} time(s)`);
+    if (!once) code = 1;
+  }
   if (!process.env.RELAY_TEST_URL) {
     const push = apple.pushes.at(-1);
     const sent = push && JSON.parse(push.body);

@@ -8,6 +8,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { promptText } from './transcripts.js';
 import { codexAgentText, codexUserText } from './codex.js';
+import { readRange, rolloutPrefix, rolloutSegment } from './rollouts.js';
 
 const WINDOW = 1024 * 1024; // bytes read per page
 const OUTPUT_MAX = 600;
@@ -100,6 +101,34 @@ function fromRecord(o, offset, index, out) {
   });
 }
 
+// Antigravity mixes user text and editor context in the same record. Only the request and visible
+// response belong in the chat and search index. Never include the thinking or system fields.
+export function antigravityMessage(o) {
+  if (typeof o?.content !== 'string') return null;
+  const ts = Date.parse(o.created_at) || 0;
+  if (o.type === 'USER_INPUT' && o.source === 'USER_EXPLICIT') {
+    const request = o.content.match(/<USER_REQUEST>([\s\S]*?)(?:<\/USER_REQUEST>|$)/);
+    const text = (request ? request[1] : o.content).trim();
+    if (text) return { role: 'user', ts, text };
+  }
+  if (o.type === 'PLANNER_RESPONSE' && o.source === 'MODEL' && o.content.trim()) {
+    return { role: 'assistant', ts, text: o.content.trim() };
+  }
+  return null;
+}
+
+function fromAntigravityRecord(o, offset, index, out) {
+  const message = antigravityMessage(o);
+  if (message) out.messages.push({ id: `m${offset}`, ...message });
+  if (o?.source !== 'MODEL' || o.type !== 'PLANNER_RESPONSE' || !Array.isArray(o.tool_calls)) return;
+  o.tool_calls.forEach((call, i) => {
+    if (typeof call?.name !== 'string') return;
+    const args = call.args || {};
+    const title = oneLine(args.CommandLine || args.command || args.AbsolutePath || args.TargetFile || call.name);
+    out.messages.push({ id: `m${offset}.${i + 1}`, role: 'tool', ts: Date.parse(o.created_at) || 0, tool: { name: call.name, title } });
+  });
+}
+
 // ---- Codex ------------------------------------------------------------------------------------------------------
 
 function codexCommand(item) {
@@ -183,9 +212,7 @@ const joinOutput = (v) => (Array.isArray(v) ? v.map((x) => x?.text || '').join('
 async function readSlice(file, start, end) {
   const fh = await fs.promises.open(file, 'r');
   try {
-    const buf = Buffer.alloc(Math.max(0, end - start));
-    if (buf.length) await fh.read(buf, 0, buf.length, start);
-    return buf;
+    return await readRange(fh, start, end - start, rolloutPrefix(file));
   } finally {
     await fh.close();
   }
@@ -194,7 +221,7 @@ async function readSlice(file, start, end) {
 // Parse the complete lines of [start, end). If start is mid-line, the partial first line is skipped.
 // Returns messages, tool updates, and the offset just past the last complete line.
 async function parseRange(file, start, end, { alignStart, format }) {
-  const parse = format === 'codex' ? fromCodexRecord : fromRecord;
+  const parse = format === 'codex' ? fromCodexRecord : format === 'antigravity' ? fromAntigravityRecord : fromRecord;
   const buf = await readSlice(file, start, end);
   let pos = 0;
   if (alignStart && start > 0) {
@@ -234,13 +261,21 @@ export async function readMessages(file, { after, before, at, findUser, limit = 
   limit = Math.max(1, Math.min(500, Number(limit) || 150));
   let size = 0;
   try { size = (await fs.promises.stat(file)).size; } catch { return { messages: [], cursor: '0', hasMore: false }; }
+  const prefix = format === 'codex' && rolloutPrefix(file);
+  size += prefix?.size || 0;
+  // An old cursor can still be within the new length after a rewind. Reload once on a segment change.
+  const segment = format === 'codex' && rolloutSegment(file);
+  const tag = segment ? `${segment}:${prefix?.size || 0}:` : '';
+  const cursorAt = offset => tag + offset;
 
   if (at) {
     const start = /^m\d+(?:\.\d+)?$/.test(at) ? offsetOf(at) : null;
     if (start !== null && start < size) {
       // Read the one complete record even if it is older than the newest page or spans several chunks.
       let end = start;
-      for await (const chunk of fs.createReadStream(file, { start })) {
+      while (end < size) {
+        const chunk = await readSlice(file, end, Math.min(end + 64 * 1024, size));
+        if (!chunk.length) break;
         const nl = chunk.indexOf(10);
         end += nl < 0 ? chunk.length : nl + 1;
         if (nl >= 0) break;
@@ -251,7 +286,9 @@ export async function readMessages(file, { after, before, at, findUser, limit = 
     return { messages: [], cursor: null, hasMore: false };
   }
   if (after !== undefined && after !== null && after !== '') {
-    const from = Number(after);
+    let from = String(after) === '0' ? 0 : String(after).startsWith(tag) ? Number(String(after).slice(tag.length)) : NaN;
+    // A Journal link can outlive a rewind. Search the kept conversation for its message digest.
+    if (findUser && !Number.isSafeInteger(from)) from = 0;
     if (!Number.isSafeInteger(from) || from < 0 || from > size) return { ...(await readMessages(file, { limit, format })), reset: true };
     if (findUser) {
       // A Journal link may first be opened weeks after Send. Stop at its turn without loading all later messages.
@@ -265,11 +302,11 @@ export async function readMessages(file, { after, before, at, findUser, limit = 
         else { start = page.endOffset; end = Math.min(size, start + WINDOW); }
       }
     }
-    if (from === size) return { messages: [], cursor: String(size), hasMore: false };
+    if (from === size) return { messages: [], cursor: cursorAt(size), hasMore: false };
     const r = await parseRange(file, from, size, { alignStart: false, format });
     const ids = new Set(r.messages.map((m) => m.id));
     const updated = [...r.updated].filter((m) => !ids.has(m.id));
-    return { messages: [...updated, ...r.messages], cursor: String(r.endOffset), hasMore: false };
+    return { messages: [...updated, ...r.messages], cursor: cursorAt(r.endOffset), hasMore: false };
   }
 
   // Newest page, or the page before a message: read windows backwards until there are enough messages.
@@ -288,7 +325,7 @@ export async function readMessages(file, { after, before, at, findUser, limit = 
   const hasMore = start > 0 || messages.length > limit;
   if (messages.length > limit) messages = messages.slice(-limit);
   // A page of older messages leaves the caller's live cursor alone.
-  return { messages, cursor: before ? null : String(cursor ?? size), hasMore };
+  return { messages, cursor: before ? null : cursorAt(cursor ?? size), hasMore };
 }
 
 export function transcriptExists(file) {

@@ -64,6 +64,10 @@ namespace Real
             return Start(new ProcessStartInfo(u.AbsoluteUri) { UseShellExecute = true });
         }
 
+        /// Real's page in the Microsoft Store app, where its Update button is (the Store version only).
+        public static bool OpenStorePage() =>
+            StorePackage.IsPackaged && Start(new ProcessStartInfo("ms-windows-store://pdp/?PFN=" + StorePackage.FamilyName) { UseShellExecute = true });
+
         static bool Start(ProcessStartInfo psi)
         {
             try
