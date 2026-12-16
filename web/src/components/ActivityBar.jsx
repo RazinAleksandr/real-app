@@ -18,7 +18,7 @@ export default function ActivityBar() {
   const notes = useApp((s) => s.notes); // a note whose reminder has come counts too
   const selected = useApp((s) => s.selectedSpaceId);
   const view = useApp((s) => s.sidebarView);
-  const remoteOn = useApp((s) => !!s.remote?.enabled);
+  const remote = useApp(remoteAccess);
   const mapActive = useApp((s) => activeTabKey(s) === 'map');
   const boardActive = useApp((s) => activeTabKey(s) === 'board');
   const settingsActive = useApp((s) => activeTabKey(s) === 'settings');
@@ -50,8 +50,8 @@ export default function ActivityBar() {
     openContextMenu(e.clientX, e.clientY, [
       { label: 'Open', run: () => selectSpace(sp.id) },
       beside.includes(sp.id)
-        ? { label: 'Close This Side', kbd: '⌥-click', run: () => openSpaceBeside(sp.id) }
-        : { label: 'Open Beside', kbd: '⌥-click', run: () => openSpaceBeside(sp.id), disabled: shown },
+        ? { label: 'Close This Side', kbd: ALT_CLICK, run: () => openSpaceBeside(sp.id) }
+        : { label: 'Open Beside', kbd: ALT_CLICK, run: () => openSpaceBeside(sp.id), disabled: shown },
       { separator: true },
       { label: 'New Space…', run: () => openNewSpace() },
       !sp.virtual && { label: 'Rename Space…', run: () => openRenameSpace(sp.id) },
@@ -98,7 +98,7 @@ export default function ActivityBar() {
               data-space={sp.id}
               className={cx('ab-item ab-space', active && 'active', mine && 'selected', paired && 'paired', dropOn === sp.id && 'chat-drop')}
               style={{ '--space': spaceAccent(spaces, sp.id, theme) }}
-              title={`${sp.title}${notes.length ? ` — ${notes.join(', ')}` : ''}\n⌥-click: ${beside.includes(sp.id) ? 'close its side' : 'show beside the current Space'}\nDrag onto the left or right half of the window to open it there`}
+              title={`${sp.title}${notes.length ? ` — ${notes.join(', ')}` : ''}\n${ALT_CLICK}: ${beside.includes(sp.id) ? 'close its side' : 'show beside the current Space'}\nDrag onto the left or right half of the window to open it there`}
               draggable
               onDragStart={(e) => {
                 e.dataTransfer.setData(SPACE_DND, sp.id);
@@ -181,12 +181,12 @@ export default function ActivityBar() {
         <button
           type="button"
           className={cx('ab-item', listOn && view === 'remote' && 'active')}
-          title={`Remote access: ${remoteOn ? 'on' : 'off'}`}
+          title={`Remote access: ${remote}`}
           onClick={() => showSidebarView('remote')}
         >
           <Icon name="remote" size={22} strokeWidth={1.1} />
           {name('Remote')}
-          {remoteOn && <span className="ab-on" />}
+          {remote === 'on' && <span className="ab-on" />}
         </button>
         <button type="button" className={cx('ab-item ab-usage', on(usageActive) && 'active-tab')} title="Usage: limits and cost per account" onClick={openUsage}>
           <Icon name="gauge" size={22} strokeWidth={1.1} />

@@ -143,15 +143,15 @@ async function send(agent, text) {
   await sendToAgent(agent.id, text, { submit: true });
 }
 
+// The router's "new chat", with the agent New Chat would start there.
+const createTarget = ({ spaceId, projectId, name }, prompt) => createAgent({
+  spaceId, projectId: projectId || null, name, prompt, agentKind: newChatKind(getState().spaces.find((s) => s.id === spaceId)),
+});
+
 async function createFrom(target, text, submit) {
   close({ refocus: !!submit });
   try {
-    const a = await createAgent({
-      spaceId: target.spaceId,
-      projectId: target.projectId || null,
-      name: target.name,
-      prompt: submit ? text : undefined,
-    });
+    const a = await createTarget(target, submit ? text : undefined);
     if (!a || !a.id) return;
     if (submit) {
       toast({ kind: 'success', title: `Created ${a.name}`, body: text, actions: [{ label: 'Open', run: () => openAgent(a.id) }] });
@@ -499,12 +499,7 @@ function PaletteInner({ initial, panel = false, onDone }) {
   const panelCreate = async (target, t, submit) => {
     setStatus({ kind: 'busy', text: `Creating ${target.name}…` });
     try {
-      const a = await createAgent({
-        spaceId: target.spaceId,
-        projectId: target.projectId || null,
-        name: target.name,
-          prompt: submit ? t : undefined,
-      });
+      const a = await createTarget(target, submit ? t : undefined);
       if (!a || !a.id) throw new Error('the server returned no agent');
       if (submit) finish({ kind: 'ok', text: `Created ${a.name} and sent the request ✓` });
       else openInMain(a.id, t, onDone);

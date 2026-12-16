@@ -1,11 +1,10 @@
 #!/usr/bin/env node
 // The Usage page's server side, without a server or a real account: transcripts and rollouts in a scratch folder,
-// a stand-in `claude` that answers get_usage.
+// a stand-in `claude` that answers get_usage (and, for the sign-in states of lib/accounts.js, `auth status`).
 //   node test/usage.mjs
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { Usage, dayKey } from '../lib/usage.js';
 
 const results = [];
 function check(name, ok, evidence = '') {
@@ -14,6 +13,15 @@ function check(name, ok, evidence = '') {
 }
 
 const T = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-usage-'));
+const USER = path.join(T, 'user'); // the home folder of the sign-in checks at the end
+const LOGINS = path.join(T, 'fake-logins.cjs');
+Object.assign(process.env, {
+  HOME: USER, USERPROFILE: USER, ORBIT_HOME: path.join(T, 'home'), ORBIT_CONTEXTS_FILE: path.join(T, 'contexts.json'),
+  ORBIT_CLAUDE_BIN: LOGINS, ORBIT_CODEX_BIN: path.join(T, 'no-codex'),
+  ORBIT_CLAUDE_ACCOUNTS_DIR: path.join(USER, '.claude-accounts'), ORBIT_CODEX_ACCOUNTS_DIR: path.join(USER, '.codex-accounts'),
+});
+const { Usage, dayKey } = await import('../lib/usage.js');
+const { claudeAccountsNow, claudeStateFile } = await import('../lib/accounts.js');
 // The server keys its cache by the resolved path; on Windows that also expands 8.3 names (RUNNER~1).
 const realpath = process.platform === 'win32' ? fs.realpathSync.native : fs.realpathSync;
 const claudeDir = path.join(T, 'claude');
@@ -181,6 +189,85 @@ try {
     !probes.includes(`cfg=${twinDir}`) && Math.abs(card.today.cost - (todayCost + 2 + 1)) < 1e-9
       && card.parts?.map((x) => `${x.path}=${x.today.cost.toFixed(4)}`).join(' ') === `~/.claude=${(todayCost + 2).toFixed(4)} ~/.claude-accounts/api=1.0000`,
     `${card.today.cost} ${JSON.stringify(card.parts)}`);
+
+  // /login in a chat signs its account folder in to another login, outside Real. The stand-in reads the login where
+  // Claude Code keeps it (.claude.json) and answers with that organization's own percentage, so a card with one
+  // login's name and another's limits shows. `next.json` in a folder is a /login made while its limits are asked.
+  const PCT = { Northwind: 100, 'Blue Team': 17, Harbor: 40 };
+  const runsFile = path.join(T, 'logins.log');
+  fs.writeFileSync(LOGINS, `#!/usr/bin/env node
+const fs = require('node:fs');
+const path = require('node:path');
+const dir = process.env.CLAUDE_CONFIG_DIR;
+const state = dir ? path.join(dir, '.claude.json') : ${JSON.stringify(path.join(USER, '.claude.json'))};
+const login = () => JSON.parse(fs.readFileSync(state, 'utf8')).oauthAccount;
+const status = process.argv[2] === 'auth';
+fs.appendFileSync(${JSON.stringify(runsFile)}, (status ? 'status ' : 'limits ') + path.basename(dir || 'default') + '\\n');
+if (status) {
+  const l = login();
+  console.log(JSON.stringify(l ? { loggedIn: true, authMethod: 'claude.ai', email: l.emailAddress, orgId: l.organizationUuid, orgName: l.organizationName } : { loggedIn: false, authMethod: 'none' }));
+  process.exit(0);
+}
+process.stdin.once('data', (d) => {
+  try { fs.renameSync(path.join(dir, 'next.json'), state); } catch {}
+  const pct = ${JSON.stringify(PCT)}[login()?.organizationName];
+  const response = { subscription_type: 'team', rate_limits_available: true, rate_limits: { five_hour: { utilization: pct, resets_at: '2030-01-01T10:00:00Z' } } };
+  console.log(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: JSON.parse(d).request_id, response } }));
+});
+process.stdin.on('end', () => process.exit(0));
+`);
+  fs.chmodSync(LOGINS, 0o755);
+  const research = path.join(USER, '.claude-accounts', 'research');
+  const account1 = path.join(USER, '.claude-accounts', 'account-1');
+  for (const d of [research, account1]) fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(T, 'contexts.json'), JSON.stringify({ contexts: {} }));
+  const signIn = (dir, org, file = claudeStateFile(dir)) => fs.writeFileSync(file, JSON.stringify({
+    numStartups: 1, ...(org ? { oauthAccount: { emailAddress: 'dev@personal.example', organizationUuid: `org-${org}`, organizationName: org } } : {}),
+  }));
+  signIn(null, 'Harbor');
+  signIn(research, 'Northwind');
+  signIn(account1, 'Northwind');
+  const runs = (what) => fs.readFileSync(runsFile, 'utf8').split('\n').filter((l) => l.startsWith(what)).length;
+  const live = new Usage({
+    ...make().o,
+    claudeBin: LOGINS,
+    cacheFile: path.join(T, 'home', 'usage-cache-3.json'),
+    claudeAccounts: () => claudeAccountsNow(),
+    claudePricesFile: (dir) => claudeStateFile(dir),
+    claudeProjectsDir: (dir) => path.join(dir || path.join(USER, '.claude'), 'projects'),
+    claudeEnv: (dir) => ({ ...process.env, CLAUDE_CONFIG_DIR: dir || '' }),
+  });
+  // → "<folders> <name> <5-hour %>" of every Claude card, and whether each name has its own limits
+  const cards = async (opts) => {
+    const list = (await live.report(opts)).accounts.filter((a) => a.agent === 'claude');
+    return {
+      text: list.map((a) => `${(a.ids || [a.id]).join('+')} ${a.label} ${a.limits.signedOut ? 'signed out' : a.limits.fiveHour?.pct}`).join(' | '),
+      own: list.every((a) => a.limits.signedOut || a.limits.fiveHour?.pct === PCT[a.label]),
+    };
+  };
+  let c = await cards();
+  check('two folders of one login: one card with that login\'s limits', c.own && c.text === 'default Harbor 40 | account-1+research Northwind 100', c.text);
+  signIn(account1, 'Blue Team');
+  c = await cards({ refresh: true });
+  check('a /login in a chat: the very next report has the folder on a card of its own, the new name with the new login\'s limits',
+    c.own && c.text === 'default Harbor 40 | account-1 Blue Team 17 | research Northwind 100', c.text);
+  signIn(account1, 'Northwind');
+  c = await cards();
+  check('… the limits kept for the old login are not shown for the new one', c.own && c.text === 'default Harbor 40 | account-1+research Northwind 100', c.text);
+  signIn(account1, 'Blue Team', path.join(account1, 'next.json'));
+  c = await cards({ refresh: true });
+  check('… nor when the /login comes while the limits are asked', c.own && c.text === 'default Harbor 40 | account-1 Blue Team 17 | research Northwind 100', c.text);
+  signIn(research, null);
+  c = await cards();
+  check('… a /logout in a chat shows as signed out', c.own && /research research signed out$/.test(c.text), c.text);
+  // Claude Code writes .claude.json all the time: only another login in it makes Real run `claude` again.
+  const asked = [runs('status'), runs('limits')];
+  for (let i = 2; i < 5; i++) {
+    fs.writeFileSync(claudeStateFile(account1), JSON.stringify({ ...JSON.parse(fs.readFileSync(claudeStateFile(account1), 'utf8')), numStartups: i }));
+    await cards();
+  }
+  check('… with the same logins, the next reports run neither `claude auth status` nor get_usage', [runs('status'), runs('limits')].join() === asked.join(),
+    `${asked} → ${[runs('status'), runs('limits')]}`);
 } finally {
   // A probe's stand-in may still be running in its folder; Windows keeps that folder busy until it exits. The async
   // rm retries a busy folder (rmSync does not).

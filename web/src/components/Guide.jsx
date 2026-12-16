@@ -5,7 +5,7 @@ import Icon from '../icons.jsx';
 import { openMapAt, getState, realSpaces, showSidebarView } from '../state.js';
 import { takeTour, showChecklist } from '../tour.js';
 import { isApp } from '../app.js';
-import { MOD, cx } from '../lib.js';
+import { MOD, cx, hostCaps } from '../lib.js';
 import { useFocusReturn } from '../focus.js';
 
 const BASE = import.meta.env.BASE_URL;
@@ -30,6 +30,7 @@ const TEXT = {
     help: 'Guide',
     close: 'Close',
     keysInBrowser: `In a browser: ${MOD}K instead of ⌥Space`,
+    keysOnWindows: `${MOD}K anywhere in Real`,
   },
   ru: {
     title: 'Как устроен Real',
@@ -49,6 +50,7 @@ const TEXT = {
     help: 'Гайд',
     close: 'Закрыть',
     keysInBrowser: `В браузере: ${MOD}K вместо ⌥Space`,
+    keysOnWindows: `${MOD}K в любом месте Real`,
   },
 };
 
@@ -113,6 +115,7 @@ function LangSwitch({ lang }) {
 export function GuideCard({ className }) {
   const { lang } = useHelp();
   const t = TEXT[lang];
+  const onWindows = hostCaps.host === 'windows'; // no palette over other apps there
   return (
     <section className={cx('guide', className)} aria-labelledby="guide-title">
       <header className="guide-head">
@@ -125,7 +128,7 @@ export function GuideCard({ className }) {
           <li key={title}>
             <span className="guide-ico"><Icon name={icon} size={14} /></span>
             <span>
-              <b>{title}</b>
+              <b>{onWindows && icon === 'search' ? t.keysOnWindows : title}</b>
               <span className="guide-body">{body}</span>
               {i === 0 && (
                 <button type="button" className="guide-link" onClick={() => openMapAt()}>
@@ -141,7 +144,7 @@ export function GuideCard({ className }) {
           <span key={k}><i className={`gl-dot gl-${k}`} />{label}</span>
         ))}
       </div>
-      {!isApp() && <p className="guide-note muted small">{t.keysInBrowser}</p>}
+      {!isApp() && !onWindows && <p className="guide-note muted small">{t.keysInBrowser}</p>}
       <div className="guide-actions">
         <button type="button" className="btn primary guide-demo" onClick={openDemo}>
           <Icon name="play" size={12} /> {t.demo} <span className="guide-secs">· {t.secs}</span>

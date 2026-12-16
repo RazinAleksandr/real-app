@@ -8,7 +8,7 @@ import { openContextMenu, deliverText, errorToast, useApp, branchSource, openAge
 import { pastedFiles, uploadName } from '../terminals.js';
 import { noteItems, messageWith, isImagePath, readAttached, saveAttached } from '../attachments.js';
 import { AttachTray, SentText } from './Attachments.jsx';
-import { cx } from '../lib.js';
+import { MOD, cx, hostName } from '../lib.js';
 import { Spinner } from './common.jsx';
 import { ChatNotesSheet, useNotesFor } from './Journal.jsx';
 
@@ -35,7 +35,7 @@ export const viaLabel = (sendVia) => VIA[sendVia] || 'read-only';
 const norm = (s) => String(s || '').trim().replace(/\s+/g, ' ');
 
 function sendError(e) {
-  if (e?.code === 'live_elsewhere' || e?.code === 'not_reachable') return 'This chat is open in a terminal Real can’t reach. Open it on the Mac.';
+  if (e?.code === 'live_elsewhere' || e?.code === 'not_reachable') return `This chat is open in a terminal Real can’t reach. Open it on the ${hostName()}.`;
   return e?.message || 'Could not send.';
 }
 
@@ -629,7 +629,7 @@ export function ChatView({ agent, chat, onTerminal = null }) {
     const selection = window.getSelection();
     const quote = selection && e.currentTarget.contains(selection.anchorNode) && e.currentTarget.contains(selection.focusNode) && selection.toString() || m.text;
     openContextMenu(e.clientX, e.clientY, [
-      { label: 'Copy', icon: 'copy', kbd: '⌘C', run: () => navigator.clipboard?.writeText(quote).catch(() => {}) },
+      { label: 'Copy', icon: 'copy', kbd: `${MOD}C`, run: () => navigator.clipboard?.writeText(quote).catch(() => {}) },
       { separator: true },
       { label: 'Remember This…', icon: 'journal', run: () => captureQuote({ agentId: id, messageId: m.id, role: m.role, quote }) },
     ]);

@@ -129,6 +129,10 @@ Account = { id: "default"|"codex"|string, agent, configDir: string|null, isDefau
 // ~/.codex-accounts, used by a Space or not (spaces: []). Ids are folder names ("codex-<name>" for Codex). Not
 // accounts, and never run claude/codex with: hidden entries, files and `*.lock` folders (Claude Code
 // makes `<config dir>.lock` next to a config dir while it writes to it; claude run there would fill it and keep it).
+// problem "not_installed": the agent's CLI (`claude`, `codex`) is not on PATH; loggedIn is false then, but a sign-in
+// would not help. It is looked for again every 5 s.
+// `{type:"spaces"}` is broadcast when a check finds another state of any account (loggedIn, email, org, plan or
+// problem), the first check after a start included.
 // Identity: agent + email + orgId (`claude auth status --json`: orgId; one login can be in several organizations, and
 // organization names are not unique). label: Claude orgName || email, Codex email; different logins with the same label
 // show their email, one login in two organizations of the same name adds "· org <first 8 of orgId>"
@@ -220,7 +224,7 @@ regardless.
 | GET | `/api/agents/:id/messages` | `limit` · `after=<cursor>` · `before=<msgId>` | the chat view: `{agentId, agentKind, sendVia, reason, live, messages, cursor, hasMore, reset?}` (Codex: from its rollout file). `live: {detail}` while a Claude Code chat works: the `detail` line of its background job's `jobs/<id>/state.json` ("Running npm test", at most 140 characters), else null; Claude Code writes a reply to the transcript only when a block of it is complete, so this is what shows in between. `Msg = {id, role: user\|assistant\|tool\|question, ts, text?, tool?: {name, title, status, output?}, question?: {header, text, multiSelect, options}}`. Read from the transcript: ids are record byte offsets (`m<offset>[.<block>]`), `cursor` is a byte offset, `after` also returns tool messages whose result just arrived, `reset` when the cursor is past the end. Older pages (`before`) return `cursor: null` |
 | PATCH | `/api/agents/:id` | `{name?, pinned?, archived?, projectId?, parent?, spaceId?}` | `Agent`. `name` sets a persistent Real display name for Claude or Codex. Whitespace is trimmed. A blank name returns 400 `bad_name` and a name in use by another unarchived chat in this Space returns 409 `name_taken`. `spaceId`: Move to Space, any chat from any folder (it keeps its folder and account); `"auto"` or its folder's Space goes back; `other` or an unknown Space → 400. Moving clears its manual project. `archived:true` stops a running chat first (`claude stop`, or the Codex process Real started); if it can't be stopped → 502 `stop_failed` and nothing changes. `archived:false` starts nothing |
 | POST | `/api/agents/search` | `{q, latest?, includeOther?, prefix?, limit?}` | Chat search: `{results: [{agent, nameRanges, snippet: {text, ranges, role: user\|assistant, at, msg} \| null}], indexing: {done, total} \| null}`, best first, up to `limit` (20, at most 50). `q` (up to 500 characters, else 400 `bad_query`) is matched against every chat's name, project and Space and against the prompts and replies of every local Claude and Codex chat, older ones included; the Other Space only with `includeOther`. `prefix`: the last word may be the start of a word (typing). `latest`: the newest chat that has every word first. `ranges` are `[start, end)` in UTF-16 units of `agent.name` and `snippet.text` (the passage that matched, about 180 characters, `…` where cut). `indexing` while the first pass over the history is still running: the answer covers what is read so far; ask again. An empty `q` only brings the index up to date (the palette does it when it opens). How it works: "Chat search" below |
-| POST | `/api/route` | `{text, spaceId?, agentId?}` | `{target: {kind:"agent", id} | {kind:"new", spaceId, projectId, name}, alternatives: [agentId], confidence: 0..1, reason}`. A question about the whole Space goes to its most recent General chat |
+| POST | `/api/route` | `{text, spaceId?, agentId?}` | `{target: {kind:"agent", id} | {kind:"new", spaceId, projectId, name}, alternatives: [agentId], confidence: 0..1, reason}`. A question about the whole Space goes to its most recent General chat. When Claude cannot choose (not installed, no answer), `confidence` is 0, the target is the best guess without it, and `reason` says so in plain words; what the call printed goes to the server's log |
 | POST | `/api/route/feedback` | `{text, chosenId}` | `{ok}`: stored as a router example |
 | GET | `/api/agents/:id/messages?at=<messageId>` | Exact transcript record | Returns the matching message in the normal page shape. A missing turn gives an empty page. |
 | GET | `/api/notes` | `space` (`unsorted` = none) · `project` (`general` = none) · `chat` (id or id8) · `cwd` · `q` · `limit` | `{notes: Note[], total}`, newest first; `chat`: the notes of that chat's project (or its Space's General). `Note = {id, title, text, createdAt, updatedAt, spaceId, projectId, placedBy: "user"\|"auto"\|null, placing, reason, confidence, mdPath, attachments: [{name, kind: image\|audio\|file, mime, size, addedAt, path, voice?, excerpt?, projectPath?}], source?: {agentId, quote, messageId?, role?}, remindAt?, reminded?, work?: {agentId, at}, topic?, recording?, suggestedFiles?: {scope, paths}, fileRequests?: FileRequest[]}`, `FileRequest = {id, kind: file\|screenshot, said, status: attached\|choose\|missing\|dismissed, picked, attached, candidates: [{from: project\|desktop\|downloads\|documents\|screenshots, name, where, size, mtime, path?}]}` (`path` only for a project file; `attached`: the attachment's name). `q` also searches a note's quote and what its recordings said |
@@ -251,7 +255,7 @@ regardless.
 | GET | `/api/folder` | `path` | `{path, exists, repository, holdsCopies, copies: [[name]]}`: what the folder would be as a Space's folder, for the New Space dialog. `repository`: it is a Git repository or inside one (its `src`, `docs` would be projects); `holdsCopies`: it holds a bare repository, or all its folders are copies of one (the Space would be one project); `copies`: groups of its folders that are copies of one repository, the project's first. Reads files only |
 | POST | `/api/spaces/:id/projects` | `{name}` | `{project: {id, title, path}}`: New Project, a new folder `<root>/<name>`. 400 `name_required`, `bad_name` (`/`, `\`, `:`, a leading dot, > 80), `no_root`; 409 `exists` |
 | POST | `/api/spaces/:id/windows/:action` | action = `open`/`close`/`save`/`focus` | `{ok, output}`: runs `ctx <action> <id>`. Without `ctx` (Real for Windows): 404 `not_available`, as is `POST /api/agents/:id/vscode` |
-| GET | `/api/usage` | `?refresh=1` | `{accounts: [{id, agent, label, plan, spaces, loggedIn, limits: {source: "claude"\|"last turn", asOf, available, signedOut?, error?, fiveHour: {pct, resetsAt}\|null, week, more: [{label, pct, resetsAt}]}, today, week}], scannedAt, scanMs, priced}`. Claude: limits from Claude Code's `get_usage` control request (`claude -p --input-format stream-json`, no user settings, no MCP, no saved session; at most once a minute per account); `today`/`week` = `{cost (USD at API prices from Claude Code's price table), tokens, unpricedTokens, models}`. Codex: limits from the newest `token_count` event of its rollouts; `today`/`week` = `{input, cached, output, reasoning, tokens, models}`. Transcripts are read incrementally; totals per file and day in `ORBIT_HOME/usage-cache.json` (counts only). One card per signed-in account, for every account (used by a Space or not): config dirs logged in with the same email and organization id (say, two Spaces with their own login to one team) are one entry, another organization of the same login is a card of its own; its limits asked once, its totals added up, with `ids` and `parts: [{id, path, spaces, today: {cost, tokens}, week}]` (what each config dir used) |
+| GET | `/api/usage` | `?refresh=1` | `{accounts: [{id, agent, label, plan, spaces, loggedIn, limits: {source: "claude"\|"last turn", asOf, available, signedOut?, notInstalled?, error?, fiveHour: {pct, resetsAt}\|null, week, more: [{label, pct, resetsAt}]}, today, week}], scannedAt, scanMs, priced}`. Claude: limits from Claude Code's `get_usage` control request (`claude -p --input-format stream-json`, no user settings, no MCP, no saved session; at most once a minute per account); `today`/`week` = `{cost (USD at API prices from Claude Code's price table), tokens, unpricedTokens, models}`. Codex: limits from the newest `token_count` event of its rollouts; `today`/`week` = `{input, cached, output, reasoning, tokens, models}`. Transcripts are read incrementally; totals per file and day in `ORBIT_HOME/usage-cache.json` (counts only). One card per signed-in account, for every account (used by a Space or not): config dirs logged in with the same email and organization id (say, two Spaces with their own login to one team) are one entry, another organization of the same login is a card of its own; its limits asked once, its totals added up, with `ids` and `parts: [{id, path, spaces, today: {cost, tokens}, week}]` (what each config dir used). A Claude entry's name, grouping and limits are of one login, also right after a `/login` in a chat: a config dir whose login changed is checked again first, limits are kept for the login they were asked for, and asked again when it changed meanwhile |
 | GET | `/api/remote` | | `{enabled, urls: string[], token, qrSvg, pair: {code, expiresAt}\|null, tailscale: {installed, running, dnsName, httpsUrl}}`. URLs: the `tailscale serve` https address first, then Tailscale and Wi-Fi IPs; VPN tunnels (utun, ppp) are left out |
 | POST | `/api/remote` | `{enabled}` | same: also listens on 0.0.0.0, with token auth |
 | POST | `/api/pair` | `{code}` | public, only while remote is on: the 6-digit code from the Remote panel → `{token}` + cookie. A code lives 10 min, works once, dies after 5 wrong tries (401 `bad_code`, 410 `code_expired`). Needed because an iPhone Home Screen app does not share storage with Safari |
@@ -268,7 +272,7 @@ regardless.
 | GET | `/api/health` | | `{ok, version, capabilities: {host, windows, vscode, lan}}`: `host` is `mac` or `windows` (Real for Windows); `windows` (Space windows: Enter/Close, autosave) and `vscode` (Open in VS Code) need `ctx`, so they are false on Windows and the UI hides them |
 | GET | `/api/star` | | `{starred: true\|false\|null, url}`: `gh api user/starred/RazinAleksandr/real-app` with the user's own GitHub CLI (`ORBIT_GH_BIN`); null when gh is missing or signed out. The UI asks only right before it would show the "Enjoying Real?" card |
 | POST | `/api/star` | | `{ok, url}`: `gh api -X PUT user/starred/…`, only on the user's click (the card, or Settings → About) |
-| GET | `/api/accounts` | | `{accounts: Account[], loginChanges: LoginChange[]}`: Claude accounts, then Codex accounts, with cached `claude auth status` / `codex login status` (refreshed every 5 min in the background). `loginChanges`: Claude account folders now signed in to another login than the one Real knows (below) |
+| GET | `/api/accounts` | | `{accounts: Account[], loginChanges: LoginChange[]}`: Claude accounts, then Codex accounts, with cached `claude auth status` / `codex login status` (refreshed in the background every 5 min, and as soon as the login named in a Claude folder's `.claude.json`, its `oauthAccount` e-mail and organization, is another one: a stat per folder, no `claude` run). `loginChanges`: Claude account folders now signed in to another login than the one Real knows (below) |
 | POST | `/api/accounts/login-changes/:id/keep` | | `{ok}`: the new login is that folder's login from now on (`account_login_resolved`); settled already → 404 `not_found` |
 | PUT | `/api/spaces/:id/account` | `{account: "default"\|"<accountId>"\|"new", agent?: "claude"\|"codex"}` | `{ok, account}`: Claude runs `ctx account` (without `ctx`, on Windows, the server writes `claude_config_dir` in contexts.json itself; `new`: `~/.claude-accounts/<space>` with the shared settings linked to `~/.claude`); Codex writes `codex_home` in contexts.json (`new`: `~/.codex-accounts/<space>`, with config.toml, AGENTS.md, skills, plugins, prompts and rules linked to `~/.codex`); broadcasts `{type:"spaces"}` |
 | POST | `/api/accounts/:id/login` | `{email?, sso?, agent?}` | `{loginId, accountId, account}`: `claude auth login` (or `codex login`, one at a time: it listens on a fixed local port) in a PTY with that account. On an account that is already signed in (Sign In Again…) the login is done when the saved login changes or the CLI exits 0; a failed or cancelled one leaves the old login. `:id` = `new` adds an account (Add Account…): a new folder `account-<n>` in `~/.claude-accounts` (`agent:"codex"`: `~/.codex-accounts`), with the shared items linked like `ctx account --new`, signed in from scratch; no other folder or login is touched, and the browser's sign-in page picks the organization. If that sign-in fails or is cancelled the folder is removed again and `{type:"spaces"}` is broadcast. 400 `bad_agent`, `not_installed` |
@@ -279,6 +283,7 @@ regardless.
 Create and resume of history chats return `401 {error:"not_signed_in", agent, account}` when the target account is signed out.
 `codex login status` only says a login is saved: when a Codex session prints that its token can no longer be refreshed,
 the account counts as signed out (`problem:"expired"`, `{type:"spaces"}` is broadcast) until auth.json is written again.
+Without the agent's CLI they return `400 {error:"not_installed", agent, message}`; the message has the install command.
 
 Codex sessions: Codex has no background service, so the server runs each Codex chat it opens as a `codex` TUI in a PTY
 of its own (`lib/codex.js`), with `config.codexArgs` (default `--dangerously-bypass-approvals-and-sandbox`) and
@@ -321,8 +326,9 @@ sets `developer_instructions` (an override would replace them). Checked live (Cl
 at the Space level without it and in the project's folder with it.
 
 WebSocket:
-- `/ws/events` sends `{"type":"spaces"}` when Spaces or their discovered projects change. Clients reload
-  `GET /api/spaces`; the discovery cache is already fresh when the event is sent.
+- `/ws/events` sends `{"type":"spaces"}` when Spaces, their discovered projects or an account's sign-in state change.
+  Clients reload `GET /api/spaces` and `GET /api/accounts`; the discovery cache is already fresh when the event is sent.
+  An event sent before the socket opened is gone, so the page also reloads both once when it first connects.
 - `/ws/term?agent=<sessionId>&cols=&rows=[&token=]`: a PTY running `claude attach <id8>` (the server resumes the agent first if
   it is dormant). Client→server text frames are raw input; JSON `{"type":"resize","cols":N,"rows":N}` resizes.
   Server→client frames are raw output. Closing the socket kills only the attach PTY. The server closes it with 1000 when
@@ -469,6 +475,10 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   Archive (stops the chat; one that is working or waiting for input asks first), Stop, Resume.
   Live updates remove chats that have disappeared from the registry, including when older dormant chats are shown.
   If Archive finds that the chat has already disappeared, the sidebar drops its row.
+- **New chat form**, an agent that is not installed: its button is off, the form picks one that is installed (also when that
+  changes while it is open), and for Claude Code a line gives the official install command for Real's computer. With no
+  agent installed Create is off. Nothing else offers to sign in to it: no chip in the Space header, no tab in Accounts…
+  and Add Account…, no Sign In in the tour or the checklist, and Usage says it is not installed.
 - **New chat form**: name, project (or General), **Run in**: the Space root or the project folder, shown as real paths. Sends
   `runIn`. Default: the last choice in this Space, else where most of the Space's chats run. A project with
   `checkouts` lists them first (the folder from the project's folder, or the Space root's, else the full path; the
@@ -482,7 +492,7 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   in the window until the first message starts the session. The phone's page has no tabs to keep a draft in: there
   Create asks for the account's sign-in at once (the server's 401 `not_signed_in`), then starts the chat and opens it. An unnamed chat gets a name from its first prompt when
   available, or “New chat”, with a numeric suffix when needed.
-- **Home** (an empty editor group, or the Home tab from the Real mark in the title bar): the start keys in one row, then
+- **Home** (an empty editor group, or the Home tab from the Real mark in the title bar; in Real for Windows, whose own title bar has the icon and the name, a home icon): the start keys in one row, then
   **Needs you**, the Inbox as cards (newest first, up to six: status, name, Needs you / Finished, two lines of the last
   reply or prompt, Space · project; a click opens the chat), then **Spaces**, one card per Space (its initials on its
   colour, chats · projects, counts of need input / working / open, and its latest chat; the card selects the Space, the
@@ -722,7 +732,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     the side; a chat older than the chat list is added to it for the tab (`historyAgents`). Eight chats, five when the
     text goes to the router.
   - Free text of three words or more (or 24 characters) also goes to `/api/route`: **Send to** comes first with the
-    top suggestion and 3 alternatives, the Chats list under it.
+    top suggestion and 3 alternatives, the Chats list under it. A suggested new chat starts with the agent the New
+    chat form would pick there (`newChatKind`: the one used last in the Space, unless only the other is installed).
   - Enter = **jump**: open the agent tab and type the text without submitting.
   - Cmd+Enter = send and submit in the background (toast plus notification later).
   - Choosing a non-top suggestion posts `/api/route/feedback`.
@@ -751,7 +762,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
 - **Inbox**: agents with `needs_input` or just `done`, and notes whose reminder came (a clock, the tag "reminder", the
   note's place and when), sorted by time; click to jump (a note opens in AJournal). A toast appears on each `notify`
   event and each `reminder` (Open, Done). Home's **Needs you** and the phone's have the same reminders.
-- **Status bar**: "N open · N working · N need input", remote on/off, current Space, Map.
+- **Status bar**: "N open · N working · N need input", remote on/off, current Space, Map. Remote is on when the local
+  network or Use from anywhere (the relay) is; the activity bar's Remote icon says the same in its tooltip and dot.
 - **Space header**: "Windows: … · saved 12s ago" from `savedAt` (nothing when the field is missing).
 - **Orbit.app**: one native window; Spaces switch in place (an earlier per-Space window mode was removed at the user's request).
 - **Keys**: Cmd+K palette · Cmd+1..9 tabs · Cmd+W close tab · Cmd+N new chat in the current project · Cmd+G map · Cmd+I inbox.

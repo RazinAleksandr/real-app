@@ -6,8 +6,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import { useApp, getState, realSpaces, openSignIn, openNewSpace, openNewForm, newAgentHere, openMapAt, openPalette, activeTabKey, listShown } from '../state.js';
-import { isApp } from '../app.js';
-import { MOD, cx, spaceAccount, isSignedOut, projectTitle } from '../lib.js';
+import { appHost } from '../app.js';
+import { MOD, cx, spaceAccount, isSignedOut, projectTitle, AGENT_KINDS } from '../lib.js';
 import {
   useTour, getTour, initTour, markStep, nextStep, leaveTour, finished, showTour, closeChecklist, foldChecklist, PALETTE_STORAGE_KEY,
   DESKTOP_STEPS, MOBILE_STEPS, OPTIONAL_STEPS,
@@ -106,7 +106,7 @@ function listItem(step, st) {
     };
   }
   if (step === 'map') return { title: 'See who needs you', line: 'Blue works, amber waits for you, green is open.', button: ['Open Map', () => openMapAt()] };
-  return { title: isApp() ? '⌥Space from any app' : `${MOD}K from anywhere`, line: 'Type a task: Real opens the right chat with it.', button: ['Try It', () => openPalette()] };
+  return { title: appHost() === 'mac' ? '⌥Space from any app' : `${MOD}K from anywhere`, line: 'Type a task: Real opens the right chat with it.', button: ['Try It', () => openPalette()] };
 }
 
 // The tour card per step.
@@ -175,7 +175,7 @@ function cardContent(step, st) {
       hint: mobile ? 'Tap Map.' : <>Open the Map: <Keys keys={[MOD, 'G']} /></>,
     };
   }
-  const app = isApp();
+  const app = appHost() === 'mac'; // its ⌥Space panel
   return {
     kicker: 'Anywhere',
     title: app ? '⌥Space from any app' : `${MOD}K from anywhere`,

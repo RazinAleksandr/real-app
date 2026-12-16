@@ -4,10 +4,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import { useApp, setTheme, updateSettings, resetSettings, toast, openWhatsNew, openAddAccount, openUsage } from '../state.js';
 import { DEFAULTS, LIMITS, FONT_PRESETS, fontLabel, clampSetting, isFontInstalled, termFontFamily } from '../settings.js';
-import { isApp, zoomApp, updateApp } from '../app.js';
+import { appHost, isApp, zoomApp, updateApp } from '../app.js';
 import { setGuideLang, useGuideLang, openGuide, openDemo } from './Guide.jsx';
 import { Kbd } from './common.jsx';
-import { cx, MOD } from '../lib.js';
+import { cx, isMac, MOD } from '../lib.js';
 import { starNow, openRepo } from '../star.js';
 
 const SECTIONS = [
@@ -22,6 +22,7 @@ const SECTIONS = [
 
 const pct = (z) => `${Math.round(z * 100)}%`;
 const CUSTOM = '\u0000custom';
+const ZOOM_KEYS = isMac ? '⌘+, ⌘− and ⌘0' : 'Ctrl+Plus, Ctrl+Minus and Ctrl+0';
 
 // ---------------------------------------------------------------- controls
 
@@ -123,7 +124,7 @@ function FontPicker({ value }) {
           onKeyDown={(e) => e.key === 'Enter' && updateSettings({ termFont: text.trim() })}
         />
       )}
-      {missing && <span className="sp-warn">Not found on this Mac: the system font is used instead.</span>}
+      {missing && <span className="sp-warn">Not found on this {isMac ? 'Mac' : 'computer'}: the system font is used instead.</span>}
     </div>
   );
 }
@@ -151,10 +152,10 @@ function TerminalPreview({ settings }) {
 
 // ---------------------------------------------------------------- rows
 
-function shortcuts(app) {
+function shortcuts(app, mac) {
   return [
     ['Command palette', ['Mod', 'K']],
-    app && ['Palette from any app', ['⌥', 'Space']],
+    mac && ['Palette from any app', ['⌥', 'Space']],
     ['New chat', ['Mod', 'N']],
     ['Map', ['Mod', 'G']],
     ['Inbox', ['Mod', 'I']],
@@ -163,7 +164,7 @@ function shortcuts(app) {
     ['Go to tab 1 – 9', ['Mod', '1…9']],
     ['Next / previous tab', ['Mod', '⇧', ']  [']],
     ['Close tab', ['Mod', 'W']],
-    ['Close all tabs', ['⌥', 'Mod', 'W']],
+    ['Close all tabs', isMac ? ['⌥', 'Mod', 'W'] : ['Mod', '⌥', 'W']],
     ['Move tab to the other side', ['Mod', '\\']],
     [app ? 'Zoom in / out / actual size' : 'Browser zoom in / out / reset', ['Mod', '+  −  0']],
     ['New line in a chat', ['⇧', 'Enter']],
@@ -194,6 +195,7 @@ function useRows() {
   const events = useApp((st) => st.events);
   const lang = useGuideLang();
   const app = isApp();
+  const mac = appHost() === 'mac';
 
   return useMemo(() => {
     const setting = (key, extra) => ({
@@ -265,7 +267,7 @@ function useRows() {
         section: 'appearance',
         id: 'theme',
         label: 'Theme',
-        desc: 'Dark, light (Solarized) or as macOS is set.',
+        desc: `Dark, light (Solarized) or as ${isMac ? 'macOS' : 'your system'} is set.`,
         keywords: 'dark light color colour mode',
         modified: theme !== 'system',
         reset: () => setTheme('system'),
@@ -286,7 +288,7 @@ function useRows() {
             section: 'appearance',
             id: 'zoom',
             label: 'Zoom',
-            desc: 'Makes the whole interface larger or smaller: ⌘+, ⌘− and ⌘0 work anywhere in Real.',
+            desc: `Makes the whole interface larger or smaller: ${ZOOM_KEYS} work anywhere in Real.`,
             keywords: 'scale size bigger smaller interface ui',
             modified: zoom != null && Math.abs(zoom - 1) > 0.001,
             reset: () => zoomApp('reset'),
@@ -306,7 +308,7 @@ function useRows() {
             section: 'appearance',
             id: 'zoom',
             label: 'Zoom',
-            desc: 'In a browser, use its own zoom: ⌘+, ⌘− and ⌘0. Real.app has these keys too.',
+            desc: `In a browser, use its own zoom: ${ZOOM_KEYS}. The Real app has these keys too.`,
             keywords: 'scale size bigger smaller interface ui',
             control: <span className="muted small">Browser zoom</span>,
           },
@@ -372,14 +374,14 @@ function useRows() {
           </select>
         ),
       }),
-      setting('termOptionMeta', {
+      ...(isMac ? [setting('termOptionMeta', {
         section: 'terminal',
         id: 'termOptionMeta',
         label: 'Option key as Meta',
         desc: '⌥ sends Esc + key (word jumps in shells). Off: ⌥ types special characters.',
         keywords: 'alt option meta keyboard',
         control: <Toggle label="Option key as Meta" checked={s.termOptionMeta} onChange={(v) => updateSettings({ termOptionMeta: v })} />,
-      }),
+      })] : []),
       { section: 'terminal', id: 'preview', label: 'Preview', wide: true, control: <TerminalPreview settings={s} /> },
       // chats
       setting('showAll', {
@@ -403,14 +405,14 @@ function useRows() {
         ? {
             section: 'notifications',
             id: 'notify',
-            label: 'macOS notifications',
-            desc: 'Real tells you when a chat needs input, or when it finishes after at least 20 s of work. Sound, banners and Focus are set in System Settings.',
+            label: mac ? 'macOS notifications' : 'Windows notifications',
+            desc: `Real tells you when a chat needs input, or when it finishes after at least 20 s of work. ${mac ? 'Sound, banners and Focus are set in System Settings.' : 'Sound and banners are set in Windows Settings → System → Notifications.'}`,
             keywords: 'alert banner sound',
-            control: (
+            control: mac ? (
               <a className="btn small" href="x-apple.systempreferences:com.apple.Notifications-Settings.extension">
                 Open System Settings
               </a>
-            ),
+            ) : null,
           }
         : setting('desktopNotify', {
             section: 'notifications',
@@ -421,7 +423,7 @@ function useRows() {
             control: <Toggle label="Desktop notifications" checked={s.desktopNotify} onChange={askNotify} />,
           }),
       // keyboard
-      ...shortcuts(app).map(([label, keys]) => ({ section: 'keys', id: `key:${label}`, label, keywords: 'shortcut hotkey', control: <Kbd>{keys}</Kbd>, compact: true })),
+      ...shortcuts(app, mac).map(([label, keys]) => ({ section: 'keys', id: `key:${label}`, label, keywords: 'shortcut hotkey', control: <Kbd>{keys}</Kbd>, compact: true })),
       // about
       {
         section: 'about',

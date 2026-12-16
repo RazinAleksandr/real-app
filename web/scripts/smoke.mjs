@@ -559,6 +559,11 @@ try {
     const first = await change(page, other);
     expect(first, 'no fixture hook');
     await page.waitForSelector(toastSel, { timeout: 4000 });
+    // The server tells of the new state too: the Space header follows, and the question stays one.
+    await showSpace('northwind', 'Northwind');
+    await page.waitForFunction(([sel, e]) => document.querySelector(sel)?.innerText.includes(e), [chip, other.email]);
+    await wait(300);
+    expect((await page.locator(toastSel).count()) === 1, 'the change was asked twice');
     expect((await page.locator(`${toastSel} .toast-text`).innerText()).includes('/login in a chat'), 'toast text');
     await page.locator(`${toastSel} button:has-text("Sign in to Northwind again")`).click();
     await page.waitForSelector('.sign-in h3:has-text("Sign in to Claude for Northwind")');
@@ -2097,6 +2102,39 @@ try {
     }
   });
 
+  await check('Remote access icon: its tooltip and its dot say on when the local network or Use from anywhere is on, like the status bar', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, colorScheme: 'dark' });
+    const pg = await ctx.newPage();
+    pg.on('pageerror', (e) => errors.push(e.message));
+    try {
+      await pg.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      const icon = pg.locator('.ab-bottom .ab-item').first();
+      const says = async (word, when) => {
+        await pg.waitForSelector(`.statusbar .sb-item:has-text("Remote ${word}")`);
+        const title = await icon.getAttribute('title');
+        expect(title === `Remote access: ${word}`, `${when}: ${title}`);
+        expect((await icon.locator('.ab-on').count()) === (word === 'on' ? 1 : 0), `${when}: the dot does not say ${word}`);
+      };
+      await says('off', 'both off');
+      await icon.click();
+      await pg.click('.relay-section .switch');
+      await pg.waitForSelector('.relay-section .relay-qr svg');
+      await says('on', 'only Use from anywhere on');
+      await pg.click('.local-access summary');
+      await pg.click('.local-access .switch');
+      await pg.waitForSelector('.toast:has-text("Remote access on")');
+      await says('on', 'both on');
+      await pg.click('.relay-section .switch');
+      await pg.waitForSelector('.relay-section .relay-qr', { state: 'detached' });
+      await says('on', 'only the local network on');
+      await pg.click('.local-access .switch');
+      await pg.waitForSelector('.toast:has-text("Remote access off")');
+      await says('off', 'both off again');
+    } finally {
+      await ctx.close();
+    }
+  });
+
   // ---------------------------------------------------------------- remote phone: pairing code, push, service worker
   // A live server is mocked with page routes (every /api and /ws request), so nothing reaches 127.0.0.1:47800.
   {
@@ -3503,6 +3541,199 @@ try {
       await p.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('OpenAI Codex') && document.activeElement?.classList.contains('xterm-helper-textarea'));
       expect(!(await p.locator('.first-message').count()), 'an unnamed chat also opens directly in Codex');
       expect(!(await p.locator('.xterm-rows').innerText()).includes('rg --files'), 'the empty terminal contains an earlier command');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('no Claude Code CLI: New Chat picks Codex, also in an open form, and says how to install Claude Code; nothing offers a sign-in; with neither, Create waits; the install shows without a reload', async () => {
+    const COMMAND = 'curl -fsSL https://claude.ai/install.sh | bash';
+    const installed = (p, kind, on) => p.evaluate(([k, v]) => globalThis.__orbitFixtureInstalled(k, v), [kind, on]);
+    const agent = (p, kind) => p.locator(`.new-form .nf-agent [data-agent="${kind}"]`);
+    const posts = (p) => p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'POST' && r.path === '/api/agents').map((r) => r.body));
+    const world = async (viewport, query = '') => {
+      const ctx = await browser.newContext({ viewport, colorScheme: 'dark' });
+      const p = await ctx.newPage();
+      watch(p);
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1${query}`);
+      return { ctx, p };
+    };
+
+    let { ctx, p } = await world({ width: 1440, height: 900 });
+    try {
+      const claudeChip = '.space-meta .acct-chip[data-agent="claude"]';
+      await p.waitForSelector(claudeChip);
+      await p.keyboard.press('Meta+n');
+      await p.waitForSelector('.new-form [data-agent="claude"][aria-checked="true"]');
+      expect((await p.locator('.install-cli').count()) === 0, 'an installed Claude Code is said to be missing');
+      await installed(p, 'claude', false);
+      await p.waitForSelector('.new-form [data-agent="codex"][aria-checked="true"]');
+      expect(await agent(p, 'claude').isDisabled(), 'Claude Code can be picked');
+      expect((await agent(p, 'claude').getAttribute('title')).includes(COMMAND), 'its tooltip does not say how to install it');
+      const note = (await p.locator('.new-form .install-cli').innerText()).replace(/\s+/g, ' ').trim();
+      expect(note === `Claude Code is not installed. Run this in a terminal: ${COMMAND}`, `note: ${note}`);
+      // The Space header, as without Codex: no chip. Accounts…: Codex's page.
+      expect((await p.locator(claudeChip).count()) === 0 && (await p.locator('.space-meta .acct-chip[data-agent="codex"]').count()) === 1, 'the Space header offers Claude');
+      await p.click('.new-form .btn.primary');
+      await p.waitForSelector('.new-form', { state: 'detached' });
+      const made = await posts(p);
+      expect(made.length === 1 && made[0].agentKind === 'codex', `POST /api/agents ${JSON.stringify(made)}`);
+      await p.click('.space-menu-btn');
+      await p.click('.cm-item:has-text("Accounts…")');
+      await p.waitForSelector('.acct-dialog .acct-list[aria-label="Codex account"]');
+      await p.keyboard.press('Escape');
+      // Usage: no Sign in for it.
+      await p.click('.ab-usage');
+      await p.waitForSelector('.us-card:has-text("Claude Code is not installed: its limits show once it is.")');
+      expect((await p.locator('.us-card .link:has-text("Sign in")').count()) === 0, 'Usage offers to sign in');
+
+      // Neither agent: nothing to create with, and Enter does nothing either.
+      await installed(p, 'codex', false);
+      await p.keyboard.press('Meta+n');
+      await p.waitForSelector('.new-form [data-agent="codex"]:disabled');
+      expect(await agent(p, 'claude').isDisabled(), 'Claude Code can be picked');
+      expect(await p.locator('.new-form .btn.primary').isDisabled(), 'Create is on with no agent');
+      await p.click('.new-form input.input');
+      await p.keyboard.press('Enter');
+      await wait(200);
+      expect((await posts(p)).length === 1 && (await p.locator('.new-form').count()) === 1, 'Enter created a chat with no agent');
+      await p.click('.new-form .btn:has-text("Cancel")');
+      await p.click('.space-menu-btn');
+      await p.click('.cm-item:has-text("Accounts…")');
+      await p.waitForSelector('.acct-dialog .install-cli');
+      expect((await p.locator('.acct-dialog .acct-apply').innerText()) === 'Apply' && await p.locator('.acct-dialog .acct-apply').isDisabled(), 'Accounts offers to sign in');
+      await p.keyboard.press('Escape');
+      await p.click('.us-add');
+      await p.waitForSelector('.sign-in .install-cli');
+      expect((await p.locator('.sign-in .si-start').count()) === 0, 'Add Account can start with no Claude Code');
+      await p.keyboard.press('Escape');
+
+      // Installed while the form is open: it can be picked, and is (Codex was not this Space's choice).
+      await p.keyboard.press('Meta+n');
+      await p.waitForSelector('.new-form .install-cli');
+      await installed(p, 'codex', true);
+      await p.waitForSelector('.new-form [data-agent="codex"][aria-checked="true"]');
+      await installed(p, 'claude', true);
+      await p.waitForSelector('.new-form [data-agent="claude"][aria-checked="true"]');
+      expect((await p.locator('.install-cli').count()) === 0 && await p.locator('.new-form .btn.primary').isEnabled(), 'the form did not follow the install');
+      await p.waitForSelector(claudeChip);
+    } finally {
+      await ctx.close();
+    }
+
+    ({ ctx, p } = await world({ width: 390, height: 760 }));
+    try {
+      await p.waitForSelector('.m-group[data-group="needs"]');
+      await installed(p, 'claude', false);
+      await p.click('.m-row:has(.m-space-badge):has-text("Northwind")');
+      await p.click('.m-group[data-empty] .m-project-row');
+      await p.click('.m-new-chat-row');
+      await p.waitForSelector('.m-new-chat [data-agent="codex"][aria-checked="true"]');
+      expect((await p.locator('.m-new-chat .install-cli').innerText()).includes(COMMAND), 'the narrow form does not say how to install it');
+      const wide = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      expect(wide <= 0, `the command makes the page ${wide}px wider than the window`);
+    } finally {
+      await ctx.close();
+    }
+
+    // A first start with neither agent: the tour goes on to the form, not to a sign-in that cannot work.
+    ({ ctx, p } = await world({ width: 1440, height: 900 }, '&demo=new'));
+    try {
+      await p.waitForSelector('.tour-card:has-text("Pick the folder you work in")');
+      await installed(p, 'claude', false);
+      await installed(p, 'codex', false);
+      await p.click('.start-actions .ns-sugg:has-text("~/work/acme")');
+      await p.click('.ns-create');
+      await p.waitForSelector('.tour-card:has-text("Start a chat in a project")');
+      await p.keyboard.press('Meta+n');
+      await p.waitForSelector('.tour-card:has-text("Give an agent its first task")');
+      await p.waitForSelector('.new-form .install-cli');
+      expect((await p.locator('.tour-card button:has-text("Sign In…")').count()) === 0, 'the tour offers to sign in');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('a new chat from ⌘K or ⌥Space starts the agent New Chat would: the installed one, and the one this Space used last', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'dark' });
+    const installed = (p, kind, on) => p.evaluate(([k, v]) => globalThis.__orbitFixtureInstalled(k, v), [kind, on]);
+    const made = (p) => p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'POST' && r.path === '/api/agents').map((r) => r.body));
+    // → the body of the POST that this request, sent with `key`, made
+    const send = async (p, text, key) => {
+      const n = (await made(p)).length;
+      if (!(await p.locator('.pal-input').count())) await p.keyboard.press('Meta+k');
+      await p.fill('.pal-input', text);
+      await p.waitForSelector('.pal-item.route.top.sel:has-text("New chat")');
+      await p.waitForFunction(() => !document.querySelector('.pal-section-title .spinner'));
+      await p.keyboard.press(key);
+      await p.waitForFunction((k) => globalThis.__orbitFixtureRequests.filter((r) => r.method === 'POST' && r.path === '/api/agents').length > k, n);
+      return (await made(p)).pop();
+    };
+    try {
+      const p = await ctx.newPage();
+      watch(p);
+      await p.addInitScript(() => localStorage.setItem('orbit.selectedSpace', '"research"'));
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.home');
+      let body = await send(p, 'haiku databases poem', 'Meta+Enter');
+      expect(!body.agentKind, `with both installed: ${JSON.stringify(body)}`);
+      await installed(p, 'claude', false);
+      body = await send(p, 'limerick compilers verse', 'Meta+Enter');
+      expect(body.agentKind === 'codex' && body.prompt === 'limerick compilers verse', `only Codex, sent: ${JSON.stringify(body)}`);
+      await p.waitForSelector('.toast:has-text("Created")');
+      body = await send(p, 'sonnet parsers stanza', 'Enter');
+      expect(body.agentKind === 'codex' && !body.prompt, `only Codex, opened: ${JSON.stringify(body)}`);
+      await p.waitForSelector('.tab.active:has-text("sonnet")');
+      // Both installed, Codex picked here last time: New Chat starts with it, and so does a request.
+      await installed(p, 'claude', true);
+      await p.evaluate(() => localStorage.setItem('orbit.agentKind', '{"research":"codex"}'));
+      body = await send(p, 'ballad linkers chorus', 'Meta+Enter');
+      expect(body.agentKind === 'codex', `Codex used last: ${JSON.stringify(body)}`);
+      await p.evaluate(() => localStorage.removeItem('orbit.agentKind'));
+
+      // The ⌥Space palette is a page of its own; it loads the Spaces again each time it shows.
+      const q = await ctx.newPage();
+      watch(q);
+      await q.addInitScript(() => localStorage.setItem('orbit.selectedSpace', '"research"'));
+      await q.goto(`http://127.0.0.1:${PORT}/?palette=1&fixtures=1`);
+      await q.waitForSelector('.palette.panel .pal-input:not([disabled])');
+      await installed(q, 'claude', false);
+      await q.evaluate(() => window.dispatchEvent(new Event('blur')));
+      await wait(400);
+      await q.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await wait(400);
+      body = await send(q, 'limerick compilers verse', 'Meta+Enter');
+      expect(body.agentKind === 'codex', `⌥Space: ${JSON.stringify(body)}`);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('a sign-in state found while the page loads, before its events connect, shows without a reload', async () => {
+    const ctx = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 1280, height: 800 } });
+    const account = (agent, st) => ({ id: agent === 'codex' ? 'codex' : 'default', agent, configDir: null, isDefault: true, label: 'Default', loggedIn: null, email: null, orgName: null, problem: null, spaces: ['home'], ...st });
+    let asked = 0;
+    try {
+      // The server sent its "spaces" event before this socket opened, so none comes.
+      await ctx.routeWebSocket(/\/ws\/events/, (ws) => ws.send(JSON.stringify({ type: 'agents', agents: [] })));
+      await ctx.route('**/api/**', (route) => {
+        const u = new URL(route.request().url());
+        const json = (body) => route.fulfill({ json: body });
+        if (u.pathname === '/api/health') return json({ ok: true });
+        if (u.pathname === '/api/agents' || u.pathname === '/api/notes') return json([]);
+        const checked = u.pathname === '/api/spaces' ? asked++ > 0 : true;
+        const claude = account('claude', checked ? { loggedIn: true, email: 'dev@personal.example', orgName: 'Northwind', label: 'Northwind' } : {});
+        const codex = account('codex', checked ? { loggedIn: false, problem: 'not_installed' } : {});
+        if (u.pathname === '/api/spaces') return json([{ id: 'home', title: 'Home', root: '/Users/dev/home', projects: [], account: claude, accounts: { claude, codex } }]);
+        if (u.pathname === '/api/accounts') return json({ accounts: [claude, codex], loginChanges: [] });
+        return json({});
+      });
+      const p = await ctx.newPage();
+      watch(p);
+      await p.goto(`http://127.0.0.1:${PORT}/`);
+      await p.waitForSelector('.space-meta .acct-chip[data-agent="claude"]:has-text("dev@personal.example")');
+      await p.waitForSelector('.space-meta .acct-chip[data-agent="codex"]', { state: 'detached' });
+      expect((await p.locator('.acct-chip.unchecked').count()) === 0, 'an account still counts as not checked');
     } finally {
       await ctx.close();
     }
@@ -5531,7 +5762,7 @@ try {
     }
   });
 
-  await check('Real for Windows: the page talks to Real.exe through WebView2 (ready, theme), click opens a file in its app, Ctrl-click a preview\'s file, File Explorer for folders, no Space windows, VS Code or Quick Look; updates say "checks it"', async () => {
+  await check('Real for Windows: the page talks to Real.exe through WebView2 (ready, theme), click opens a file in its app, Ctrl-click a preview\'s file, File Explorer for folders, no Space windows, VS Code or Quick Look; updates say "checks it"; Windows words and keys in the guide, Settings and the Space card', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
     await ctx.addInitScript(() => {
       window.__posted = [];
@@ -5583,11 +5814,59 @@ try {
       // Updates: Real for Windows checks the installer (its SHA-256 and version), not a code signature.
       await p.evaluate(() => window.orbitApp.updateState({ phase: 'available', current: '0.3.0', version: '9.9.0', canInstall: true, announce: true }));
       await p.waitForSelector('.toast:has-text("Real 9.9.0 is available"):has-text("Real downloads it, checks it, then asks to restart.")');
+      // Its texts name Windows keys, and nothing only a Mac has (⌥Space over other apps, the Option key).
+      await p.click('.titlebar .help-btn');
+      await p.waitForSelector('.guide-modal .guide');
+      for (const lang of ['EN', 'RU']) {
+        await p.click(`.guide-modal .guide-lang button:text-is("${lang}")`);
+        const t = await p.locator('.guide-modal .guide').innerText();
+        expect(/Ctrl\+K (anywhere in|в любом месте) Real/.test(t) && !/[⌥⌘]/.test(t), `guide: ${t}`);
+      }
+      await p.click('.guide-modal .guide-lang button:text-is("EN")');
+      await p.keyboard.press('Escape');
+      const space = p.locator('.ab-space[data-space="research"]');
+      expect(/\nAlt\+click: show beside/.test(await space.getAttribute('title')), `Space card: ${await space.getAttribute('title')}`);
+      await space.click({ button: 'right' });
+      await p.waitForSelector('.cm-item:has-text("Open Beside"):has-text("Alt+click")');
+      await p.keyboard.press('Escape');
+      await p.keyboard.press('Control+,');
+      await p.waitForSelector('.settings-page .sp-section[data-id="about"]');
+      const settings = await p.locator('.settings-page .sp-body').innerText();
+      const ofAMac = /.*(macOS|Mac\b|SF Mono|[⌘⌥⇧]|Option key|System Settings).*/.exec(settings)?.[0];
+      expect(!ofAMac, `Settings: ${ofAMac}`);
+      expect(/as your system is set/.test(settings) && /Ctrl\+Plus, Ctrl\+Minus and Ctrl\+0/.test(settings) && /Windows notifications/.test(settings), 'Settings lacks the Windows words');
       // The theme follows the page: light → the app is told.
       await p.emulateMedia({ colorScheme: 'light' });
       await p.waitForFunction(() => window.__posted.some((m) => m.type === 'theme' && m.dark === false));
     } finally {
       await ctx.close();
+    }
+  });
+
+  await check('title bar: the mark and "Real" in a browser and in Real.app; a home icon in Real for Windows, whose own title bar has both; the click opens Home', async () => {
+    const bridges = {
+      browser: () => {},
+      mac: () => { window.webkit = { messageHandlers: { orbit: { postMessage: () => {} } } }; },
+      windows: () => { window.chrome = { ...(window.chrome || {}), webview: { postMessage: () => {} } }; },
+    };
+    for (const [host, bridge] of Object.entries(bridges)) {
+      const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+      await ctx.addInitScript(bridge);
+      const p = await ctx.newPage();
+      watch(p);
+      try {
+        await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1${host === 'windows' ? '&host=windows' : ''}`);
+        const brand = p.locator('.titlebar .brand');
+        await brand.waitFor();
+        const [text, marks, icons] = [(await brand.innerText()).trim(), await brand.locator('img').count(), await brand.locator('svg.icon').count()];
+        expect(host === 'windows' ? text === '' && !marks && icons === 1 : text === 'Real' && marks === 1 && !icons, `${host}: "${text}", ${marks} marks, ${icons} icons`);
+        expect((await brand.getAttribute('title')) === 'Home: the start keys and the guide', `${host}: the tooltip changed`);
+        expect((await p.getByRole('button', { name: host === 'windows' ? 'Home' : 'Real', exact: true }).and(brand).count()) === 1, `${host}: no accessible name`);
+        await brand.click();
+        await p.waitForSelector('.tab.active:has-text("Home")');
+      } finally {
+        await ctx.close();
+      }
     }
   });
 

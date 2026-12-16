@@ -67,6 +67,7 @@ function Stat({ label, value, sub }) {
 
 function Limits({ a, now }) {
   const L = a.limits || {};
+  if (L.notInstalled) return <p className="us-msg">Claude Code is not installed: its limits show once it is.</p>;
   if (L.signedOut) {
     return (
       <p className="us-msg">
@@ -214,9 +215,9 @@ export default function UsagePage() {
     }, 60e3);
     return () => clearInterval(t);
   }, [load]);
-  // A sign-in (Add Account… or a card's Sign in) just closed, or an account came or went: show the cards as they are now.
+  // A sign-in (Add Account… or a card's Sign in) just closed, or an account (or its agent's CLI) came or went: show the cards as they are now.
   const signingIn = useApp((s) => !!s.signIn);
-  const accountIds = useApp((s) => (s.accounts || []).map((a) => a.id).join());
+  const accountIds = useApp((s) => (s.accounts || []).map((a) => a.id + (a.problem || '')).join());
   const seen = useRef(null);
   useEffect(() => {
     const now = `${signingIn}|${accountIds}`;

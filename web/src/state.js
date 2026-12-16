@@ -523,7 +523,9 @@ function startEvents() {
   stopEvents = connectEvents({
     onState: (st, info) => {
       setState({ events: st });
-      if (st === 'open' && info?.reconnected) onServerBack(refresh());
+      if (st !== 'open') return;
+      if (info?.reconnected) onServerBack(refresh());
+      else refreshAccounts(); // a sign-in check that ended while the page loaded was told before this socket was open
     },
     onMessage: (msg) => {
       if (msg.type === 'agents' && Array.isArray(msg.agents)) {
@@ -1192,7 +1194,7 @@ export function openSpaceBeside(id) {
   const gi = isPair(state) ? state.groups.findIndex((g) => g.space === id) : -1;
   if (gi >= 0) return closeSpaceSide(gi);
   if (!isPair(state) && id === state.selectedSpaceId) {
-    toast({ title: 'This Space is already on screen', body: '⌥-click another Space to show it beside this one.' });
+    toast({ title: 'This Space is already on screen', body: `${ALT_CLICK} another Space to show it beside this one.` });
     return;
   }
   const screens = withVisible(state);
@@ -1758,8 +1760,15 @@ export function rememberRunInCopy(space, project, value) {
 }
 
 // The coding agent of a new chat in a Space: the one picked there last time, else Claude Code.
-export function defaultAgentKind(spaceId) {
+function defaultAgentKind(spaceId) {
   return ls.get('agentKind', {})[spaceId] === 'codex' ? 'codex' : 'claude';
+}
+// The agent a new chat in a Space starts with: the one picked (now, else there last time). One that is not installed
+// gives way to one that is.
+export function newChatKind(space, picked = null) {
+  const ready = (k) => !notInstalled(spaceAccount(space, k)) && (k === 'claude' || !!spaceAccount(space, k));
+  const wanted = picked || defaultAgentKind(space?.id);
+  return ready(wanted) ? wanted : AGENT_KINDS.find(ready) || 'claude';
 }
 export function rememberAgentKind(spaceId, kind) {
   ls.set('agentKind', { ...ls.get('agentKind', {}), [spaceId]: kind });
@@ -2124,6 +2133,13 @@ export async function windowAction(spaceId, action) {
   }
 }
 
+// Remote access by either way, the local network or Use from anywhere (the relay): 'on', 'off', or '?' before the
+// server has said. In the relay web app `relay` is its own connection, without `devices`.
+export function remoteAccess(s = state) {
+  const relayOn = !!s.relay?.enabled && Array.isArray(s.relay.devices);
+  if (s.remote?.enabled || relayOn) return 'on';
+  return s.remote ? 'off' : '?';
+}
 export async function loadRemote() {
   try {
     setState({ remote: await api.remote() });
@@ -2249,7 +2265,7 @@ export async function setSpaceAccount(spaceId, choice, agent = 'claude') {
     }));
   }
   refreshAccounts();
-  if (account && account.loggedIn === false) {
+  if (isSignedOut(account)) {
     openSignIn(spaceId, account.id);
   } else {
     closeAccountDialog();

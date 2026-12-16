@@ -35,7 +35,7 @@ Everything the app does, screen by screen. For a short tour, see the [README](..
 
 ## Main screen and settings
 
-- **Main screen**, or Home (no tabs open, or the Real mark in the title bar): the start keys (⌘K, ⌘N, ⌘G, ⌘I), then
+- **Main screen**, or Home (no tabs open, or the Real mark in the title bar; on Windows, the home icon): the start keys (⌘K, ⌘N, ⌘G, ⌘I), then
   **Needs you**: chats that wait for you or have finished, as cards; a click opens the chat. Below, **Spaces**: one card
   per Space in its colour, with its counts and latest chat; click the card to switch to the Space, or the chat to open
   it. Beside them, the guide "How Real works", in English or Russian, with **Watch the demo** (the 40-second video,
@@ -101,8 +101,9 @@ The card shows the last prompt and reply with Markdown formatting.
   first, with their branches: the main copy is picked, or the copy you picked last time in that project (see
   [Lay out your folders](#lay-out-your-folders)). The name is optional: left empty, the agent names the chat
   (Claude Code and Codex from your first message), and you can rename it later. Leave the first prompt empty to start
-  writing in the chat.
-  Choosing Codex opens its regular terminal in a new Real tab, ready for your first message. A signed-out Claude account keeps a draft until you send; on a phone, Create asks you to sign in first and then opens the chat. The choice is remembered per Space. With no Space yet, ⌘N
+  writing in the chat. An agent that is not installed on the computer cannot be picked; for Claude Code the form shows
+  the install command, and offers it a few seconds after the install, without a restart.
+  Choosing Codex opens its regular terminal in a new Real tab, ready for your first message. A signed-out Claude account keeps a draft until you send. The choice is remembered per Space. With no Space yet, ⌘N
   opens New Space.
 - **A screen per Space**: each Space keeps its own tabs and split. Switching Spaces switches the screen, framed in
   the Space's colour with its name at the start of the tabs; a chat of another Space (from the Inbox, the Map, ⌥Space
@@ -152,11 +153,14 @@ The palette also answers questions in English and Russian.
 - *who needs me?* / *кому я нужен?*: chats that wait for your answer, then failed ones, each with its last message.
 - *what was done today?* / *что сделано сегодня?*: every chat active since midnight with its last reply.
 - *open the last chat about billing* / *последний чат про биллинг*: the chats that mention it, the newest first.
+- `"features": {"sessionSearch": false}` in `~/.config/orbit/config.json` turns chat search off (then restart Real).
+  While it is off, ⌘K finds chats by their names, and *the last chat about …* looks
+  only at names, projects and last messages.
 
 Esc (or ⌘K again) closes it, and you go on typing where you were: in a note, in *Filter chats* or in the chat. Other
 windows do the same; while one is open, Tab and ⇧Tab move between its fields and buttons.
 
-The same palette opens over any app with ⌥Space.
+On a Mac the same palette opens over any app with ⌥Space.
 
 ## Spaces: enter and close
 
@@ -567,7 +571,7 @@ window. You can switch at any moment: the chat, what you are typing, a recording
 
 | Keys | Action |
 |---|---|
-| ⌥Space | palette over any app |
+| ⌥Space | palette over any app (Mac) |
 | ⌘K | send a request to the right chat |
 | ⌘N | new chat |
 | ⌘G | map |
