@@ -228,10 +228,15 @@ export function bestScore(query, fields) {
   return best;
 }
 
+// ?demo=app: the sample world opened from Real itself (Try the Demo). It keeps a layout and settings of its own, so
+// Real is as it was on the way back, and asks nothing of the computer (app.js).
+export const IN_DEMO = new URLSearchParams(globalThis.location?.search || '').get('demo') === 'app';
+const STORE_PREFIX = IN_DEMO ? 'orbit.demo.' : 'orbit.';
+
 export const store = {
   get(key, fallback) {
     try {
-      const v = localStorage.getItem('orbit.' + key);
+      const v = localStorage.getItem(STORE_PREFIX + key);
       return v == null ? fallback : JSON.parse(v);
     } catch {
       return fallback;
@@ -239,7 +244,7 @@ export const store = {
   },
   set(key, value) {
     try {
-      localStorage.setItem('orbit.' + key, JSON.stringify(value));
+      localStorage.setItem(STORE_PREFIX + key, JSON.stringify(value));
     } catch {
       /* ignore quota / private mode */
     }

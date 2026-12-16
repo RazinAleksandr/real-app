@@ -106,7 +106,7 @@ function listItem(step, st) {
     };
   }
   if (step === 'map') return { title: 'See who needs you', line: 'Blue works, amber waits for you, green is open.', button: ['Open Map', () => openMapAt()] };
-  return { title: appHost() === 'mac' ? '⌥Space from any app' : `${MOD}K from anywhere`, line: 'Type a task: Real opens the right chat with it.', button: ['Try It', () => openPalette()] };
+  return { title: appHost() === 'mac' ? '⌥Space from any app' : `${MOD}K anywhere in Real`, line: 'Type a task: Real opens the right chat with it.', button: ['Try It', () => openPalette()] };
 }
 
 // The tour card per step.
@@ -178,7 +178,7 @@ function cardContent(step, st) {
   const app = appHost() === 'mac'; // its ⌥Space panel
   return {
     kicker: 'Anywhere',
-    title: app ? '⌥Space from any app' : `${MOD}K from anywhere`,
+    title: app ? '⌥Space from any app' : `${MOD}K anywhere in Real`,
     body: <p>Type a task: Real opens the right chat with your text in it. Or ask “who needs me?”</p>,
     hint: <>Try it now: <Keys keys={app ? ['⌥', 'Space'] : [MOD, 'K']} /></>,
   };

@@ -9,7 +9,7 @@ import {
 } from './state.js';
 import { jumpToAgent, dropPaths } from './terminals.js';
 import { setChatDraft } from './components/Chat.jsx';
-import { windowsOpen, releaseSummary } from './lib.js';
+import { windowsOpen, windowsNeed, releaseSummary, hostCaps, IN_DEMO } from './lib.js';
 
 // Real.app on the Mac (WKWebView) or Real for Windows (WebView2, windows/): the same messages either way.
 const handler = () => window.webkit?.messageHandlers?.orbit || window.chrome?.webview || null;
@@ -20,10 +20,12 @@ export const isApp = () => !!handler();
 // The app the page runs in: 'mac', 'windows', or null in a browser.
 export const appHost = () => (window.webkit?.messageHandlers?.orbit ? 'mac' : window.chrome?.webview ? 'windows' : null);
 
-// Web → native. Returns false when there is no bridge (browser).
+// Web → native. Returns false when there is no bridge (browser). The demo speaks only for its own look and Real's
+// update: its files and Spaces are made up.
+const DEMO_MESSAGES = new Set(['ready', 'theme', 'zoom', 'update']);
 export function post(type, payload = {}) {
   const h = handler();
-  if (!h) return false;
+  if (!h || (IN_DEMO && !DEMO_MESSAGES.has(type))) return false;
   try {
     h.postMessage({ type, ...payload });
     return true;
@@ -52,6 +54,17 @@ function folderPicked({ requestId, path } = {}) {
   picks.delete(requestId);
   resolve(typeof path === 'string' && path ? path : null);
 }
+
+// ------------------------------------------------------------------ the demo (Real for Windows)
+
+// Try the Demo: the sample world (fixtures.js) in this window, to look around without an agent signed in. The real
+// chats go on in the server meanwhile.
+export const canTryDemo = () => appHost() === 'windows' && !IN_DEMO;
+export const tryDemo = () => location.assign(`${import.meta.env.BASE_URL}?fixtures=1&demo=app&host=${hostCaps.host}`);
+export const leaveDemo = (params = {}) => {
+  const q = new URLSearchParams(params).toString();
+  location.assign(`${import.meta.env.BASE_URL}${q && `?${q}`}`);
+};
 
 // Run fn once the first data load is done (native calls may arrive before that).
 function whenBooted(fn) {
@@ -171,6 +184,7 @@ export const saveSpace = (spaceId) => windowAction(spaceId, 'save');
 async function openAgentFromApp(agentId, opts) {
   if (!agentId) return;
   const draft = opts && typeof opts.draft === 'string' ? opts.draft : '';
+  if (IN_DEMO && !agentById(agentId)) return leaveDemo({ agent: agentId, ...(draft && { draft }) }); // a real chat's notification
   closePalette(); // an open in-window palette would keep the focus away from the terminal
   if (!agentById(agentId)) await api.agent(agentId).then(rememberHistoryAgent).catch(() => {});
   if (opts?.viewOnly) openAgent(agentId);
@@ -271,7 +285,8 @@ function zoomChanged(level, opts = {}) {
 
 // ------------------------------------------------------------------ updates (Real.app, Updater.swift)
 
-// Ask the app: 'check' | 'download' | 'install' (restart into the new version) | 'notes' (the release page).
+// Ask the app: 'check' | 'download' | 'install' (restart into the new version) | 'notes' (the release page) | 'store'
+// (Real's page in the Microsoft Store, for the version installed from there).
 export const updateApp = (action) => post('update', { action });
 
 // orbitApp.updateState: where Real's own update is. A new version gets a toast once per version (and again when the

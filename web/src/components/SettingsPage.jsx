@@ -4,11 +4,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import { useApp, setTheme, updateSettings, resetSettings, toast, openWhatsNew, openAddAccount, openUsage } from '../state.js';
 import { DEFAULTS, LIMITS, FONT_PRESETS, fontLabel, clampSetting, isFontInstalled, termFontFamily } from '../settings.js';
-import { appHost, isApp, zoomApp, updateApp } from '../app.js';
+import { appHost, isApp, zoomApp, updateApp, canTryDemo, tryDemo, leaveDemo } from '../app.js';
 import { setGuideLang, useGuideLang, openGuide, openDemo } from './Guide.jsx';
 import { Kbd } from './common.jsx';
-import { cx, isMac, MOD } from '../lib.js';
-import { starNow, openRepo } from '../star.js';
+import { cx, isMac, MOD, IN_DEMO } from '../lib.js';
+import { starNow, openRepo, openSupport } from '../star.js';
 
 const SECTIONS = [
   ['general', 'General', 'settings'],
@@ -233,7 +233,7 @@ function useRows() {
         section: 'general',
         id: 'guideLang',
         label: 'Language of the guide',
-        desc: 'The "How Real works" card and the demo video.',
+        desc: 'The "How Real works" card and the video.',
         keywords: 'english russian язык',
         control: <Segmented label="Language" value={lang} options={[['en', 'English'], ['ru', 'Русский']]} onChange={setGuideLang} />,
       },
@@ -451,7 +451,10 @@ function useRows() {
             </div>
             <div className="sp-about-btns">
               <button type="button" className="btn small" onClick={openGuide}>Open the guide</button>
-              <button type="button" className="btn small" onClick={openDemo}>Watch the demo</button>
+              <button type="button" className="btn small" onClick={openDemo}>Watch the video</button>
+              {canTryDemo() && <button type="button" className="btn small" onClick={tryDemo} title="A sample Real to look around in, without an agent signed in">Try the Demo</button>}
+              {IN_DEMO && <button type="button" className="btn small" onClick={() => leaveDemo()}>Leave the Demo</button>}
+              <button type="button" className="btn small" onClick={openSupport}>Report a Problem</button>
               <button type="button" className="btn small sp-star" onClick={starFromSettings}>
                 <Icon name="star" size={12} /> Star on GitHub
               </button>
@@ -463,7 +466,8 @@ function useRows() {
   }, [s, theme, zoom, version, fixtures, reason, events, lang, app]);
 }
 
-// Real.app's own update (Updater.swift): where it is, and the one button that moves it on.
+// Real.app's own update (Updater.swift): where it is, and the one button that moves it on. The version from the
+// Microsoft Store (Windows) is updated by the Store.
 const UPDATE_TEXT = {
   checking: () => 'Checking…',
   upToDate: (u) => `Up to date (${u.current})`,
@@ -475,9 +479,10 @@ const UPDATE_TEXT = {
 function UpdateRow() {
   const u = useApp((st) => st.appUpdate);
   const phase = u?.phase || 'idle';
-  const text = UPDATE_TEXT[phase]?.(u) || 'Checked every 6 hours';
+  const text = u?.store ? 'The Microsoft Store updates Real' : UPDATE_TEXT[phase]?.(u) || 'Checked every 6 hours';
   const button =
-    phase === 'available' && u.canInstall ? ['Update', 'download']
+    u?.store ? ['Open Microsoft Store', 'store']
+      : phase === 'available' && u.canInstall ? ['Update', 'download']
       : phase === 'available' ? ['Release page', 'notes']
       : phase === 'ready' ? ['Restart to update', 'install']
       : phase === 'checking' || phase === 'downloading' ? null

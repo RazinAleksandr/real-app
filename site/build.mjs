@@ -56,7 +56,7 @@ const ASSETS = {
 const v = createHash('sha1').update(Object.values(ASSETS).join('')).digest('hex').slice(0, 8);
 const today = new Date().toISOString().slice(0, 10);
 // The date the Privacy Policy last changed: bump it with the policy (both languages).
-const POLICY_DATE = '2026-12-08';
+const POLICY_DATE = '2026-12-16';
 
 // The author's public contacts: footer, JSON-LD and llms.txt (published on the author's request).
 const AUTHOR = {

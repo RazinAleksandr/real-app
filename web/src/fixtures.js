@@ -9,7 +9,8 @@ import { newElement, layoutLabel, fitText, reroute, bindEnd, emptyScene, STICKY 
 
 const HOME = '/Users/dev';
 // `?fixtures=1&demo=simple`: the small made-up world of the video guide (demo/record.mjs). Without it nothing changes.
-const DEMO = new URLSearchParams(globalThis.location?.search || '').get('demo') === 'simple';
+// `?fixtures=1&demo=app`: the same world, opened from Real itself (Try the Demo, lib.js IN_DEMO).
+const DEMO = ['simple', 'app'].includes(new URLSearchParams(globalThis.location?.search || '').get('demo'));
 // `?fixtures=1&demo=new`: a first start: no Space yet, and chats from earlier in folders that are in no Space (Other).
 const NEW_USER = new URLSearchParams(globalThis.location?.search || '').get('demo') === 'new';
 // `?proactive=off`: the proactive layer off everywhere; `?proactive=quiet`: on, with nothing to show.
@@ -2425,13 +2426,13 @@ function exchange(text, cols, codex) {
   if (codex) {
     let out = '';
     wrap(text, cols - 4).forEach((l, i) => (out += `${BOLD}${i ? '  ' : '\u203a '}${l}${RESET}\r\n`));
-    return `${out}\r\n\u2022 Got it. In a live session Codex would now work on this.\r\n\r\n`;
+    return `${out}\r\n\u2022 ${IN_DEMO ? `${GREY}(demo)${RESET} ` : ''}Got it. In a live session Codex would now work on this.\r\n\r\n`;
   }
   let out = '';
   wrap(text, cols - 4).forEach((l, i) => (out += `${GREY}${i ? '  ' : '> '}${l}${RESET}\r\n`));
   out += '\r\n';
-  out += `⏺ Got it. In a live session Claude Code would now work on this.\r\n`;
-  out += `  Start the Real server to attach to real background agents.\r\n\r\n`;
+  out += `⏺ ${IN_DEMO ? `${GREY}(demo)${RESET} ` : ''}Got it. In a live session Claude Code would now work on this.\r\n`;
+  out += IN_DEMO ? '\r\n' : `  Start the Real server to attach to real background agents.\r\n\r\n`;
   return out;
 }
 

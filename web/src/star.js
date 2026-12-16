@@ -107,6 +107,9 @@ export async function starNow() {
   return ok;
 }
 
+/** Help and a word to the author, also about an agent's answer that should not be there (the Microsoft Store asks for it). */
+export const openSupport = () => window.open('https://real-agents.dev/support/', '_blank', 'noopener');
+
 /** The repository in the browser (from a click: WebKit opens windows only on a user gesture). */
 export function openRepo() {
   window.open(REPO_URL, '_blank', 'noopener');

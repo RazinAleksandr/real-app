@@ -226,13 +226,13 @@ try {
     await page.waitForSelector('.guide-modal h2:has-text("How Real works")');
     await page.click('.guide-modal .guide-lang button:has-text("RU")');
     await page.waitForSelector('.guide-modal h2:has-text("Как устроен Real")');
-    await page.waitForSelector('.welcome-guide .guide-demo:has-text("Смотреть демо")');
+    await page.waitForSelector('.welcome-guide .guide-demo:has-text("Смотреть видео")');
     await page.click('.guide-modal .guide-lang button:has-text("EN")');
     await page.keyboard.press('Escape');
     await page.waitForSelector('.guide-modal', { state: 'detached' });
   });
 
-  await check('Watch the demo: the player loads the 40 s video for the language; Esc returns to the guide', async () => {
+  await check('Watch the video: the player loads the 40 s video for the language; Esc returns to the guide', async () => {
     await page.click('.titlebar .help-btn');
     await page.click('.guide-modal .guide-demo');
     await page.waitForSelector('.demo-player video');
@@ -2102,7 +2102,7 @@ try {
     await page.waitForSelector('.settings-page', { state: 'detached' });
   });
 
-  await check('Real.app updates: a new version offers Update and What\'s New (its release notes); a downloaded one Restart to update; Settings → About shows it', async () => {
+  await check('Real.app updates: a new version offers Update and What\'s New (its release notes); a downloaded one Restart to update; Settings → About shows it, or that the Store updates it', async () => {
     // Stand in for Real.app's bridge (Updater.swift sends updateState, the page posts {type:'update', action})
     await page.evaluate(() => {
       window.__posted = [];
@@ -2152,6 +2152,12 @@ try {
     await page.waitForSelector('.sp-update:has-text("offline") .btn:has-text("Check now")');
     await page.click('.sp-update .btn:has-text("Check now")');
     expect((await posted()).join() === 'download,install,check', `posted: ${await posted()}`);
+    // The version from the Microsoft Store: the Store updates it, so there is nothing to check here.
+    await state({ phase: 'idle', canInstall: false, store: true });
+    await page.waitForSelector('.sp-update:has-text("The Microsoft Store updates Real")');
+    expect((await page.locator('.sp-update .btn').allTextContents()).join() === 'Open Microsoft Store', 'the Store version offers its own update');
+    await page.click('.sp-update .btn');
+    expect((await posted()).join() === 'download,install,check,store', `posted: ${await posted()}`);
     await page.evaluate(() => {
       delete window.webkit;
       document.querySelectorAll('.toast .toast-close, .toast [aria-label="Dismiss"]').forEach((b) => b.click());
@@ -5939,6 +5945,71 @@ try {
     }
   });
 
+  await check('Try the Demo (Real for Windows): from the first screen to the sample chats and back; it asks nothing of the computer and keeps its layout apart', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+    await ctx.addInitScript(() => {
+      window.__posted = [];
+      window.chrome = { ...(window.chrome || {}), webview: { postMessage: (m) => window.__posted.push(JSON.parse(JSON.stringify(m))) } };
+    });
+    const p = await ctx.newPage();
+    watch(p);
+    await p.route('**/api/health', (r) => r.fulfill({ contentType: 'application/json', body: '{}' })); // no server: leaving the demo shows the fixtures
+    // what the user's own Real remembers: everything but the demo's keys
+    const own = () => p.evaluate(() => JSON.stringify(Object.entries(localStorage).filter(([k]) => !k.startsWith('orbit.demo.')).sort()));
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&demo=new&host=windows`);
+      await p.waitForSelector('.watermark-row:has-text("Try the Demo")');
+      await p.keyboard.press('Escape'); // the tour
+      await p.waitForSelector('.gs');
+      const first = await p.locator('body').innerText(); // the guide and the checklist: only what Windows has
+      expect(!/⌥|Enter a Space|VS Code/.test(first) && (first.match(/(⌘|Ctrl\+)K (in Real|anywhere in Real)/g) || []).length === 2, `the first screen on Windows: ${first}`);
+      const before = await own();
+      await p.click('.watermark-row:has-text("Try the Demo")');
+      await p.waitForSelector('.row-agent:has-text("dark-mode")');
+      expect(/demo=app/.test(p.url()) && /host=windows/.test(p.url()), `the demo is at ${p.url()}`);
+      await p.waitForFunction(() => window.__posted.some((m) => m.type === 'ready'));
+      await p.click('.row-agent:has-text("dark-mode")');
+      await p.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('dark mode'));
+      expect(await own() === before, 'the demo changed what the user\'s Real remembers');
+      expect(await p.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith('orbit.demo.'))), 'the demo remembers nothing');
+      const types = await p.evaluate(() => [...new Set(window.__posted.map((m) => m.type))].sort().join());
+      expect(types === 'ready,theme', `the demo asked the app for: ${types}`);
+      // A notification of a real chat, clicked while the demo is open: back to Real, at that chat.
+      await p.evaluate(() => window.orbitApp.openAgent('0f0f0f0f-real-chat'));
+      await p.waitForURL((u) => !u.search.includes('demo') && !u.search.includes('fixtures'));
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&demo=app&host=windows`);
+      // The way out, above every view: the window wide, and at its narrowest (640 px: the narrow layout, no status bar)
+      const bar = async (where) => {
+        const inView = await p.locator('.demo-bar button').evaluate((el) => {
+          const b = el.getBoundingClientRect();
+          return b.width > 0 && el.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2));
+        });
+        expect(inView && (await p.locator('.demo-bar').innerText()).includes('Sample chats, not yours'), `${where}: no way out in sight`);
+      };
+      await p.waitForSelector('.row-agent:has-text("dark-mode")');
+      await bar('wide');
+      await p.keyboard.press('Meta+,');
+      await p.waitForSelector('.settings-page');
+      await bar('Settings');
+      await p.setViewportSize({ width: 640, height: 700 });
+      await p.waitForSelector('.app.mobile');
+      await bar('narrow');
+      await p.locator('.m-row:has-text("dark-mode")').first().click();
+      await p.waitForFunction(() => /dark mode/i.test(document.querySelector('.app.mobile')?.textContent || ''));
+      await bar('a chat in a narrow window');
+      expect(await p.evaluate(() => document.documentElement.scrollHeight <= innerHeight), 'the bar pushes the page out of the window');
+      await p.click('.demo-bar button');
+      await p.waitForURL((u) => u.search === '');
+      // and the way in, from a narrow first screen
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&demo=new&host=windows`);
+      await p.click('.m-scroll button:has-text("Try the Demo")');
+      await p.waitForURL((u) => u.search.includes('demo=app'));
+      await p.waitForSelector('.demo-bar');
+    } finally {
+      await ctx.close();
+    }
+  });
+
   await check('Real for Windows: the page talks to Real.exe through WebView2 (ready, theme), click opens a file in its app, Ctrl-click a preview\'s file, File Explorer for folders, no Space windows, VS Code or Quick Look; updates say "checks it"; Windows words and keys in the guide, Settings and the Space card', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
     await ctx.addInitScript(() => {
@@ -6637,7 +6708,7 @@ try {
         await g.keyboard.press('Meta+Enter');
         await card(g, 'See every chat and its state');
         await g.keyboard.press('Meta+g');
-        await card(g, '⌘K from anywhere'); // ⌥Space in Real.app
+        await card(g, '⌘K anywhere in Real'); // ⌥Space in Real.app
         expect(/^5 of 5 · optional$/.test(await g.locator('.tour-count').innerText()), 'the ⌥Space step is not 5 of 5, optional');
         await g.keyboard.press('Meta+k');
         await g.waitForSelector('.palette');

@@ -1,5 +1,6 @@
 // Launch at Login: the per-user Run key starts Real in the notification area when the user signs in (off by default,
-// as on the Mac). Windows' own Settings → Apps → Startup can turn it off too; that is respected as off.
+// as on the Mac). Windows' own Settings → Apps → Startup can turn it off too; that is respected as off. The Microsoft
+// Store version has a startup task instead (StoreStartup.cs).
 using System;
 using Microsoft.Win32;
 
@@ -21,6 +22,7 @@ namespace Real
             {
                 try
                 {
+                    if (StorePackage.IsPackaged) return StoreStartup.IsEnabled;
                     using (var run = Registry.CurrentUser.OpenSubKey(RunKey))
                     {
                         if (!(run?.GetValue(Name) is string)) return false;
@@ -43,6 +45,11 @@ namespace Real
         {
             try
             {
+                if (StorePackage.IsPackaged)
+                {
+                    StoreStartup.SetEnabled(on);
+                    return;
+                }
                 using (var run = Registry.CurrentUser.CreateSubKey(RunKey))
                 {
                     if (on) run.SetValue(Name, Command, RegistryValueKind.String);

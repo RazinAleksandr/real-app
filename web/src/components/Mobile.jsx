@@ -17,10 +17,10 @@ import { pushStatus, enablePush, disablePush } from '../push.js';
 import { getSession } from '../terminals.js';
 import {
   relTime, STATUS_LABEL, cx, shortPath, initials, runsInOf, rootLabel, projectTitle, sortChats, splitOlder, sortProjects, liveGroup, store,
-  spaceRows, spaceAccent, matchChat, hasWindows,
+  spaceRows, spaceAccent, matchChat, hasWindows, IN_DEMO,
 } from '../lib.js';
 import { isBusyOp } from '../app.js';
-import { agentMenuItems, spaceMenuItems, copy } from '../menus.js';
+import { agentMenuItems, spaceMenuItems, openNewSpaceMenu, copy } from '../menus.js';
 import { StatusDot, useNow, Spinner } from './common.jsx';
 import { AgentView } from './Editor.jsx';
 import { ChatView, useChat, viaLabel, KEYS, readDraft, saveDraft } from './Chat.jsx';
