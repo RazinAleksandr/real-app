@@ -42,6 +42,7 @@ final class SelfTest {
         testBridgeEncoding()
         testZoom()
         await testPageZoom()
+        await testWindowBar()
         await testBridgeRoundTrip()
         await testBridgeRejectsForeignPages()
         testBridgeDoesNotRetain()
@@ -246,6 +247,93 @@ final class SelfTest {
         // The narrowest window must reach the phone layout (< 768 CSS px) even at the smallest zoom, 50 %.
         check("narrowest window at 50 % zoom is under 768 CSS px", MainWindowController.minWidth / 0.5 < 768,
               "minWidth=\(MainWindowController.minWidth)")
+    }
+
+    /// The window's one bar (WindowBar.swift), in a window of its own that nobody sees.
+    private func testWindowBar() async {
+        section("The window's one bar")
+        let endpoint = ServerEndpoint(port: 47_899)
+        let bridge = WebBridge(name: "self-test-bar", endpoint: endpoint)
+        guard let webView = WebViews.make(bridge: bridge, acceptsFiles: true) as? MainWebView else { return check("the main window's view", false) }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 600),
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        window.title = "Real"
+        window.contentView = webView
+        let bar = WindowBar(window: window, webView: webView)
+        defer { window.close() }
+        var drags = 0
+        bar.drag = { _ in drags += 1 }
+        bar.isPressed = { true }
+        window.orderBack(nil)
+        func press(x: CGFloat, fromTop y: CGFloat) -> NSEvent? {
+            NSEvent.mouseEvent(with: .leftMouseDown, location: NSPoint(x: x, y: window.frame.height - y), modifierFlags: [], timestamp: 0,
+                               windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+        }
+        func send(_ event: NSEvent?) { if let event { window.sendEvent(event) } }
+        /// The buttons stand in the middle of the bar, and the page has their room in its own pixels.
+        func placed(_ zoom: CGFloat) async -> (Bool, String) {
+            let buttons = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].compactMap(window.standardWindowButton)
+                .map { $0.convert($0.bounds, to: nil) }
+            let room = await Self.evaluate(webView, "document.documentElement.style.getPropertyValue('--lights')") ?? ""
+            let wanted = ((buttons.last?.maxX ?? 0) + WindowBar.gap) / zoom
+            let ok = buttons.count == 3 && buttons[0].minX == WindowBar.edge
+                && buttons.allSatisfy { abs(window.frame.height - $0.midY - WindowBar.height * zoom / 2) <= 0.5 }
+                && abs((Double(room.dropLast(2)) ?? 0) - wanted) < 0.1
+            return (ok, "\(Int(zoom * 100)) %: \(buttons.map { "\(Int($0.minX)),\(window.frame.height - $0.midY)" }) room \(room)")
+        }
+
+        send(press(x: 300, fromTop: 10))
+        send(press(x: 300, fromTop: 200))
+        check("no page yet: a press on the bar moves the window, one below it does not", drags == 1, "\(drags) drags")
+
+        webView.loadHTMLString("<!doctype html><script>const h=webkit.messageHandlers.orbit;addEventListener('mousedown',()=>h.postMessage({type:'windowDrag'}));h.postMessage({type:'ready'})</script>",
+                               baseURL: endpoint.origin)
+        bar.pageIsUp = { bridge.isReady }
+        bridge.onMessage = { if $0 == .windowDrag { bar.pagePressed() } }
+        _ = await Self.waitUntil(seconds: 5) { bridge.isReady }
+        let height = await Self.evaluate(webView, "String(innerHeight)")
+        check("the page is drawn up to the window's edge, and the window keeps its name",
+              height == "\(Int(window.frame.height))" && window.title == "Real" && window.titleVisibility == .hidden,
+              "page \(height ?? "nil") window \(window.frame.height)")
+
+        var places: [(Bool, String)] = []
+        for zoom in [0.5, 1, 2] as [CGFloat] {
+            webView.pageZoom = zoom
+            bar.setZoom(zoom)
+            places.append(await placed(zoom))
+        }
+        webView.pageZoom = 1
+        bar.setZoom(1)
+        window.setFrame(NSRect(x: 0, y: 0, width: 420, height: 500), display: true)
+        bar.update() // the window's delegate calls it
+        places.append(await placed(1))
+        check("the window's buttons are in the middle of the bar at 50, 100 and 200 % and after a resize",
+              places.allSatisfy(\.0), places.map(\.1).joined(separator: "; "))
+
+        drags = 0
+        send(press(x: 300, fromTop: 10))
+        _ = await Self.waitUntil(seconds: 3) { drags > 0 }
+        check("windowDrag from the page moves the window, from the press itself", drags == 1, "\(drags) drags")
+        check("the first press on the bar of a window that is not active counts",
+              webView.acceptsFirstMouse(for: press(x: 300, fromTop: 10)) && !webView.acceptsFirstMouse(for: press(x: 300, fromTop: 200)))
+
+        bar.setFullScreen(true)
+        let full = await Self.evaluate(webView, "String(document.documentElement.hasAttribute('data-lights'))")
+        bar.setFullScreen(false)
+        let back = await placed(1)
+        check("full screen: no room for the buttons, and it is back after", full == "false" && back.0, "\(full ?? "nil"); \(back.1)")
+
+        bar.setTheme(dark: false)
+        let look = window.standardWindowButton(.closeButton)?.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua])
+        check("the buttons are drawn for the page's theme, the window keeps the Mac's",
+              look == .aqua && window.appearance == nil && BridgeMessage(body: ["type": "theme", "dark": false]) == .theme(dark: false))
+        check("a double click does what the Mac is set to",
+              WindowBar.doubleClick("Minimize") == .minimize && WindowBar.doubleClick("None") == .nothing
+              && WindowBar.doubleClick("Maximize") == .zoom && WindowBar.doubleClick("Fill") == .zoom && WindowBar.doubleClick(nil) == .zoom)
     }
 
     private func testBridgeEncoding() {

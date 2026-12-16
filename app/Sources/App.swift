@@ -345,6 +345,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             if page == .main { pageLayout = layout }
         case .grantAccessibility: grantAccessibility()
         case .moveSpaceToDesktops(let id): spaceController.moveToOwnDesktops(id)
+        case .windowDrag:
+            if page == .main { mainWindow.barPressed() }
+        case .theme(let dark):
+            if page == .main { mainWindow.setTheme(dark: dark) }
         case .ready(let name):
             Log.bridge.info("\(page == .main ? "main" : "palette") page ready (page=\(name ?? "-"))")
             if page == .main {

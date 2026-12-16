@@ -407,6 +407,22 @@ function updateState(st) {
   }
 }
 
+// ------------------------------------------------------------------ the window's one bar (Real.app on the Mac, WindowBar.swift)
+
+// Real.app's window has no title bar of its own: an empty place in the top bar moves it, and a double click there does
+// what the Mac is set to (the app counts the clicks). The same strip moves the window while a dialog or a picture
+// covers the page, and that one stays open.
+const BAR = 32; // .titlebar in styles.css, WindowBar.height in the app
+function pressBar(e) {
+  if (e.button !== 0 || e.ctrlKey || e.clientY >= BAR || !e.target.closest) return;
+  const cover = e.target.matches('.modal-backdrop, .demo-backdrop, .jn-viewer');
+  const empty = e.target.matches('.palette-backdrop, .splash') || (e.target.closest('.titlebar') && !e.target.closest('button'));
+  if (!cover && !empty) return;
+  e.preventDefault(); // the keyboard stays where it is
+  if (cover) e.stopPropagation();
+  post('windowDrag');
+}
+
 // What the page has not saved yet when Real quits (a board's last strokes, the note being written): a WKWebView or
 // WebView2 page gets no pagehide when its app quits, so the app asks first (orbitApp.saveAll) and waits up to 2 s
 // before it stops the server. onBeforeQuit(fn) → unsubscribe; fn() → a Promise that settles once the data is on the
@@ -444,6 +460,7 @@ export function initBridge({ page = 'main' } = {}) {
     whenBooted(() => post('ready', { page: 'palette' }));
     return;
   }
+  if (appHost() === 'mac') document.addEventListener('mousedown', pressBar, true);
   window.orbitApp = {
     openAgent(agentId, opts) {
       whenBooted(() => openAgentFromApp(agentId, opts));
@@ -500,8 +517,9 @@ export function initBridge({ page = 'main' } = {}) {
       return saveAll();
     },
   };
-  // Real for Windows draws its title bar in the page's theme (dark or light).
-  if (appHost() === 'windows') {
+  // The app draws its part of the top bar in the page's theme (dark or light): the title bar on Windows, the window's
+  // buttons on the Mac.
+  if (isApp()) {
     let dark = null;
     const sendTheme = () => {
       const now = getState().resolvedTheme === 'dark';
