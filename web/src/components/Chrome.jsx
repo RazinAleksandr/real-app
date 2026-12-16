@@ -12,7 +12,7 @@ export function TitleBar() {
     <header className="titlebar">
       <div className="titlebar-left">
         <button type="button" className="brand" onClick={() => openTab('home')} title="Home: the start keys and the guide">
-          <img className="brand-mark" src={`${import.meta.env.BASE_URL}icon.svg`} alt="" />Real
+          <img className="brand-mark" src={`${import.meta.env.BASE_URL}icon.svg`} alt="" /><span className="brand-name">Real</span>
         </button>
         <LayoutSwitch />
       </div>

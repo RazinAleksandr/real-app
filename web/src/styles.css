@@ -236,7 +236,7 @@ body.resizing-col * {
   color: var(--fg-muted);
 }
 
-.titlebar {
+.titlebar { /* its height: BAR in app.js, WindowBar.height in the app */
   height: 32px;
   flex: none;
   display: grid;
@@ -262,6 +262,22 @@ body.resizing-col * {
   color: var(--fg-muted);
   letter-spacing: 0.02em;
   cursor: pointer;
+}
+/* Real.app on the Mac: the window's buttons stand in this bar. The app sets data-lights and --lights, the room they
+   take (WindowBar.swift); not in full screen. The search stays in the middle of the window while there is room. */
+:root[data-lights] .titlebar-left {
+  padding-left: calc(var(--lights) - 10px);
+}
+@media (max-width: 480px) {
+  :root[data-lights] .brand-name {
+    display: none;
+  }
+}
+/* the narrowest window at 150 % and more: no room for the switch, and it is off there anyway */
+@media (max-width: 240px) {
+  :root[data-lights] .layout-switch {
+    display: none;
+  }
 }
 .brand:hover {
   color: var(--fg);

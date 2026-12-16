@@ -292,6 +292,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             FilePreview.shared.openFolder(path)
         case .layout(let layout):
             if page == .main { pageLayout = layout }
+        case .windowDrag:
+            if page == .main { mainWindow.barPressed() }
+        case .theme(let dark):
+            if page == .main { mainWindow.setTheme(dark: dark) }
         case .ready(let name):
             Log.bridge.info("\(page == .main ? "main" : "palette") page ready (page=\(name ?? "-"))")
             if page == .main {

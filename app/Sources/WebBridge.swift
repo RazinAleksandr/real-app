@@ -35,6 +35,10 @@ enum BridgeMessage: Equatable, Sendable {
     case openFolder(path: String)
     /// The page's layout, for View → Mobile Layout: its checkmark, and whether the window is too narrow for another one.
     case layout(PageLayout)
+    /// An empty place in the page's bar was pressed: move the window, or on a double click what the Mac does (WindowBar.swift).
+    case windowDrag
+    /// The page's theme: the window's buttons are drawn for it.
+    case theme(dark: Bool)
     /// The page booted. The palette panel sends page = "palette", the main window none.
     case ready(page: String?)
 
@@ -78,6 +82,11 @@ enum BridgeMessage: Equatable, Sendable {
         case "layout":
             guard let mobile = fields["mobile"] as? Bool, let narrow = fields["narrow"] as? Bool else { return nil }
             self = .layout(PageLayout(mobile: mobile, narrow: narrow))
+        case "windowDrag":
+            self = .windowDrag
+        case "theme":
+            guard let dark = fields["dark"] as? Bool else { return nil }
+            self = .theme(dark: dark)
         case "ready":
             self = .ready(page: text("page"))
         default:
@@ -291,12 +300,13 @@ enum WebViews {
         return configuration
     }
 
-    /// `acceptsFiles`: files dragged in from Finder go to the page by path (the main window; FileDrop.swift).
+    /// `acceptsFiles`: the main window's view: files dragged in from Finder go to the page by path (FileDrop.swift), and
+    /// its bar moves the window (WindowBar.swift).
     @MainActor
     static func make(bridge: WebBridge, acceptsFiles: Bool = false) -> WKWebView {
         let webView: WKWebView
         if acceptsFiles {
-            let dropView = FileDropWebView(frame: .zero, configuration: configuration(bridge: bridge))
+            let dropView = MainWebView(frame: .zero, configuration: configuration(bridge: bridge))
             dropView.onDropFiles = { [weak bridge] paths, point in bridge?.call(.dropFiles(paths, at: point)) }
             webView = dropView
         } else {

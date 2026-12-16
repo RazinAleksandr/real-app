@@ -281,6 +281,22 @@ function updateState(st) {
   }
 }
 
+// ------------------------------------------------------------------ the window's one bar (Real.app on the Mac, WindowBar.swift)
+
+// Real.app's window has no title bar of its own: an empty place in the top bar moves it, and a double click there does
+// what the Mac is set to (the app counts the clicks). The same strip moves the window while a dialog or a picture
+// covers the page, and that one stays open.
+const BAR = 32; // .titlebar in styles.css, WindowBar.height in the app
+function pressBar(e) {
+  if (e.button !== 0 || e.ctrlKey || e.clientY >= BAR || !e.target.closest) return;
+  const cover = e.target.matches('.modal-backdrop, .demo-backdrop, .jn-viewer');
+  const empty = e.target.matches('.palette-backdrop, .splash') || (e.target.closest('.titlebar') && !e.target.closest('button'));
+  if (!cover && !empty) return;
+  e.preventDefault(); // the keyboard stays where it is
+  if (cover) e.stopPropagation();
+  post('windowDrag');
+}
+
 // Register window.orbitApp, then post `ready` once the page has its data. Methods return nothing, so
 // evaluateJavaScript never has to serialise a value.
 export function initBridge({ page = 'main' } = {}) {
@@ -299,6 +315,7 @@ export function initBridge({ page = 'main' } = {}) {
     whenBooted(() => post('ready', { page: 'palette' }));
     return;
   }
+  if (appHost() === 'mac') document.addEventListener('mousedown', pressBar, true);
   window.orbitApp = {
     openAgent(agentId, opts) {
       whenBooted(() => openAgentFromApp(agentId, opts));
@@ -341,8 +358,9 @@ export function initBridge({ page = 'main' } = {}) {
       folderPicked(result);
     },
   };
-  // Real for Windows draws its title bar in the page's theme (dark or light).
-  if (appHost() === 'windows') {
+  // The app draws its part of the top bar in the page's theme (dark or light): the title bar on Windows, the window's
+  // buttons on the Mac.
+  if (isApp()) {
     let dark = null;
     const sendTheme = () => {
       const now = getState().resolvedTheme === 'dark';

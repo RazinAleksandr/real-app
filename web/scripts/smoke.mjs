@@ -5021,6 +5021,65 @@ try {
       await ctx.close();
     }
   });
+  await check('Real.app: the window has one bar: an empty place in it moves the window, its buttons do not; nothing overlaps in a narrow window', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 }, colorScheme: 'dark' });
+    await ctx.addInitScript(() => {
+      window.__posted = [];
+      window.webkit = { messageHandlers: { orbit: { postMessage: (m) => window.__posted.push(m) } } };
+    });
+    const p = await ctx.newPage();
+    watch(p);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.titlebar');
+      const drags = () => p.evaluate(() => window.__posted.splice(0).filter((m) => m.type === 'windowDrag').length);
+      // what WindowBar.swift sets: 75 points of the window, in the page's pixels
+      const lights = (zoom) => p.evaluate((px) => {
+        document.documentElement.setAttribute('data-lights', '');
+        document.documentElement.style.setProperty('--lights', `${px}px`);
+      }, 75 / zoom);
+      for (const [points, zoom] of [[1200, 1], [1200, 0.5], [360, 1], [360, 0.5], [360, 1.5], [360, 2]]) {
+        await lights(zoom);
+        await p.setViewportSize({ width: Math.round(points / zoom), height: 700 });
+        await p.waitForFunction((narrow) => !!document.querySelector('.app.narrow') === narrow, points / zoom < 768);
+        const seen = await p.evaluate(() => ['.brand-mark', '.brand-name', '.layout-switch', '.command-center', '.help-btn']
+          .map((s) => [s, document.querySelector(`.titlebar ${s}`).getBoundingClientRect()]).filter(([, r]) => r.width)
+          .map(([s, r]) => ({ s, left: r.left, right: r.right })));
+        let edge = 75 / zoom;
+        for (const { s, left, right } of seen) {
+          expect(left >= edge - 0.5, `${points} pt at ${zoom * 100} %: ${s} starts at ${left}, what is before it ends at ${edge}`);
+          edge = right;
+        }
+        expect(edge <= points / zoom, `${points} pt at ${zoom * 100} %: the bar ends at ${edge}`);
+        expect(seen.length >= 3 && seen.some(({ s }) => s === '.command-center'), `${points} pt at ${zoom * 100} %: ${seen.map(({ s }) => s)}`);
+      }
+      await lights(1);
+      await p.setViewportSize({ width: 1200, height: 800 });
+      await p.waitForSelector('.app:not(.narrow) .brand-name');
+      await p.evaluate(() => document.documentElement.removeAttribute('data-lights')); // full screen
+      expect((await p.locator('.brand-mark').boundingBox()).x === 10, 'full screen keeps the room for the buttons');
+      await lights(1);
+
+      await drags();
+      await p.mouse.click(260, 16);
+      expect(await drags() === 1, 'an empty place in the bar does not move the window');
+      await p.mouse.click(260, 60);
+      expect(await drags() === 0, 'a press below the bar moves the window');
+      await p.click('.command-center');
+      await p.waitForSelector('.palette');
+      expect(await drags() === 0, 'the search moves the window');
+      await p.keyboard.press('Escape');
+      await p.click('.help-btn');
+      await p.waitForSelector('.modal-backdrop');
+      expect(await drags() === 0, '"?" moves the window');
+      await p.mouse.click(260, 16);
+      expect(await drags() === 1 && await p.locator('.modal-backdrop').count() === 1, 'over a dialog the bar does not move the window, or closes the dialog');
+      await p.mouse.click(260, 60);
+      await p.waitForSelector('.modal-backdrop', { state: 'detached' });
+    } finally {
+      await ctx.close();
+    }
+  });
   await check('File links: a path in the terminal that is a file is a link: click = Quick Look, ⌘-click = open, right-click = Quick Look / Open / Open in VS Code / Copy Path (Real.app)', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
     await ctx.addInitScript(() => {

@@ -41,6 +41,8 @@ Everything the app does, screen by screen. For a short tour, see the [README](..
   it. Beside them, the guide "How Real works", in English or Russian, with **Watch the demo** (the 40-second video,
   with a voice-over); Settings → Show the guide hides it. Before your first Space the screen is just the start keys
   and the guide. The **?** in the title bar opens the same guide from anywhere.
+- **Moving the window** (Real.app on the Mac): drag an empty place in the top bar; a double click there zooms or minimises
+  the window, as set in System Settings.
 - **Settings** (⌘, or the gear at the bottom of the activity bar): a tab with search. It holds the theme, interface
   zoom, the chat font (family, size, weight, line height, letter spacing, cursor, scrollback, Option as Meta, with a
   live preview), the guide, chat lists, notifications and the list of keyboard shortcuts. Changes apply at once; a
