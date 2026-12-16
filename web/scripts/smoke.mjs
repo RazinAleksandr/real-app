@@ -2195,7 +2195,7 @@ try {
     pg.on('pageerror', (e) => errors.push(e.message));
     pg.on('console', (msg) => msg.type() === 'error' && errors.push(msg.text()));
   };
-  const posted = (pg) => pg.evaluate(() => window.__posted.filter((m) => m.type !== 'ready' && m.type !== 'layout')); // what it says at the start
+  const posted = (pg) => pg.evaluate(() => window.__posted.filter((m) => m.type !== 'ready' && m.type !== 'layout' && m.type !== 'theme')); // what it says at the start
   const lastPosted = async (pg, n) => (await posted(pg)).slice(-n);
 
   {
