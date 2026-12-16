@@ -308,6 +308,9 @@ final class SelfTest {
                 == #"window.orbitApp && window.orbitApp.folderPicked({"path":"/Users/dev/work/acme","requestId":"folder-1"})"#
               && BridgeCall.folderPicked(requestId: "folder-2", path: nil).script.hasSuffix(#"folderPicked({"path":null,"requestId":"folder-2"})"#),
               BridgeCall.folderPicked(requestId: "folder-2", path: nil).script)
+        check("Enter's buttons parse", BridgeMessage(body: ["type": "grantAccessibility"]) == .grantAccessibility
+              && BridgeMessage(body: ["type": "moveSpaceToDesktops", "spaceId": "nw"]) == .moveSpaceToDesktops(spaceId: "nw")
+              && BridgeMessage(body: ["type": "moveSpaceToDesktops"]) == nil)
         check("missing field rejected", BridgeMessage(body: ["type": "enterSpace"]) == nil)
         check("wrong field type rejected", BridgeMessage(body: ["type": "enterSpace", "spaceId": 5]) == nil)
         check("unknown type rejected", BridgeMessage(body: ["type": "rm -rf"]) == nil)
@@ -560,8 +563,22 @@ final class SelfTest {
             controller.enter("pe")
             await controller.idle()
             let calls = await api.calls
-            check("enter open: focus only, still entering → entered", calls == ["focus:pe"] && desktops.calls.isEmpty
-                  && events.value.first?.phase == .entering && events.value.last?.phase == .entered)
+            check("enter open on a shared desktop: what is missing opens, its own desktops are offered, nothing closes",
+                  calls == ["open:pe"] && desktops.calls.isEmpty && events.value.first?.phase == .entering
+                  && events.value.last?.phase == .entered && events.value.last?.action == .ownDesktops, "\(calls)")
+
+            controller.moveToOwnDesktops("pe")
+            await controller.idle()
+            let moved = await api.calls
+            check("Move to Its Own Desktops: Close, then Enter on a new desktop", moved == ["open:pe", "close:pe", "open:pe"]
+                  && desktops.calls == ["create"] && events.value.last?.phase == .entered && events.value.last?.action == nil,
+                  "\(moved) \(desktops.calls)")
+
+            await api.setResult(.close, WindowsActionResult(ok: true, output: "Closed 1 window", need: [.init(app: "VS Code", title: "api")]))
+            controller.moveToOwnDesktops("pe")
+            await controller.idle()
+            let kept = await api.calls
+            check("Move stops when a window has unsaved changes", kept.suffix(1) == ["close:pe"] && events.value.last?.phase == .closed, "\(kept)")
         }
         do { // desktop still has windows after close
             let (controller, _, desktops, store, events, _) = harness()
@@ -578,9 +595,19 @@ final class SelfTest {
             await controller.idle()
             let message = events.value.last?.message ?? ""
             let calls = await api.calls
-            check("without Accessibility: open here, suggest granting it", calls == ["open:nw"]
+            check("without Accessibility: open here, offer the settings", calls == ["open:nw"]
                   && desktops.calls.isEmpty && store.desktop(for: "nw") == nil && events.value.last?.phase == .entered
-                  && message.contains("Grant Accessibility"), message)
+                  && events.value.last?.action == .accessibility && message.contains("Accessibility"), message)
+            controller.accessPoll = (0.02, 5)
+            controller.enter("pe")
+            await controller.idle()
+            check("without Accessibility: the same message for a Space that is open", events.value.last?.spaceId == "pe"
+                  && events.value.last?.action == .accessibility)
+            let before = events.value.count
+            desktops.allow()
+            for _ in 0..<100 where events.value.count == before || events.value.last?.phase.isBusy == true { try? await Task.sleep(for: .milliseconds(20)) }
+            check("Accessibility allowed: Enter goes on by itself", events.value.count > before
+                  && events.value.last?.spaceId == "pe" && events.value.last?.action == .ownDesktops, "\(events.value.suffix(2))")
         }
         do { // ctx open fails: the new desktop is discarded
             let (controller, api, desktops, store, events, selected) = harness()
@@ -596,7 +623,6 @@ final class SelfTest {
             let (controller, api, desktops, store, _, _) = harness()
             store.remember(104, for: "nw")
             desktops.set(existing: [104], windows: [104: 0])
-            await api.setResult(.focus, WindowsActionResult(ok: false, output: "ctx: Northwind: no open windows to focus"))
             controller.enter("nw")
             await controller.idle()
             let calls = await api.calls
@@ -619,7 +645,7 @@ final class SelfTest {
             let calls = await api.calls
             let maxInFlight = await api.maxInFlight
             check("one operation at a time, in order, duplicates dropped",
-                  calls == ["open:nw", "focus:pe"] && maxInFlight == 1 && desktops.calls == ["create"]
+                  calls == ["open:nw", "open:pe"] && maxInFlight == 1 && desktops.calls == ["create"]
                   && desktops.maxInFlight == 1, "\(calls) inFlight=\(maxInFlight)")
         }
         do { // a waiting request is replaced by a newer one for the same Space
@@ -631,7 +657,7 @@ final class SelfTest {
             let calls = await api.calls
             let finals = events.value.filter { !$0.phase.isBusy }.map { "\($0.spaceId):\($0.phase.rawValue)" }
             check("a newer request replaces a waiting one; each Space gets a final event",
-                  calls == ["focus:pe", "close:nw"] && finals == ["pe:entered", "nw:closed"], "\(calls) \(finals)")
+                  calls == ["open:pe", "close:nw"] && finals == ["pe:entered", "nw:closed"], "\(calls) \(finals)")
         }
         do { // three saved desktops: one new desktop each, its windows, then back to the desktop used last
             let multi = [Space(id: "rs", title: "Research", windows: .init(chromeWindows: 0, vscodeOpen: false, savedAt: nil,
@@ -713,14 +739,50 @@ final class SelfTest {
             store.remember([301, 302], for: "rs")
             desktops4.set(existing: [301, 302], windows: [301: 1, 302: 2])
             let controller4 = SpaceController(api: api4, desktops: desktops4, store: store)
+            var last4: SpaceController.Event?
+            controller4.onEvent = { last4 = $0 }
             controller4.enter("rs")
             await controller4.idle()
             let calls4 = await api4.calls
             check("enter an open Space: switch to its desktop used last, no ctx call", calls4.isEmpty
                   && desktops4.calls == ["switch:302"], "\(calls4) \(desktops4.calls)")
+            desktops4.current = 302
+            controller4.enter("rs")
+            await controller4.idle()
+            check("enter the Space you are in: the message says so", last4?.message.contains("already") ?? false, last4?.message ?? "")
             controller4.show("rs", desktop: 1)
             await controller4.idle()
             check("Go to Desktop 1: switch to the Space's first desktop", desktops4.calls.last == "switch:301", "\(desktops4.calls)")
+
+            // One of its saved windows is not open: it opens on its desktop.
+            let partly = [Space(id: "rs", title: "Research", windows: .init(chromeWindows: 1, vscodeOpen: false, savedAt: nil,
+                          windowCount: 1, mode: "desktops", desktops: [1, 2], here: 2,
+                          list: [.init(desktop: 1, kind: "code", title: "api", wid: nil, open: false),
+                                 .init(desktop: 2, kind: "chrome", title: "Chrome", wid: 5, open: true)]), savedAt: nil)]
+            let api5 = FakeSpacesAPI(spaces: partly)
+            let desktops5 = FakeDesktops(available: true)
+            desktops5.set(existing: [301, 302], windows: [302: 1])
+            let controller5 = SpaceController(api: api5, desktops: desktops5, store: store)
+            controller5.windowsTimeout = 0.05
+            controller5.enter("rs")
+            await controller5.idle()
+            let calls5 = await api5.calls
+            check("enter a partly open Space: the missing window opens on its desktop, then back", calls5 == ["open:rs:1"]
+                  && desktops5.calls == ["switch:302", "switch:301", "switch:302"], "\(calls5) \(desktops5.calls)")
+
+            // A desktop added by hand and left empty is created too; there is nothing to open or wait for on it.
+            let empty = [Space(id: "rs", title: "Research", windows: .init(chromeWindows: 0, vscodeOpen: false, savedAt: nil,
+                         desktops: [1, 2], list: [.init(desktop: 1, kind: "chrome", title: "Chrome", wid: nil, open: false)]), savedAt: nil)]
+            store.forget("rs")
+            let api6 = FakeSpacesAPI(spaces: empty)
+            let desktops6 = FakeDesktops(available: true)
+            let controller6 = SpaceController(api: api6, desktops: desktops6, store: store)
+            controller6.windowsTimeout = 0.05
+            controller6.enter("rs")
+            await controller6.idle()
+            let calls6 = await api6.calls
+            check("enter with an empty desktop: both created, one opened", calls6 == ["open:rs:1"]
+                  && desktops6.calls == ["create", "create"], "\(calls6) \(desktops6.calls)")
             UserDefaults().removePersistentDomain(forName: suite)
         }
         do { // the store reads an entry of the older version (one desktop)
@@ -1170,7 +1232,8 @@ private actor FakeSpacesAPI: SpaceWindowsAPI {
 /// Records calls instead of touching Mission Control. Its state is guarded by a lock.
 private final class FakeDesktops: DesktopManaging, @unchecked Sendable {
     private let lock = NSLock()
-    private let available: Bool
+    private var available: Bool
+    var current = 1
     private var nextId = 101
     private var existing: Set<Int> = []
     var failCreateAfter: Int?
@@ -1193,9 +1256,10 @@ private final class FakeDesktops: DesktopManaging, @unchecked Sendable {
         }
     }
 
-    var isAvailable: Bool { available }
+    var isAvailable: Bool { lock.withLock { available } }
+    func allow() { lock.withLock { available = true } }
     func requestAccess() {}
-    func currentDesktopId() -> Int? { 1 }
+    func currentDesktopId() -> Int? { current }
     func windowCount(onDesktop id: Int) -> Int? { lock.withLock { windows[id] ?? 0 } }
     func exists(_ id: Int) -> Bool { lock.withLock { existing.contains(id) } }
 

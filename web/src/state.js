@@ -175,6 +175,7 @@ let state = {
   spaceDialog: null, // New Space: { root, title, machine, nonce } (machine: Where, another computer's short id); Rename Space also has id
   serverDialog: null, // Add Computer…: { nonce, back } (back: the New Space it came from, reopened after)
   phoneDialog: null, // Connect iPhone…: { nonce }
+  windowForm: null, // the field in a Space's Windows list (openWindowForm)
   projectForm: null, // New Project, the name field at the top of a Space's Projects: { spaceId, nonce }
   quickPick: null, // { title, placeholder, items: [{ id, label, detail, current }], onPick }
   appUpdate: null, // Real.app's own update: { phase, current, version, notesUrl, notes, message, canInstall, store } (app.js)
@@ -2276,6 +2277,16 @@ export function openNewProject(spaceId = state.selectedSpaceId) {
     palette: null,
     ...(state.simple ? { mobile: { ...state.mobile, screen: 'space', spaceId, projectId: null } } : {}),
   });
+}
+// Windows list: a field for a web page, a tab or (in a browser, which has no folder picker) a folder.
+// form: { kind: 'chrome'|'tab'|'code'|'cursor'|'finder', desktop, key? }
+export function openWindowForm(spaceId, form) {
+  toggleCollapsed(`sec:${spaceId}:windows`, false);
+  toggleCollapsed(`desk:${spaceId}:${form.desktop}`, false);
+  setState({ windowForm: { ...form, spaceId, nonce: Date.now() }, contextMenu: null });
+}
+export function closeWindowForm() {
+  if (state.windowForm) setState({ windowForm: null });
 }
 export function closeNewProject() {
   if (state.projectForm) setState({ projectForm: null });

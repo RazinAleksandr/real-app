@@ -135,7 +135,7 @@ export function Toasts() {
                     type="button"
                     className="btn small"
                     onClick={() => {
-                      dismissToast(t.id);
+                      if (!a.keep) dismissToast(t.id);
                       a.run();
                     }}
                   >
