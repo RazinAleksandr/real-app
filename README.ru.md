@@ -37,10 +37,10 @@ Mac и открыть Real в браузере телефона.
 <a href="docs/guide.md"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/ru/two-phone.svg"><img align="top" width="100%" src="demo/assets/readme/ru/two.svg" alt="11:30. Два клиента. Два аккаунта Claude. Один компьютер. Рядом пространства Acme и Side project, у каждого свой вход в Claude и Codex; нить проходит через оба."></picture></a>
 <a href="https://real-agents.dev/ru/iphone/"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/ru/answer-phone.svg"><img align="top" width="100%" src="demo/assets/readme/ru/answer.svg" alt="13:10. Ответьте с телефона. В терминале ответ уже есть. Чат dark-mode спрашивает на iPhone и в терминале на Mac: «Should dark mode follow the system setting?»; одна нить обводит ответ «Yes, follow the system» в обоих."></picture></a>
 <a href="docs/guide.md"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/ru/say-phone.svg"><img align="top" width="100%" src="demo/assets/readme/ru/say.svg" alt="18:40. Скажите один раз. Запись будет и у вас, и у агентов. Заметка с записью на 13 секунд: нить входит в запись, расходится на три мысли и снова становится одной."></picture></a>
-<a href="#установка"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/ru/end-phone.svg"><img align="top" width="100%" src="demo/assets/readme/ru/end.svg" alt="Это был один день. Ваш может начаться сейчас. В следующей версии: доска, на которой вы пишете вместе с агентом, и Proactive, который напомнит о работе, брошенной на полпути."></picture></a>
+<a href="#установка"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/ru/end-phone.svg"><img align="top" width="100%" src="demo/assets/readme/ru/end.svg" alt="Это был один день. Ваш может начаться сейчас."></picture></a>
 </p>
 
-<sub>В окнах Real 0.9.1 на вымышленных данных. Живые окна и короткое видео — на [real-agents.dev](https://real-agents.dev/ru/).</sub>
+<sub>Это окна самого Real, на вымышленных данных. Живые окна и короткое видео — на [real-agents.dev](https://real-agents.dev/ru/).</sub>
 
 ## Тот же день словами
 
@@ -64,6 +64,14 @@ Mac и свой рабочий стол с вкладками браузера �
 разделить несколько идей на отдельные заметки и приложит файл проекта, который вы назвали; перед сохранением всё можно
 проверить. **Remind Me** вернёт заметку в Needs you, **Remember This** сохранит слова из чата, **Add to &lt;чат&gt;**
 добавит заметку в сообщение открытого чата.
+
+**Много чатов сразу.** <kbd>⌘</kbd> <kbd>E</kbd> открывает Wall: до 12 чатов рядом, в каждом живой терминал.
+
+**Рисунок.** Board — доска рядом с чатом: нарисуйте на ней, добавьте её в чат, и агент ответит стикером прямо на доске.
+
+**Брошенное на полпути.** Proactive выключен, пока вы не включите его для пространства. Он напомнит о вопросе без ответа
+или о недоделанном шаге прямо в том чате, где это было. Вы отвечаете **Yes**, **Later** или **No**; без вашего Yes ничего
+не отправляется.
 
 Подробнее: [руководство](docs/guide.md) (все экраны и сочетания клавиш, на английском),
 [как устроен Real](docs/how-it-works.md) (части, приватность и сеть, вопросы и ответы),
