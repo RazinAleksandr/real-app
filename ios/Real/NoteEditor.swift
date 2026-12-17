@@ -55,6 +55,7 @@ struct NoteEditor: View {
         ScrollView {
           VStack(alignment: .leading, spacing: 14) {
             header
+            attachments.id("attachments")  // above the words, as in Apple's Journal
             TextField("Title", text: $title, axis: .vertical)
               .font(.title2.weight(.bold))
               .focused($focus, equals: .title)
@@ -64,7 +65,6 @@ struct NoteEditor: View {
               .lineSpacing(3)
               .focused($focus, equals: .text)
               .frame(minHeight: 100, alignment: .top)
-            attachments.id("attachments")
           }
           .padding(.horizontal, 20)
           .padding(.top, 6)
@@ -73,7 +73,7 @@ struct NoteEditor: View {
         .scrollDismissesKeyboard(.interactively)
         // a new picture or recording comes into view where it lands
         .onChange(of: added.count) { old, new in
-          if new > old { withAnimation(.snappy) { scroll.scrollTo("attachments", anchor: .bottom) } }
+          if new > old { withAnimation(.snappy) { scroll.scrollTo("attachments", anchor: .top) } }
         }
       }
       .safeAreaInset(edge: .bottom, spacing: 0) { bar }
@@ -304,20 +304,26 @@ struct NoteEditor: View {
     let images = (note?.images ?? []).filter { !removed.contains($0.name) }
     let voices = (note?.voices ?? []).filter { !removed.contains($0.name) }
     let files = (note?.attachments ?? []).filter { $0.kind == "file" && !removed.contains($0.name) }
-    let newImages = added.filter { $0.kind == "image" }
-    if !images.isEmpty || !newImages.isEmpty {
-      ScrollView(.horizontal, showsIndicators: false) {
-        HStack(spacing: 8) {
-          ForEach(images, id: \.name) { a in
-            thumb(AnyView(NoteImage(noteId: note?.id ?? "", name: a.name))) { removed.insert(a.name) }
-          }
-          ForEach(newImages) { f in
-            thumb(AnyView(Image(uiImage: UIImage(data: f.data) ?? UIImage()).resizable().scaledToFill())) {
-              added.removeAll { $0.id == f.id }
-            }
-          }
-        }
+    let photos =
+      images.map { a in
+        tile(a.name, open: { view(a) }) { NoteImage(noteId: note?.id ?? "", name: a.name) } remove: { removed.insert(a.name) }
       }
+      + added.filter { $0.kind == "image" }.map { f in
+        tile(f.name) { Image(uiImage: UIImage(data: f.data) ?? UIImage()).resizable().scaledToFill() } remove: { added.removeAll { $0.id == f.id } }
+      }
+    let papers =
+      files.map { f in
+        tile(f.name, open: { view(f) }) { FileFace(name: f.name, size: f.size) } remove: { removed.insert(f.name) }
+      }
+      + added.filter { $0.kind == "file" }.map { f in
+        tile(f.name) { FileFace(name: f.name, size: f.data.count) } remove: { added.removeAll { $0.id == f.id } }
+      }
+    if !photos.isEmpty || !papers.isEmpty {
+      VStack(spacing: 4) {
+        tiles(photos, height: photos.count == 1 ? 220 : 150)
+        tiles(papers, height: 76)
+      }
+      .clipShape(.rect(cornerRadius: 16))
     }
     if let note {
       ForEach(voices, id: \.name) { a in
@@ -334,58 +340,49 @@ struct NoteEditor: View {
         RemoveButton { added.removeAll { $0.id == f.id } }
       }
     }
-    if !files.isEmpty || added.contains(where: { $0.kind == "file" }) || note?.suggestedFiles?.paths.isEmpty == false {
+    if let note, note.suggestedFiles?.paths.isEmpty == false {
       FlowLayout(spacing: 8) {
-        ForEach(files, id: \.name) { f in
-          fileChip(f.name, open: { viewing = FileLink(text: f.name, path: f.name, space: false) }) { removed.insert(f.name) }
-        }
-        ForEach(added.filter { $0.kind == "file" }) { f in fileChip(f.name) { added.removeAll { $0.id == f.id } } }
-        if let note {
-          ForEach(note.suggestedFiles?.paths ?? [], id: \.self) { path in
-            Button {
-              Task { if let e = await model.journal.attachSuggested(note, path: path, api: model.api) { error = e } }
-            } label: {
-              Label(URL(fileURLWithPath: path).lastPathComponent, systemImage: "plus")
-                .font(.footnote)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .overlay(Capsule().strokeBorder(.secondary.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
-            .accessibilityHint("A project file the recording mentions: attach it to the note.")
+        ForEach(note.suggestedFiles?.paths ?? [], id: \.self) { path in
+          Button {
+            Task { if let e = await model.journal.attachSuggested(note, path: path, api: model.api) { error = e } }
+          } label: {
+            Label(URL(fileURLWithPath: path).lastPathComponent, systemImage: "plus")
+              .font(.footnote)
+              .padding(.horizontal, 10)
+              .padding(.vertical, 6)
+              .overlay(Capsule().strokeBorder(.secondary.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
           }
+          .buttonStyle(.plain)
+          .foregroundStyle(.secondary)
+          .accessibilityHint("A project file the recording mentions: attach it to the note.")
         }
       }
     }
   }
 
-  private func fileChip(_ name: String, open: (() -> Void)? = nil, remove: @escaping () -> Void) -> some View {
-    HStack(spacing: 6) {
-      Button(action: { open?() }) {
-        HStack(spacing: 6) {
-          Image(systemName: "doc").foregroundStyle(.secondary)
-          Text(name).lineLimit(1)
-        }
-      }
-      .buttonStyle(.plain)
-      .allowsHitTesting(open != nil)
-      Button(action: { withAnimation(.snappy) { remove() } }) { Image(systemName: "xmark").font(.caption2.weight(.bold)) }
+  private func view(_ a: Note.Attachment) { viewing = FileLink(text: a.name, path: a.name, space: false) }
+
+  /// A picture or a file of the note: a tap opens it (one just added opens once it is in the note), ✕ takes it out.
+  private func tile(_ name: String, open: (() -> Void)? = nil, @ViewBuilder face: () -> some View, remove: @escaping () -> Void) -> AnyView {
+    AnyView(
+      Button(action: { open?() }) { Color.clear.overlay { face() }.clipped().contentShape(.rect) }
         .buttonStyle(.plain)
-        .foregroundStyle(.secondary)
-        .accessibilityLabel("Remove \(name)")
-    }
-    .font(.footnote)
-    .padding(.horizontal, 10)
-    .padding(.vertical, 6)
-    .background(.quaternary.opacity(0.6), in: .capsule)
+        .allowsHitTesting(open != nil)
+        .accessibilityLabel(name)
+        .overlay(alignment: .topTrailing) { RemoveButton(action: remove).padding(8).accessibilityLabel("Remove \(name)") })
   }
 
-  private func thumb(_ content: AnyView, remove: @escaping () -> Void) -> some View {
-    content
-      .frame(width: 96, height: 96)
-      .clipShape(.rect(cornerRadius: 12))
-      .overlay(alignment: .topTrailing) { RemoveButton(action: remove).padding(4) }
+  /// Two in a row; an odd one out is first, over the whole width.
+  @ViewBuilder private func tiles(_ all: [AnyView], height: CGFloat) -> some View {
+    let odd = all.count % 2
+    if odd == 1 { all[0].frame(height: height) }
+    ForEach(Array(stride(from: odd, to: all.count, by: 2)), id: \.self) { i in
+      HStack(spacing: 4) {
+        all[i]
+        all[i + 1]
+      }
+      .frame(height: height)
+    }
   }
 
   private func importFiles(_ result: Result<[URL], Error>) {
@@ -806,5 +803,28 @@ private struct Waveform: View {
       }
     }
     .frame(height: 26)
+  }
+}
+
+/// A file on its tile: what it is called, its kind and size.
+private struct FileFace: View {
+  let name: String
+  let size: Int?
+
+  var body: some View {
+    let kind = (name as NSString).pathExtension.uppercased()
+    HStack(spacing: 12) {
+      Image(systemName: "doc.text").font(.title2).foregroundStyle(.tint)
+      VStack(alignment: .leading, spacing: 2) {
+        Text(name).font(.subheadline.weight(.medium)).lineLimit(2).truncationMode(.middle)
+        Text([kind, size.map { Int64($0).formatted(.byteCount(style: .file)) } ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
+          .font(.caption).foregroundStyle(.secondary)
+      }
+      .multilineTextAlignment(.leading)
+    }
+    .padding(.leading, 14)
+    .padding(.trailing, 38)
+    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    .background(Color(.secondarySystemGroupedBackground))
   }
 }
