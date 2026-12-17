@@ -660,6 +660,28 @@ const requestName = (r, now = Date.now()) => {
   return c ? c.name : r.attached || r.said;
 };
 
+// Pictures and files over a note's title, as in Apple's Journal (and the iPhone app): two in a row, an odd one out first
+// and over the whole width.
+function Tiles({ items, tall, render }) {
+  if (!items.length) return null;
+  return (
+    <div className="jn-tile-grid" style={{ '--tall': `${tall}px` }}>
+      {items.map((it, i) => (
+        <div key={it.key} className={cx('jn-tile', i === 0 && items.length % 2 === 1 && 'wide')}>
+          {render(it)}
+        </div>
+      ))}
+    </div>
+  );
+}
+// PDF · 182 kB
+function fileMeta(name, size) {
+  const ext = /\.([^./]+)$/.exec(name)?.[1]?.toUpperCase() || 'File';
+  if (!(size >= 0)) return ext;
+  const s = size < 1000 ? `${size} bytes` : size < 1e6 ? `${Math.round(size / 1000)} kB` : `${(size / 1e6).toFixed(1)} MB`;
+  return `${ext} · ${s}`;
+}
+
 // A note's file opens as a path in a chat does (filelinks.js): the preview in Real, Quick Look, the same menu. A page
 // without the app gets it from the server: the note's folder is in no Space.
 function NoteFileLink({ note, file, ...rest }) {
@@ -1674,7 +1696,7 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
   ];
   const suggested = shown?.suggestedFiles?.paths || [];
   const requests = (shown?.fileRequests || []).filter((r) => r.status !== 'dismissed').length;
-  const hasAttachments = images.length + recordings.length + others.length + suggested.length + requests > 0;
+  const hasAttachments = recordings.length + suggested.length + requests > 0 || stuck.length > 0; // under the words; pictures and files stand above the title
   const keep = (e) => e.preventDefault(); // a button press keeps the cursor where it is
 
   const reminder = note ? note.remindAt || null : remindAt;
@@ -1844,6 +1866,40 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
             </button>
           </div>
         )}
+        {images.length + others.length > 0 && (
+          <section className="jn-tiles" aria-label="Pictures and files">
+            <Tiles items={images} tall={images.length === 1 ? 220 : 150} render={(im) => (
+              <div key={im.key} className={cx('jn-att-img', im.error && 'failed')}>
+                <button type="button" className="jn-att-img-open" onClick={() => openImage(im, images)} aria-label={`Open ${im.name}`}>
+                  <img src={im.src} alt={im.name} draggable={false} />
+                </button>
+                {im.saving && <Saving />}
+                <button type="button" className="jn-x" aria-label={`Remove ${im.name}`} onClick={im.remove}>
+                  <Icon name="close" size={10} />
+                </button>
+              </div>
+            )} />
+            <Tiles items={others} tall={64} render={(f) => {
+              const face = (
+                <>
+                  {f.saving ? <Saving /> : <Icon name="file" size={20} />}
+                  <span className="jn-file-text">
+                    <span className="jn-file-label">{f.name}</span>
+                    <span className="jn-file-meta">{fileMeta(f.name, f.file?.size)}</span>
+                  </span>
+                </>
+              );
+              return (
+                <div key={f.key} className={cx('jn-file', 'tile', f.error && 'failed')} title={f.title || f.name}>
+                  {f.file ? <NoteFileLink note={shown} file={f.file} className="jn-file-name">{face}</NoteFileLink> : <span className="jn-file-name">{face}</span>}
+                  <button type="button" className="jn-x" aria-label={`Remove ${f.name}`} onClick={f.remove}>
+                    <Icon name="close" size={10} />
+                  </button>
+                </div>
+              );
+            }} />
+          </section>
+        )}
         <input
           className="jn-title-input"
           value={title}
@@ -1866,21 +1922,6 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
         />
         {hasAttachments && (
           <section className="jn-atts" aria-label="Attachments">
-            {images.length > 0 && (
-              <div className="jn-att-images">
-                {images.map((im) => (
-                  <div key={im.key} className={cx('jn-att-img', im.error && 'failed')}>
-                    <button type="button" className="jn-att-img-open" onClick={() => openImage(im, images)} aria-label={`Open ${im.name}`}>
-                      <img src={im.src} alt={im.name} draggable={false} />
-                    </button>
-                    {im.saving && <Saving />}
-                    <button type="button" className="jn-x" aria-label={`Remove ${im.name}`} onClick={im.remove}>
-                      <Icon name="close" size={10} />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
             {recordings.map((r) => (
               <RecordingCard
                 key={r.key}
@@ -1894,21 +1935,8 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
               />
             ))}
             {requests > 0 && <FileRequests note={shown} now={Date.now()} />}
-            {(others.length > 0 || suggested.length > 0) && (
+            {suggested.length > 0 && (
               <div className="jn-att-files">
-                {others.map((f) => (
-                  <span key={f.key} className={cx('jn-file', f.error && 'failed')} title={f.title || f.name}>
-                    {f.saving ? <Saving /> : <Icon name="file" size={12} />}
-                    {f.file ? (
-                      <NoteFileLink note={shown} file={f.file} className="jn-file-name">{f.name}</NoteFileLink>
-                    ) : (
-                      <span className="jn-file-name">{f.name}</span>
-                    )}
-                    <button type="button" className="jn-x" aria-label={`Remove ${f.name}`} onClick={f.remove}>
-                      <Icon name="close" size={9} />
-                    </button>
-                  </span>
-                ))}
                 {suggested.map((p) => (
                   <button
                     key={p}
