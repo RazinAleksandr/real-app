@@ -5,6 +5,18 @@ Improved and Fixed lists in What's New before the user updates (`app/release.sh`
 one). How to write it: `.claude/skills/release/SKILL.md`. Releases before 0.5.0 are on the
 [releases page](https://github.com/RazinAleksandr/real-app/releases).
 
+## 0.10.1 — 2026-12-17
+
+### Improved
+
+- **Pictures and files stand over a note's title,** as tiles, the way Apple's Journal shows them. A file tile shows its
+  type and size and opens with a click, the way a file in a chat does.
+
+### Fixed
+
+- **Move Here keeps the chat.** A chat that ran in another terminal, such as tmux, and was started with one prompt no
+  longer disappears when Move Here takes it over; it continues in Real.
+
 ## 0.10.0 — 2026-12-17
 
 ### New
