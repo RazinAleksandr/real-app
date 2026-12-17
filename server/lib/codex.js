@@ -318,11 +318,11 @@ class CodexRuntime extends PtyRuntime {
         const outcome = await Promise.race([bound, proc.ready.then(ok => ok && !proc.expired ? bound : null), new Promise(resolve => { timer = setTimeout(() => resolve(null), 30000); })]);
         if (outcome && !outcome.expired) return outcome;
         const output = proc.text.trim().slice(-600);
-        this.kill(proc);
         if (proc.untrusted) throw new HttpError(409, { error: 'untrusted', agent: 'codex', path: cwd, message: 'Trust this folder before opening it in Codex.' });
         if (proc.expired || /not logged in|sign in|log in/i.test(output)) throw new HttpError(401, { error: 'not_signed_in', agent: 'codex', message: 'Codex is not signed in. Sign in from the Space header, then try again.', output });
         throw new HttpError(500, { error: id ? 'resume_failed' : 'create_failed', message: 'Codex did not open the chat. ' + output, output });
       } catch (e) {
+        // Close only here. Until onExit runs the PTY still looks alive, and closing ConPTY twice can crash Node.
         if (proc) this.kill(proc); else { gateway?.close(); backend.release(); }
         throw e;
       } finally { clearTimeout(timer); }

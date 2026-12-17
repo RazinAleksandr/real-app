@@ -207,8 +207,9 @@ On a Mac the same palette opens over any app with ⌥Space.
 A Space has a root folder, a browser profile and a VS Code window. Projects are the folders under the root.
 
 - **New Space**: **+** under the Spaces in the left bar (also ⌘K → *Spaces: New Space…*, and at first launch the
-  sidebar's *Start with a Space*). Pick a folder (in Real.app *Choose…* opens the Mac's folder picker) or one of the
-  folders your chats ran in, and a unique name (case and surrounding spaces do not make a name different; Other is reserved).
+  sidebar's *Start with a Space*). On Mac and Windows, *Choose…* opens the folder picker. You can also type a path
+  or pick a folder your chats ran in. Real suggests a name from the folder you pick. Choose a unique name
+  (case and surrounding spaces do not make a name different, and Other is reserved).
   The folder is created if it does not exist; the home folder itself is
   refused. Its folders become projects, and the chats that ran in it leave Other for it. Pick the folder that holds
   your projects, not a repository: the dialog warns when the folder is a Git repository (its `src` and `docs` would
@@ -397,7 +398,7 @@ opens one, Esc closes it, ⌘J again goes back to where you were.
   as pictures (`[Image #1]`); its recordings and files are listed in the file.
 - **Part of a note**: select words in a note and click **Add to …** over them (or right-click, *Add Selection to …*).
   Only those words go in, as a file of their own that says which note they come from. Agents can also read and write
-  notes themselves (`orbit notes`, `orbit note "…" --attach file`), so any chat can do journal work for you: "put the
+  notes themselves (`orbit notes`, `orbit note "…" --attach file`), and the attached note tells them how to write in it, so any chat can do journal work for you: "put the
   invoice files from project X in a note", "collect this week's notes on real-app".
 - Files from Finder dropped on the list start a new note with them, or go into the note under the pointer.
 - On the phone: the AJournal tab opens on your Spaces; a tap opens a note full screen (Remind Me, More and Done at the

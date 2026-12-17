@@ -17,7 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { HttpError, ORBIT_HOME, readJson, writeJsonAtomic } from './util.js';
+import { HttpError, ORBIT_COMMAND, ORBIT_HOME, readJson, writeJsonAtomic } from './util.js';
 import { OTHER_SPACE, discoverProjects, getSpace, locate } from './spaces.js';
 import { writeBody } from './uploads.js';
 import { indexed, mergeElements, replacing } from './board-merge.js';
@@ -220,6 +220,7 @@ export class Boards extends EventEmitter {
     out.push(b.imageAt ? `Picture: ${f.imagePath} (drawn ${new Date(b.imageAt).toISOString()})` : 'Picture: not drawn yet (open the board in Real)');
     out.push(`Drawing (Excalidraw JSON): ${f.scenePath}`, '', '## On the board', '', ...(lines.length ? lines : ['(nothing written on it yet)']));
     if (links.length) out.push('', '## Arrows', '', ...links);
+    out.push('', '---', '', `For agents: to write on this board, run ${ORBIT_COMMAND} sticky ${b.id} "text" --to LABEL (LABEL: the words of the element to join it to; leave --to out for a note on its own). Do not edit the files in its folder.`);
     return out.join('\n') + '\n';
   }
 

@@ -5,6 +5,42 @@ Improved and Fixed lists in What's New before the user updates (`app/release.sh`
 one). How to write it: `.claude/skills/release/SKILL.md`. Releases before 0.5.0 are on the
 [releases page](https://github.com/RazinAleksandr/real-app/releases).
 
+## 0.10.0 — 2026-12-17
+
+### New
+
+- **Proactive.** The orb at the top right finds work left halfway in your chats: a question you owe, broken work, a next
+  step. Each suggestion shows in its chat, and you answer Yes, Later or No; nothing is sent without your Yes. Every
+  Space starts at Off, and you pick its level.
+- **Board.** A whiteboard in a tab next to the chat, under the Map in the left bar. Draw, add the board to a chat, and
+  the agent can answer with sticky notes on it.
+- **Wall.** ⌘E (Ctrl+Shift+E on Windows) shows up to 12 chats side by side, each with its live terminal. Fill adds
+  every chat that waits for you.
+- **Google Antigravity.** Run Antigravity chats next to Claude Code and Codex. Install its command line tool, `agy`, then
+  pick Antigravity in New Chat.
+- **Mobile layout on a computer.** A simpler Real in the same window, with a switch in the top bar. A narrow window uses
+  it by itself.
+
+### Improved
+
+- **AJournal opens on your Spaces and their projects,** the same on the Mac, Windows and the iPhone. Name a file in a
+  voice note, and Real finds it and attaches it.
+- **Agents can write in your notes.** Add a note to a chat, and the agent knows how to put text and files in it. A file
+  in a note opens the way a file in a chat does.
+- **One top bar on the Mac.** The window's buttons stand in Real's own bar, and the empty title bar above it is gone.
+- **Getting started is clearer.** Real says when Claude Code is not installed or waits for you to accept its warning,
+  and gives the command to run. Try the Demo shows sample chats before you install anything.
+- **Nothing is lost on a restart.** A note you are writing is saved when Real quits, and chats connect again by
+  themselves.
+
+### Fixed
+
+- **Codex on Windows asks to trust a new folder** instead of showing a network error.
+- **New Space on Windows fills in the folder you choose** and suggests its name.
+- **⌘K keeps the row you selected** when more results come in above it.
+- **Codex chats stay in their projects,** and their branches show on the Map.
+- **Usage shows each account's own limits** when several accounts are signed in.
+
 ## 0.9.1 — 2026-12-14
 
 ### Fixed
