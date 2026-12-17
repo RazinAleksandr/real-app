@@ -25,10 +25,10 @@ brew install --cask razinaleksandr/real/real
 <a href="docs/guide.md"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/zh-CN/two-phone.svg"><img align="top" width="100%" src="demo/assets/readme/zh-CN/two.svg" alt="11:30。两个客户。两个 Claude 账号。一台电脑。空间 Acme 和 Side project 并排，各有自己的 Claude 和 Codex 登录；蓝线穿过两者。"></picture></a>
 <a href="https://real-agents.dev/iphone/"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/zh-CN/answer-phone.svg"><img align="top" width="100%" src="demo/assets/readme/zh-CN/answer.svg" alt="13:10。在手机上回答。终端里已经有了。对话 dark-mode 在 iPhone 和 Mac 的终端里问同一个问题：“Should dark mode follow the system setting?”；同一条线绕过两处的回答 “Yes, follow the system”。"></picture></a>
 <a href="docs/guide.md"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/zh-CN/say-phone.svg"><img align="top" width="100%" src="demo/assets/readme/zh-CN/say.svg" alt="18:40。说一次。你和智能体都有了。一条带有 13 秒录音的笔记：蓝线进入录音，分成三个想法，再合为一条。"></picture></a>
-<a href="#安装"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/zh-CN/end-phone.svg"><img align="top" width="100%" src="demo/assets/readme/zh-CN/end.svg" alt="这就是一天。你的一天现在开始。下一个版本：一块你和智能体都能写的白板，以及 Proactive：它会指出做到一半的工作。"></picture></a>
+<a href="#安装"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/zh-CN/end-phone.svg"><img align="top" width="100%" src="demo/assets/readme/zh-CN/end.svg" alt="这就是一天。你的一天现在开始。"></picture></a>
 </p>
 
-<sub>窗口是 Real 0.9.1，使用示例数据。可以操作的窗口和一段短视频在 [real-agents.dev](https://real-agents.dev/)。</sub>
+<sub>这些都是 Real 自己的窗口，使用示例数据。可以操作的窗口和一段短视频在 [real-agents.dev](https://real-agents.dev/)。</sub>
 
 ## 用文字再讲一遍这一天
 
@@ -41,6 +41,12 @@ brew install --cask razinaleksandr/real/real
 **13:10，一个回答。** Real 不会把智能体再包一层聊天界面。对话会停在它正在提问的地方打开，和终端、VS Code 看到的是同一个会话。你可以为它创建分支（Branch），换一种做法而不丢失原来的。在手机上仍是同一个会话，任何网络都能用，不需要账号：手机和 Mac 之间端到端加密，中间的中继服务器只能看到密文。
 
 **18:40，一个想法。** AJournal 按项目保存笔记。直接在笔记里录音：Real 会转写录音，提议把多个想法拆分成各自的笔记，并附上你说出的项目文件；保存前你可以逐项检查。**Remind Me** 会让笔记回到 Needs you，**Remember This** 保存对话里的原话，**Add to &lt;chat&gt;** 把笔记放进当前对话的消息里。
+
+**同时看多个对话。** <kbd>⌘</kbd> <kbd>E</kbd> 打开 Wall：最多 12 个对话并排显示，每个都是实时终端。
+
+**一张草图。** Board 是对话旁边的白板：在上面画，把它加到对话里，智能体会用便签直接在白板上回答。
+
+**做到一半的工作。** Proactive 默认关闭，由你按空间打开。它会在相关的对话里指出你还没回答的问题或没做完的步骤。你回答 **Yes**、**Later** 或 **No**；没有你的 Yes，什么都不会发送。
 
 更多：[使用指南](docs/guide.md)（所有界面和快捷键）、[Real 的工作原理](docs/how-it-works.md)（组成部分、隐私与网络、常见问题）、[使用场景](https://real-agents.dev/use-cases/)，以及[我如何同时运行十个智能体](https://real-agents.dev/blog/many-coding-agents/)（均为英文）。
 

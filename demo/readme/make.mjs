@@ -24,7 +24,7 @@ const T = {
     two: ['Two clients. <nobr>Two Claude accounts.</nobr><br>One computer.', 'Every client is a Space: its own folder and its own Claude Code and Codex sign-ins, all active at once.'],
     answer: ['Answer on your phone.<br>Your terminal already has it.', 'A chat in Real is the agent’s own session, not a copy of it.', 'Real for iPhone: soon in the App Store'],
     say: ['Say it once.<br>You and your agents both have it.', 'Talk on the way home. Real writes it down, offers a note for each idea and keeps them in the project they are about.'],
-    end: ['That was one day.<br>Yours can start now', 'In the next version', 'A board you both write on, and Proactive, which points at work left halfway.'],
+    end: ['That was one day.<br>Yours can start now'],
   },
   ru: {
     hero: ['Хватит читать код.<br>Говорите с агентами', 'Общее место для вас, <b>Claude Code</b> и <b>Codex</b>: карта, на которой видно, кто чем занят, и журнал, который читаете вы и агенты. Для тех, кто ведёт много сессий сразу.', 'готово'],
@@ -32,7 +32,7 @@ const T = {
     two: ['Два клиента. <nobr>Два аккаунта Claude.</nobr><br>Один компьютер.', 'У каждого клиента своё пространство: отдельная папка и свои входы в Claude Code и Codex, все активны сразу.'],
     answer: ['Ответьте с телефона.<br>В терминале ответ уже есть.', 'Чат в Real — сама сессия агента, а не её копия.', 'Real для iPhone: скоро в App Store'],
     say: ['Скажите один раз.<br>Запись будет и&nbsp;у&nbsp;вас, и&nbsp;у&nbsp;агентов.', 'Наговорите по дороге домой. Real запишет, предложит заметку на каждую мысль и положит их в нужный проект.'],
-    end: ['Это был один день.<br>Ваш может <nobr>начаться сейчас</nobr>', 'В следующей версии', 'Доска, на которой вы пишете вместе с агентом, и Proactive, который напомнит о работе, брошенной на полпути.'],
+    end: ['Это был один день.<br>Ваш может <nobr>начаться сейчас</nobr>'],
   },
   'zh-CN': {
     hero: ['别再读代码了。<br>和你的智能体对话', '你与 <b>Claude Code</b>、<b>Codex</b> 共用的地方：一张地图，看清谁在做什么；一本日志，你和智能体都能读。适合同时运行许多会话的人。', '已完成'],
@@ -40,7 +40,7 @@ const T = {
     two: ['两个客户。<nobr>两个 Claude 账号。</nobr><br>一台电脑。', '每个客户是一个空间：有自己的文件夹，也有自己的 Claude Code 和 Codex 登录，全部同时可用。'],
     answer: ['在手机上回答。<br>终端里已经有了。', 'Real 里的对话就是智能体自己的会话，不是副本。', 'Real for iPhone：即将上架 App Store'],
     say: ['说一次。<br>你和智能体都有了。', '在回家路上说出来。Real 会记下来，为每个想法提供一条笔记，并放进相关的项目。'],
-    end: ['这就是一天。<br>你的一天现在开始', '下一个版本', '一块你和智能体都能写的白板，以及 Proactive：它会指出做到一半的工作。'],
+    end: ['这就是一天。<br>你的一天现在开始'],
   },
 };
 // One look for every page, on its own white paper. A picture can't tell GitHub's theme: with a light theme at night on a
@@ -66,7 +66,6 @@ p { color: ${c.fg2}; max-width: ${phone ? 350 : 620}px; text-wrap: pretty; } p b
 .w img { position: absolute; display: block; }
 .ph { position: absolute; overflow: hidden; border: 7px solid #17181a; border-radius: 42px; outline: 1px solid ${c.line}; box-shadow: ${c.shadow}; background: #000; } .ph img { display: block; width: 100%; }
 .pill { position: absolute; visibility: hidden; padding: 0 12px; height: 26px; font: 500 12px/26px Menlo, 'PingFang SC', monospace; white-space: nowrap; }
-.nx { display: inline-block; padding: 3px 8px; border: 1px solid ${c.line}; border-radius: 6px; font-size: 13px; line-height: 17px; color: ${c.fg2}; }
 `;
 
 // A crop of a shot: [its size], what part of it is shown and how wide. at(rect) gives the place of something in it.
@@ -110,7 +109,7 @@ const SLICES = {
     return { html: P ? `<div style="height:24px"></div>${text}${w}<div style="height:30px"></div>` : `<div style="height:14px"></div><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:28px"><div style="flex:1;padding-top:34px">${text}</div><div style="flex:none">${w}</div></div><div style="height:48px"></div>`, split: ['note', [26, 201, 290, 26], [[27, 287, 306, 22], [27, 313, 306, 22], [27, 339, 306, 22]]] };
   },
   end: (t, P) => ({
-    html: `<div style="height:${P ? 30 : 62}px"></div><h2 class="big" style="${P ? '' : 'font-size:58px;line-height:64px'}">${t[0]}<i id="dot"></i></h2><div style="height:${P ? 44 : 60}px"></div><div id="next" style="padding-left:30px"><span class="nx">${t[1]}</span><p style="margin-top:10px">${t[2]}</p></div><div style="height:12px"></div>`,
+    html: `<div style="height:${P ? 30 : 62}px"></div><h2 class="big" style="${P ? '' : 'font-size:58px;line-height:64px'}">${t[0]}<i id="dot"></i></h2><div style="height:${P ? 30 : 44}px"></div>`,
     end: true,
   }),
 };
@@ -160,12 +159,9 @@ function route({ s, phone }) {
     for (const q of R.slice(0, -1)) out.paths.push(round([[x, q.y - 18], [x, q.y + q.h / 2], [q.x - 3, q.y + q.h / 2]]));
     R.forEach((q, i) => out.paths.push(round([[q.x + q.w + 6, q.y + q.h / 2], [rail, q.y + q.h / 2], [rail, i ? R[i].y - 12 : H]].map((p, j) => (j === 2 && i ? [rail, q.y + q.h / 2 + 14] : p)))));
   } else if (s.end) {
-    const d = dot(), n = document.querySelector('#next').getBoundingClientRect(), y = n.y - (phone ? 20 : 26);
-    out.paths.push(round(phone ? [[rail, 0], [rail, 34], [d[0] > rail - 20 ? rail : rail, d[1]], d] : [[rail, 0], [rail, d[1]], d]));
-    const left = n.x + 8;
-    out.dash = round([[d[0], d[1] + 10], [d[0], y], [left, y], [left, n.bottom - 8]]);
+    const d = dot();
+    out.paths.push(round([[rail, 0], [rail, d[1]], d]));
     out.dots.push(d);
-    out.open = [left, n.bottom - 8];
   }
   if (s.tap) { const r = at(...s.tap); out.tap = [r.x, r.y]; }
   return out;
@@ -177,7 +173,7 @@ const paper = (name, W, H) => {
   return `<path fill="#fff" d="M0 ${t}Q0 0 ${t} 0H${W - t}Q${W} 0 ${W} ${t}V${H - b}Q${W} ${H} ${W - b} ${H}H${b}Q0 ${H} 0 ${H - b}Z"/>`;
 };
 
-function svg({ H, paths, dots, dash, open, tap, draw, pill }, W, c, data, alt, name) {
+function svg({ H, paths, dots, tap, draw, pill }, W, c, data, alt, name) {
   const main = paths[0];
   const len = (d) => { let L = 0, p; for (const m of d.matchAll(/([MLQ])([\d.-]+) ([\d.-]+)(?: ([\d.-]+) ([\d.-]+))?/g)) { const q = m[1] === 'Q' ? [+m[4], +m[5]] : [+m[2], +m[3]]; if (p) L += Math.hypot(q[0] - p[0], q[1] - p[1]); p = q; } return L; };
   const L = Math.ceil(len(main)) + 20, dur = (L / 210).toFixed(1), start = draw ? 2.4 : 0;
@@ -186,7 +182,6 @@ function svg({ H, paths, dots, dash, open, tap, draw, pill }, W, c, data, alt, n
 ${paper(name, W, H)}
 <image href="data:image/webp;base64,${data}" width="${W}" height="${H}"/><!-- privacy-check: allow (the picture's bytes; short private patterns turn up in base64 by chance) -->
 ${paths.map((d, i) => `<path class="l g${i ? '' : ' d'}" d="${d}"/><path class="l${i ? '' : ' d'}" d="${d}"/>`).join('\n')}
-${dash ? `<path class="l" style="stroke-dasharray:1 7;stroke-opacity:.8" d="${dash}"/><circle cx="${open[0]}" cy="${open[1]}" r="4" fill="none" stroke="${c.blue}" stroke-width="2"/>` : ''}
 ${pill ? `<g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12" font-weight="500"><rect x="${pill.x}" y="${pill.y}" width="${pill.w}" height="26" rx="13" fill="${c.pill}" stroke="${c.edge}"/><text x="${pill.x + 12}" y="${pill.y + 17.2}" fill="${c.green}" font-weight="700">✓</text><text x="${pill.x + 27}" y="${pill.y + 17.2}" fill="${c.fg2}" textLength="${(pill.w - 39).toFixed(1)}" lengthAdjust="spacingAndGlyphs">${pill.text}</text></g>` : ''}
 ${dots.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="6.5" fill="${c.blue}"/>`).join('')}
 <g class="m"><g opacity="0"><animate attributeName="opacity" values="0;1;1;0" keyTimes="0;.03;.97;1" dur="${dur}s" begin="${start}s" repeatCount="indefinite"/><circle r="10" fill="${c.blue}" opacity=".28"/><circle r="5" fill="${c.blue}"/><animateMotion dur="${dur}s" begin="${start}s" repeatCount="indefinite" path="${main}"/></g>${tap ? `<circle cx="${tap[0]}" cy="${tap[1]}" r="4" fill="none" stroke="#fff" stroke-width="2" opacity="0"><animate attributeName="r" values="4;22;22" keyTimes="0;.25;1" dur="3.6s" repeatCount="indefinite"/><animate attributeName="opacity" values=".9;0;0" keyTimes="0;.25;1" dur="3.6s" repeatCount="indefinite"/></circle>` : ''}</g>
