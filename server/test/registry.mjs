@@ -180,6 +180,13 @@ console.log('PASS rename updates open clients, preserves session identity and hi
   if (!ok) failed++;
   console.log(`${ok ? 'PASS' : 'FAIL'} a chat in a worktree belongs to the grouped project; one moved to a copy's old id stays with it: ${inCopy?.projectId} ${moved?.projectId}`);
 }
+{
+  // A chat started with one prompt that worked on its own (in tmux, say): listed if it has a name or Move here took it.
+  const one = (t, flags = {}) => { const r = new Registry({ config: {}, state: { agents: flags } }); r.build([], [], new Map([[SID, { sessionId: SID, cwd: '/Users/dev/acme', file: '/x.jsonl', lastActive: Date.now(), userCount: 1, ...t }]])); return r.agents.get(SID); };
+  const ok = !one({}) && !!one({ name: 'AIML-2975' }) && !!one({}, { [SID]: { movedHere: true } });
+  if (!ok) failed++;
+  console.log(`${ok ? 'PASS' : 'FAIL'} a one-prompt chat: hidden, listed when named or moved here`);
+}
 fs.rmSync(tmp, { recursive: true, force: true });
-console.log(`${cases.length + 3 - failed}/${cases.length + 3}`);
+console.log(`${cases.length + 4 - failed}/${cases.length + 4}`);
 process.exit(failed ? 1 : 0);

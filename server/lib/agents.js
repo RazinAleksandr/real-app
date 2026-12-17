@@ -286,6 +286,9 @@ export class Agents {
     if (!pid && a.status === 'live_elsewhere' && a.agentKind !== 'codex') {
       throw new HttpError(409, { error: 'not_found', message: `Real could not find the process of ${a.name}. Close it in its terminal, then open it here.` });
     }
+    // Real keeps the chat from now on: one typed prompt (a chat started with a task, working on its own) would otherwise
+    // hide it once its process ends, and there would be nothing to continue.
+    this.registry.setFlags(a.id, { movedHere: true });
     if (pid) {
       if (a.agentKind === 'codex' && await isSharedCodexBackend(pid)) throw new HttpError(409, { error: 'shared_codex_backend', message: 'This Codex backend serves other chats. Close this chat in its original terminal, then open it here.' });
       const r = await endProcess(pid);

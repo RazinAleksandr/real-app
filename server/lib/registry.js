@@ -231,7 +231,7 @@ export class Registry extends EventEmitter {
     }
     for (const t of transcripts.values()) {
       if (agents.has(t.sessionId)) continue;
-      if (t.userCount < 2 && !flags[t.sessionId]) continue;
+      if (t.userCount < 2 && !t.name && !flags[t.sessionId]) continue; // a one-prompt run, unless it was given a name
       add(t.sessionId, { cwd: t.cwd, name: t.name, status: 'dormant', attachable: false, kind: 'transcript' });
     }
     // Codex: the name Real gave it > Codex's thread name > its first prompt (a branch's: the first one's).
