@@ -4631,7 +4631,7 @@ try {
       await p.keyboard.type('Reconciliation');
       await p.click('.jn-sheet .jn-text');
       await p.keyboard.type('Ask the ledger chat about the rounding rule');
-      // Attach: one menu for a picture, a file or a recording; the file goes under the text as a card.
+      // Attach: one menu for a picture, a file or a recording; pictures and files stand over the title as tiles.
       await p.click('.jn-sheet button[aria-label="Attach"]');
       const attach = await p.locator('.context-menu .cm-item').allTextContents();
       expect(attach.join('|').startsWith('Picture…|File…|Voice Recording'), `Attach: ${attach}`);
@@ -4640,8 +4640,8 @@ try {
         { name: 'shot.png', mimeType: 'image/png', buffer: Buffer.from([137, 80, 78, 71, 1]) },
         { name: 'plan.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF') },
       ]);
-      await p.waitForSelector('.jn-sheet .jn-atts .jn-att-img img');
-      await p.waitForSelector('.jn-sheet .jn-atts .jn-file:has-text("plan.pdf")');
+      await p.waitForSelector('.jn-sheet .jn-tiles .jn-att-img img');
+      await p.waitForSelector('.jn-sheet .jn-tiles .jn-file:has-text("plan.pdf")');
       expect((await p.locator('.jn-sheet .jn-atts .jn-file.suggested').count()) === 0, 'suggestions on a new note');
       await p.keyboard.press('Escape');
       await p.waitForSelector('.jn-sheet', { state: 'detached' });
@@ -8041,7 +8041,7 @@ try {
         attach: (name) => p.locator('.jn-sheet input[type="file"]').last().setInputFiles({ name, mimeType: 'application/pdf', buffer: Buffer.from('%PDF') }),
         finder: (path) => p.evaluate((path) => document.querySelector('.jn-sheet .jn-editor').dispatchEvent(new CustomEvent('orbit-paths', { detail: [path] })), path),
         images: () => p.locator('.jn-sheet .jn-att-img').count(),
-        chips: () => p.locator('.jn-sheet .jn-file').allInnerTexts(),
+        chips: () => p.locator('.jn-sheet .jn-file-label').allInnerTexts(),
         until: async (n, what) => {
           for (let i = 0; i < 40 && (await t.uploads()).length < n; i++) await p.waitForTimeout(100);
           expect((await t.uploads()).length === n, `${what}: uploads ${await t.uploads()}`);
