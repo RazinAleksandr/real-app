@@ -131,7 +131,7 @@ export function GuideCard({ className }) {
               <b>{onWindows && icon === 'search' ? t.keysOnWindows : title}</b>
               <span className="guide-body">{body}</span>
               {i === 0 && (
-                <button type="button" className="guide-link" onClick={() => openMapAt()}>
+                <button type="button" className="guide-link" onClick={() => { closeGuide(); openMapAt(); }}>
                   {lang === 'ru' ? 'Открыть карту' : 'Open the Map'} <span className="muted">{MOD}G</span>
                 </button>
               )}

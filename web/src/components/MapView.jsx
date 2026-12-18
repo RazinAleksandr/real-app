@@ -5,6 +5,7 @@ import { Markdown, MessagePreview } from './Markdown.jsx';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import cytoscape from 'cytoscape';
 import Icon from '../icons.jsx';
+import { registerMap, previewChat, markStep, useTourExample } from '../tour.js';
 import { api } from '../api.js';
 import {
   useApp, getState, openAgent, openContextMenu, agentById, patchAgent, openInVscode, sendToAgent, takeOverAgent,
@@ -1015,7 +1016,23 @@ export default function MapView({ visible, mobile = false }) {
   const st = getState();
   const accentOf = (sid) => spaceAccent(spaces, sid, theme);
   const spaceOf = (sid) => spaces.find((s) => s.id === sid) || null;
+  useEffect(() => {
+    if (!visible || mobile) return;
+    return registerMap((id) => {
+      const cy = cyRef.current;
+      const node = cy?.getElementById(id);
+      if (!node?.length || !node.visible()) return null;
+      const el = containerRef.current.getBoundingClientRect();
+      const b = node.renderedBoundingBox({ includeLabels: false });
+      if (b.x1 < 0 || b.y1 < 0 || b.x2 > el.width || b.y2 > el.height) return null;
+      return { x: el.left + b.x1, y: el.top + b.y1, w: b.w, h: b.h };
+    });
+  }, [visible, mobile]);
+
   const pickedAgent = picked ? agents.find((a) => a.id === picked) || null : null;
+  useEffect(() => {
+    if (visible && !mobile && pickedAgent) previewChat(pickedAgent.id, pickedAgent.status === 'needs_input');
+  }, [visible, mobile, pickedAgent?.id]);
   const hoverAgent = hover && hover.id !== picked ? agents.find((a) => a.id === hover.id) || null : null;
   const crumbSpace = focus.spaceId ? spaceOf(focus.spaceId) : null;
   const crumbRegion = focus.regionId ? labels.regions.find((r) => r.id === focus.regionId) || null : null;
@@ -1428,6 +1445,7 @@ function ChatCard({ agent: a, space, mobile, onClose }) {
   const narrow = useApp((s) => s.narrow);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
+  useTourExample('reply', setText);
   const movable = canMoveProject(a);
   const send = async () => {
     const t = text.trim();
@@ -1445,10 +1463,13 @@ function ChatCard({ agent: a, space, mobile, onClose }) {
     setBusy(true);
     const ok = await sendToAgent(a.id, t, { submit: true });
     setBusy(false);
-    if (ok) setText('');
+    if (ok) {
+      setText('');
+      if (a.status === 'needs_input') markStep('reply');
+    }
   };
   return (
-    <aside className={cx('map-card', (mobile || narrow) && 'sheet')} aria-label={`${a.name} details`}>
+    <aside data-agent={a.id} className={cx('map-card', (mobile || narrow) && 'sheet')} aria-label={`${a.name} details`}>
       <div className="mc-head">
         <StatusDot agent={a} />
         <span className="mc-name" title={a.name}>
