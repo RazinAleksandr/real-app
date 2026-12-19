@@ -1,0 +1,21 @@
+/* The 12 s loop (short.js), on top of the promo's styles: one large caption line, the Mac window whose two copies of
+   the app each have their own zoom, a large phone cropped by the frame, and the end card that opens and closes it. */
+.cap { top: 34px; }
+.cap-main { font-size: 70px; line-height: 84px; letter-spacing: -0.022em; }
+
+.real-win { overflow: hidden; }
+.real-win iframe { transform-origin: 0 0; }
+/* Proactive: the card stays bright, the chat around it steps back */
+#spot { position: absolute; left: 0; top: 0; border-radius: 14px; opacity: 0; pointer-events: none; z-index: 5; box-shadow: 0 0 0 2400px rgba(8, 9, 12, 0.74); }
+
+/* the phone, larger than the frame: the part that matters is shown, the rest fades out at the edges */
+#phWrap {
+  position: absolute; left: 1140px; top: 132px; right: 0; bottom: 0; overflow: hidden; z-index: 40;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 46px, #000 calc(100% - 110px), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 46px, #000 calc(100% - 110px), transparent 100%);
+}
+#phWrap #phone { left: 0; top: 0; transform-origin: 0 0; opacity: 1; visibility: visible; }
+
+.ring-hl { z-index: 42; border-width: 3.5px; border-radius: 16px; }
+#cursor { z-index: 50; }
+#cursor svg { transform-origin: 2.2px 1.6px; }
