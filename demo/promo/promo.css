@@ -13,7 +13,7 @@
 #screen { left: 0; top: 0; width: 1280px; height: 800px; border-radius: 16px; transform-origin: 0 0; }
 #viewport { transform: none; }
 #dip { position: absolute; inset: 0; background: #1f1f1f; opacity: 0; pointer-events: none; z-index: 4; }
-#palettePanel { left: 548px; top: 150px; width: 680px; height: 330px; z-index: 20; }
+#palettePanel { left: 300px; top: 290px; width: 680px; height: 330px; z-index: 20; }
 
 #phone { left: 0; top: 0; transform-origin: 0 0; opacity: 1; visibility: visible; }
 
@@ -25,4 +25,6 @@
 .ec-links { margin-top: 30px; display: flex; gap: 40px; align-items: center; font-family: var(--mono); font-size: 28px; color: #8d939e; }
 .ec-site { color: #8fc5ff; }
 .ec-url { font-size: 28px; }
+.notes-win { left: 24px; top: 38px; width: 1232px; height: 740px; }
 .nt-item { width: 420px; }
+.nt-item:last-child { color: #d6d6d6; text-decoration: none; }

@@ -39,11 +39,13 @@ const pd = () => palEl.contentDocument;
 const phw = () => phEl.contentWindow;
 const phd = () => phEl.contentDocument;
 
+// .share-*: sharing a chat is not released yet, so it stays out of public videos
 const MAIN_CSS = `
+  .share-turn, .share-chat, .share-backdrop { display: none !important; }
   .sb-fixtures, .map-hints, .map-hints-btn, .fixtures-tag { display: none !important; }
   .titlebar { padding-left: 84px !important; }
 `;
-const PHONE_CSS = `.m-notify, .sb-fixtures, .fixtures-tag, .tag-warn { display: none !important; }`;
+const PHONE_CSS = `.share-turn, .share-chat, .share-backdrop, .m-notify, .sb-fixtures, .fixtures-tag, .tag-warn { display: none !important; }`;
 function injectCss(doc, css) {
   if (!doc || !doc.head || doc.getElementById('promo-css')) return;
   const st = doc.createElement('style');
@@ -88,6 +90,16 @@ function chip(name) {
 }
 // a box in desktop coordinates → a camera that shows it whole, as large as the screen allows
 const fit = (x0, y0, x1, y1, max = 1.6) => ({ cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, s: clamp(Math.min(SW / (x1 - x0), SH / (y1 - y0)), 1, max) });
+// a camera whose view starts at x L, right under the menu bar at y T, and ends at x R: placed on the edges of the
+// app's own panes, so no word or control is cut at the left or the top
+const MB = 25; // the menu bar's height over the screen
+const crop = (L, T, R) => {
+  const s = SW / (R - L);
+  return { cx: L + SW / 2 / s, cy: T + (SH / 2 - MB) / s, s };
+};
+const WIN_R = REAL.x + 1232 - 1; // the Real window's right edge
+// the editor (tabs, chat, board) and what is right of it, without the chat list on the left
+const editorCrop = () => crop((rectOf(md(), '.editor') || { x: REAL.x + 338 }).x, REAL.y + 1, WIN_R);
 
 const ANCHORS = {
   // the two Spaces on the Map
@@ -104,29 +116,35 @@ const ANCHORS = {
   },
   needs: () => chip('dark-mode'),
   palFocus: () => {
-    const p = $('#palettePanel');
-    return fit(p.offsetLeft - 40, p.offsetTop - 50, p.offsetLeft + p.offsetWidth + 40, p.offsetTop + p.offsetHeight + 50, 1.6);
+    // the Notes window from its left edge: the to-do the task comes from, and the palette under it
+    return crop(REAL.x, REAL.y + 1, REAL.x + 1000);
   },
   // the chat the task went to: its terminal, where the words wait
   chatFocus: () => {
-    const r = rectOf(md(), '.xterm-screen') || { x: 380, y: 110, w: 860, h: 600 };
-    return fit(r.x - 16, r.y - 50, r.x + 760, r.y + 400, 1.5);
+    return editorCrop();
   },
   // the drawing on the board and the room on its right, where the agent's sticky lands
   boardFocus: () => {
+    // below the board's tool bar, so neither it nor the tabs are cut
     const g = visible(md(), '.board-ink > g');
     const r = g ? rectIn(g) : { x: 700, y: 250, w: 260, h: 380 };
-    return fit(r.x - 90, r.y - 40, r.x + r.w + 330, r.y + r.h + 40, 1.45);
+    const tools = rectOf(md(), '.board-tools') || { y: REAL.y + 111, h: 36 };
+    const ed = rectOf(md(), '.editor') || { x: REAL.x + 338, w: 894 };
+    const zoom = rectOf(md(), '.board-zoom') || { y: REAL.y + 680 };
+    const T = tools.y + tools.h + 12;
+    const x0 = r.x - 90;
+    const x1 = r.x + r.w + 330;
+    // large enough that the zoom buttons at the bottom stay out of the view
+    const s = Math.max(clamp(Math.min(SW / (x1 - x0), (SH - MB) / (r.y + r.h + 30 - T)), 1, 1.45), (SH - MB) / (zoom.y - 8 - T));
+    const L = clamp((x0 + x1) / 2 - SW / 2 / s, ed.x, WIN_R - SW / s);
+    return { cx: L + SW / 2 / s, cy: T + (SH / 2 - MB) / s, s };
   },
   journalFocus: () => {
-    const r = rectOf(md(), '.journal-panel') || { x: 920, y: 70, w: 360, h: 700 };
-    return fit(r.x - 30, r.y - 6, r.x + r.w + 6, r.y + 470, 1.6);
+    return editorCrop();
   },
   // the card over its chat: from its header to its buttons, and the chat on its left
   proFocus: () => {
-    const head = rectOf(md(), '.moment-head') || { x: 850, y: 100, w: 420, h: 20 };
-    const yes = rectOf(md(), 'button', /^\s*Yes, send\s*$/) || { y: 300, h: 26 };
-    return fit(head.x - 480, head.y - 50, head.x + head.w + 30, yes.y + yes.h + 150, 1.45);
+    return editorCrop();
   },
   yesBtn: () => {
     const r = rectOf(md(), 'button', /^\s*Yes, send\s*$/) || { cx: 900, cy: 330 };
@@ -145,10 +163,10 @@ const A = (name) => () => anchor(name);
 const HOME = { cx: SW / 2, cy: SH / 2, s: 1 };
 const CAMERA = [
   [0, A('mapFocus')],
-  [12.5, A('mapFocus')],
-  [13.1, HOME],
-  [13.4, HOME],
-  [14.0, A('palFocus')],
+  [12.4, A('mapFocus')],
+  [12.85, HOME],
+  [13.45, HOME],
+  [14.05, A('palFocus')],
   [17.3, A('palFocus')],
   [18.0, A('chatFocus')],
   [18.9, A('chatFocus')],
@@ -220,13 +238,13 @@ const CURSOR = { from: 31.0, to: 31.95, click: 32.35, hide: 32.9 };
 
 // ------------------------------------------------------------------ keys and input
 const KEYS = [
-  { t: 12.95, press: 13.15, hide: 13.9, keys: [['⌥', 'mid'], ['Space', 'wide']] },
+  { t: 13.05, press: 13.25, hide: 13.62, keys: [['⌥', 'mid'], ['Space', 'wide']] },
   { t: 16.75, press: 16.97, hide: 17.5, keys: [['return ↵', 'wide']] },
 ];
 let keysShown = null;
-const TYPE = { t: 13.55, dur: 1.2, text: TASK };
+const TYPE = { t: 13.5, dur: 1.2, text: TASK };
 const INPUT = [
-  { t: 13.3, act: { type: 'focus', frame: 'palette', selector: '.pal-input' } },
+  { t: 13.38, act: { type: 'focus', frame: 'palette', selector: '.pal-input' } },
   { t: 16.97, act: { type: 'press', key: 'Enter' } },
 ];
 let typed = 0;
@@ -241,7 +259,7 @@ const EVENTS = [
     mw().realStage.task('dark-mode', ANSWER);
     pw().__orbitFixtureType?.('dark-mode', ANSWER); // the palette's copy of the world knows it too
   }],
-  [13.2, () => pw().orbitApp.openPalette()],
+  [13.3, () => pw().orbitApp.openPalette()],
   [16.6, () => {
     const id = mw().__realDemo.agentId(ROUTED);
     mw().orbitApp.openAgent(id, { draft: openRequest?.draft || TASK });
@@ -352,11 +370,11 @@ function frame(t) {
 
   // ⌥Space: the panel over the Mac, closed at once on Enter
   {
-    const pin = prog(t, 13.2, 13.46);
+    const pin = prog(t, 13.3, 13.56);
     const o = t >= 16.99 ? 0 : out(pin);
     style('#palettePanel', { opacity: o, transform: `scale(${lerp(0.97, 1, outQuint(pin))})`, visibility: o > 0.001 ? 'visible' : 'hidden' });
-    $('#mbApp').textContent = t >= 12.9 && t < 17.45 ? 'Notes' : 'Real';
-    const nin = prog(t, 12.55, 12.95);
+    $('#mbApp').textContent = t >= 12.95 && t < 17.45 ? 'Notes' : 'Real';
+    const nin = prog(t, 12.8, 13.1);
     const nout = prog(t, 17.4, 17.7);
     const no = out(nin) * (1 - inOut(nout));
     style('#notesWin', { opacity: no, transform: `scale(${lerp(0.96, 1, outQuint(nin)) - 0.03 * inOut(nout)})`, visibility: no > 0.001 ? 'visible' : 'hidden' });
