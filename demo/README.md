@@ -43,9 +43,9 @@ node demo/record.mjs --cut promo --lang all --poster 10.5   # demo/out/real-prom
 node demo/record.mjs --cut promo --lang en --stills 7,15.8,22.8,31.8
 ```
 
-`--cut short` is a 12 s loop for feeds, filmed for a small screen: it opens and closes on the same end card, so a
-feed loops it without a seam, and has three beats with one large line each (an answer from the phone that the Mac
-picks up, the agent's sticky on the Board, Proactive's card sent with Yes). The camera stays close, so the app's text
+`--cut short` is a 13 s loop for feeds, filmed for a small screen: it opens and closes on the same end card, so a
+feed loops it without a seam, and has four beats with one large line each (an answer from the phone that the Mac
+picks up, the agent's sticky on the Board, its note in AJournal, Proactive's card sent with Yes). The camera stays close, so the app's text
 reads at 480 px wide. The scene is `short.html`, `short.js` and `short.css` in `demo/promo/`.
 
 ```sh

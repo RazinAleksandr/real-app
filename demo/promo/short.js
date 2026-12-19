@@ -1,9 +1,10 @@
-// The 12 s loop for social feeds (1920×1080, no voice): record.mjs --cut short calls window.stage.frame(t) for
-// t = 0, 1/30, … It opens and closes on the same end card, so a feed can loop it, and has three beats, each one idea
-// with one line of caption: an answer from the phone that the Mac picks up, the agent's sticky on the Board, and
-// Proactive's card sent with Yes. The Mac window and the phone run the website's live copy of the web UI
-// (site/static/live) on its sample world; two copies of the Mac app take turns, so the next scene is ready before
-// it fades in, and each copy has its own zoom, close enough that the app's text reads on a phone.
+// The short loop for social feeds (1920×1080, no voice): record.mjs --cut short calls window.stage.frame(t) for
+// t = 0, 1/30, … It opens and closes on the same end card, so a feed can loop it, and has four beats, each one idea
+// with one line of caption: an answer from the phone that the Mac picks up, the agent's sticky on the Board, its note
+// in AJournal next to it, and Proactive's card sent with Yes. The Mac window and the phone run the website's live
+// copy of the web UI (site/static/live) on its sample world; four copies of the Mac app take turns, so the next
+// scene is ready before it fades in, and each copy has its own zoom, close enough that the app's text reads on a
+// phone.
 import TEXT from './text.js';
 import { DURATION } from './short-timeline.js';
 
@@ -29,25 +30,29 @@ $('#endOss').textContent = L.endOss;
 // ------------------------------------------------------------------ the timeline (video seconds)
 const T = {
   open: [1.2, 1.6], // the end card gives way to the first beat
-  push: 1.9, // the push lands on the phone's lock screen
-  unlock: 3.0, // a tap on it opens the chat that needs input
-  answer: 4.3, // a tap answers its question
-  mac: 4.55, // the Mac's copy of the chat goes to work
-  board: 6.3, // the Mac alone, on the Board
-  stick: 7.1, // the agent's sticky
-  pro: 8.4, // Proactive's card
-  close: 11.0, // the end card comes back
+  push: 1.8, // the push lands on the phone's lock screen
+  unlock: 2.7, // a tap on it opens the chat that needs input
+  answer: 3.8, // a tap answers its question
+  mac: 4.05, // the Mac's copy of the chat goes to work
+  board: 5.4, // the Mac alone, on the Board
+  stick: 6.15, // the agent's sticky
+  journal: 7.3, // the camera moves to AJournal, next to the Board
+  write: 8.0, // the agent's note lands on top of it
+  pro: 9.3, // Proactive's card
+  close: 11.9, // the end card comes back
 };
 const CAPS = [
   [T.open[0] + 0.3, T.board - 0.05],
-  [T.board + 0.1, T.pro - 0.05],
+  [T.board + 0.1, T.journal - 0.05],
+  [T.journal + 0.1, T.pro - 0.05],
   [T.pro + 0.1, T.close - 0.05],
 ];
-const CURSOR = { from: 8.75, to: 9.2, click: 9.45, hide: 9.85 };
+const CURSOR = { from: 9.75, to: 10.2, click: 10.45, hide: 10.85 };
 
 // ------------------------------------------------------------------ the app (the website's live copy, sample world)
 const Q = 'fixtures=1&demo=simple&theme=dark&features=proactive,journalActions,sessionSearch';
-const mains = [$('#mainFrame'), $('#mainFrame2')]; // 0: the Map, then Proactive; 1: the Board
+// 0: the Map, then Proactive's card; 1: the Board; 2: the chat that the card sent; 3: AJournal beside the Board
+const mains = [$('#mainFrame'), $('#mainFrame2'), $('#mainFrame3'), $('#mainFrame4')];
 const phEl = $('#phoneFrame');
 for (const el of mains) el.src = `/live/stage.html?${Q}&os=mac&spaces=acme,side`;
 phEl.src = `/live/index.html?${Q}&stage=phone`;
@@ -74,6 +79,7 @@ function injectCss(doc, css) {
 
 // What the agent says in this world, as on the website's first screen (site/src/home/world.js)
 const ANSWER = 'Yes, follow the system';
+const NOTE = ['How long a login lasts', '30 minutes was only the default. With 30 days, people stay signed in on their phones.'];
 const STICKY = 'It ends after 30 minutes. I can make it 30 days';
 
 // ------------------------------------------------------------------ geometry
@@ -135,6 +141,19 @@ const Z = {
     return crop({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, 26);
   }),
   chat: () => chatZ(),
+  // AJournal, a little wider: it fades in from the Board and comes closer
+  jwide: once('jwide', () => {
+    const z = Z.journal();
+    const s = z.s * 0.88;
+    return { cx: WIN.w - WIN.w / 2 / s, cy: 32 + WIN.h / 2 / s, s };
+  }),
+  // AJournal beside the Board (the app's right 360 px): its head and the notes on top of its list
+  journal: once('journal', () => {
+    const r = { x: WIN.w - 360, y: 32, w: 360, h: 686 };
+    const w = r.w + 150; // a strip of the Board on its left: the note comes from there
+    const s = WIN.w / w;
+    return { cx: r.x + r.w - w / 2, cy: r.y + WIN.h / 2 / s, s };
+  }),
   // Proactive's card
   card: once('card', () => {
     let el = visible(bd(0), '.moment-head');
@@ -145,10 +164,10 @@ const Z = {
   }),
 };
 // after Yes: the chat itself, from its tab (blue: at work) to the prompt, with the message sent and "Working…"
-// (copy 1, which sends it while hidden and fades in over copy 0's card)
+// (copy 2, which sends it while hidden and fades in over copy 0's card)
 const chatZ = once('chat', () => {
-  const sc = visible(bd(1), '.xterm-screen');
-  const ed = visible(bd(1), '.editor');
+  const sc = visible(bd(2), '.xterm-screen');
+  const ed = visible(bd(2), '.editor');
   const r = sc ? box(sc) : { x: 352, y: 73, w: 861, h: 629 };
   const top = ed ? box(ed).y : 32;
   const x = r.x - 10;
@@ -159,7 +178,9 @@ const chatZ = once('chat', () => {
 // [time, zoom] per copy
 const CAM = [
   [[0, Z.web], [T.board + 0.5, Z.web], [T.pro, Z.card]],
-  [[0, Z.board], [T.pro + 0.5, Z.board], [T.pro + 0.501, Z.chat]],
+  [[0, Z.board]],
+  [[0, Z.chat]],
+  [[0, Z.jwide], [T.journal, Z.jwide], [T.journal + 1.0, Z.journal]],
 ];
 const val = (v) => (typeof v === 'function' ? v() : v);
 function camAt(list, t) {
@@ -170,7 +191,6 @@ function camAt(list, t) {
   const [t1, v1] = list[i + 1];
   // a copy that is hidden changes its scene: jump there, do not glide
   if (v1 === Z.card && v0 === Z.web) return t < t1 - 0.6 ? val(v0) : val(v1);
-  if (v1 === Z.chat) return val(v0);
   return mix(val(v0), val(v1), inOut(prog(t, t0, t1)));
 }
 
@@ -188,7 +208,7 @@ function toFrame(i, x, y) {
   const dy = WIN.y + p.ty + y * p.s;
   return { x: screenAt.x + dx * screenAt.s, y: screenAt.y + dy * screenAt.s, k: p.s * screenAt.s };
 }
-const placedNow = [placed({ cx: 616, cy: 370, s: 1 }), placed({ cx: 616, cy: 370, s: 1 })];
+const placedNow = [0, 1, 2, 3].map(() => placed({ cx: 616, cy: 370, s: 1 }));
 
 function inPhone(sel, re) {
   const el = visible(phd(), sel, re);
@@ -213,18 +233,19 @@ const EVENTS = [
   [T.answer + 0.02, () => visible(phd(), '.c-question button')?.click()],
   [T.mac, () => bw(0).realStage.task('dark-mode', ANSWER)],
   [T.stick, () => bw(1).realStage.stick(STICKY, 'Session cookie')],
-  [T.board + 0.4, () => bw(0).realStage.whole('proactive')], // copy 0 is hidden from here: ready before it is shown
-  [T.pro + 0.45, () => bw(1).realStage.whole('proactive')], // copy 1 is hidden from here
+  [T.write, () => bw(3).realStage.write(NOTE[0], NOTE[1], 'fix-login-bug')],
+  [T.board + 0.5, () => bw(0).realStage.whole('proactive')], // copy 0 is hidden from here: ready before it is shown
 ];
-// copy 1 says Yes as soon as its card is there, so by the click in copy 0 the chat is already at work
-const SEND = { from: T.pro + 0.55, done: false };
+// copy 2 says Yes shortly before the click in copy 0, so by then its chat is already at work
+const SEND = { from: T.pro, done: false };
 let eventsDone = 0;
 // [start, copy]: from start the copy fades in over the other one
 const XF = [
   [0, 0],
   [T.board + 0.05, 1],
+  [T.journal, 3],
   [T.pro, 0],
-  [CURSOR.click + 0.1, 1], // the card gives way to its result
+  [CURSOR.click + 0.1, 2], // the card gives way to its result
 ];
 const XF_LAST = 0.35;
 const XF_DUR = 0.45;
@@ -236,7 +257,7 @@ function frame(t) {
     eventsDone++;
   }
   if (!SEND.done && t >= SEND.from) {
-    const yes = visible(bd(1), 'button', /^\s*Yes, send\s*$/);
+    const yes = visible(bd(2), 'button', /^\s*Yes, send\s*$/);
     if (yes) {
       yes.click();
       SEND.done = true;
@@ -254,15 +275,17 @@ function frame(t) {
 
   // the two copies of the Mac app: each at its own zoom, the newer one fading in over the other
   {
-    const [start, top] = XF.filter(([a]) => a <= t).pop();
-    const k = start === 0 ? 1 : inOut(prog(t, start, start + (start === XF[XF.length - 1][0] ? XF_LAST : XF_DUR)));
+    const n = XF.filter(([a]) => a <= t).length - 1;
+    const [start, top] = XF[n];
+    const below = n > 0 ? XF[n - 1][1] : -1;
+    const k = start === 0 ? 1 : inOut(prog(t, start, start + (n === XF.length - 1 ? XF_LAST : XF_DUR)));
     mains.forEach((el, i) => {
       const p = (placedNow[i] = placed(camAt(CAM[i], t)));
       const on = i === top;
       style(el, {
         transform: `translate(${p.tx}px, ${p.ty}px) scale(${p.s})`,
         zIndex: on ? 2 : 1,
-        opacity: on ? k : k < 1 ? 1 : 0,
+        opacity: on ? k : i === below && k < 1 ? 1 : 0,
         pointerEvents: on ? 'auto' : 'none',
       });
     });
@@ -296,6 +319,22 @@ function frame(t) {
     } else {
       tapAt = null;
       style('#tap', { opacity: 0 });
+    }
+  }
+
+  // AJournal: the agent's note comes in softly on top, the notes under it make room
+  if (t >= T.write && t <= T.write + 0.7) {
+    if (!cache.note) {
+      const rows = [...bd(3).querySelectorAll('.journal-panel *')].filter((e) => e.textContent.trim().startsWith(NOTE[0]) && e.getBoundingClientRect().height > 40 && e.getBoundingClientRect().height < 200);
+      const row = rows.find((e) => !rows.includes(e.parentElement));
+      if (row) cache.note = { row, after: [...row.parentElement.children].slice([...row.parentElement.children].indexOf(row) + 1), h: row.getBoundingClientRect().height };
+    }
+    const n = cache.note;
+    if (n) {
+      const room = out(prog(t, T.write + 0.03, T.write + 0.4));
+      const p = prog(t, T.write + 0.15, T.write + 0.6);
+      style(n.row, { opacity: out(p), transform: `translateY(${-10 * (1 - out(p))}px)` });
+      for (const e of n.after) style(e, { transform: `translateY(${-n.h * (1 - room)}px)` });
     }
   }
 
@@ -400,7 +439,7 @@ function frame(t) {
 // CSS animations of the app (toasts, spinners) follow the timeline, not the wall clock
 const tracked = new WeakMap();
 function syncAnimations(t) {
-  for (const doc of [bd(0), bd(1), phd()]) {
+  for (const doc of [...mains.map((el) => el.contentDocument), phd()]) {
     if (!doc) continue;
     for (const a of doc.getAnimations()) {
       if (!tracked.has(a)) {
@@ -427,12 +466,16 @@ function isReady() {
     for (const el of mains) el.contentWindow.realStage.quiet(false);
     bw(0).realStage.whole('map');
     bw(1).realStage.whole('board');
+    bw(3).realStage.whole('board');
+    bw(3).realStage.whole('journal');
+    bw(2).realStage.whole('proactive');
     step = 1;
     return false;
   }
   const m = bw(0).__orbitMap;
   if (!m || m.busy() || !bd(0).querySelector('.map-canvas canvas')) return false;
-  if (!visible(bd(1), '.board-ink > g')) return false;
+  if (!visible(bd(1), '.board-ink > g') || !visible(bd(3), '.journal-panel')) return false;
+  if (!visible(bd(2), 'button', /^\s*Yes, send\s*$/)) return false;
   const d = phd();
   if (!d.querySelector('.app.mobile')) return false;
   injectCss(d, PHONE_CSS);

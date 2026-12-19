@@ -8,7 +8,7 @@
 //   node demo/record.mjs --lang all --voice-only → only lay the voice-over (demo/voice.mjs) on the last render again
 //   node demo/record.mjs --cut promo --lang all  → the 40 s social promo instead (demo/promo/: 1920×1080, no voice),
 //                                                   demo/out/real-promo-<lang>.mp4 and its poster; not copied to web/
-//   node demo/record.mjs --cut short --lang all  → the 12 s loop for feeds: demo/out/real-promo-12s-<lang>.mp4
+//   node demo/record.mjs --cut short --lang all  → the 13 s loop for feeds: demo/out/real-promo-12s-<lang>.mp4
 //
 // Each rendered MP4 and its poster are also copied to web/public/demo/, where the app's "Watch the video" player
 // loads them; run `npm run build` in web/ afterwards to ship them.
