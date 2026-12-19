@@ -26,14 +26,26 @@ $('#endOss').textContent = L.endOss;
 
 // ------------------------------------------------------------------ the app (the website's live copy, sample world)
 const Q = 'fixtures=1&demo=simple&theme=dark&features=proactive,journalActions,sessionSearch';
-const mainEl = $('#mainFrame');
+// Two copies of the Mac app take turns: the next scene is opened in the hidden one while the other is on screen,
+// then the two cross-fade, so the viewer never sees a view still loading
+const mains = [$('#mainFrame'), $('#mainFrame2')];
+let cur = 0; // the copy on screen
 const palEl = $('#paletteFrame');
 const phEl = $('#phoneFrame');
-mainEl.src = `/live/stage.html?${Q}&os=mac&spaces=acme,side`;
+for (const el of mains) el.src = `/live/stage.html?${Q}&os=mac&spaces=acme,side`;
 palEl.src = `/live/index.html?${Q}&os=mac&palette=1`;
 phEl.src = `/live/index.html?${Q}&stage=phone`;
-const mw = () => mainEl.contentWindow;
-const md = () => mainEl.contentDocument;
+const mw = () => mains[cur].contentWindow;
+const md = () => mains[cur].contentDocument;
+const bw = (i) => mains[i].contentWindow; // a copy by number, on screen or not
+// [start, copy]: from start the copy fades in over the other one
+const XF_DUR = 0.35;
+const XFADES = [
+  [0, 0],
+  [B.board[0], 1],
+  [B.journal[0] + 0.05, 0],
+  [B.pro[0] + 0.05, 1],
+];
 const pw = () => palEl.contentWindow;
 const pd = () => palEl.contentDocument;
 const phw = () => phEl.contentWindow;
@@ -169,17 +181,17 @@ const CAMERA = [
   [14.05, A('palFocus')],
   [17.3, A('palFocus')],
   [18.0, A('chatFocus')],
-  [18.9, A('chatFocus')],
+  [18.55, A('chatFocus')],
   [19.0, HOME],
-  [19.2, HOME],
-  [20.1, A('boardFocus')],
-  [24.4, A('boardFocus')],
-  [24.5, HOME],
-  [24.7, HOME],
-  [25.5, A('journalFocus')],
-  [29.5, A('journalFocus')],
-  [29.6, HOME],
-  [30.1, HOME],
+  [19.4, HOME],
+  [20.2, A('boardFocus')],
+  [24.15, A('boardFocus')],
+  [24.55, HOME],
+  [24.95, HOME],
+  [25.7, A('journalFocus')],
+  [29.25, A('journalFocus')],
+  [29.65, HOME],
+  [30.05, HOME],
   [30.9, A('proFocus')],
 ];
 const val = (v) => (typeof v === 'function' ? v() : v);
@@ -250,13 +262,12 @@ const INPUT = [
 let typed = 0;
 
 // ------------------------------------------------------------------ what happens in the app, once each, in order
-const dip = (at) => [at - 0.2, at, at + 0.3]; // the window darkens while the next view comes
-const DIPS = [dip(B.board[0]), dip(B.journal[0]), dip(B.pro[0])];
 const EVENTS = [
   [PB.unlock + 0.05, () => {}],
   [PB.answer + 0.02, () => visible(phd(), '.c-question button')?.click()],
   [PB.mac, () => {
-    mw().realStage.task('dark-mode', ANSWER);
+    bw(0).realStage.task('dark-mode', ANSWER);
+    bw(1).realStage.task('dark-mode', ANSWER);
     pw().__orbitFixtureType?.('dark-mode', ANSWER); // the palette's copy of the world knows it too
   }],
   [13.3, () => pw().orbitApp.openPalette()],
@@ -264,11 +275,15 @@ const EVENTS = [
     const id = mw().__realDemo.agentId(ROUTED);
     mw().orbitApp.openAgent(id, { draft: openRequest?.draft || TASK });
   }],
-  [B.board[0], () => mw().realStage.whole('board')],
-  [20.6, () => mw().realStage.stick(STICKY, 'Session cookie')],
-  [B.journal[0], () => mw().realStage.whole('journal')],
-  [25.9, () => mw().realStage.write(NOTE[0], NOTE[1], 'fix-login-bug')],
-  [B.pro[0], () => mw().realStage.whole('proactive')],
+  // the hidden copy gets each next scene ready ahead of its cross-fade
+  [17.0, () => bw(1).realStage.whole('board')],
+  [18.9, () => bw(1).realStage.assemble()], // drops the toast of the chat that finished meanwhile
+  [20.6, () => bw(1).realStage.stick(STICKY, 'Session cookie')],
+  [20.9, () => bw(0).realStage.whole('board')],
+  [21.6, () => bw(0).realStage.stick(STICKY, 'Session cookie')],
+  [22.4, () => bw(0).realStage.whole('journal')],
+  [25.9, () => bw(0).realStage.write(NOTE[0], NOTE[1], 'fix-login-bug')],
+  [27.0, () => bw(1).realStage.whole('proactive')],
   [CURSOR.click + 0.02, () => visible(md(), 'button', /^\s*Yes, send\s*$/)?.click()],
 ];
 let eventsDone = 0;
@@ -279,6 +294,18 @@ let lastT = -1;
 
 function frame(t) {
   const actions = [];
+  // which copy of the Mac app is on screen: the newest cross-fade decides, and it is drawn over the other
+  {
+    const [start, top] = XFADES.filter(([a]) => a <= t).pop();
+    cur = top;
+    const k = start === 0 ? 1 : inOut(prog(t, start, start + XF_DUR));
+    mains.forEach((el, i) => {
+      const on = i === top;
+      el.style.zIndex = on ? 2 : 1;
+      el.style.opacity = on ? k : k < 1 ? 1 : 0;
+      el.style.pointerEvents = on ? 'auto' : 'none';
+    });
+  }
   while (eventsDone < EVENTS.length && EVENTS[eventsDone][0] <= t) {
     EVENTS[eventsDone][1]();
     eventsDone++;
@@ -359,13 +386,6 @@ function frame(t) {
         boxShadow: `0 0 0 5px rgba(${r.color}, 0.16), 0 0 26px rgba(${r.color}, 0.38)`,
       });
     } else el.style.opacity = 0;
-  }
-
-  // the window darkens for a moment while the app changes view
-  {
-    let o = 0;
-    for (const [a, m, b] of DIPS) if (t >= a && t <= b) o = t < m ? inOut(prog(t, a, m)) : 1 - inOut(prog(t, m, b));
-    style('#dip', { opacity: o });
   }
 
   // ⌥Space: the panel over the Mac, closed at once on Enter
@@ -450,7 +470,7 @@ function frame(t) {
 // CSS animations of the app (toasts, spinners) follow the timeline, not the wall clock
 const tracked = new WeakMap();
 function syncAnimations(t) {
-  for (const doc of [md(), pd(), phd()]) {
+  for (const doc of [mains[0].contentDocument, mains[1].contentDocument, pd(), phd()]) {
     if (!doc) continue;
     for (const a of doc.getAnimations()) {
       if (!tracked.has(a)) {
@@ -467,20 +487,26 @@ const appTime = (t) => t;
 let mapOpened = false;
 let phoneOpened = 0;
 function isReady() {
-  const m = mw();
   const p = pw();
   const ph = phw();
-  if (!m?.realStage?.ready || !p?.orbitApp || !ph?.orbitApp || !ph.__realDemo) return false;
-  m.__liveQuiet = false; // the live copy keeps focus to itself until the page says the visitor is inside
-  p.__liveQuiet = false;
-  injectCss(md(), MAIN_CSS);
+  if (mains.some((el) => !el.contentWindow?.realStage?.ready) || !p?.orbitApp || !ph?.orbitApp || !ph.__realDemo) return false;
+  p.__liveQuiet = false; // the live copy keeps focus to itself until the page says the visitor is inside
+  for (const el of mains) {
+    el.contentWindow.__liveQuiet = false;
+    injectCss(el.contentDocument, MAIN_CSS);
+  }
   if (!mapOpened) {
-    m.realStage.quiet(false);
-    m.realStage.whole('map');
+    for (const el of mains) {
+      el.contentWindow.realStage.quiet(false);
+      el.contentWindow.realStage.whole('map');
+    }
     mapOpened = true;
     return false;
   }
-  if (!m.__orbitMap || m.__orbitMap.busy() || !md().querySelector('.map-canvas canvas')) return false;
+  for (const el of mains) {
+    const w = el.contentWindow;
+    if (!w.__orbitMap || w.__orbitMap.busy() || !el.contentDocument.querySelector('.map-canvas canvas')) return false;
+  }
   if (!pd().querySelector('.palette.panel .pal-input:not([disabled])')) return false;
   const d = phd();
   if (!d.querySelector('.app.mobile')) return false;
