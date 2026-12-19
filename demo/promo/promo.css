@@ -1,0 +1,28 @@
+/* The social promo's stage: 1920×1080, on top of the video guide's styles (../stage.css: the window, the menu bar,
+   the phone, the keycaps, the cursor). The Mac screen shows a 1280×800 desktop; promo.js scales and moves it. */
+#frame { width: 1920px; height: 1080px; background: radial-gradient(1500px 900px at 26% -8%, #1a2440 0%, #10131b 46%, #0b0c0f 78%); }
+#frame::after { /* film grain against banding */
+  content: ""; position: absolute; inset: 0; opacity: 0.05; pointer-events: none; z-index: 60;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .55 0'/></filter><rect width='160' height='160' filter='url(%23n)'/></svg>");
+}
+#caption { height: 160px; z-index: 50; }
+.cap { top: 30px; }
+.cap-main { font-size: 54px; line-height: 64px; letter-spacing: -0.018em; }
+.cap-sub { font-size: 31px; line-height: 40px; color: #aab1bc; }
+
+#screen { left: 0; top: 0; width: 1280px; height: 800px; border-radius: 16px; transform-origin: 0 0; }
+#viewport { transform: none; }
+#dip { position: absolute; inset: 0; background: #1f1f1f; opacity: 0; pointer-events: none; z-index: 4; }
+#palettePanel { left: 548px; top: 150px; width: 680px; height: 330px; z-index: 20; }
+
+#phone { left: 0; top: 0; transform-origin: 0 0; opacity: 1; visibility: visible; }
+
+#endCard { z-index: 55; background: radial-gradient(1400px 800px at 50% 0%, #17203a 0%, #0d1016 55%, #0b0c0f 100%); }
+.ec-brand { margin-bottom: 40px; }
+.ec-title { font-size: 112px; }
+.ec-sub { margin-top: 34px; font-size: 40px; color: #aab1bc; }
+.ec-foot { margin-top: 44px; }
+.ec-links { margin-top: 30px; display: flex; gap: 40px; align-items: center; font-family: var(--mono); font-size: 28px; color: #8d939e; }
+.ec-site { color: #8fc5ff; }
+.ec-url { font-size: 28px; }
+.nt-item { width: 420px; }

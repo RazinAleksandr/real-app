@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Real — social promo stage</title>
+<link rel="stylesheet" href="../stage.css">
+<link rel="stylesheet" href="promo.css">
+</head>
+<body>
+<!-- 1920×1080 frame for social feeds. Everything moves from promo.js: window.stage.frame(t) sets the state for time t.
+     The Mac window and the phone run the website's live copy of the web UI (site/static/live) on its sample world. -->
+<div id="frame">
+  <div id="caption">
+    <div class="cap" id="capA"><div class="cap-main"></div><div class="cap-sub"></div></div>
+    <div class="cap" id="capB"><div class="cap-main"></div><div class="cap-sub"></div></div>
+  </div>
+
+  <div id="screen">
+    <div id="viewport">
+      <div id="camera">
+        <section class="desktop d1">
+          <div class="window real-win" id="realWin">
+            <iframe id="mainFrame" title="Real"></iframe>
+            <div class="lights"><i></i><i></i><i></i></div>
+            <div id="dip"></div>
+          </div>
+          <div class="window notes-win" id="notesWin">
+            <div class="lights"><i></i><i></i><i></i></div>
+            <div class="nt-head">To do</div>
+            <div class="nt-item hl"><i></i>Add rate limiting to the API</div>
+            <div class="nt-item"><i></i>Update the pricing copy</div>
+            <div class="nt-item"><i class="on"></i>Fix the footer links</div>
+          </div>
+        </section>
+        <div class="ring-hl" id="ringHl"></div>
+        <div id="palettePanel"><iframe id="paletteFrame" title="Real palette" allowtransparency="true"></iframe></div>
+        <div id="cursor"><div class="ring"></div><div class="ring r2"></div><svg viewBox="0 0 22 32" width="22" height="32"><path d="M2.2 1.6 L2.2 25.4 L7.9 19.9 L11.8 29 L15.6 27.4 L11.8 18.5 L19.6 18.5 Z" fill="#111" stroke="#fff" stroke-width="1.7" stroke-linejoin="round"/></svg></div>
+      </div>
+      <div id="menubar">
+        <span class="mb-app" id="mbApp">Real</span>
+        <span class="mb-m">File</span><span class="mb-m">Edit</span><span class="mb-m">View</span><span class="mb-m">Window</span><span class="mb-m">Help</span>
+        <span class="mb-right">
+          <span class="mb-real"><svg viewBox="12 13 41 39" class="mb-mark"><path d="M17.86 50.72Q20.03 50.72 21.23 49.47Q22.42 48.21 22.42 45.95L22.42 37.58L27.67 37.58L32.98 47.14Q33.77 48.52 34.42 49.30Q35.06 50.08 35.820 50.40Q36.59 50.72 37.70 50.72Q39.68 50.72 40.96 49.540Q42.25 48.36 42.25 46.54Q42.25 45.73 42.07 45.06Q41.88 44.40 41.28 43.41L36.86 35.93Q39.62 34.54 41.04 31.88Q42.46 29.23 42.46 26.06Q42.46 22.35 40.88 19.70Q39.30 17.05 36.23 15.63Q33.16 14.21 28.67 14.21L17.86 14.21Q15.70 14.21 14.50 15.45Q13.30 16.69 13.30 18.98L13.30 45.95Q13.30 48.21 14.51 49.47Q15.71 50.72 17.86 50.72ZM22.42 31.32L22.42 21.11L27.75 21.11Q30.21 21.11 31.67 22.52Q33.14 23.94 33.14 26.23Q33.14 28.57 31.71 29.94Q30.29 31.32 27.78 31.32Z" fill="currentColor"/><circle cx="48.06" cy="47.15" r="3.57" fill="currentColor"/></svg><span id="mbSpace"></span></span>
+          <svg class="mb-ico" viewBox="0 0 20 14"><path d="M10 12.6l2.2-2.6a3.3 3.3 0 0 0-4.4 0zM5.6 7.4l1.4 1.6a4.6 4.6 0 0 1 6 0l1.4-1.6a6.8 6.8 0 0 0-8.8 0zM2.9 4.3l1.4 1.6a8.9 8.9 0 0 1 11.4 0l1.4-1.6a11 11 0 0 0-14.2 0z" fill="currentColor"/></svg>
+          <svg class="mb-ico bat" viewBox="0 0 26 13"><rect x="0.5" y="0.5" width="22" height="12" rx="3.5" fill="none" stroke="currentColor" opacity=".55"/><rect x="2.5" y="2.5" width="15" height="8" rx="1.8" fill="currentColor"/><rect x="23.6" y="4.5" width="1.6" height="4" rx=".8" fill="currentColor" opacity=".55"/></svg>
+          <span class="mb-clock">Sat 5 Dec&nbsp;&nbsp;9:41</span>
+        </span>
+      </div>
+    </div>
+    <div id="keys"></div>
+  </div>
+
+  <div id="phone">
+    <div class="ph-screen">
+      <iframe id="phoneFrame" title="Real on the phone"></iframe>
+      <div class="ph-lock" id="phLock">
+        <div class="pl-date">Saturday 5 December</div>
+        <div class="pl-time">9:41</div>
+        <div class="pl-push" id="phPush">
+          <img src="../assets/app-icon.png" alt="">
+          <div class="pp-body">
+            <div class="pp-top"><b>Real</b><span>now</span></div>
+            <div class="pp-title">dark-mode needs input</div>
+            <div class="pp-text">The toggle is ready. Should dark mode follow the system setting by default?</div>
+          </div>
+        </div>
+        <div class="pl-bar"></div>
+      </div>
+      <div class="ph-sbar" id="phSbar">
+        <span class="ph-time">9:41</span><span class="ph-island"></span>
+        <span class="ph-icons">
+          <svg viewBox="0 0 18 12" width="18" height="12"><rect x="0" y="8" width="3" height="4" rx="1" fill="currentColor"/><rect x="5" y="5.5" width="3" height="6.5" rx="1" fill="currentColor"/><rect x="10" y="3" width="3" height="9" rx="1" fill="currentColor"/><rect x="15" y="0" width="3" height="12" rx="1" fill="currentColor"/></svg>
+          <svg viewBox="0 0 20 14" width="17" height="12"><path d="M10 12.6l2.2-2.6a3.3 3.3 0 0 0-4.4 0zM5.6 7.4l1.4 1.6a4.6 4.6 0 0 1 6 0l1.4-1.6a6.8 6.8 0 0 0-8.8 0zM2.9 4.3l1.4 1.6a8.9 8.9 0 0 1 11.4 0l1.4-1.6a11 11 0 0 0-14.2 0z" fill="currentColor"/></svg>
+          <svg viewBox="0 0 27 13" width="26" height="12"><rect x="0.5" y="0.5" width="22" height="12" rx="3.6" fill="none" stroke="currentColor" opacity=".45"/><rect x="2.3" y="2.3" width="17" height="8.4" rx="2" fill="currentColor"/><rect x="23.8" y="4.4" width="1.8" height="4.2" rx=".9" fill="currentColor" opacity=".45"/></svg>
+        </span>
+      </div>
+    </div>
+  </div>
+  <div id="tap"></div>
+
+  <div id="endCard">
+    <div class="ec-brand"><img src="../assets/app-icon.png" alt=""><span>Real</span></div>
+    <div class="ec-title"><div id="endT0"></div><div class="grad" id="endT1"></div></div>
+    <div class="ec-sub"><div id="endS0"></div></div>
+    <div class="ec-foot">
+      <span class="ec-oss"><svg viewBox="0 0 16 16" width="26" height="26"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg><span id="endOss"></span></span>
+    </div>
+    <div class="ec-links"><span class="ec-site">real-agents.dev</span><span class="ec-url">github.com/RazinAleksandr/real-app</span></div>
+  </div>
+</div>
+<script type="module" src="promo.js"></script>
+</body>
+</html>

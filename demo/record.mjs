@@ -6,6 +6,8 @@
 //   node demo/record.mjs --lang all --build   → npm run build in web/, then both languages one after the other
 //   node demo/record.mjs --stills 2.9,5.9     → only PNG stills at those seconds (demo/out/stills/)
 //   node demo/record.mjs --lang all --voice-only → only lay the voice-over (demo/voice.mjs) on the last render again
+//   node demo/record.mjs --cut promo --lang all  → the 40 s social promo instead (demo/promo/: 1920×1080, no voice),
+//                                                   demo/out/real-promo-<lang>.mp4 and its poster; not copied to web/
 //
 // Each rendered MP4 and its poster are also copied to web/public/demo/, where the app's "Watch the video" player
 // loads them; run `npm run build` in web/ afterwards to ship them.
@@ -24,7 +26,6 @@ import { once } from 'node:events';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { DURATION, FPS, VOICE } from './timeline.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
@@ -35,7 +36,6 @@ const publicDemo = path.join(web, 'public', 'demo'); // served by the app's demo
 const { chromium } = createRequire(path.join(web, 'package.json'))('playwright');
 
 // ------------------------------------------------------------------ arguments
-const NAME = 'real-guide';
 const args = process.argv.slice(2);
 const opt = (name, dflt) => {
   const i = args.indexOf(`--${name}`);
@@ -43,8 +43,14 @@ const opt = (name, dflt) => {
   const v = args[i + 1];
   return v === undefined || v.startsWith('--') ? true : v;
 };
+// --cut promo: the social promo (demo/promo/), which runs the website's live copy of the app (site/static/live)
+const PROMO = opt('cut', '') === 'promo';
+const { DURATION, FPS, VOICE } = await import(PROMO ? './promo/timeline.js' : './timeline.js');
+const NAME = PROMO ? 'real-promo' : 'real-guide';
+const STAGE = PROMO ? 'promo/promo.html' : 'stage.html';
+const live = path.join(root, 'site', 'static', 'live');
 const LANGS = (() => {
-  const l = String(opt('lang', 'ru'));
+  const l = String(opt('lang', PROMO ? 'en' : 'ru'));
   return l === 'all' ? ['ru', 'en'] : [l === 'en' ? 'en' : 'ru'];
 })();
 const STILLS = opt('stills', null) ? String(opt('stills')).split(',').map(Number).filter((x) => x >= 0 && x < DURATION) : null;
@@ -53,7 +59,7 @@ const POSTER_T = Number(opt('poster', DURATION - 1));
 const CLEAN = !!opt('clean', false); // no captions: footage for the website (site/), not for the app's player
 const FRAMES = Math.round(DURATION * FPS);
 const W = 1920;
-const H = 1200;
+const H = PROMO ? 1080 : 1200;
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (...a) => console.log(`[record]`, ...a);
@@ -67,8 +73,8 @@ if (opt('build', false)) {
   log('npm run build in web/');
   run('npm', ['run', 'build'], { cwd: web });
 }
-if (!existsSync(path.join(dist, 'index.html'))) throw new Error('web/dist is missing: run `npm run build` in web/ (or pass --build)');
-{
+if (!PROMO && !existsSync(path.join(dist, 'index.html'))) throw new Error('web/dist is missing: run `npm run build` in web/ (or pass --build)');
+if (!PROMO) {
   const html = await readFile(path.join(dist, 'index.html'), 'utf8');
   const icon = await readFile(path.join(dist, 'icon.svg'), 'utf8').catch(() => '');
   const brandOk = /<title>[^<]*\bReal\b/.test(html);
@@ -89,6 +95,9 @@ async function startServer() {
     if (p.startsWith('/demo/')) {
       base = here;
       p = p.slice('/demo'.length);
+    } else if (p.startsWith('/live/')) {
+      base = live;
+      p = p.slice('/live'.length);
     }
     if (p.endsWith('/')) p += 'index.html';
     const file = path.join(base, path.normalize(p));
@@ -142,7 +151,7 @@ async function render(browser, base, lang) {
     if (!['127.0.0.1', 'localhost'].includes(u.hostname) && !u.protocol.startsWith('data')) problems.push(`external request: ${r.url()}`);
   });
 
-  await page.goto(`${base}/demo/stage.html?lang=${lang}${CLEAN ? '&clean=1' : ''}`);
+  await page.goto(`${base}/demo/${STAGE}?lang=${lang}${CLEAN ? '&clean=1' : ''}`);
   const t0 = Date.now();
   while (!(await page.evaluate(() => !!window.stage && window.stage.isReady()))) {
     if (Date.now() - t0 > 30000) throw new Error('the stage did not get ready in 30 s');
@@ -233,12 +242,12 @@ async function render(browser, base, lang) {
     ff.stdin.end();
     const [code] = await once(ff, 'close');
     if (code !== 0) throw new Error(`ffmpeg exited with ${code}`);
-    if (!CLEAN && !opt('no-voice', false)) await addVoice(mp4, lang);
+    if (!CLEAN && !PROMO && !opt('no-voice', false)) await addVoice(mp4, lang);
     const poster = path.join(outDir, `${NAME}-${lang}${CLEAN ? '-clean' : ''}-poster.png`);
     run('ffmpeg', ['-y', '-loglevel', 'error', '-i', path.join(tmp, 'poster.png'), '-vf', `scale=${W}:${H}:flags=lanczos`, poster]);
     log(`wrote ${mp4}`);
     log(`wrote ${poster}`);
-    if (!CLEAN) {
+    if (!CLEAN && !PROMO) {
       await mkdir(publicDemo, { recursive: true });
       for (const f of [mp4, poster]) await copyFile(f, path.join(publicDemo, path.basename(f)));
       log(`copied to ${publicDemo}`);
@@ -311,7 +320,7 @@ const browser = await chromium.launch({ args: ['--font-render-hinting=none', '--
 try {
   for (const lang of LANGS) {
     const mp4 = await render(browser, base, lang); // one browser context at a time, one encode at a time
-    if (!STILLS && !CLEAN && lang === 'ru' && !opt('no-gif', false)) gif(mp4);
+    if (!STILLS && !CLEAN && !PROMO && lang === 'ru' && !opt('no-gif', false)) gif(mp4);
   }
 } finally {
   await browser.close();

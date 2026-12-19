@@ -29,6 +29,20 @@ website's clips are cut from it (`site/tools/make-media.mjs`). Other options are
 downscaled by ffmpeg), `--poster 39`, `--no-voice` and `--no-gif`. One render takes about a minute and runs one
 headless Chromium and one ffmpeg process. The languages render one after the other.
 
+## Social promo
+
+A second cut for posts on X, LinkedIn and Telegram: 40 s, 1920×1080, 30 fps, no voice, captions in English or
+Russian. The Mac and a phone share the frame: the Map, an answer from the phone that the Mac picks up, ⌥Space from
+another app, the Board, AJournal, Proactive, and an end card with the site and the repository. It runs the website's
+live copy of the app (`site/static/live`, the sample world with boards, notes and Proactive moments), so it needs no
+`web/dist`. The scene is `demo/promo/` (`promo.html`, `promo.js`, `promo.css`, the timing in `timeline.js`, the
+words in `text.js`).
+
+```sh
+node demo/record.mjs --cut promo --lang all --poster 10.5   # demo/out/real-promo-{en,ru}.mp4 and their posters
+node demo/record.mjs --cut promo --lang en --stills 7,15.8,22.8,31.8
+```
+
 Requirements: `web/node_modules` (Playwright with Chromium, from `npm install` in web/) and `ffmpeg` on PATH.
 
 ## The READMEs' pictures
