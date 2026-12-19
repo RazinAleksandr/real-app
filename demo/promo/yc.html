@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Real — the YC cut</title>
+<link rel="stylesheet" href="../stage.css">
+<link rel="stylesheet" href="yc.css">
+</head>
+<body>
+<!-- The YC cut, 21 s, in two frames: ?format=16x9 (1920×1080) or 9x16 (1080×1920). Everything moves from yc.js:
+     window.stage.frame(t) sets the state for time t. The Real window and the phone run the web UI built by
+     yc-live.mjs (demo/out/yc-live, served as /live/), four copies each, which take turns. -->
+<div id="frame">
+  <div id="caption">
+    <div class="cap" id="capA"><div class="cap-main"></div></div>
+    <div class="cap" id="capB"><div class="cap-main"></div></div>
+  </div>
+
+  <div class="window real-win" id="realWin">
+    <iframe id="mac0" title="Real"></iframe>
+    <iframe id="mac1" title="Real"></iframe>
+    <iframe id="mac2" title="Real"></iframe>
+    <iframe id="mac3" title="Real"></iframe>
+  </div>
+
+  <div id="phone">
+    <div class="ph-screen">
+      <iframe id="ph0" title="Real on the phone"></iframe>
+      <iframe id="ph1" title="Real on the phone"></iframe>
+      <iframe id="ph2" title="Real on the phone"></iframe>
+      <iframe id="ph3" title="Real on the phone"></iframe>
+      <div class="ph-lock" id="phLock">
+        <div class="pl-date">Saturday 5 December</div>
+        <div class="pl-time">9:41</div>
+        <div class="pl-push" id="phPush">
+          <img src="../assets/app-icon.png" alt="">
+          <div class="pp-body">
+            <div class="pp-top"><b>Real</b><span>now</span></div>
+            <div class="pp-title">dark-mode needs input</div>
+            <div class="pp-text">The toggle is ready. Should dark mode follow the system setting by default?</div>
+          </div>
+        </div>
+        <div class="pl-bar"></div>
+      </div>
+      <div class="ph-sbar" id="phSbar">
+        <span class="ph-time">9:41</span><span class="ph-island"></span>
+        <span class="ph-icons">
+          <svg viewBox="0 0 18 12" width="18" height="12"><rect x="0" y="8" width="3" height="4" rx="1" fill="currentColor"/><rect x="5" y="5.5" width="3" height="6.5" rx="1" fill="currentColor"/><rect x="10" y="3" width="3" height="9" rx="1" fill="currentColor"/><rect x="15" y="0" width="3" height="12" rx="1" fill="currentColor"/></svg>
+          <svg viewBox="0 0 20 14" width="17" height="12"><path d="M10 12.6l2.2-2.6a3.3 3.3 0 0 0-4.4 0zM5.6 7.4l1.4 1.6a4.6 4.6 0 0 1 6 0l1.4-1.6a6.8 6.8 0 0 0-8.8 0zM2.9 4.3l1.4 1.6a8.9 8.9 0 0 1 11.4 0l1.4-1.6a11 11 0 0 0-14.2 0z" fill="currentColor"/></svg>
+          <svg viewBox="0 0 27 13" width="26" height="12"><rect x="0.5" y="0.5" width="22" height="12" rx="3.6" fill="none" stroke="currentColor" opacity=".45"/><rect x="2.3" y="2.3" width="17" height="8.4" rx="2" fill="currentColor"/><rect x="23.8" y="4.4" width="1.8" height="4.2" rx=".9" fill="currentColor" opacity=".45"/></svg>
+        </span>
+      </div>
+    </div>
+  </div>
+  <div class="ring-hl" id="ringHl"></div>
+  <div id="tap"></div>
+  <div id="cursor"><div class="ring"></div><div class="ring r2"></div><svg viewBox="0 0 22 32" width="22" height="32"><path d="M2.2 1.6 L2.2 25.4 L7.9 19.9 L11.8 29 L15.6 27.4 L11.8 18.5 L19.6 18.5 Z" fill="#111" stroke="#fff" stroke-width="1.7" stroke-linejoin="round"/></svg></div>
+
+  <div id="endCard">
+    <div class="ec-brand"><img src="../assets/app-icon.png" alt=""><span>Real</span></div>
+    <div class="ec-title"><div id="endT0"></div><div class="grad" id="endT1"></div></div>
+    <div class="ec-sub" id="endSub"></div>
+    <div class="ec-foot">
+      <span class="ec-oss"><svg viewBox="0 0 16 16" width="26" height="26"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg><span id="endOss"></span></span>
+    </div>
+    <div class="ec-links"><span class="ec-site">real-agents.dev</span></div>
+  </div>
+</div>
+<script type="module" src="yc.js"></script>
+</body>
+</html>

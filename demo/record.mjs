@@ -8,7 +8,9 @@
 //   node demo/record.mjs --lang all --voice-only → only lay the voice-over (demo/voice.mjs) on the last render again
 //   node demo/record.mjs --cut promo --lang all  → the 40 s social promo instead (demo/promo/: 1920×1080, no voice),
 //                                                   demo/out/real-promo-<lang>.mp4 and its poster; not copied to web/
-//   node demo/record.mjs --cut short --lang all  → the 13 s loop for feeds: demo/out/real-promo-12s-<lang>.mp4
+//   node demo/record.mjs --cut short --lang all  → the 13 s loop for feeds: demo/out/real-promo-short-<lang>.mp4
+//   node demo/record.mjs --cut yc --format all   → the 21 s loop in English, 1920×1080 and 1080×1920:
+//                                                   demo/out/real-promo-yc-<16x9|9x16>.mp4 (run demo/promo/yc-live.mjs first)
 //
 // Each rendered MP4 and its poster are also copied to web/public/demo/, where the app's "Watch the video" player
 // loads them; run `npm run build` in web/ afterwards to ship them.
@@ -46,12 +48,22 @@ const opt = (name, dflt) => {
 };
 // --cut promo / short: the social promos (demo/promo/, 40 s and 12 s), which run the website's live copy of the app
 // (site/static/live)
-const CUT = { promo: ['timeline.js', 'promo.html', 'real-promo'], short: ['short-timeline.js', 'short.html', 'real-promo-short'] }[opt('cut', '')];
+const CUT = {
+  promo: ['timeline.js', 'promo.html', 'real-promo'],
+  short: ['short-timeline.js', 'short.html', 'real-promo-short'],
+  yc: ['yc-timeline.js', 'yc.html', 'real-promo-yc'],
+}[opt('cut', '')];
+// --cut yc: one story in two frames (--format 16x9, 9x16 or all), on its own build of the web UI (demo/promo/yc-live.mjs)
+const YC = opt('cut', '') === 'yc';
+const FORMATS = YC ? (String(opt('format', 'all')) === 'all' ? ['16x9', '9x16'] : [String(opt('format'))]) : [null];
+const SIZES = { '16x9': [1920, 1080], '9x16': [1080, 1920] };
+if (FORMATS.some((f) => f && !SIZES[f])) throw new Error('--format is 16x9, 9x16 or all');
 const PROMO = !!CUT;
 const { DURATION, FPS, VOICE } = await import(PROMO ? `./promo/${CUT[0]}` : './timeline.js');
 const NAME = PROMO ? CUT[2] : 'real-guide';
 const STAGE = PROMO ? `promo/${CUT[1]}` : 'stage.html';
-const live = path.join(root, 'site', 'static', 'live');
+const live = YC ? path.join(outDir, 'yc-live') : path.join(root, 'site', 'static', 'live');
+if (YC && !existsSync(path.join(live, 'index.html'))) throw new Error('demo/out/yc-live is missing: run node demo/promo/yc-live.mjs');
 const LANGS = (() => {
   const l = String(opt('lang', PROMO ? 'en' : 'ru'));
   return l === 'all' ? ['ru', 'en'] : [l === 'en' ? 'en' : 'ru'];
@@ -61,8 +73,8 @@ const SCALE = Number(opt('scale', 2)) || 2;
 const POSTER_T = Number(opt('poster', DURATION - 1));
 const CLEAN = !!opt('clean', false); // no captions: footage for the website (site/), not for the app's player
 const FRAMES = Math.round(DURATION * FPS);
-const W = 1920;
-const H = PROMO ? 1080 : 1200;
+let W = 1920;
+let H = PROMO ? 1080 : 1200;
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (...a) => console.log(`[record]`, ...a);
@@ -118,7 +130,9 @@ async function startServer() {
 }
 
 // ------------------------------------------------------------------ one render
-async function render(browser, base, lang) {
+async function render(browser, base, lang, format) {
+  if (format) [W, H] = SIZES[format];
+  const tag = format || `${lang}${CLEAN ? '-clean' : ''}`; // the file names' end
   const context = await browser.newContext({
     viewport: { width: W, height: H },
     deviceScaleFactor: SCALE,
@@ -154,7 +168,7 @@ async function render(browser, base, lang) {
     if (!['127.0.0.1', 'localhost'].includes(u.hostname) && !u.protocol.startsWith('data')) problems.push(`external request: ${r.url()}`);
   });
 
-  await page.goto(`${base}/demo/${STAGE}?lang=${lang}${CLEAN ? '&clean=1' : ''}`);
+  await page.goto(`${base}/demo/${STAGE}?lang=${lang}${CLEAN ? '&clean=1' : ''}${format ? `&format=${format}` : ''}`);
   const t0 = Date.now();
   while (!(await page.evaluate(() => !!window.stage && window.stage.isReady()))) {
     if (Date.now() - t0 > 30000) throw new Error('the stage did not get ready in 30 s');
@@ -176,8 +190,8 @@ async function render(browser, base, lang) {
   const stillFrames = STILLS ? new Set(STILLS.map((s) => Math.min(FRAMES - 1, Math.round(s * FPS)))) : null;
   const lastFrame = stillFrames ? Math.max(...stillFrames) : FRAMES - 1;
   const posterFrame = Math.min(FRAMES - 1, Math.round(POSTER_T * FPS));
-  const mp4 = path.join(outDir, `${NAME}-${lang}${CLEAN ? '-clean' : ''}.mp4`);
-  const tmp = path.join(outDir, `.tmp-${lang}`);
+  const mp4 = path.join(outDir, `${NAME}-${tag}.mp4`);
+  const tmp = path.join(outDir, `.tmp-${tag}`);
   await mkdir(tmp, { recursive: true });
   if (stillFrames) await mkdir(path.join(outDir, 'stills'), { recursive: true });
 
@@ -226,7 +240,7 @@ async function render(browser, base, lang) {
 
     if (stillFrames) {
       if (stillFrames.has(f)) {
-        const name = path.join(outDir, 'stills', `${lang}${CLEAN ? '-clean' : ''}-${t.toFixed(2)}`);
+        const name = path.join(outDir, 'stills', `${tag}-${t.toFixed(2)}`);
         await writeFile(`${name}.jpg`, await shot());
         run('ffmpeg', ['-y', '-loglevel', 'error', '-i', `${name}.jpg`, '-vf', `scale=${W}:${H}:flags=lanczos`, `${name}.png`]);
         await rm(`${name}.jpg`);
@@ -236,7 +250,7 @@ async function render(browser, base, lang) {
     }
     if (f === posterFrame) await writeFile(path.join(tmp, 'poster.png'), await shot('png'));
     if (!ff.stdin.write(await shot())) await once(ff.stdin, 'drain');
-    if (f % 30 === 29) log(`${lang}: ${f + 1}/${FRAMES} frames, ${((Date.now() - started) / 1000).toFixed(0)} s`);
+    if (f % 30 === 29) log(`${tag}: ${f + 1}/${FRAMES} frames, ${((Date.now() - started) / 1000).toFixed(0)} s`);
   }
 
   const bridge = await page.evaluate(() => window.stage.bridgeLog.map((x) => `${x.from}:${x.msg.type}`));
@@ -246,7 +260,7 @@ async function render(browser, base, lang) {
     const [code] = await once(ff, 'close');
     if (code !== 0) throw new Error(`ffmpeg exited with ${code}`);
     if (!CLEAN && !PROMO && !opt('no-voice', false)) await addVoice(mp4, lang);
-    const poster = path.join(outDir, `${NAME}-${lang}${CLEAN ? '-clean' : ''}-poster.png`);
+    const poster = path.join(outDir, `${NAME}-${tag}-poster.png`);
     run('ffmpeg', ['-y', '-loglevel', 'error', '-i', path.join(tmp, 'poster.png'), '-vf', `scale=${W}:${H}:flags=lanczos`, poster]);
     log(`wrote ${mp4}`);
     log(`wrote ${poster}`);
@@ -321,9 +335,11 @@ const server = await startServer();
 const base = `http://127.0.0.1:${server.address().port}`;
 const browser = await chromium.launch({ args: ['--font-render-hinting=none', '--hide-scrollbars'] });
 try {
-  for (const lang of LANGS) {
-    const mp4 = await render(browser, base, lang); // one browser context at a time, one encode at a time
-    if (!STILLS && !CLEAN && !PROMO && lang === 'ru' && !opt('no-gif', false)) gif(mp4);
+  for (const lang of YC ? ['en'] : LANGS) {
+    for (const format of FORMATS) {
+      const mp4 = await render(browser, base, lang, format); // one browser context at a time, one encode at a time
+      if (!STILLS && !CLEAN && !PROMO && lang === 'ru' && !opt('no-gif', false)) gif(mp4);
+    }
   }
 } finally {
   await browser.close();

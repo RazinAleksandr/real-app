@@ -1,0 +1,47 @@
+/* The YC cut's stage, on top of the video guide's styles (../stage.css: captions, the phone, the cursor, the end
+   card). Two frames: body.f16x9 (1920×1080) and body.f9x16 (1080×1920); yc.js places the window and the phone. */
+#frame { background: radial-gradient(1500px 900px at 26% -8%, #1a2440 0%, #10131b 46%, #0b0c0f 78%); }
+.f16x9 #frame { width: 1920px; height: 1080px; }
+.f9x16 #frame { width: 1080px; height: 1920px; background: radial-gradient(1300px 1200px at 20% -6%, #1a2440 0%, #10131b 48%, #0b0c0f 80%); }
+#frame::after { /* film grain against banding */
+  content: ""; position: absolute; inset: 0; opacity: 0.05; pointer-events: none; z-index: 60;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 .55 0'/></filter><rect width='160' height='160' filter='url(%23n)'/></svg>");
+}
+
+/* captions: one line over the wide frame; in the tall one, left of the phone, clear of the feed's bars and buttons */
+#caption { height: auto; z-index: 50; }
+.cap-main { font-weight: 650; letter-spacing: -0.022em; }
+.f16x9 .cap { top: 30px; }
+.f16x9 .cap-main { font-size: 66px; line-height: 80px; white-space: nowrap; }
+.f9x16 .cap { top: 930px; height: 660px; left: 62px; right: auto; width: 500px; white-space: normal; text-align: left; display: flex; align-items: center; }
+.f9x16 .cap-main { font-size: 76px; line-height: 84px; letter-spacing: -0.03em; }
+
+/* the Real window: the app's own pixels (its iframes) scaled as a whole; clip-path, not only overflow: Chromium
+   paints a few stale pixels of a scaled frame past a plain overflow edge */
+#realWin {
+  left: 0; top: 0; transform-origin: 0 0; overflow: hidden; clip-path: inset(0 round 12px); contain: strict; isolation: isolate;
+  border-radius: 12px; background: rgb(17, 18, 22) !important; z-index: 10;
+}
+#realWin iframe { position: absolute; left: 0; top: 0; width: 100%; height: 100%; border: 0; display: block; transform-origin: 0 0; }
+/* the window's edge and shadow, which the clip would cut */
+#winShadow { position: absolute; left: 0; top: 0; transform-origin: 0 0; border-radius: 12px; z-index: 9; pointer-events: none;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.16), 0 30px 80px rgba(0, 0, 0, 0.6), 0 6px 18px rgba(0, 0, 0, 0.35); }
+
+/* the phone, whole; its page is laid out 1.25× smaller and drawn 1.25× larger, so its text reads */
+#phone { left: 0; top: 0; transform-origin: 0 0; opacity: 1; visibility: visible; z-index: 40; }
+.ph-screen iframe { width: 312px; height: 638.4px; transform: scale(1.25); transform-origin: 0 0; }
+.ring-hl { z-index: 42; border-width: 3.5px; border-radius: 14px; }
+#cursor { z-index: 50; }
+#cursor svg { transform-origin: 2.2px 1.6px; }
+
+/* the end card */
+#endCard { z-index: 55; background: radial-gradient(1400px 800px at 50% 0%, #17203a 0%, #0d1016 55%, #0b0c0f 100%); }
+.ec-brand { margin-bottom: 40px; }
+.ec-title { font-size: 112px; }
+.ec-sub { margin-top: 34px; font-size: 44px; color: #c3c9d2; font-weight: 600; letter-spacing: 0; }
+.ec-foot { margin-top: 44px; }
+.ec-links { margin-top: 34px; font-family: var(--mono); font-size: 34px; }
+.ec-site { color: #8fc5ff; }
+.f9x16 .ec-title { font-size: 96px; }
+.f9x16 .ec-sub { font-size: 42px; }
+.f9x16 #endCard { background: radial-gradient(1200px 1100px at 50% 10%, #17203a 0%, #0d1016 55%, #0b0c0f 100%); }
