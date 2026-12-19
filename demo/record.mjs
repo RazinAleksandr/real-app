@@ -9,7 +9,7 @@
 //   node demo/record.mjs --cut promo --lang all  → the 40 s social promo instead (demo/promo/: 1920×1080, no voice),
 //                                                   demo/out/real-promo-<lang>.mp4 and its poster; not copied to web/
 //   node demo/record.mjs --cut short --lang all  → the 13 s loop for feeds: demo/out/real-promo-short-<lang>.mp4
-//   node demo/record.mjs --cut yc --format all   → the 21 s loop in English, 1920×1080 and 1080×1920:
+//   node demo/record.mjs --cut yc --format all   → the 15 s loop in English, 1920×1080 and 1080×1920:
 //                                                   demo/out/real-promo-yc-<16x9|9x16>.mp4 (run demo/promo/yc-live.mjs first)
 //
 // Each rendered MP4 and its poster are also copied to web/public/demo/, where the app's "Watch the video" player

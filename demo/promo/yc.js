@@ -1,11 +1,12 @@
-// The YC cut (record.mjs --cut yc): 21 s, English, no voice, in a wide frame (?format=16x9, 1920×1080) or a tall one
+// The YC cut (record.mjs --cut yc): 15 s, English, no voice, in a wide frame (?format=16x9, 1920×1080) or a tall one
 // (9x16, 1080×1920, for feeds whose own buttons cover the top tenth and the bottom sixth). It opens and closes on
 // the end card, so a feed can loop it. Four beats, and each shows the Mac and the phone at once:
 //   1. Work remotely from your phone: the Map of five Spaces, alive; a push on the phone, answered, turns its chat blue.
 //   2. Sketch on the board with your agents: "Explain it on the board" from the phone; the agent's sticky notes land
 //      on the Mac's board one by one, joined to what they explain (orbit sticky --to), its steps show on the phone.
 //      Save as Note.
-//   3. Agents write to your journal: the board as a note in AJournal, on the Mac and in the phone's AJournal.
+//   3. Agents write to your journal: AJournal's home on the Mac and the phone, where the board's note lands in
+//      Acme › website.
 //   4. Proactive adapts to how you work: the phone's Proactive list, Yes, send; the Mac's chat goes to work.
 // The Real window and the phone run the web UI built by yc-live.mjs on its sample world (yc-world.mjs). Four copies
 // of each take turns, so the next scene is ready before it fades in; what happens in one world is done in the
@@ -67,26 +68,26 @@ $('#endOss').textContent = L.endOss;
 
 // ------------------------------------------------------------------ the timeline (video seconds)
 const T = {
-  open: [1.0, 1.45], // the end card gives way to the first beat
-  pull: [1.4, 3.15], // the Map: from Acme out to all five Spaces
-  flips: [[1.85, 'revenue-chart', 'idle'], [2.3, 'flaky-ci', 'working'], [2.7, 'store-screenshots', 'working'], [3.05, 'csv-export', 'working']],
-  push: 1.75, // the push lands on the phone's lock screen
-  unlock: 2.85, // a tap on it opens the chat that waits
-  closer: [3.3, 4.3], // the Map comes close to the website project
-  answer: 4.4, // a tap answers the question
-  mac: 4.6, // the Mac's chat goes to work: blue
-  b2: 6.0, // the board, and the chat it is explained from
-  type: [6.45, 7.3], // "Explain it on the board", typed on the phone
-  send: 7.55,
-  sticks: [8.2, 8.95, 9.7], // the agent's three sticky notes
-  reply: 10.15,
-  cursor: { from: 10.15, to: 10.6, click: 10.8, hide: 11.15 }, // Save as Note
-  b3: 11.25, // AJournal
-  place: 12.75, // the note's place opens (Acme › website), on both
-  b4: 15.55, // Proactive
-  orb: 16.1, // the phone's Proactive button
-  yes: 17.55, // Yes, send
-  close: 20.0, // the end card comes back
+  open: [0.7, 1.1], // the end card gives way to the first beat
+  pull: [1.05, 2.25], // the Map: from Acme out to all five Spaces
+  flips: [[1.35, 'revenue-chart', 'idle'], [1.6, 'flaky-ci', 'working'], [1.85, 'store-screenshots', 'working'], [2.1, 'csv-export', 'working']],
+  push: 1.2, // the push lands on the phone's lock screen
+  unlock: 2.0, // a tap on it opens the chat that waits
+  closer: [2.3, 3.0], // the Map comes close to the website project
+  answer: 3.1, // a tap answers the question
+  mac: 3.3, // the Mac's chat goes to work: blue
+  b2: 4.2, // the board, and the chat it is explained from
+  type: [4.45, 5.15], // "Explain it on the board", typed on the phone
+  send: 5.3,
+  sticks: [5.85, 6.45, 7.05], // the agent's three sticky notes
+  reply: 7.45,
+  cursor: { from: 7.6, to: 8.0, click: 8.15, hide: 8.45 }, // Save as Note
+  b3: 8.5, // AJournal
+  note: 9.05, // the note lands in Acme › website, on both
+  b4: 10.35, // Proactive
+  orb: 10.8, // the phone's Proactive button
+  yes: 12.0, // Yes, send
+  close: 14.0, // the end card comes back
 };
 const CAPS = [
   [T.open[0] + 0.3, T.b2 - 0.05],
@@ -300,7 +301,7 @@ const CAM = [
   // the camera gets to where each note lands before it lands, so no note appears cut at the edge
   [[0, Z.column], [T.sticks[0] - 0.6, Z.column], [T.sticks[0], () => Z.stick(0)], [T.sticks[1] - 0.6, () => Z.stick(0)], [T.sticks[1], () => Z.stick(1)],
     [T.sticks[2] - 0.6, () => Z.stick(1)], [T.sticks[2], () => Z.stick(2)], [T.reply - 0.35, () => Z.stick(2)], [T.reply + 0.35, Z.board]],
-  [[0, Z.journal], [T.b4 + 0.6, Z.journal], [T.b4 + 0.61, Z.chat]],
+  [[0, Z.journal], [T.b4 + 0.55, Z.journal], [T.b4 + 0.56, Z.chat]],
   [[0, Z.card]],
 ];
 function camAt(list, t) {
@@ -358,25 +359,19 @@ const EVENTS = [
     pw(1).__realDemo.say('fix-login-bug', { role: 'assistant', text: REPLY });
     everywhere((w) => w.__realDemo.status('fix-login-bug', 'idle', REPLY));
   }],
-  [T.cursor.click, () => {
-    visible(bd(1), '.board-act', /Save as Note/)?.click();
-    visible(bd(2), '.board-act', /Save as Note/)?.click();
-  }],
-  // after its hidden Save as Note: copy 2's AJournal takes the width (the board's buttons needed it before)
-  [T.cursor.click + 0.15, () => injectCss(bd(2), `.journal-panel { width: ${JOURNAL_W}px !important; max-width: none !important; }`, 'promo-journal')],
-  [T.place, () => {
-    visible(bd(2), '.jh-place[data-at="space/acme/website"]')?.click();
-    visible(pd(2), '.jh-place[data-at="space/acme/website"]')?.click();
-  }],
+  [T.cursor.click, () => visible(bd(1), '.board-act', /Save as Note/)?.click()],
+  // copy 2's AJournal takes the width before it is seen; its board saves the same note while AJournal is in view
+  [T.cursor.click, () => injectCss(bd(2), `.journal-panel { width: ${JOURNAL_W}px !important; max-width: none !important; }`, 'promo-journal')],
+  [T.note, () => visible(bd(2), '.board-act', /Save as Note/)?.click()],
   // copy 2, hidden after AJournal, becomes the chat the card is for: already answered with Yes, so it is the chat at
   // work when it fades in over the card (no toast, no input hint)
-  [T.b4 + 0.6, () => {
+  [T.b4 + 0.55, () => {
     bw(2).__promo.S.toggleJournal(false);
     bw(2).orbitApp.openAgent(bw(2).__realDemo.agentId('write-tests'));
     injectCss(bd(2), '.toasts { display: none !important; }', 'promo-chat');
   }],
-  [T.b4 + 1.3, () => visible(bd(2), '.moment-yes', /Yes, send/)?.click()],
-  [T.b4 + 1.6, () => bw(2).__realDemo.typeIn('write-tests', null, [])],
+  [T.b4 + 0.95, () => visible(bd(2), '.moment-yes', /Yes, send/)?.click()],
+  [T.b4 + 1.25, () => bw(2).__realDemo.typeIn('write-tests', null, [])],
   [T.orb, () => visible(pd(3), '.m-orb')?.click()],
   [T.yes, () => visible(pd(3), '.moment-yes', /Yes, send/)?.click()],
   // the phone goes to the chat it sent to, in its Chat view, as the Mac goes to its terminal
@@ -426,7 +421,19 @@ function frame(t) {
     EVENTS[eventsDone][1]();
     eventsDone++;
   }
-  if (t >= T.cursor.click) notePicture();
+  if (t >= T.note) notePicture();
+  // the place the note lands in lights up softly, on each as the note arrives there
+  if (t >= T.note && t <= T.note + 2.5) {
+    cache.lit ||= [null, null];
+    [bd(2), pd(2)].forEach((doc, k) => {
+      const row = visible(doc, '.jh-place[data-at="space/acme/website"]');
+      if (!row) return;
+      if (cache.lit[k] == null && /Logged out/.test(row.textContent)) cache.lit[k] = t;
+      const p = cache.lit[k] == null ? 0 : prog(t, cache.lit[k], cache.lit[k] + 1.1);
+      const a = p <= 0 || p >= 1 ? 0 : 0.22 * Math.sin(Math.PI * Math.min(1, p * 1.6)) ** 0.6 * (1 - p);
+      row.style.boxShadow = a > 0.002 ? `inset 0 0 0 999px rgba(55, 148, 255, ${a.toFixed(3)})` : '';
+    });
+  }
   // typing on the phone
   if (t >= T.type[0] && t <= T.type[1] + 0.05) {
     const n = Math.round(ASK.length * prog(t, T.type[0], T.type[1]));
@@ -448,7 +455,7 @@ function frame(t) {
       const on = i === top;
       // only the part inside the window, in the copy's own px (top, right, bottom, left)
       let c = [-p.ty / p.s, VW - (VW - p.tx) / p.s, VH - (VH - p.ty) / p.s, -p.tx / p.s];
-      if (i === 2 && cache.panel && t < T.b4 + 0.6) c[3] = Math.max(c[3], cache.panel.x); // AJournal alone: no board beside it
+      if (i === 2 && cache.panel && t < T.b4 + 0.55) c[3] = Math.max(c[3], cache.panel.x); // AJournal alone: no board beside it
       c = c.map((v) => `${Math.max(0, v).toFixed(2)}px`);
       style(el, {
         clipPath: `inset(${c.join(' ')})`,
@@ -516,7 +523,7 @@ function frame(t) {
     }
   }
   // the phone's Proactive list scrolls to the card that is answered
-  if (t >= T.orb + 0.7 && t <= T.yes - 0.4) {
+  if (t >= T.orb + 0.3 && t <= T.orb + 0.8) {
     const yes = visible(pd(3), '.moment-yes', /Yes, send/);
     let sc = yes?.parentElement;
     while (sc && !(sc.scrollHeight > sc.clientHeight + 2 && /auto|scroll/.test(getComputedStyle(sc).overflowY))) sc = sc.parentElement;
@@ -527,7 +534,7 @@ function frame(t) {
         cache.listScroll = { from: sc.scrollTop, to: clamp(want, 0, sc.scrollHeight - sc.clientHeight) };
       }
       const { from, to } = cache.listScroll;
-      sc.scrollTop = lerp(from, to, soft(prog(t, T.orb + 0.7, T.yes - 0.5)));
+      sc.scrollTop = lerp(from, to, soft(prog(t, T.orb + 0.3, T.orb + 0.7)));
     }
   }
   taps(t);
@@ -564,7 +571,6 @@ const TAPS = [
   { t: T.unlock, at: () => frameCenter($('#phPush')) },
   { t: T.answer, at: () => inPhone(0, visible(pd(0), '.c-question button')) },
   { t: T.send, at: () => inPhone(1, visible(pd(1), '.c-send')) },
-  { t: T.place, at: () => inPhone(2, visible(pd(2), '.jh-place[data-at="space/acme/website"]'), 0.3) },
   { t: T.orb, at: () => inPhone(3, visible(pd(3), '.m-orb')) },
   { t: T.yes, at: () => inPhone(3, visible(pd(3), '.moment-yes', /Yes, send/)) },
 ];

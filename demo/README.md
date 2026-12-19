@@ -52,11 +52,11 @@ reads at 480 px wide. The scene is `short.html`, `short.js` and `short.css` in `
 node demo/record.mjs --cut short --lang all                 # demo/out/real-promo-short-{en,ru}.mp4
 ```
 
-`--cut yc` is a 21 s loop in English, in a wide frame (1920×1080) and a tall one for TikTok and Reels (1080×1920:
+`--cut yc` is a 15 s loop in English, in a wide frame (1920×1080) and a tall one for TikTok and Reels (1080×1920:
 the window on top, the phone under its corner, the caption beside the phone, clear of the feed's bars). Every beat
 shows the Mac and the phone at once: the Map of five Spaces, alive, with an answer from the phone; "Explain it on the
 board" sent from the phone, the agent's sticky notes on the Mac's board (`orbit sticky --to`) and its steps on the
-phone; the board saved to AJournal on both; Proactive's list on the phone, Yes, and the chat at work on the Mac. It
+phone; the note landing in AJournal on both; Proactive's list on the phone, Yes, and the chat at work on the Mac. It
 runs the web UI of this checkout (`web/`), built by `yc-live.mjs` with a richer sample world (`yc-world.mjs` patches
 the `?demo=simple` fixtures at build time; nothing in `web/` changes). The scene is `yc.html`, `yc.js` and `yc.css`.
 
