@@ -39,6 +39,17 @@ const LAYOUT = {
 const { VW, VH } = LAYOUT;
 const WIN = LAYOUT.win;
 style('#realWin', { width: `${VW}px`, height: `${VH}px`, transform: `translate(${WIN.x}px, ${WIN.y}px) scale(${WIN.s})` });
+// over the Proactive copy: the window's plain colour with a hole for the card, so the card stands alone until the
+// camera has brought it back to its chat, and the chat then fades in around it
+// over the map's close view: the map's own background everywhere but the Spaces it is about, so no Space beside them
+// is cut at the window's edge
+const mapVeil = document.createElement('div');
+$('#realWin').appendChild(mapVeil);
+style(mapVeil, { position: 'absolute', left: 0, top: 0, width: `${VW}px`, height: `${VH}px`, zIndex: 2, pointerEvents: 'none', opacity: 0 });
+const veil = document.createElement('div');
+veil.id = 'cardVeil';
+$('#realWin').appendChild(veil);
+style(veil, { position: 'absolute', left: 0, top: 0, width: `${VW}px`, height: `${VH}px`, zIndex: 2, background: 'rgb(17, 18, 22)', pointerEvents: 'none', opacity: 0 });
 const shadow = document.createElement('div');
 shadow.id = 'winShadow';
 $('#frame').insertBefore(shadow, $('#realWin'));
@@ -84,6 +95,7 @@ const CAPS = [
   [T.b4 + 0.1, T.close - 0.05],
 ];
 const ASK = 'Explain it on the board';
+const JOURNAL_W = Math.round(VW / 1.45); // AJournal's text at 1.45× reads in both frames
 const ANSWER = 'Yes, follow the system';
 const STICKIES = [
   ['Max-Age is 30 minutes, set in auth/session.ts', 'Session cookie'],
@@ -124,7 +136,7 @@ const MAC_CSS = `
   .promo-lights i:nth-child(2) { background: #febc2e; }
   .promo-lights i:nth-child(3) { background: #28c840; }
 `;
-const PHONE_CSS = '.chat-rate, .share-turn, .share-chat, .share-backdrop, .m-notify, .sb-fixtures, .fixtures-tag, .tag-warn { display: none !important; }';
+const PHONE_CSS = '.toasts, .chat-rate, .share-turn, .share-chat, .share-backdrop, .m-notify, .sb-fixtures, .fixtures-tag, .tag-warn { display: none !important; }';
 function injectCss(doc, css, id = 'promo-css') {
   if (!doc?.head || doc.getElementById(id)) return;
   const st = doc.createElement('style');
@@ -186,6 +198,9 @@ function chip(i, name) {
   const r = m.rect(m.idOf(name));
   return r && { x: r.x1, y: r.y1, w: r.x2 - r.x1, h: r.y2 - r.y1 };
 }
+// the close view of the map: these Spaces, each with its head (name, counts, Enter) above its box
+const FOCUS = TALL ? ['S:acme'] : ['S:acme', 'S:side', 'S:oss'];
+const focusHoles = () => FOCUS.map((id) => region(0, id)).filter(Boolean).map((r) => ({ x: r.x - 12, y: r.y - 44, w: r.w + 24, h: r.h + 56 }));
 const region = (i, id) => {
   const r = bw(i).__orbitMap.rect(id);
   return r && { x: r.x1, y: r.y1, w: r.x2 - r.x1, h: r.y2 - r.y1 };
@@ -231,52 +246,62 @@ function frameBoard(i, b, p) {
 
 const Z = {
   // the Map: Acme close, then the whole window, then the website project with the chat that waits
-  acme: once('acme', () => crop(pad(union(...['dark-mode', 'fix-login-bug', 'checkout-redesign', 'image-cdn'].map((n) => chip(0, n))), 20, 30), FIT.top, 3)),
+  // the Spaces the close view is about, whole; the map's veil hides the ones beside them
+  acme: once('acme', () => crop(pad(union(...focusHoles()), 16), FIT.top, 2.6)),
   wide: () => WHOLE,
-  web: once('web', () => crop(pad(region(0, 'S:acme'), 18), FIT.top, 2.6)),
+  web: () => Z.acme(),
   // the board: the drawing; each of the agent's notes with the end of its arrow; all of it with Save as Note
   column: once('column', () => {
     const v = boardView(1);
     const e = cache.model;
     return crop(pad(toApp(v, union(e.title, e.shape('Browser'), e.shape('Sessions table'))), 34), FIT.right, 2.2);
   }),
-  stick: (k) => once(`stick${k}`, () => {
+  // in 9:16 the last note is as wide as the whole board: the board's own view, head and all, rather than one that cuts
+  // the head at the edge
+  stick: (k) => (TALL && k === STICKIES.length - 1 ? Z.board() : once(`stick${k}`, () => {
     const v = boardView(1);
     const s = cache.model.stickies[k];
     const t = cache.model.shape(STICKIES[k][1]);
-    return crop(pad(toApp(v, union(s, t)), 30), FIT.top, 2.2);
-  })(),
+    const e = cache.model;
+    // the whole column with it, so no box is cut at the window's edge: the camera pans along the notes
+    return crop(pad(toApp(v, union(e.title, e.shape('Browser'), e.shape('Sessions table'), s, t)), 30), FIT.top, 2.2);
+  })()),
   board: once('board', () => {
     const v = boardView(1);
-    const save = rectOf(visible(bd(1), '.board-act', /Save as Note/));
-    return crop(pad(union(toApp(v, cache.model.all), save), 18), FIT.full, 1.6);
+    const head = rectOf(visible(bd(1), '.board-head')); // whole: its title cut at the edge would read as a fragment
+    return crop(union(pad(toApp(v, cache.model.all), 18), head), FIT.top, 1.6);
   }),
-  // AJournal beside the board: all of it with the toast of the save, then the top of the pane, close
-  jwide: () => WHOLE,
-  journal: once('journal', () => {
+  // AJournal: its panel, made as wide as the window shows at this camera, so nothing of the board is beside it
+  journal: () => {
     const r = rectOf(visible(bd(2), '.journal-panel'));
-    const h = 420;
-    return crop({ x: r.x + r.w - (TALL ? 600 : 700), y: r.y, w: TALL ? 600 : 700, h }, FIT.top, 2);
-  }),
+    cache.panel = r;
+    return crop({ x: r.x, y: r.y, w: r.w, h: (r.w * FIT.top.h) / FIT.top.w }, FIT.top, 3);
+  },
   // Proactive's card in its chat, then the chat at work
   // the card alone (the copy is cut to it, see frame()), then the chat it was sent to
   cardBox: once('cardBox', () => pad(rectOf(visible(bd(3), '.moment')), 22, 8)),
   card: once('card', () => crop(Z.cardBox(), FIT.top, 2.4)),
   // the chat at work: its tab (blue now), the message and the agent's first steps
-  chat: once('chat', () => {
-    const r = rectOf(visible(bd(3), '.xterm-screen'));
-    const tab = rectOf(visible(bd(3), '.tab', /write-tests/));
-    return crop({ x: r.x - 14, y: tab.y, w: TALL ? 640 : 700, h: 450 - tab.y }, FIT.top, 2);
-  }),
+  // copy 2, after AJournal: the chat Proactive's card was for, at work (measured once its terminal is laid out)
+  chat: () => {
+    if (cache.chat) return cache.chat;
+    const sc = now > T.yes - 0.6 && visible(bd(2), '.xterm-screen');
+    const tab = sc && visible(bd(2), '.tab', /write-tests/);
+    if (!tab) return WHOLE;
+    const r = rectOf(sc);
+    const y = rectOf(tab).y;
+    return (cache.chat = crop({ x: r.x - 14, y, w: TALL ? 640 : 700, h: 450 - y }, FIT.top, 2));
+  },
 };
 const val = (v) => (typeof v === 'function' ? v() : v);
 // [time, camera] per Mac copy; a copy glides between them
 const CAM = [
   [[0, Z.acme], [T.pull[0], Z.acme], [T.pull[1], Z.wide], [T.closer[0], Z.wide], [T.closer[1], Z.web]],
-  [[0, Z.column], [T.sticks[0] - 0.45, Z.column], [T.sticks[0] + 0.25, () => Z.stick(0)], [T.sticks[1] - 0.45, () => Z.stick(0)], [T.sticks[1] + 0.25, () => Z.stick(1)],
-    [T.sticks[2] - 0.45, () => Z.stick(1)], [T.sticks[2] + 0.25, () => Z.stick(2)], [T.reply - 0.35, () => Z.stick(2)], [T.reply + 0.35, Z.board]],
-  [[0, Z.jwide], [T.b3 + 0.55, Z.jwide], [T.b3 + 1.55, Z.journal]],
-  [[0, Z.card], [T.yes + 0.1, Z.card], [T.yes + 0.95, Z.chat]],
+  // the camera gets to where each note lands before it lands, so no note appears cut at the edge
+  [[0, Z.column], [T.sticks[0] - 0.6, Z.column], [T.sticks[0], () => Z.stick(0)], [T.sticks[1] - 0.6, () => Z.stick(0)], [T.sticks[1], () => Z.stick(1)],
+    [T.sticks[2] - 0.6, () => Z.stick(1)], [T.sticks[2], () => Z.stick(2)], [T.reply - 0.35, () => Z.stick(2)], [T.reply + 0.35, Z.board]],
+  [[0, Z.journal], [T.b4 + 0.6, Z.journal], [T.b4 + 0.61, Z.chat]],
+  [[0, Z.card]],
 ];
 function camAt(list, t) {
   let i = 0;
@@ -337,18 +362,38 @@ const EVENTS = [
     visible(bd(1), '.board-act', /Save as Note/)?.click();
     visible(bd(2), '.board-act', /Save as Note/)?.click();
   }],
+  // after its hidden Save as Note: copy 2's AJournal takes the width (the board's buttons needed it before)
+  [T.cursor.click + 0.15, () => injectCss(bd(2), `.journal-panel { width: ${JOURNAL_W}px !important; max-width: none !important; }`, 'promo-journal')],
   [T.place, () => {
     visible(bd(2), '.jh-place[data-at="space/acme/website"]')?.click();
     visible(pd(2), '.jh-place[data-at="space/acme/website"]')?.click();
   }],
+  // copy 2, hidden after AJournal, becomes the chat the card is for: already answered with Yes, so it is the chat at
+  // work when it fades in over the card (no toast, no input hint)
+  [T.b4 + 0.6, () => {
+    bw(2).__promo.S.toggleJournal(false);
+    bw(2).orbitApp.openAgent(bw(2).__realDemo.agentId('write-tests'));
+    injectCss(bd(2), '.toasts { display: none !important; }', 'promo-chat');
+  }],
+  [T.b4 + 1.3, () => visible(bd(2), '.moment-yes', /Yes, send/)?.click()],
+  [T.b4 + 1.6, () => bw(2).__realDemo.typeIn('write-tests', null, [])],
   [T.orb, () => visible(pd(3), '.m-orb')?.click()],
   [T.yes, () => visible(pd(3), '.moment-yes', /Yes, send/)?.click()],
-  // the Mac hears of it a moment later, while its camera already moves out to the chat
-  [T.yes + 0.5, () => visible(bd(3), '.moment-yes', /Yes, send/)?.click()],
-  [T.yes + 0.7, () => bw(3).__realDemo.typeIn('write-tests', DRAFT, [])],
-  [T.yes + 1.2, () => bw(3).__realDemo.typeIn('write-tests', null, WORK.slice(0, 2))],
-  [T.yes + 1.7, () => bw(3).__realDemo.typeIn('write-tests', null, WORK.slice(2))],
+  // the phone goes to the chat it sent to, in its Chat view, as the Mac goes to its terminal
+  [T.yes + 0.45, () => {
+    pw(3).__promo.S.toggleProactivePanel(false);
+    visible(pd(3), '.m-seg-btn', /Chat/)?.click();
+    pw(3).__realDemo.say('write-tests', { role: 'user', text: DRAFT });
+  }],
+  [T.yes + 1.2, () => (cache.readStep = pw(3).__realDemo.say('write-tests', { role: 'tool', tool: { name: 'Read', title: 'test/api/auth.test.ts', status: null } }))],
+  [T.yes + 1.7, () => pw(3).__realDemo.done('write-tests', cache.readStep)],
+  // the Mac: Yes on its card (copy 3), which gives way to the chat at work (copy 2)
+  [T.yes + 0.1, () => visible(bd(3), '.moment-yes', /Yes, send/)?.click()],
+  [T.yes + 0.35, () => bw(2).__realDemo.typeIn('write-tests', DRAFT, [])],
+  [T.yes + 0.85, () => bw(2).__realDemo.typeIn('write-tests', null, WORK.slice(0, 2))],
+  [T.yes + 1.35, () => bw(2).__realDemo.typeIn('write-tests', null, WORK.slice(2))],
 ];
+EVENTS.sort((a, b) => a[0] - b[0]); // in time order, however they are listed above
 let eventsDone = 0;
 // The board's picture goes to the phone's AJournal as soon as the Mac has saved it (copy 2's note)
 function notePicture() {
@@ -363,6 +408,7 @@ function notePicture() {
 
 // [start, copy]: from start the copy fades in over the one before
 const XF = [[0, 0], [T.b2, 1], [T.b3, 2], [T.b4, 3]];
+const MAC_XF = [...XF, [T.yes + 0.05, 2]]; // the Mac's card gives way to its chat
 const XF_DUR = 0.5;
 function fades(list, t) {
   const n = list.filter(([a]) => a <= t).length - 1;
@@ -373,7 +419,9 @@ function fades(list, t) {
 }
 
 // ------------------------------------------------------------------ the frame at time t
+let now = 0;
 function frame(t) {
+  now = t;
   while (eventsDone < EVENTS.length && EVENTS[eventsDone][0] <= t) {
     EVENTS[eventsDone][1]();
     eventsDone++;
@@ -394,30 +442,53 @@ function frame(t) {
 
   // the Mac's copies: each at its own camera, the newer one fading in over the other
   {
-    const { top, below, k } = fades(XF, t);
+    const { top, below, k } = fades(MAC_XF, t);
     mains.forEach((el, i) => {
       const p = (placedNow[i] = placed(camAt(CAM[i], t)));
       const on = i === top;
       // only the part inside the window, in the copy's own px (top, right, bottom, left)
       let c = [-p.ty / p.s, VW - (VW - p.tx) / p.s, VH - (VH - p.ty) / p.s, -p.tx / p.s];
-      // Proactive's card stands alone on the window until Yes: no words of the chat cut beside it
-      if (i === 3 && t < T.yes + 0.55) {
-        const card = visible(bd(3), '.moment'); // gone after Yes: its last place, while the clip opens
-        if (card) cache.cardClip = pad(rectOf(card), 3, 2);
-        const b = cache.cardClip;
-        const k = soft(prog(t, T.yes + 0.05, T.yes + 0.55));
-        const box = [b.y, VW - b.x - b.w, VH - b.y - b.h, b.x];
-        c = c.map((v, j) => Math.max(v, lerp(box[j], v, k)));
-      }
+      if (i === 2 && cache.panel && t < T.b4 + 0.6) c[3] = Math.max(c[3], cache.panel.x); // AJournal alone: no board beside it
       c = c.map((v) => `${Math.max(0, v).toFixed(2)}px`);
       style(el, {
         clipPath: `inset(${c.join(' ')})`,
         transform: `translate(${p.tx}px, ${p.ty}px) scale(${p.s})`,
-        zIndex: on ? 2 : 1,
+        zIndex: on ? 3 : 1, // the card's veil goes between
         opacity: on ? k : i === below && k < 1 ? 1 : 0,
         visibility: on || (i === below && k < 1) ? 'visible' : 'hidden',
       });
     });
+  }
+
+  {
+    // the map's veil, as strong as the camera is close: none in the wide view, full in the close one
+    const { top, below, k } = fades(MAC_XF, t);
+    const on = top === 0 ? k : below === 0 && k < 1 ? 1 : 0;
+    const holes = on > 0 && focusHoles();
+    const sw = placed(Z.wide()).s, sc = placed(Z.acme()).s, p = placedNow[0];
+    const o = on * soft(clamp((p.s - sw) / (sc - sw) / 0.35)); // gone only near the wide view, where nothing is cut
+    if (o > 0.001 && holes.length) {
+      if (!cache.mapBg) cache.mapBg = getComputedStyle(visible(bd(0), '.map-view') || bd(0).body).backgroundColor;
+      const cut = holes.map((r) => {
+        const [x1, y1, x2, y2] = [p.tx + r.x * p.s, p.ty + r.y * p.s, p.tx + (r.x + r.w) * p.s, p.ty + (r.y + r.h) * p.s].map((v) => v.toFixed(1));
+        return ` M${x1} ${y1}H${x2}V${y2}H${x1}Z`;
+      });
+      style(mapVeil, { zIndex: top === 0 ? 4 : 2, background: cache.mapBg, opacity: o, clipPath: `path(evenodd, 'M0 0H${VW}V${VH}H0Z${cut.join('')}')` });
+    } else style(mapVeil, { opacity: 0 });
+  }
+
+  {
+    const { top, below, k } = fades(MAC_XF, t);
+    const o = top === 3 ? k : below === 3 && k < 1 ? 1 : 0;
+    const card = o > 0 && visible(bd(3), '.moment');
+    if (card) cache.cardRect = rectOf(card); // gone after Yes: its last place
+    const r = cache.cardRect;
+    if (o > 0 && r) {
+      const p = placedNow[3];
+      const [x1, y1, x2, y2] = [p.tx + r.x * p.s, p.ty + r.y * p.s, p.tx + (r.x + r.w) * p.s, p.ty + (r.y + r.h) * p.s].map((v) => v.toFixed(1));
+      // over the card's copy while it is the top one; under the chat's copy that fades in over it
+      style(veil, { zIndex: top === 3 ? 4 : 2, opacity: o, clipPath: `path(evenodd, 'M0 0H${VW}V${VH}H0Z M${x1} ${y1}H${x2}V${y2}H${x1}Z')` });
+    } else style(veil, { opacity: 0 });
   }
 
   // the phone's copies, the same way; the lock screen over the first
@@ -438,6 +509,10 @@ function frame(t) {
     for (const i of [0, 1]) {
       if (t > T.b3 && i === 1) continue;
       for (const e of cache.scrollers?.[i] || []) e.scrollTop = e.scrollHeight;
+    }
+    if (t > T.yes + 0.5) {
+      cache.scroll3 ||= [...pd(3).querySelectorAll('*')].filter((e) => e.scrollHeight > e.clientHeight + 2 && /auto|scroll/.test(getComputedStyle(e).overflowY));
+      for (const e of cache.scroll3) e.scrollTop = e.scrollHeight;
     }
   }
   // the phone's Proactive list scrolls to the card that is answered
@@ -601,6 +676,7 @@ function isReady() {
     macChrome(el.contentDocument);
     // the board's copies show the board alone (the agent writes on it, nobody draws): a close camera would cut the bars
     if (i === 1 || i === 2) injectCss(el.contentDocument, '.activity-bar, .statusbar, .board-tools, .board-zoom { display: none !important; }', 'promo-board');
+    if (i === 3) injectCss(el.contentDocument, '.activity-bar { display: none !important; }', 'promo-chat');
   });
   for (const el of phones) injectCss(el.contentDocument, PHONE_CSS);
   if (phones.some((el) => !el.contentDocument.querySelector('.app.mobile'))) return false;
@@ -631,8 +707,13 @@ function isReady() {
   if (step === 2) {
     cache.model = boardElements(2);
     const all = cache.model.all;
-    frameBoard(1, pad(all, 10), { l: 40, r: 40, t: 74, b: 40 });
-    frameBoard(2, pad(all, 10), { l: 30, r: 30, t: 74, b: 40 });
+    // in 9:16 the notes end above the phone, which covers the window's lower right
+    const above = (i, b) => {
+      const c = boardView(i)?.canvas?.getBoundingClientRect();
+      return TALL && c ? Math.max(b, c.bottom - (FIT.top.h - 14)) : b;
+    };
+    frameBoard(1, pad(all, 10), { l: 40, r: 40, t: TALL ? 44 : 74, b: above(1, 40) });
+    frameBoard(2, pad(all, 10), { l: 30, r: 30, t: TALL ? 44 : 74, b: above(2, 40) });
     for (const i of [0, 1]) {
       const seg = visible(pd(i), '.m-seg-btn', /Chat/);
       if (!seg) return false;

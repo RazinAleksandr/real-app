@@ -206,7 +206,9 @@ if (DEMO) {
           out += '\r\n';
         }
         for (const l of lines) out += l + '\r\n';
-        out += inputBox(s.cols);
+        // the input box without its hint line under it
+        const rule = GREY + '\u2500'.repeat(Math.max(10, s.cols)) + RESET;
+        out += rule + '\r\n> \r\n' + rule + ESC + '1A\r' + ESC + '3G';
         s._out(out);
       }
     },
