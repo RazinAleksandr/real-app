@@ -13,7 +13,7 @@ export default {
     endSub: 'Claude Code · Codex  —  Mac · Windows · iPhone',
     endOss: 'Free and open source · MIT',
     // the 12 s loop (short.js): one line each
-    short: ['Answer from your phone', 'Your agent answers on the board', 'Your agents write to your journal', 'Real finds work left halfway'],
+    short: ['Work remotely from your phone', 'Sketch on the board with your agents', 'Agents write to your journal', 'Proactive adapts to how you work'],
   },
   ru: {
     captions: [
@@ -27,6 +27,6 @@ export default {
     endTitle: ['Хватит читать код.', 'Говорите с агентами.'],
     endSub: 'Claude Code · Codex  —  Mac · Windows · iPhone',
     endOss: 'Бесплатно, открытый код · MIT',
-    short: ['Отвечайте с телефона', 'Агент отвечает на доске', 'Агенты пишут в ваш журнал', 'Real находит брошенную работу'],
+    short: ['Работайте удалённо с телефона', 'Рисуйте схемы на доске вместе с агентами', 'Агенты пишут в журнал', 'Proactive подстраивается под ваш ритм'],
   },
 };

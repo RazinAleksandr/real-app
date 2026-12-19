@@ -47,6 +47,7 @@ const CAPS = [
   [T.journal + 0.1, T.pro - 0.05],
   [T.pro + 0.1, T.close - 0.05],
 ];
+const CAP_MAX = 1760; // the widest a caption may be, in frame pixels
 const CURSOR = { from: 9.75, to: 10.2, click: 10.45, hide: 10.85 };
 
 // ------------------------------------------------------------------ the app (the website's live copy, sample world)
@@ -436,7 +437,14 @@ function frame(t) {
     }
     if (el.dataset.i !== String(i)) {
       el.dataset.i = String(i);
-      el.querySelector('.cap-main').textContent = L.short[i];
+      const main = el.querySelector('.cap-main');
+      main.textContent = L.short[i];
+      // one line always: a caption too wide for the frame gets a smaller size, never a second line
+      main.style.fontSize = '';
+      const range = document.createRange();
+      range.selectNodeContents(main);
+      const wide = range.getBoundingClientRect().width;
+      if (wide > CAP_MAX) main.style.fontSize = `${Math.floor((70 * CAP_MAX) / wide)}px`;
     }
     const pin = out(prog(t, a, a + 0.35));
     const pout = inOut(prog(t, b - 0.25, b));

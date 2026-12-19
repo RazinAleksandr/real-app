@@ -1,7 +1,7 @@
 /* The 12 s loop (short.js), on top of the promo's styles: one large caption line, the Mac window whose two copies of
    the app each have their own zoom, a large phone cropped by the frame, and the end card that opens and closes it. */
 .cap { top: 34px; }
-.cap-main { font-size: 70px; line-height: 84px; letter-spacing: -0.022em; }
+.cap-main { font-size: 70px; line-height: 84px; letter-spacing: -0.022em; white-space: nowrap; }
 
 /* clip-path, not only overflow: the scaled copies must not paint a pixel past the window, not even when free */
 #realWin { overflow: hidden; clip-path: inset(0 round 11px); contain: strict; isolation: isolate; background: rgb(17, 18, 22) !important; }
