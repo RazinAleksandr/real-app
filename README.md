@@ -1,5 +1,7 @@
 <p><a href="https://real-agents.dev/"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/en/hero-phone.svg"><img align="top" width="100%" src="demo/assets/readme/en/hero.svg" alt="Real. Stop reading code. Talk to your agents. The place you share with Claude Code and Codex: a map of who is on what, and a journal you both read. For people who run many sessions at once. In the picture: the Map with the Spaces Acme and Side project; a blue thread runs from the headline through the chat fix-login-bug and on down the page."></picture></a></p>
 
+<p><a href="https://real-agents.dev/media/clip.mp4"><img width="100%" src="demo/assets/readme/demo.gif" alt="Real in 15 seconds, with sample data: answer a chat from the phone while the Map shows every Space; the agent explains a bug with sticky notes on the board; AJournal on the Mac and the phone; Proactive suggests the next step and the chat starts working. Click for the video."></a></p>
+
 **Real** is a free, open-source app for Mac and Windows, for people who run many Claude Code and Codex sessions at
 once. Every session you have is in one window, and every chat stays a normal session that your terminal can open too.
 

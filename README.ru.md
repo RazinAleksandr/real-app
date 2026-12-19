@@ -1,5 +1,7 @@
 <p><a href="https://real-agents.dev/ru/"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/ru/hero-phone.svg"><img align="top" width="100%" src="demo/assets/readme/ru/hero.svg" alt="Real. Хватит читать код. Говорите с агентами. Общее место для вас, Claude Code и Codex: карта, на которой видно, кто чем занят, и журнал, который читаете вы и агенты. Для тех, кто ведёт много сессий сразу. На картинке карта с пространствами Acme и Side project; синяя нить идёт от заголовка через чат fix-login-bug и дальше вниз по странице."></picture></a></p>
 
+<p><a href="https://real-agents.dev/media/clip.mp4"><img width="100%" src="demo/assets/readme/demo.gif" alt="Real за 15 секунд, на вымышленных данных: ответ чату с телефона, пока карта показывает все пространства; агент объясняет ошибку стикерами на доске; AJournal на Mac и телефоне; Proactive предлагает следующий шаг, и чат берётся за работу. Нажмите, чтобы открыть видео."></a></p>
+
 **Real** — бесплатное приложение с открытым кодом для Mac и Windows, для тех, кто ведёт много сессий Claude Code и
 Codex сразу. Все сессии собраны в одном окне, и каждый чат остаётся обычной сессией, которую можно открыть и из
 терминала.
