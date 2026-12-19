@@ -49,7 +49,7 @@ picks up, the agent's sticky on the Board, its note in AJournal, Proactive's car
 reads at 480 px wide. The scene is `short.html`, `short.js` and `short.css` in `demo/promo/`.
 
 ```sh
-node demo/record.mjs --cut short --lang all                 # demo/out/real-promo-12s-{en,ru}.mp4
+node demo/record.mjs --cut short --lang all                 # demo/out/real-promo-short-{en,ru}.mp4
 ```
 
 Requirements: `web/node_modules` (Playwright with Chromium, from `npm install` in web/) and `ffmpeg` on PATH.

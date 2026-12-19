@@ -3,10 +3,9 @@
 .cap { top: 34px; }
 .cap-main { font-size: 70px; line-height: 84px; letter-spacing: -0.022em; }
 
-.real-win { overflow: hidden; }
+/* clip-path, not only overflow: the scaled copies must not paint a pixel past the window, not even when free */
+#realWin { overflow: hidden; clip-path: inset(0 round 11px); contain: strict; isolation: isolate; background: rgb(17, 18, 22) !important; }
 .real-win iframe { transform-origin: 0 0; }
-/* Proactive: only the card while it asks */
-#spot { position: absolute; left: 0; top: 0; border-radius: 14px; opacity: 0; pointer-events: none; z-index: 5; box-shadow: 0 0 0 2400px rgba(8, 9, 12, 0.74); }
 
 /* the phone, whole and large */
 #phWrap { position: absolute; inset: 0; z-index: 40; pointer-events: none; }

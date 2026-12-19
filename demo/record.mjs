@@ -46,7 +46,7 @@ const opt = (name, dflt) => {
 };
 // --cut promo / short: the social promos (demo/promo/, 40 s and 12 s), which run the website's live copy of the app
 // (site/static/live)
-const CUT = { promo: ['timeline.js', 'promo.html', 'real-promo'], short: ['short-timeline.js', 'short.html', 'real-promo-12s'] }[opt('cut', '')];
+const CUT = { promo: ['timeline.js', 'promo.html', 'real-promo'], short: ['short-timeline.js', 'short.html', 'real-promo-short'] }[opt('cut', '')];
 const PROMO = !!CUT;
 const { DURATION, FPS, VOICE } = await import(PROMO ? `./promo/${CUT[0]}` : './timeline.js');
 const NAME = PROMO ? CUT[2] : 'real-guide';

@@ -100,13 +100,14 @@ function crop(b, pad = 0) {
   return { cx: x + w / 2, cy: y + h / 2, s };
 }
 // the transform of a copy for a zoom, kept inside the app's own edges
+// (free: may look past the app's edge, where the window is plain)
 function placed(z) {
   const s = z.s;
-  const tx = clamp(WIN.w / 2 - z.cx * s, WIN.w - WIN.w * s, 0);
-  const ty = clamp(WIN.h / 2 - z.cy * s, WIN.h - WIN.h * s, 0);
+  const tx = z.free ? WIN.w / 2 - z.cx * s : clamp(WIN.w / 2 - z.cx * s, WIN.w - WIN.w * s, 0);
+  const ty = z.free ? WIN.h / 2 - z.cy * s : clamp(WIN.h / 2 - z.cy * s, WIN.h - WIN.h * s, 0);
   return { s, tx, ty };
 }
-const mix = (a, b, p) => ({ cx: lerp(a.cx, b.cx, p), cy: lerp(a.cy, b.cy, p), s: Math.exp(lerp(Math.log(a.s), Math.log(b.s), p)) });
+const mix = (a, b, p) => ({ cx: lerp(a.cx, b.cx, p), cy: lerp(a.cy, b.cy, p), s: Math.exp(lerp(Math.log(a.s), Math.log(b.s), p)), free: a.free && b.free });
 
 // what each copy shows, measured once when first needed
 const cache = {};
@@ -144,20 +145,19 @@ const Z = {
   // AJournal, a little wider: it fades in from the Board and comes closer
   jwide: once('jwide', () => {
     const z = Z.journal();
-    const s = z.s * 0.88;
-    return { cx: WIN.w - WIN.w / 2 / s, cy: 32 + WIN.h / 2 / s, s };
+    const s = z.s * 0.9;
+    return { cx: z.cx, cy: JOURNAL.y - 24 + WIN.h / 2 / s, s, free: true };
   }),
-  // AJournal beside the Board (the app's right 360 px): its head and the notes on top of its list
+  // AJournal alone, in the middle of the window: its head and the notes on top of its list
   journal: once('journal', () => {
-    const r = { x: WIN.w - 360, y: 32, w: 360, h: 686 };
-    const w = r.w + 150; // a strip of the Board on its left: the note comes from there
-    const s = WIN.w / w;
-    return { cx: r.x + r.w - w / 2, cy: r.y + WIN.h / 2 / s, s };
+    const s = WIN.h / 425;
+    return { cx: JOURNAL.x + JOURNAL.w / 2, cy: JOURNAL.y - 24 + WIN.h / 2 / s, s, free: true };
   }),
   // Proactive's card
   card: once('card', () => {
     let el = visible(bd(0), '.moment-head');
     while (el && el.getBoundingClientRect().height < 150) el = el.parentElement;
+    cache.cardEl = el;
     const r = el ? box(el) : { x: 790, y: 92, w: 410, h: 330 };
     cache.cardBox = r;
     return crop(r, 22);
@@ -175,6 +175,36 @@ const chatZ = once('chat', () => {
   const s = WIN.w / w;
   return { cx: x + w / 2, cy: top + WIN.h / 2 / s, s };
 });
+// AJournal beside the Board: the app's right 360 px under its title bar
+const JOURNAL = { x: WIN.w - 360, y: 32, w: 360 };
+const PLAIN = 'rgb(17, 18, 22)'; // the window around a part shown alone (short.css: #realWin)
+// Show only one part of copy i, the rest of its page plain: AJournal's panel, Proactive's card. Hidden, not covered:
+// Chromium paints a few pixels of a scaled frame past the window's edge, and a cover would leave what is under it there.
+const ONLY_CSS = `
+  html, body { background: ${PLAIN} !important; }
+  body.promo-only * { visibility: hidden !important; }
+  body.promo-only [data-promo-keep], body.promo-only [data-promo-keep] * { visibility: visible !important; }
+  body.promo-only [data-promo-keep] [data-promo-drop], body.promo-only [data-promo-keep] [data-promo-drop] * { visibility: hidden !important; }
+`;
+function only(i, el, on) {
+  const d = bd(i);
+  if (!d.getElementById('promo-only-css')) {
+    const st = d.createElement('style');
+    st.id = 'promo-only-css';
+    st.textContent = ONLY_CSS;
+    d.head.appendChild(st);
+  }
+  if (el && !el.hasAttribute('data-promo-keep')) el.setAttribute('data-promo-keep', '');
+  d.body.classList.toggle('promo-only', !!(on && el));
+}
+// AJournal: the notes after "On the way home" stay out, so the list ends cleanly under the agent's note
+function journalOnly() {
+  const panel = visible(bd(3), '.journal-panel');
+  const rows = panel ? [...panel.querySelectorAll('*')].filter((e) => e.textContent.trim().startsWith('On the way home') && e.getBoundingClientRect().height > 40 && e.getBoundingClientRect().height < 200) : [];
+  const row = rows.find((e) => !rows.includes(e.parentElement));
+  for (let n = row?.nextElementSibling; n; n = n.nextElementSibling) n.setAttribute('data-promo-drop', '');
+  only(3, panel, true);
+}
 // [time, zoom] per copy
 const CAM = [
   [[0, Z.web], [T.board + 0.5, Z.web], [T.pro, Z.card]],
@@ -282,10 +312,15 @@ function frame(t) {
     mains.forEach((el, i) => {
       const p = (placedNow[i] = placed(camAt(CAM[i], t)));
       const on = i === top;
+      // the part inside the window, in the copy's own pixels: Chromium otherwise paints a few stale pixels of a
+      // scaled frame past the window's edge
+      const c = [-p.ty / p.s, WIN.w - (WIN.w - p.tx) / p.s, WIN.h - (WIN.h - p.ty) / p.s, -p.tx / p.s].map((v) => `${Math.max(0, v).toFixed(2)}px`);
       style(el, {
+        clipPath: `inset(${c.join(' ')})`,
         transform: `translate(${p.tx}px, ${p.ty}px) scale(${p.s})`,
         zIndex: on ? 2 : 1,
-        opacity: on ? k : i === below && k < 1 ? 1 : 0,
+        // (the Board fades to the plain window under AJournal, which shows its panel alone)
+        opacity: on ? k : i === below && k < 1 ? (i === 1 && top === 3 ? 1 - out(prog(t, start, start + XF_DUR * 0.7)) : 1) : 0,
         pointerEvents: on ? 'auto' : 'none',
       });
     });
@@ -364,15 +399,10 @@ function frame(t) {
     } else style('#ringHl', { opacity: 0 });
   }
 
-  // Proactive: only the card while it asks (the chat around it is hidden), then the chat, bright, once it is sent
-  {
-    const r = cache.cardBox;
-    const o = r ? out(prog(t, T.pro + 0.15, T.pro + 0.5)) * (1 - inOut(prog(t, CURSOR.click + 0.2, CURSOR.click + 0.5))) : 0;
-    if (r && o > 0) {
-      const p = placedNow[0];
-      style('#spot', { boxShadow: '0 0 0 2400px rgb(17, 18, 22)', opacity: o, left: `${p.tx + r.x * p.s}px`, top: `${p.ty + r.y * p.s}px`, width: `${r.w * p.s}px`, height: `${r.h * p.s}px`, borderRadius: `${8 * p.s}px` });
-    } else style('#spot', { opacity: 0 });
-  }
+  // AJournal and Proactive's card: only the panel, then only the card, the window around them plain (each copy in its
+  // own page, so the fades between them stay clean). The card dissolves into the bright chat it sent.
+  if (t >= T.journal - 0.1) journalOnly();
+  only(0, cache.cardEl, t >= T.pro - 0.1);
 
   // the cursor to Yes, send
   {
