@@ -5,15 +5,13 @@
 
 .real-win { overflow: hidden; }
 .real-win iframe { transform-origin: 0 0; }
-/* Proactive: the card stays bright, the chat around it steps back */
+/* Proactive: only the card while it asks */
 #spot { position: absolute; left: 0; top: 0; border-radius: 14px; opacity: 0; pointer-events: none; z-index: 5; box-shadow: 0 0 0 2400px rgba(8, 9, 12, 0.74); }
 
-/* the phone, larger than the frame: the part that matters is shown, the rest fades out at the edges */
-#phWrap {
-  position: absolute; left: 1140px; top: 132px; right: 0; bottom: 0; overflow: hidden; z-index: 40;
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 46px, #000 calc(100% - 110px), transparent 100%);
-  mask-image: linear-gradient(to bottom, transparent 0, #000 46px, #000 calc(100% - 110px), transparent 100%);
-}
+/* the phone, whole and large */
+#phWrap { position: absolute; inset: 0; z-index: 40; pointer-events: none; }
+/* the phone's page laid out 1.25× smaller and drawn back to the screen's size: its text reads in a feed */
+#phWrap #phoneFrame { width: 312px; height: 638.4px; transform: scale(1.25); transform-origin: 0 0; }
 #phWrap #phone { left: 0; top: 0; transform-origin: 0 0; opacity: 1; visibility: visible; }
 
 .ring-hl { z-index: 42; border-width: 3.5px; border-radius: 16px; }

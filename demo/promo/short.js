@@ -36,14 +36,14 @@ const T = {
   board: 6.3, // the Mac alone, on the Board
   stick: 7.1, // the agent's sticky
   pro: 8.4, // Proactive's card
-  close: 10.85, // the end card comes back
+  close: 11.0, // the end card comes back
 };
 const CAPS = [
   [T.open[0] + 0.3, T.board - 0.05],
   [T.board + 0.1, T.pro - 0.05],
   [T.pro + 0.1, T.close - 0.05],
 ];
-const CURSOR = { from: 8.85, to: 9.3, click: 9.6, hide: 10.0 };
+const CURSOR = { from: 8.75, to: 9.2, click: 9.45, hide: 9.85 };
 
 // ------------------------------------------------------------------ the app (the website's live copy, sample world)
 const Q = 'fixtures=1&demo=simple&theme=dark&features=proactive,journalActions,sessionSearch';
@@ -61,8 +61,9 @@ window.stageBridge = () => {};
 const MAIN_CSS = `
   .share-turn, .share-chat, .share-backdrop { display: none !important; }
   .sb-fixtures, .map-hints, .map-hints-btn, .fixtures-tag { display: none !important; }
+  .chat-rate { display: none !important; }
 `;
-const PHONE_CSS = `.share-turn, .share-chat, .share-backdrop, .m-notify, .sb-fixtures, .fixtures-tag, .tag-warn { display: none !important; }`;
+const PHONE_CSS = `.chat-rate, .share-turn, .share-chat, .share-backdrop, .m-notify, .sb-fixtures, .fixtures-tag, .tag-warn { display: none !important; }`;
 function injectCss(doc, css) {
   if (!doc || !doc.head || doc.getElementById('promo-css')) return;
   const st = doc.createElement('style');
@@ -133,6 +134,7 @@ const Z = {
     const y1 = Math.max(r.y + r.h, st.y + st.h);
     return crop({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, 26);
   }),
+  chat: () => chatZ(),
   // Proactive's card
   card: once('card', () => {
     let el = visible(bd(0), '.moment-head');
@@ -142,25 +144,22 @@ const Z = {
     return crop(r, 22);
   }),
 };
-// after Yes: the line that says what was sent (the outermost small box that starts with "Sent:")
-const sentBox = () => {
-  const el = [...bd(0).querySelectorAll('div')].find((e) => /^\s*Sent:/.test(e.textContent) && e.getBoundingClientRect().height > 0 && e.getBoundingClientRect().height < 60);
-  return el ? box(el) : null;
-};
-// the zoom on that line, once it is there (until then, the card's)
-// (kept once the line has settled: it slides in)
-const sentZoom = () => {
-  if (cache.sentZ) return cache.sentZ;
-  const r = sentBox();
-  if (!r) return val(Z.card);
-  const z = crop(r, 34);
-  if (lastT >= CURSOR.click + 0.45) cache.sentZ = z;
-  return z;
-};
+// after Yes: the chat itself, from its tab (blue: at work) to the prompt, with the message sent and "Working…"
+// (copy 1, which sends it while hidden and fades in over copy 0's card)
+const chatZ = once('chat', () => {
+  const sc = visible(bd(1), '.xterm-screen');
+  const ed = visible(bd(1), '.editor');
+  const r = sc ? box(sc) : { x: 352, y: 73, w: 861, h: 629 };
+  const top = ed ? box(ed).y : 32;
+  const x = r.x - 10;
+  const w = r.w + 14;
+  const s = WIN.w / w;
+  return { cx: x + w / 2, cy: top + WIN.h / 2 / s, s };
+});
 // [time, zoom] per copy
 const CAM = [
-  [[0, Z.web], [T.board + 0.5, Z.web], [T.pro, Z.card], [CURSOR.click + 0.1, Z.card], [CURSOR.click + 0.5, () => sentZoom()]],
-  [[0, Z.board]],
+  [[0, Z.web], [T.board + 0.5, Z.web], [T.pro, Z.card]],
+  [[0, Z.board], [T.pro + 0.5, Z.board], [T.pro + 0.501, Z.chat]],
 ];
 const val = (v) => (typeof v === 'function' ? v() : v);
 function camAt(list, t) {
@@ -169,16 +168,18 @@ function camAt(list, t) {
   const [t0, v0] = list[i];
   if (i === list.length - 1 || t <= t0) return val(v0);
   const [t1, v1] = list[i + 1];
-  // Proactive takes over copy 0 while it is hidden: jump there, do not glide from the Map
+  // a copy that is hidden changes its scene: jump there, do not glide
   if (v1 === Z.card && v0 === Z.web) return t < t1 - 0.6 ? val(v0) : val(v1);
+  if (v1 === Z.chat) return val(v0);
   return mix(val(v0), val(v1), inOut(prog(t, t0, t1)));
 }
 
 // ------------------------------------------------------------------ the layout in the frame
-const DUO = { x: 40, y: 262, s: 0.88 }; // the Mac on the left, the phone on the right
+const DUO = { x: 30, y: 212, s: 1.04 }; // the Mac on the left, the phone on the right
 const SOLO = { x: 243, y: 168, s: 1.12 }; // the Mac alone
-const PS = 1.6; // the phone's scale: its text as large as the Mac's
-const PH_X = 1920 - 1140 - 418 * PS - 40; // in #phWrap
+const PS = 1.03; // the phone whole, under the caption; its page is drawn larger (short.css) so its text reads
+const PH_X = 1920 - 418 * PS - 64;
+const PH_Y = 158;
 let screenAt = DUO;
 // a point of copy i (the app's own pixels) → the frame
 function toFrame(i, x, y) {
@@ -189,18 +190,11 @@ function toFrame(i, x, y) {
 }
 const placedNow = [placed({ cx: 616, cy: 370, s: 1 }), placed({ cx: 616, cy: 370, s: 1 })];
 
-// the phone: the lock screen at first, then the chat around its question
-const phoneTop = once('phoneTop', () => {
-  const q = visible(phd(), '.c-question');
-  const y = q ? q.getBoundingClientRect().top : 420;
-  return 250 - 132 - (14 + 46 + y - 40) * PS; // the message above the question in view, under the caption
-});
-const PH_LOCK_TOP = 30;
 function inPhone(sel, re) {
   const el = visible(phd(), sel, re);
   if (!el) return null;
   const f = phEl.getBoundingClientRect();
-  const k = f.width / 390;
+  const k = f.width / phEl.offsetWidth;
   const r = el.getBoundingClientRect();
   return { x: f.left + (r.left + Math.min(90, r.width / 2)) * k, y: f.top + (r.top + r.height / 2) * k };
 }
@@ -220,24 +214,33 @@ const EVENTS = [
   [T.mac, () => bw(0).realStage.task('dark-mode', ANSWER)],
   [T.stick, () => bw(1).realStage.stick(STICKY, 'Session cookie')],
   [T.board + 0.4, () => bw(0).realStage.whole('proactive')], // copy 0 is hidden from here: ready before it is shown
-  [CURSOR.click + 0.02, () => visible(bd(0), 'button', /^\s*Yes, send\s*$/)?.click()],
+  [T.pro + 0.45, () => bw(1).realStage.whole('proactive')], // copy 1 is hidden from here
 ];
+// copy 1 says Yes as soon as its card is there, so by the click in copy 0 the chat is already at work
+const SEND = { from: T.pro + 0.55, done: false };
 let eventsDone = 0;
 // [start, copy]: from start the copy fades in over the other one
 const XF = [
   [0, 0],
   [T.board + 0.05, 1],
   [T.pro, 0],
+  [CURSOR.click + 0.1, 1], // the card gives way to its result
 ];
-const XF_DUR = 0.4;
+const XF_LAST = 0.35;
+const XF_DUR = 0.45;
 
-let lastT = 0;
 function frame(t) {
-  lastT = t;
   const actions = [];
   while (eventsDone < EVENTS.length && EVENTS[eventsDone][0] <= t) {
     EVENTS[eventsDone][1]();
     eventsDone++;
+  }
+  if (!SEND.done && t >= SEND.from) {
+    const yes = visible(bd(1), 'button', /^\s*Yes, send\s*$/);
+    if (yes) {
+      yes.click();
+      SEND.done = true;
+    }
   }
 
   // the Mac beside the phone, then alone and larger; all of it gives way to the end card at both ends
@@ -252,7 +255,7 @@ function frame(t) {
   // the two copies of the Mac app: each at its own zoom, the newer one fading in over the other
   {
     const [start, top] = XF.filter(([a]) => a <= t).pop();
-    const k = start === 0 ? 1 : inOut(prog(t, start, start + XF_DUR));
+    const k = start === 0 ? 1 : inOut(prog(t, start, start + (start === XF[XF.length - 1][0] ? XF_LAST : XF_DUR)));
     mains.forEach((el, i) => {
       const p = (placedNow[i] = placed(camAt(CAM[i], t)));
       const on = i === top;
@@ -265,14 +268,16 @@ function frame(t) {
     });
   }
 
-  // the phone: a push on the lock screen, a tap opens the chat, the view moves down to its question, a tap answers
+  // the phone: a push on the lock screen, a tap opens the chat, a tap answers its question
+  if (t > T.open[0] - 0.5 && t < T.board) {
+    if (!cache.scrollers) cache.scrollers = [...phd().querySelectorAll('*')].filter((e) => e.scrollHeight > e.clientHeight + 2 && /auto|scroll/.test(getComputedStyle(e).overflowY));
+    for (const e of cache.scrollers) e.scrollTop = e.scrollHeight;
+  }
   {
     const go = inOut(prog(t, T.board, T.board + 0.5));
     const pin = inOut(prog(t, T.open[0], T.open[1]));
-    const pan = inOut(prog(t, T.unlock + 0.1, T.unlock + 0.7));
-    const top = lerp(PH_LOCK_TOP, t > T.unlock ? phoneTop() : PH_LOCK_TOP, pan);
     style('#phone', {
-      transform: `translate(${PH_X + 760 * go}px, ${top + 30 * (1 - pin)}px) scale(${PS})`,
+      transform: `translate(${PH_X + 640 * go}px, ${PH_Y + 30 * (1 - pin)}px) scale(${PS})`,
       opacity: pin * (1 - go),
     });
     style('#phWrap', { visibility: go < 0.999 && pin > 0.001 ? 'visible' : 'hidden' });
@@ -305,38 +310,28 @@ function frame(t) {
       const blue = prog(t, T.mac + 0.05, T.mac + 0.3);
       const rgb = [lerp(226, 55, blue), lerp(183, 148, blue), lerp(27, 255, blue)].map(Math.round).join(', ');
       const o = out(prog(t, a - 0.3, a + 0.1)) * (1 - inOut(prog(t, b - 0.35, b)));
-      const pad = 8;
-      const r = { left: `${p0.x - pad}px`, top: `${p0.y - pad}px`, width: `${p1.x - p0.x + 2 * pad}px`, height: `${p1.y - p0.y + 2 * pad}px` };
-      style('#ringHl', { ...r, opacity: o, borderColor: `rgb(${rgb})`, boxShadow: `0 0 0 6px rgba(${rgb}, 0.16), 0 0 30px rgba(${rgb}, 0.42)` });
-      const pulse = prog(t, T.mac + 0.1, T.mac + 0.9);
-      const grow = 1 + 0.35 * out(pulse);
-      style('#ringPulse', {
-        ...r,
-        opacity: pulse > 0 && pulse < 1 ? 0.75 * (1 - pulse) : 0,
-        borderColor: 'rgb(55, 148, 255)',
-        transform: `scale(${grow})`,
-        boxShadow: '0 0 34px rgba(55, 148, 255, 0.5)',
+      const pad = 5;
+      const pulse = prog(t, T.mac + 0.1, T.mac + 1.0);
+      const wave = pulse > 0 && pulse < 1 ? `, 0 0 0 ${(4 + 22 * out(pulse)).toFixed(1)}px rgba(${rgb}, ${(0.38 * (1 - pulse)).toFixed(3)})` : '';
+      style('#ringHl', {
+        left: `${p0.x - pad}px`,
+        top: `${p0.y - pad}px`,
+        width: `${p1.x - p0.x + 2 * pad}px`,
+        height: `${p1.y - p0.y + 2 * pad}px`,
+        opacity: o,
+        borderColor: `rgb(${rgb})`,
+        boxShadow: `0 0 22px rgba(${rgb}, 0.38)${wave}`,
       });
-    } else {
-      style('#ringHl', { opacity: 0 });
-      style('#ringPulse', { opacity: 0 });
-    }
+    } else style('#ringHl', { opacity: 0 });
   }
 
-  // Proactive: the card stays bright while the chat around it steps back; once sent, the line that says so
+  // Proactive: only the card while it asks (the chat around it is hidden), then the chat, bright, once it is sent
   {
-    const card = cache.cardBox;
-    if (t > CURSOR.click + 0.05 && !cache.sentFinal) {
-      cache.sent = sentBox();
-      cache.sentFinal = t >= CURSOR.click + 0.45 && !!cache.sent;
-    }
-    const sent = cache.sent;
-    const k = sent ? inOut(prog(t, CURSOR.click + 0.1, CURSOR.click + 0.45)) : 0;
-    const r = card && (sent ? { x: lerp(card.x, sent.x, k), y: lerp(card.y, sent.y, k), w: lerp(card.w, sent.w, k), h: lerp(card.h, sent.h, k) } : card);
-    const o = card ? out(prog(t, T.pro + 0.2, T.pro + 0.6)) * (sent || t < CURSOR.click ? 1 : 0) : 0;
+    const r = cache.cardBox;
+    const o = r ? out(prog(t, T.pro + 0.15, T.pro + 0.5)) * (1 - inOut(prog(t, CURSOR.click + 0.2, CURSOR.click + 0.5))) : 0;
     if (r && o > 0) {
       const p = placedNow[0];
-      style('#spot', { boxShadow: `0 0 0 2400px rgba(8, 9, 12, ${lerp(0.74, 0.9, k)})`, opacity: o, left: `${p.tx + (r.x - 6) * p.s}px`, top: `${p.ty + (r.y - 6) * p.s}px`, width: `${(r.w + 12) * p.s}px`, height: `${(r.h + 12) * p.s}px`, borderRadius: `${12 * p.s}px` });
+      style('#spot', { boxShadow: '0 0 0 2400px rgb(17, 18, 22)', opacity: o, left: `${p.tx + r.x * p.s}px`, top: `${p.ty + r.y * p.s}px`, width: `${r.w * p.s}px`, height: `${r.h * p.s}px`, borderRadius: `${8 * p.s}px` });
     } else style('#spot', { opacity: 0 });
   }
 
