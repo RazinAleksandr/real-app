@@ -1332,4 +1332,6 @@ with the first version's answer (`{levels, suggestions}`), the same way.
 Machines in a Mac's Real beyond the [MVP](#machines): Journal, Usage, Map and search across machines, a phone that
 reaches an always-on machine without the Mac (the iPhone app pairs with each machine itself, [above](#iphone-machines)). The phone chat view reads transcripts and types into the real session, it is not a separate chat backend; Codex rollouts go through their own parser into the same message shape.
 
+Claude folder trust (`POST /api/trust`) runs interactive `claude` in a PTY in the folder and answers its trust prompt: "Trust this folder?", or "Trust this repository?" (Claude Code 2.1.353+) for a folder inside a git repository, where the trust is recorded for the repository root. Real finds the option list by its text and moves to the "Yes, I trust this folder" / "Yes, I trust this repository" option wherever it stands (the default is "No, exit"), then checks the account's `.claude.json`.
+
 Codex folder trust uses the same explicit confirmation as Claude. A pre-thread trust prompt returns 409 `untrusted` with `agent:"codex"`; `POST /api/trust` with `agentKind:"codex"` writes trust through Codex config/value/write for the selected account.
