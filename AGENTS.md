@@ -90,7 +90,7 @@ or `git stash pop`.
 | Part | When | Command |
 |---|---|---|
 | server | always | `cd server && node test/smoke.mjs` and `node test/usage.mjs` |
-| server units | the module changed | `node test/<name>.mjs`: `boards`, `brain`, `branch`, `chat`, `codex`, `commands`, `deliver`, `files`, `journal`, `registry`, `remote`, `spaces`, `takeover`, `topics`, `term-size`, `trust-prompt`. CI runs most of them on Linux; `codex` and `remote` need a Mac PTY and network listener and run in the macOS web job (part 4) |
+| server units | the module changed | `node test/<name>.mjs`: `boards`, `brain`, `branch`, `chat`, `codex`, `commands`, `deliver`, `files`, `journal`, `registry`, `remote`, `spaces`, `takeover`, `topics`, `term-size`, `trust-prompt`. CI runs most of them on Linux; `codex` and `remote` need a Mac PTY and network listener and run in the macOS web job (part 1) |
 | server, live `/branch` | resume, job ids or names of Claude chats changed | `node test/branch-live.mjs` (a signed-in Claude; one haiku prompt in `.sandbox/`, cleaned up after) |
 | relay | `server/lib/relay.js`, `noise*.js`, `relay-wire.js`, `relay/`, `web/src/relay.js` | `node test/noise.mjs`, `node test/relay.mjs`, `cd web && npm run relay-smoke` |
 | web | build always; smoke: the checks the change touches, the whole smoke when it is broad (below) | `cd web && npm run build`, then `SMOKE_ONLY='<words of the check names>' npm run smoke`, or `npm run smoke` for all (once: `npx playwright install chromium webkit`) |
