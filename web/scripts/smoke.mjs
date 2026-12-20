@@ -4700,6 +4700,46 @@ try {
     } finally { await ctx.close(); }
   });
 
+  await check('Claude on another provider: Add Account with an address and a key, a Space picks it, Usage shows no Anthropic limits', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const p = await ctx.newPage();
+    watch(p);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.click('.ab-usage');
+      await p.click('.us-add');
+      await p.waitForSelector('.sign-in h3:has-text("Add a Claude account")');
+      await p.click('.si-methods .acct-opt:has-text("Another provider")');
+      expect(await p.locator('.si-methods .acct-opt.on .ao-label').evaluate((e) => e.clientWidth > 0 && e.scrollWidth <= e.clientWidth), 'the method name is not cut off by its hint');
+      expect((await p.locator('.si-email').count()) === 0 && (await p.locator('.si-start').innerText()).trim() === 'Add', 'the provider form');
+      await p.click('.si-provider-baseUrl');
+      await p.keyboard.type('api.deepseek.example');
+      await p.click('.si-provider-token');
+      await p.keyboard.type('sk-fixture');
+      await p.keyboard.press('Enter');
+      await p.waitForSelector('.sign-in .acct-error:has-text("address")');
+      await p.fill('.si-provider-baseUrl', '');
+      await p.click('.si-provider-baseUrl');
+      await p.keyboard.type('https://api.deepseek.example/anthropic');
+      await p.click('.si-provider-model');
+      await p.keyboard.type('deepseek-chat');
+      await p.click('.si-start');
+      await p.waitForSelector('.sign-in', { state: 'detached' });
+      const sent = await p.evaluate(() => globalThis.__orbitFixtureRequests.filter((r) => r.path === '/api/accounts/provider').map((r) => r.body));
+      expect(sent.length === 2 && sent[1].baseUrl === 'https://api.deepseek.example/anthropic' && sent[1].token === 'sk-fixture' && sent[1].model === 'deepseek-chat', JSON.stringify(sent));
+      const card = p.locator('.us-card:has-text("deepseek-chat · api.deepseek.example")');
+      await card.waitFor();
+      expect((await card.innerText()).includes('limits and prices are the provider’s') && !(await card.innerText()).includes('5-hour window'), await card.innerText());
+      // A Space picks it in Accounts…
+      await p.click('.ab-space[data-space="research"]');
+      await p.click('.space-meta .acct-chip[data-agent="claude"]');
+      await p.click('.acct-dialog .acct-opt[data-acct="deepseek"]');
+      expect((await p.locator('.acct-dialog .acct-opt[data-acct="deepseek"]').innerText()).includes('Another provider'), 'the provider account in the list');
+      await p.click('.acct-dialog .acct-apply');
+      await p.waitForSelector('.space-meta .acct-chip[data-agent="claude"]:has-text("deepseek-chat")');
+    } finally { await ctx.close(); }
+  });
+
   await check('Codex: a second account per Space, sign-in, a Codex chat from the new chat form', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
     const p = await ctx.newPage();

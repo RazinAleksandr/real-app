@@ -544,6 +544,7 @@ export function accountWho(acc) {
 export function accountDetail(acc) {
   if (!acc) return '';
   const label = accountLabel(acc);
+  if (acc.provider) return 'Another provider, with an API key';
   return [acc.email, acc.orgName || planName(acc.plan)].filter((x) => x && x !== label).join(' · ') || (signsInTerminal(acc) ? 'Set up' : 'Signed in');
 }
 // Why an account cannot be used now, in a few words (null: it can, or it was not checked yet).
@@ -565,6 +566,7 @@ export function accountTooltip(acc) {
   if (accountProblem(acc)) lines.push(accountProblem(acc));
   else if (acc.loggedIn == null) lines.push('Sign-in not checked yet');
   else if (acc.email || acc.orgName || acc.plan) lines.push(accountWho(acc));
+  if (acc.provider) lines.push(`Claude Code runs on ${acc.provider.host}, not on Anthropic`);
   if (kind === 'antigravity') lines.push('One Google account for all Spaces on this computer');
   else if (sharedAccount(kind)) lines.push(`One setup for all Spaces on this computer, ${DEFAULT_DIRS[kind]}`);
   else lines.push(isDefaultAccount(acc) ? `default account, ${DEFAULT_DIRS[kind]}` : `separate account, ${accountDir(acc)}`);

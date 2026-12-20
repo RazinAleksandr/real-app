@@ -55,7 +55,9 @@ in it, older chats too, and shows the line that matched.
 
 **11:30, two clients.** A Space is a part of your work with its own root folder, its own Claude Code and Codex
 accounts, and on a Mac its own desktop, with the browser tabs and the editor you left there. Every folder in it is a
-project, and a chat lands in the project it runs in. A clone and its worktrees are one project.
+project, and a chat lands in the project it runs in. A clone and its worktrees are one project. A Claude account can
+also run on another provider with an Anthropic-compatible API, such as DeepSeek, Kimi, GLM or Qwen: add it with its
+address and key.
 
 **13:10, an answer.** Real doesn't wrap the agent in another chat. A chat opens at the question it asks, in the same
 session your terminal and VS Code see. Branch it to try another way without losing the first. On the phone it is the
