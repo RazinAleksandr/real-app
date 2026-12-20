@@ -741,6 +741,11 @@ window. You can switch at any moment: the chat, what you are typing, a recording
 [server/README.md](../server/README.md). Chats use the same commands when asked; `orbit notes` lists the Journal notes
 about the folder it runs in, `orbit board` reads a board.
 
+Ask a chat to pass something on ("give these instructions to the chat site-chat in Personal") and it sends it with
+`orbit send`: the other chat can be in any Space, and a stopped one starts. A working chat gets the message after the
+step it is on, as when you type while it works. Real puts `orbit` in `~/.config/orbit/bin` and tells every new chat in
+a Space about it, so you do not have to.
+
 ## Usage: limits and cost per account
 
 Click the gauge in the left bar or choose *Open Usage* in ⌘K to see the limits and reset times each agent reports.
