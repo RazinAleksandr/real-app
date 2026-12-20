@@ -334,7 +334,8 @@ token totals. Setup, permissions and workspace trust stay in the Google terminal
 Missing CLI returns `not_installed`, an invalid agent returns `bad_agent`, and a failed
 terminal launch returns `start_failed`. Branch, VS Code attach and programmatic trust return `not_supported`.
 
-Real starts `agy` in the selected folder with an optional `--prompt-interactive`. Its session-only title command
+Real starts `agy` in the selected folder with an optional `--prompt-interactive=<text>` (one argument, so a prompt
+that starts with a dash is not read as a flag). Its session-only title command
 reports the native conversation ID, activity, pending tool confirmations, background tasks and running subagents.
 Until the first message the ID is temporary (`pending: true`). The existing `agent_renamed` event moves the
 tab, flags and journal links to the conversation ID. A stopped conversation resumes with
