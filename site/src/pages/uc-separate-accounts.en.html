@@ -2,8 +2,8 @@
      Facts from docs/guide.md (An account per Space) and SPEC.md (/api/spaces/:id/account). -->
 <article class="doc">
   <h1>Separate Claude Code accounts for work and personal projects</h1>
-  <p class="doc-date">Updated December 11, 2026</p>
-  <p class="doc-lede">Claude Code keeps one login per config folder, <code>~/.claude</code> by default. If your company's account and your own are different, signing in to one signs you out of the other. Real (real-app), a free Mac app, gives each part of your work its own account, side by side.</p>
+  <p class="doc-date">Updated December 14, 2026</p>
+  <p class="doc-lede">Claude Code keeps one login per config folder, <code>~/.claude</code> by default. If your company's account and your own are different, signing in to one signs you out of the other. Real (real-app), a free app for Mac and Windows, gives each part of your work its own account, side by side.</p>
 
   <h2 id="diy">The idea, without Real</h2>
   <p>Claude Code reads its config folder from <code>CLAUDE_CONFIG_DIR</code>, and Codex from <code>CODEX_HOME</code>. A separate folder means a separate login:</p>
@@ -41,7 +41,7 @@
 
   <h2 id="limits">Limits</h2>
   <ul>
-    <li>Mac only, Apple silicon, macOS 13.3 or later.</li>
+    <li>macOS 13.3 or later on Apple silicon, or Windows 10 (version 1903 or later) or 11 on x64. A Space's own desktop, with its windows, is Mac only.</li>
     <li>Chats already running keep the account they started with; switching a Space's account applies to new chats.</li>
     <li>Real does not change how the agents use your plan: each account's sessions talk to Anthropic or OpenAI exactly as from your terminal.</li>
   </ul>

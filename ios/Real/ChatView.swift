@@ -9,6 +9,7 @@ enum ChatMode: String { case chat, terminal }
 /// Mac's /messages, with one-tap answers for questions). The composer below types into the session either way, and
 /// "/" lists the chat's commands and skills.
 struct ChatView: View {
+  @Environment(GettingStarted.self) private var tour
   let agentId: String
   @Environment(AppModel.self) private var model
   @Environment(\.colorScheme) private var scheme
@@ -20,6 +21,12 @@ struct ChatView: View {
   @State private var term: TerminalSession
   /// "Resume" was tapped: show the terminal, which wakes the chat on the Mac.
   @State private var resumed = false
+  @State private var resuming = false
+  /// Sending or resuming was refused: the agent hasn't trusted the chat's folder yet. Trust and Start trusts it
+  /// (`trusting`, on the send button), then does `afterTrust` once more.
+  @State private var untrusted: APIError?
+  @State private var afterTrust: AfterTrust?
+  @State private var trusting = false
   @State private var commands: [SlashCommand]?
   /// "+" → Skills over a message already written: the whole list; a pick goes in front of the text.
   @State private var browsing = false
@@ -32,6 +39,9 @@ struct ChatView: View {
   @State private var branchError: String?
   /// A file from a link in a message, read-only.
   @State private var viewing: FileLink?
+  /// A message opened by Select Text.
+  @State private var selecting: SelectableMessage?
+  @State private var remember: ChatMessage?
   @State private var attached: [ChatAttachment] = []
   @State private var picked: [PhotosPickerItem] = []
   @State private var pickingPhotos = false
@@ -39,6 +49,8 @@ struct ChatView: View {
   @State private var sent = 0
   /// The transcript's place: back at the newest message after you send, or open the keyboard, as chat apps do.
   @State private var scroll = ScrollPosition(edge: .bottom)
+  /// The screen's height between the title and the bottom edge: a moment's card leaves the chat its part of it.
+  @State private var room: CGFloat = 700
   /// The message field has the keyboard. A plain state the Composer keeps in step with its own FocusState: a
   /// FocusState read across the bottom bar (a safe area bar is hosted on its own) stays false.
   @State private var focused = false
@@ -50,6 +62,11 @@ struct ChatView: View {
   }
 
   private var agent: Agent? { model.agent(agentId) }
+
+  private enum AfterTrust {
+    case send(String, [ChatAttachment])
+    case resume
+  }
 
   /// live: the Mac can show its terminal now · asleep: not running (Resume wakes it) · elsewhere: an interactive
   /// session in another terminal on the Mac, which Real can't show.
@@ -68,7 +85,8 @@ struct ChatView: View {
   private var chatAPI: RealAPI? { model.api(for: agentId) }
   private var machineReady: Bool { model.isReady(for: agentId) }
 
-  var body: some View {
+  /// The terminal or the messages, between the bar with the views and the composer's.
+  private var screen: some View {
     Group {
       if mode == .terminal { terminal } else { transcript }
     }
@@ -96,11 +114,17 @@ struct ChatView: View {
       // typing straight into the terminal: its own key bar is over the keyboard, the composer waits below
       if !(mode == .terminal && term.typing) { bottomBar }
     }
+    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room = $0 }
+  }
+
+  var body: some View {
+    screen
     // the title stays for Back's menu (touch and hold Back: the chats before); the bar shows it as the switcher's button
     .navigationTitle(agent?.title ?? "Chat")
     .navigationBarTitleDisplayMode(.inline)
     .toolbarTitleDisplayMode(.inline)
     .toolbar { toolbar }
+    .trustDialog($untrusted, agentKind: agent?.agentKind) { e in Task { await trustAndRetry(e) } }
     .alert("Branch Chat", isPresented: $branching) {
       TextField("Name (optional)", text: $branchName)
         .textInputAutocapitalization(.never)
@@ -119,11 +143,26 @@ struct ChatView: View {
       ChatSwitcher(current: agentId)
         .presentationDetents([.medium, .large])
     }
+    // Remember This: a new note in the chat's project keeping the message's words
+    .sheet(item: $remember) { m in
+      NoteEditor(compose: Compose(
+        place: NotePlace(spaceId: agent?.spaceId == "other" ? nil : agent?.spaceId, projectId: agent?.projectId),
+        source: Note.Source(agentId: agentId, messageId: m.id, role: m.role, quote: m.text ?? ""),
+        chat: agent))
+    }
+    // Add to Chat: the note goes into this chat's message (the Notes sheet closes if a note opened from it was added)
+    .task(id: model.pendingNotes[agentId]?.id) {
+      if let n = model.pendingNotes.removeValue(forKey: agentId) {
+        addNotes([n])
+        showNotes = false
+        focused = true
+      }
+    }
     .sheet(item: $viewing, content: fileViewer)
     .sheet(isPresented: $showNotes) {
       if let agent {
-        NotesForChat(agent: agent) { line in
-          draft = draft.isEmpty ? line : draft + "\n\n" + line
+        NotesForChat(agent: agent) { notes in
+          addNotes(notes)
           showNotes = false
           focused = true
         }
@@ -133,9 +172,14 @@ struct ChatView: View {
     .toolbar(.hidden, for: .tabBar)
     .task { await chat.run(model) }
     .onAppear {
+      tour.chats += 1
+      tour.mark(.chat)
       model.open(agentId)
+      // a moment's message typed in here and not sent yet
+      if draft.isEmpty, let typed = model.proactive.typed[agentId] { draft = typed }
       if showsTerminal { term.start(chatAPI, fixture: model.isDemo) }
     }
+    .onDisappear { tour.chats -= 1 }
     #if DEBUG
       .task {
         if Fixtures.switcher { switching = true }
@@ -154,6 +198,7 @@ struct ChatView: View {
         attached = ["board-1.jpg", "board-2.jpg", "sketch.jpg"].prefix(Fixtures.chatPhotos)
           .compactMap { n in Fixtures.image(n).flatMap(UIImage.init(data:)).map { ChatAttachment(name: n, thumb: $0, path: n) } }
         if let f = Fixtures.chatFile { attached.append(ChatAttachment(name: f, thumb: nil, path: f)) }
+        addNotes(model.journal.notes.filter { Fixtures.chatNotes.contains($0.id) })
       }
       // the app preview (ios/AppStore/preview.mjs): a tap on the open question's option, or the draft sent
       .task {
@@ -175,7 +220,10 @@ struct ChatView: View {
     .onChange(of: mode, initial: true) { _, m in chat.watching = m == .chat }
     .onChange(of: machineReady) { _, ready in if ready { term.reconnect(chatAPI) } }
     .onChange(of: draft) { _, d in draftChanged(d) }
-    .onDisappear { term.stop() }
+    .onDisappear {
+      term.stop()
+      if model.proactive.typed[agentId] != nil { model.proactive.typed[agentId] = draft.isEmpty ? nil : draft }
+    }
     .sensoryFeedback(.impact(weight: .light), trigger: sent)
   }
 
@@ -192,20 +240,27 @@ struct ChatView: View {
             ProgressView().tint(.secondary)
           }
         }
+        .accessibilityIdentifier("terminal")
         .overlay(alignment: .bottom) {
-          if case .closed(let code) = term.phase {
-            HStack(spacing: 12) {
-              Text(code == 1000 ? "The session detached" : "Disconnected")
-                .font(.footnote.weight(.medium))
-              Button("Reconnect") { term.reconnect(chatAPI) }
-                .font(.footnote.weight(.semibold))
-                .disabled(!machineReady)
+          VStack(spacing: 0) {
+            if case .closed(let code) = term.phase {
+              HStack(spacing: 12) {
+                Text(code == 1000 ? "The session detached" : "Disconnected")
+                  .font(.footnote.weight(.medium))
+                // 4409: the Mac could not start it (a folder to trust, …): Resume says why
+                Button("Reconnect") { if code == 4409 { Task { await resume() } } else { term.reconnect(chatAPI) } }
+                  .font(.footnote.weight(.semibold))
+                  .disabled(!machineReady || resuming || trusting)
+              }
+              .padding(.horizontal, 16)
+              .padding(.vertical, 10)
+              .glassEffect(.regular, in: .capsule)
+              .padding(.bottom, 10)
+              .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .glassEffect(.regular, in: .capsule)
-            .padding(.bottom, 10)
-            .transition(.move(edge: .bottom).combined(with: .opacity))
+            // over the terminal, not in the bar: the session on the Mac has this view's size, and a card that comes,
+            // folds or goes must not resize it
+            moment.padding(.bottom, 6)
           }
         }
     case .asleep:
@@ -214,9 +269,13 @@ struct ChatView: View {
       } description: {
         Text("Its terminal shows while it runs. Resume it to wake it on \(model.machineName(for: agentId)).")
       } actions: {
-        Button("Resume") { resumed = true }
-          .buttonStyle(.glassProminent)
-          .disabled(!machineReady)
+        Button {
+          Task { await resume() }
+        } label: {
+          if resuming || trusting { ProgressView() } else { Text("Resume") }
+        }
+        .buttonStyle(.glassProminent)
+        .disabled(!machineReady || resuming || trusting)
       }
     case .elsewhere:
       ContentUnavailableView {
@@ -252,9 +311,43 @@ struct ChatView: View {
     }
   }
 
+  /// A message: yours in a bubble, the agent's as text; a long press opens its menu.
+  @ViewBuilder private func message(_ m: ChatMessage) -> some View {
+    let text = m.text ?? ""
+    if m.role == "user" {
+      UserBubble(text: text)
+        .modifier(MessageMenu(text: text, bubble: true, selecting: $selecting, remember: { remember = m }))
+    } else {
+      AgentText(text: text, agentId: agentId, typed: chat.fresh.contains(m.id)) {
+        chat.revealed(m.id)
+      } onFile: {
+        viewing = $0
+      }
+      .modifier(MessageMenu(text: text, bubble: false, selecting: $selecting, remember: { remember = m }))
+    }
+  }
+
+  /// The chat works: the dots, and what it does now next to them (the Mac's line for it: "Running npm test").
+  private var working: some View {
+    HStack(spacing: 10) {
+      TypingDots()
+      if let live = chat.live {
+        Text(live)
+          .font(.footnote)
+          .foregroundStyle(.secondary)
+          .lineLimit(1)
+          .contentTransition(.opacity)
+      }
+    }
+    .animation(.snappy, value: chat.live)
+    .transition(.opacity)
+  }
+
   private var transcript: some View {
     ScrollView {
-      LazyVStack(alignment: .leading, spacing: 18) {
+      // A plain stack: a lazy one, anchored at the bottom, guessed the heights of rows not yet drawn and could open a
+      // long chat scrolled past its end, the whole screen empty. A page is 60 messages, so drawing them all is cheap.
+      VStack(alignment: .leading, spacing: 18) {
         if chat.hasMore {
           Button("Earlier messages") { Task { await chat.loadOlder(chatAPI) } }
             .buttonStyle(.glass)
@@ -264,11 +357,7 @@ struct ChatView: View {
           if item.id == branchCut { branchMark }
           switch item {
           case .message(let m):
-            if m.role == "user" {
-              UserBubble(text: m.text ?? "")
-            } else {
-              MarkdownText(text: m.text ?? "", agentId: agentId) { viewing = $0 }
-            }
+            message(m)
           case .steps(let list):
             StepsRow(steps: list)
           case .question(let m, let answered):
@@ -282,13 +371,15 @@ struct ChatView: View {
         }
         if branchCut == "end" { branchMark }
         ForEach(chat.pending) { p in UserBubble(text: p.text, pending: true) }
-        if agent?.status == "working" { TypingDots().transition(.opacity) }
+        if agent?.status == "working" || chat.live != nil { working }
       }
       .padding(.horizontal, 16)
       .padding(.vertical, 12)
       .animation(.snappy, value: chat.messages.count)
     }
     .defaultScrollAnchor(.bottom)
+    .sheet(item: $selecting) { SelectTextSheet(text: $0.text) }
+    .onChange(of: agent?.status, initial: true) { _, s in chat.fast = s == "working" }
     .defaultScrollAnchor(.bottom, for: .sizeChanges)
     .scrollPosition($scroll)
     .scrollEdgeEffectStyle(.hard, for: .all)
@@ -358,6 +449,7 @@ struct ChatView: View {
 
   private var bottomBar: some View {
     VStack(spacing: 6) {
+      if !showsTerminal { moment }
       if let q = browsing ? "" : slashQuery, focused, let listed {
         SlashList(commands: listed, query: q) { c in
           // a skill runs from the start of the message: in front of what is written
@@ -388,7 +480,7 @@ struct ChatView: View {
       }
       if !attached.isEmpty { ChatAttachmentStrip(items: $attached) }
       Composer(
-        text: $draft, focused: $focused, enabled: termOpen || chat.canSend,
+        text: $draft, focused: $focused, enabled: termOpen || chat.canSend, busy: trusting,
         attached: attached.count, attachedReady: attached.allSatisfy { $0.path != nil },
         pickPhotos: { pickingPhotos = true }, pickFiles: { pickingFiles = true }, pickSkill: pickSkill,
         placeholder: chat.loaded && !chat.canSend && !termOpen ? (chat.reason ?? "Read-only") : "Message"
@@ -403,11 +495,34 @@ struct ChatView: View {
     .onChange(of: picked) { _, items in Task { await addPhotos(items) } }
   }
 
+  private var moment: some View {
+    ChatMoment(chat: agentId, typing: focused || (showsTerminal && term.typing), overTerminal: showsTerminal, room: room) {
+      momentPlan($0)
+    } unfold: {
+      focused = false
+      term.endTyping()
+    }
+  }
+
+  /// A moment's Yes: the Mac has sent the message, or it goes into the field here for you to finish.
+  private func momentPlan(_ plan: MomentPlan) {
+    guard let text = plan.draft, !text.isEmpty else { return }
+    if plan.action == "send" {
+      sent += 1
+      if model.isDemo { Task { await chat.send(text, api: nil) } }
+      return
+    }
+    draft = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? text : draft + "\n" + text
+    model.proactive.typed[agentId] = draft
+    focused = true
+  }
+
   /// The composer's text, photos and files into the session: its open terminal here, or through the Mac.
   private func send() {
     let text = SlashList.canonical(draft.trimmingCharacters(in: .whitespacesAndNewlines), in: commands)
     let sending = attached
     draft = ""
+    model.proactive.typed[agentId] = nil
     withAnimation(.snappy) { attached = [] }
     sent += 1
     if model.isDemo, agentId.hasPrefix("codex-new-") {
@@ -416,12 +531,71 @@ struct ChatView: View {
         model.demoFirstMessage(agentId, text)
       }
     }
-    if termOpen, term.submit(text, files: sending) { return }
-    Task {
-      if !(await chat.send(text, files: sending, codex: agent?.isCodex == true, api: chatAPI)) {
-        draft = text
-        attached = sending
-      }
+    if termOpen, term.submit(text, files: sending, codex: agent?.isCodex == true || agent?.isAntigravity == true) { return }
+    Task { await deliver(text, sending) }
+  }
+
+  /// Through the Mac's /send (which wakes a chat that isn't running). Refused: the message goes back in the composer,
+  /// and a folder to trust is asked first.
+  private func deliver(_ text: String, _ files: [ChatAttachment], trusted: Bool = false) async {
+    if await chat.send(text, files: files, codex: agent?.isCodex == true || agent?.isAntigravity == true, trusted: trusted, api: chatAPI) { return }
+    draft = text
+    attached = files
+    if let e = chat.untrusted {
+      chat.untrusted = nil
+      ask(e, then: .send(text, files))
+    }
+  }
+
+  /// Resume: the Mac starts the chat (`POST /resume`, as the Mac's own Resume), then its terminal shows. In the demo
+  /// the terminal shows at once.
+  private func resume(trusted: Bool = false) async {
+    guard !model.isDemo, let api = chatAPI else {
+      resumed = true
+      return
+    }
+    resuming = true
+    defer { resuming = false }
+    do {
+      try await api.resume(agentId)
+    } catch let e as APIError where e.isUntrusted && !trusted {
+      ask(e, then: .resume)
+      return
+    } catch {
+      chat.error = ChatModel.describe(error)
+      return
+    }
+    resumed = true
+    term.reconnect(chatAPI)
+  }
+
+  private func ask(_ refusal: APIError, then: AfterTrust) {
+    afterTrust = then
+    untrusted = refusal
+  }
+
+  /// Trust and Start: the folder trusted for the chat's agent and account, on its machine; then the send or the
+  /// resume once more. A failure shows the Mac's message.
+  private func trustAndRetry(_ refusal: APIError) async {
+    let then = afterTrust
+    afterTrust = nil
+    trusting = true
+    defer { trusting = false }
+    do {
+      try await model.trustFolder(refusal, agentKind: agent?.agentKind ?? "claude", account: agent?.account, for: agentId)
+    } catch {
+      chat.error = ChatModel.describe(error)
+      return
+    }
+    switch then {
+    case .send(let text, let files):
+      draft = ""
+      withAnimation(.snappy) { attached = [] }
+      await deliver(text, files, trusted: true)
+    case .resume:
+      await resume(trusted: true)
+    case nil:
+      break
     }
   }
 
@@ -452,6 +626,35 @@ struct ChatView: View {
       }
       let image = ChatAttachment.mime(url.lastPathComponent).hasPrefix("image/") ? UIImage(data: data) : nil
       add(ChatAttachment(name: url.lastPathComponent, thumb: image), data: data)
+    }
+  }
+
+  /// Notes from the Journal, each a card above the field until the Mac has written its file (its path then), as the
+  /// Mac's Add to chat (web Journal.jsx); a note already there is not added twice.
+  private func addNotes(_ notes: [Note]) {
+    for n in notes where !attached.contains(where: { $0.note?.id == n.id }) && attached.count < ChatAttachment.most {
+      let item = ChatAttachment.note(n, demo: model.isDemo)
+      let id = item.id
+      withAnimation(.snappy) { attached.append(item) }
+      if let first = n.images.first {
+        Task {
+          let thumb = await NoteFiles.shared.image(n.id, first.name, api: model.api)
+          if let k = attached.firstIndex(where: { $0.id == id }) { attached[k].thumb = thumb }
+        }
+      }
+      guard !model.isDemo, let api = model.api else { continue }
+      Task {
+        do {
+          let file = try await api.noteForChat(n.id)
+          if let k = attached.firstIndex(where: { $0.id == id }) {
+            attached[k].path = file.path
+            attached[k].note?.chatPath = file.chatPath
+          }
+        } catch {
+          if let k = attached.firstIndex(where: { $0.id == id }) { attached[k].failed = true }
+          chat.error = "Couldn’t get “\(item.name)” from the Mac. Remove it and try again."
+        }
+      }
     }
   }
 
@@ -527,11 +730,13 @@ struct ChatView: View {
             model.tab = .map
           }
           // As on the Mac: a new chat with this conversation so far; a chat with no message yet has nothing to copy.
-          Button("Branch…", systemImage: "arrow.triangle.branch") {
-            branchName = ""
-            branching = true
+          if !agent.isAntigravity {
+            Button("Branch…", systemImage: "arrow.triangle.branch") {
+              branchName = ""
+              branching = true
+            }
+            .disabled(agent.lastPrompt?.isEmpty != false && agent.lastReply?.isEmpty != false)
           }
-          .disabled(agent.lastPrompt?.isEmpty != false && agent.lastReply?.isEmpty != false)
           Divider()
           Button("Archive", systemImage: "archivebox", role: .destructive) {
             Task { await model.patch(agent.id, ["archived": true]) }
@@ -644,6 +849,8 @@ private struct Composer: View {
   @Binding var focused: Bool
   @FocusState private var field: Bool
   let enabled: Bool
+  /// Trust and Start is under way: the send button spins.
+  let busy: Bool
   /// Photos and files above the field, and whether each is on the Mac yet (Send waits for them).
   let attached: Int
   let attachedReady: Bool
@@ -686,16 +893,22 @@ private struct Composer: View {
         .padding(.vertical, 12)
         .frame(minHeight: Self.row)
       Button(action: onSend) {
-        Image(systemName: "arrow.up")
-          .font(.system(size: 15, weight: .bold))
-          .foregroundStyle(canSend ? Color.white : Color(.tertiaryLabel))
-          .frame(width: 32, height: 32)
-          .background(canSend ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(Color(.tertiarySystemFill)), in: .circle)
-          .frame(width: 46, height: Self.row)
-          .contentShape(.rect)
+        Group {
+          if busy {
+            ProgressView().controlSize(.small)
+          } else {
+            Image(systemName: "arrow.up")
+              .font(.system(size: 15, weight: .bold))
+              .foregroundStyle(canSend ? Color.white : Color(.tertiaryLabel))
+          }
+        }
+        .frame(width: 32, height: 32)
+        .background(canSend && !busy ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(Color(.tertiarySystemFill)), in: .circle)
+        .frame(width: 46, height: Self.row)
+        .contentShape(.rect)
       }
       .buttonStyle(.plain)
-      .disabled(!canSend)
+      .disabled(!canSend || busy)
       .accessibilityLabel("Send")
     }
     .glassEffect(.regular, in: .rect(cornerRadius: 23))
@@ -705,12 +918,14 @@ private struct Composer: View {
   }
 }
 
-/// The notes of a chat's project and its Space's General (web Chat.jsx notes picker). A tap adds the note to the message
-/// being written; nothing is sent until you tap send.
+/// The notes of a chat's project and its Space's General (web Chat.jsx notes picker). A tap attaches the note to the
+/// message being written, as a card above it; nothing is sent until you tap send.
+/// The notes of the chat's project: a tap adds one to the message; touch and hold opens it (Add to This Chat first).
 private struct NotesForChat: View {
   @Environment(AppModel.self) private var model
   let agent: Agent
-  let add: (String) -> Void
+  let add: ([Note]) -> Void
+  @State private var opened: Compose?
 
   var body: some View {
     let space = model.space(agent.spaceId)
@@ -724,7 +939,7 @@ private struct NotesForChat: View {
         ForEach(groups, id: \.0) { title, notes in
           Section {
             ForEach(notes) { n in
-              Button { add(Self.line(n, space: space, model: model)) } label: {
+              Button { add([n]) } label: {
                 VStack(alignment: .leading, spacing: 3) {
                   if let t = n.title, !t.isEmpty { Text(t).font(.body.weight(.semibold)) }
                   if let text = n.text, !text.isEmpty { Text(text).font(.subheadline).foregroundStyle(.secondary).lineLimit(3) }
@@ -732,12 +947,16 @@ private struct NotesForChat: View {
                 }
                 .foregroundStyle(.primary)
               }
+              .contextMenu {
+                Button("Add to This Chat", systemImage: "text.bubble") { add([n]) }
+                Button("Open", systemImage: "doc.text") { opened = Compose(note: n, chat: agent) }
+              }
             }
           } header: {
             HStack {
               Text(title)
               Spacer()
-              Button("Add All") { add(notes.map { Self.line($0, space: space, model: model) }.joined(separator: "\n\n")) }
+              Button("Add All") { add(notes) }
                 .font(.caption.weight(.semibold))
                 .textCase(nil)
             }
@@ -752,17 +971,7 @@ private struct NotesForChat: View {
       .navigationTitle("Notes")
       .navigationSubtitle("Nothing is sent until you tap send")
       .navigationBarTitleDisplayMode(.inline)
+      .sheet(item: $opened) { NoteEditor(compose: $0) }
     }
-  }
-
-  /// The words a note adds to a message (web Chat.jsx), with where its files are on the Mac.
-  static func line(_ n: Note, space: Space?, model: AppModel) -> String {
-    let place = n.projectId == nil ? "\(space?.title ?? "") › General" : "\(space?.title ?? "") › \(model.projectTitle(space, n.projectId))"
-    var out = "[Journal note · \(n.date.formatted(.dateTime.day().month(.abbreviated).hour().minute())) · \(place)]"
-    if let t = n.title, !t.isEmpty { out += "\n" + t }
-    if let text = n.text, !text.isEmpty { out += "\n" + text }
-    let files = (n.attachments ?? []).map(\.name)
-    if !files.isEmpty { out += "\nAttached: " + files.joined(separator: ", ") }
-    return out
   }
 }

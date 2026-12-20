@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Real for Windows: the shell around the web UI (WebView2) that starts and supervises the bundled server.
+       .NET Framework 4.8 ships with every supported Windows 10 and 11, so the app needs no runtime of its own. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <LangVersion>12</LangVersion>
+    <Nullable>disable</Nullable>
+    <AssemblyName>Real</AssemblyName>
+    <RootNamespace>Real</RootNamespace>
+    <ApplicationManifest>Resources\app.manifest</ApplicationManifest>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <Deterministic>true</Deterministic>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- build.ps1 passes the version of server/package.json. -->
+    <RealVersion Condition="'$(RealVersion)' == ''">0.0.0</RealVersion>
+    <Version>$(RealVersion)</Version>
+    <InformationalVersion>$(RealVersion)</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <Product>Real</Product>
+    <AssemblyTitle>Real</AssemblyTitle>
+    <Company>Real</Company>
+    <Description>Real</Description>
+    <Copyright>MIT License</Copyright>
+    <!-- icon.ps1 makes the icon from app/Resources/AppIcon.png and web/public/icon.svg (no image is kept in this folder). -->
+    <ApplicationIcon Condition="Exists('obj\Real.ico')">obj\Real.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Web.Extensions" />
+    <Reference Include="System.Net.Http" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="obj\Real.ico" Condition="Exists('obj\Real.ico')" LogicalName="Real.ico" />
+  </ItemGroup>
+</Project>

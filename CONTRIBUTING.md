@@ -22,6 +22,7 @@ under it too.
 | Server | [`server/`](server/) | Node, no build step. Reads `claude agents --json`, `~/.claude/sessions` and transcripts; one PTY per attached tab. API and data model: [SPEC.md](SPEC.md). |
 | Web UI | [`web/`](web/) | React, xterm.js and Cytoscape, built into `web/dist` and served by the server. Also the phone UI. |
 | App | [`app/`](app/) | Swift shell around a WKWebView with the bundled Node runtime, server, web UI and `ctx`. Design: [APP.md](APP.md). |
+| Windows app | [`windows/`](windows/) | C# shell (.NET Framework 4.8) around WebView2 with the bundled Node runtime, server and web UI, and its Inno Setup installer. Design: [APP.md, "Real for Windows"](APP.md#real-for-windows-windows). |
 | Website | [`site/`](site/) | Static site for GitHub Pages, see [site/README.md](site/README.md). |
 | Demo | [`demo/`](demo/) | The 40-second video guide (with a voice-over), see [demo/README.md](demo/README.md). |
 | Homebrew | [homebrew-real](https://github.com/RazinAleksandr/homebrew-real) | The cask behind `brew install --cask razinaleksandr/real/real`; `app/release.sh` updates it with every release. |
@@ -36,6 +37,9 @@ cd server && npm install && node index.js        # http://127.0.0.1:47800
 cd web && npm install && npm run build           # the UI the server serves
 cd app && ./build.sh install                     # Real.app in /Applications
 ```
+
+On Windows, `windows\build.ps1` builds `Real.exe` and `windows\build\Real-Setup.exe` (it needs Node 22, the .NET SDK
+and Inno Setup 6; see the top of the script). It does not need `ctx`.
 
 `app/build.sh` bundles `ctx`, the tool that saves and restores a Space's windows. It reads its sources from
 `ORBIT_CTX_SRC`. Those sources are not public yet, so outside contributors can run the server and the web UI, but

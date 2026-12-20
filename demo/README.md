@@ -9,7 +9,7 @@ Outputs are written to `demo/out/`:
 | `real-guide-{ru,en}-poster.png` | poster (end card, 39 s), 1920×1200 |
 | `real-guide-ru.gif` | 960×600, 10 fps, silent |
 
-Each MP4 and its poster are also copied to `web/public/demo/`: the app's "Watch the demo" button (in the guide on
+Each MP4 and its poster are also copied to `web/public/demo/`: the app's "Watch the video" button (in the guide on
 the main screen and behind "?") plays them, and the website copies them too (`site/build.mjs`). Rebuild `web/`
 afterwards (`--build` builds before rendering, so run `npm run build` once more to ship the new files).
 
@@ -31,16 +31,20 @@ headless Chromium and one ffmpeg process. The languages render one after the oth
 
 Requirements: `web/node_modules` (Playwright with Chromium, from `npm install` in web/) and `ffmpeg` on PATH.
 
-## The GitHub README's GIF
+## The READMEs' pictures
 
-The READMEs open with the guide as a silent GIF (`assets/readme-demo-{en,ru}.gif`, 960×600, 8 fps, under 10 MB so
-GitHub shows it inline); a click plays the video with the voice-over from the website. After a re-render:
+The three READMEs are one day along one blue thread, as on the website: slices that stand one under another without a
+gap, each an SVG with the words and a window of Real in it and the thread drawn over them. `readme/make.mjs` makes them
+in three languages, wide and for a phone, one look for GitHub's dark and light pages, from the windows in `assets/readme/shots/`, which
+`readme/shots.mjs` takes from a built web UI:
 
 ```sh
-for l in en ru; do ffmpeg -y -i web/public/demo/real-guide-$l.mp4 -vf "fps=8,scale=960:-2:flags=lanczos,split[a][b];\
-[a]palettegen=max_colors=160:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle" \
-demo/assets/readme-demo-$l.gif; done
+node demo/readme/shots.mjs http://127.0.0.1:47830/   # only when the UI changed
+node demo/readme/make.mjs                            # the words are at the top of this file
 ```
+
+Only what is released goes in; the last slice says "In the next version". When that is out, change it there and in the
+READMEs' alt texts.
 
 ## Voice-over
 

@@ -1,6 +1,6 @@
 // Transport: HTTP + WebSocket against the Orbit server, or the in-memory fixtures.
 
-import { fixtureRequest, subscribeFixtureEvents, FakeTermSocket, fixtureAgent, FixtureHttpError } from './fixtures.js';
+import { fixtureRequest, subscribeFixtureEvents, fixtureServer, FakeTermSocket, fixtureAgent, FixtureHttpError } from './fixtures.js';
 import { relayFetch, relayClient } from './relay.js';
 
 // The phone web app served by the Real relay (relay/build.mjs builds web with --mode relay): every request and
@@ -65,10 +65,16 @@ export class ApiError extends Error {
   }
 }
 
-export async function request(method, path, body) {
+// keepalive: the request outlives the page (a reload, a closed window); browsers take at most 64 KB that way, so a
+// bigger body goes as usual (the board keeps a copy of it for the next load).
+const KEEPALIVE_MAX = 60000;
+export const fitsKeepalive = (text) => new Blob([text]).size < KEEPALIVE_MAX; // in bytes: a Russian letter is two
+export async function request(method, path, body, { keepalive = false } = {}) {
+  const data = body !== undefined ? JSON.stringify(body) : undefined;
+  keepalive = keepalive && fitsKeepalive(data || '');
   if (fixtures) {
     try {
-      return await fixtureRequest(method, path, body);
+      return await fixtureRequest(method, path, body, { keepalive });
     } catch (e) {
       if (e instanceof FixtureHttpError) throw new ApiError(e.status, e.body);
       throw e;
@@ -80,22 +86,22 @@ export async function request(method, path, body) {
   let res;
   try {
     res = RELAY_MODE
-      ? await relayFetch(method, path, body !== undefined ? { ct: 'application/json', body: JSON.stringify(body) } : {})
-      : await fetch(path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
+      ? await relayFetch(method, path, data !== undefined ? { ct: 'application/json', body: data } : {})
+      : await fetch(path, { method, headers, body: data, keepalive });
   } catch (e) {
     throw new ApiError(0, null, `Network error: ${e.message}`);
   }
   const text = await res.text();
-  let data = null;
+  let out = null;
   if (text) {
     try {
-      data = JSON.parse(text);
+      out = JSON.parse(text);
     } catch {
-      data = { message: text.slice(0, 300) };
+      out = { message: text.slice(0, 300) };
     }
   }
-  if (!res.ok) throw new ApiError(res.status, data, `${res.status} ${res.statusText}`);
-  return data;
+  if (!res.ok) throw new ApiError(res.status, out, `${res.status} ${res.statusText}`);
+  return out;
 }
 
 // A file for a chat's terminal that the page cannot hand over by path (a pasted image, a file dropped in a
@@ -118,15 +124,37 @@ export async function uploadFile(blob, name) {
   return data;
 }
 
-// A note's attachment (Journal): the body is the file → the note with it.
-export async function uploadNoteFile(noteId, blob, name) {
-  const path = `/api/notes/${encodeURIComponent(noteId)}/files?name=${encodeURIComponent(name || '')}`;
+// A note's attachment (Journal): the body is the file → the note with it. key: the file's id (takes.js fileKey), so one
+// sent again is attached once.
+export async function uploadNoteFile(noteId, blob, name, { key, signal } = {}) {
+  const path = `/api/notes/${encodeURIComponent(noteId)}/files?name=${encodeURIComponent(name || '')}${key ? `&key=${encodeURIComponent(key)}` : ''}`;
   if (fixtures) return request('POST', path, { size: blob.size, type: blob.type, blob });
   const headers = { accept: 'application/json', 'content-type': blob.type || 'application/octet-stream' };
   if (token) headers['x-orbit-token'] = token;
   let res;
   try {
-    res = await fetch(path, { method: 'POST', headers, body: blob });
+    res = RELAY_MODE
+      ? await relayFetch('POST', path, { ct: headers['content-type'], body: new Uint8Array(await blob.arrayBuffer()) })
+      : await fetch(path, { method: 'POST', headers, body: blob, signal });
+  } catch (e) {
+    throw new ApiError(0, null, `Network error: ${e.message}`);
+  }
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new ApiError(res.status, data, `${res.status} ${res.statusText}`);
+  return data;
+}
+
+// A board's picture (PNG), drawn by the page for agents and the board list (server lib/boards.js).
+export async function uploadBoardImage(id, blob) {
+  const path = `/api/boards/${encodeURIComponent(id)}/image`;
+  if (fixtures) return request('PUT', path, { size: blob.size, blob });
+  const headers = { accept: 'application/json', 'content-type': 'image/png' };
+  if (token) headers['x-orbit-token'] = token;
+  let res;
+  try {
+    res = RELAY_MODE
+      ? await relayFetch('PUT', path, { ct: 'image/png', body: new Uint8Array(await blob.arrayBuffer()) })
+      : await fetch(path, { method: 'PUT', headers, body: blob });
   } catch (e) {
     throw new ApiError(0, null, `Network error: ${e.message}`);
   }
@@ -169,20 +197,48 @@ export async function fileBlob(path) {
 
 export const api = {
   health: () => request('GET', '/api/health'),
+  // The proactive layer: levels, quiet hours, moments and the answers to them (server lib/brain.js)
+  proactive: () => request('GET', '/api/proactive'),
+  setProactiveLevel: (spaceId, projectId, level) => request('PUT', '/api/proactive/level', { spaceId, projectId, level }),
+  setProactiveQuiet: (quiet) => request('PUT', '/api/proactive/quiet', { quiet }),
+  unmuteProactive: (spaceId, kind) => request('POST', '/api/proactive/unmute', { spaceId, kind }),
+  proactiveLook: (spaceId) => request('POST', '/api/proactive/run', { spaceId }),
+  // answer: 'yes' ({edit}), 'later' ({until}), 'no' ({reason, comment}), 'seen', 'closed', 'feedback' ({rating, comment})
+  momentAnswer: (id, answer, body = {}) => request('POST', `/api/proactive/moments/${encodeURIComponent(id)}/${answer}`, body),
   // Paths in a chat → the ones that are files: { links: [{ text, path, line, col, space, code }] }
   filePaths: (agentId, paths, bases = []) => request('POST', `/api/agents/${encodeURIComponent(agentId)}/paths`, { paths, bases }),
   openFileInVscode: ({ path, line, col }) => request('POST', '/api/files/vscode', { path, line, col }),
+  // Boards: whiteboards in Space → project (server lib/boards.js)
+  boards: () => request('GET', '/api/boards'),
+  board: (id) => request('GET', `/api/boards/${encodeURIComponent(id)}`),
+  createBoard: (body) => request('POST', '/api/boards', body),
+  updateBoard: (id, patch, opts) => request('PATCH', `/api/boards/${encodeURIComponent(id)}`, patch, opts),
+  // a board's pictures, each sent once: its saves carry only the elements
+  addBoardFiles: (id, files, by) => request('POST', `/api/boards/${encodeURIComponent(id)}/files`, { files, by }),
+  deleteBoard: (id) => request('DELETE', `/api/boards/${encodeURIComponent(id)}`),
   // Journal: notes in Space → project → chat (server lib/journal.js)
   notes: (params = {}) => {
     const qs = new URLSearchParams();
     for (const [k, v] of Object.entries(params)) if (v != null) qs.set(k, String(v));
     return request('GET', `/api/notes${qs.size ? '?' + qs : ''}`);
   },
-  createNote: (body) => request('POST', '/api/notes', body),
-  updateNote: (id, patch) => request('PATCH', `/api/notes/${encodeURIComponent(id)}`, patch),
+  // Add to Chat: the chats that fit the note ({ matches }), and the chat it went to ({ agentId }, recorded).
+  journalPlan: (id) => request('GET', '/api/notes/' + encodeURIComponent(id) + '/work'),
+  journalHandoff: (id, agentId) => request('POST', '/api/notes/' + encodeURIComponent(id) + '/work', { agentId }),
+  // A recording in a note: { name } transcribes it (again), { name, entries } makes notes of its topics, { name, keep }
+  // keeps it one note; DELETE stops the transcription.
+  voiceTopics: (id, body) => request('POST', '/api/notes/' + encodeURIComponent(id) + '/voice', body),
+  stopVoice: (id, name) => request('DELETE', '/api/notes/' + encodeURIComponent(id) + '/voice?name=' + encodeURIComponent(name)),
+  attachSuggested: (id, path) => request('POST', '/api/notes/' + encodeURIComponent(id) + '/suggested-files', { path }),
+  // A file asked for in a recording: { pick } another one found, { attachment } one the user added, { dismiss } none.
+  answerFileRequest: (id, rid, body) => request('POST', '/api/notes/' + encodeURIComponent(id) + '/file-requests/' + encodeURIComponent(rid), body),
+  createNote: (body, opts) => request('POST', '/api/notes', body, opts),
+  updateNote: (id, patch, opts) => request('PATCH', `/api/notes/${encodeURIComponent(id)}`, patch, opts),
   deleteNote: (id) => request('DELETE', `/api/notes/${encodeURIComponent(id)}`),
   placeNote: (id, context) => request('POST', `/api/notes/${encodeURIComponent(id)}/place`, { context }),
-  importNoteFile: (id, path) => request('POST', `/api/notes/${encodeURIComponent(id)}/files/import`, { path }),
+  // The note, or with text a part of it, as a file to attach to a chat's message → { noteId, path, chatPath, excerpt }
+  noteForChat: (id, text) => request('POST', `/api/notes/${encodeURIComponent(id)}/for-chat`, text == null ? {} : { text }),
+  importNoteFile: (id, path, key) => request('POST', `/api/notes/${encodeURIComponent(id)}/files/import`, { path, ...(key ? { key } : {}) }),
   deleteNoteFile: (id, name) => request('DELETE', `/api/notes/${encodeURIComponent(id)}/files/${encodeURIComponent(name)}`),
   spaces: () => request('GET', '/api/spaces'),
   // New Space (a folder: its subfolders are its projects) → { space, created }; Remove Space; New Project → { project }
@@ -191,6 +247,9 @@ export const api = {
   renameSpace: (id, title) => request('PATCH', `/api/spaces/${encodeURIComponent(id)}`, { title }),
   removeSpace: (id) => request('DELETE', `/api/spaces/${encodeURIComponent(id)}`),
   createProject: (spaceId, name) => request('POST', `/api/spaces/${encodeURIComponent(spaceId)}/projects`, { name }),
+  // {q, latest?, includeOther?, prefix?, limit?} → {results: [{agent, nameRanges, snippet}], indexing: {done, total}|null}
+  searchChats: (body) => request('POST', '/api/agents/search', body),
+  agent: (id) => request('GET', '/api/agents/' + encodeURIComponent(id)),
   agents: (all) => request('GET', '/api/agents' + (all ? '?all=1' : '')),
   graph: (spaceId) => request('GET', '/api/graph' + (spaceId ? `?space=${encodeURIComponent(spaceId)}` : '')),
   createAgent: (body) => request('POST', '/api/agents', body),
@@ -226,7 +285,7 @@ export const api = {
   pushSubscribe: (subscription, label) => request('POST', '/api/push/subscribe', { subscription, label }),
   pushUnsubscribe: (endpoint) => request('POST', '/api/push/unsubscribe', { endpoint }),
   pushTest: (endpoint) => request('POST', '/api/push/test', endpoint ? { endpoint } : {}),
-  trust: (path, account) => request('POST', '/api/trust', account ? { path, account } : { path }),
+  trust: (path, account, agentKind) => request('POST', '/api/trust', { path, account, agentKind }),
   starStatus: () => request('GET', '/api/star'),
   // Limits (5 hours, week) and usage per account; refresh asks the agents again now
   usage: (refresh) => request('GET', `/api/usage${refresh ? '?refresh=1' : ''}`),
@@ -287,6 +346,7 @@ export function openTermSocket(agentId, cols, rows) {
 export function connectEvents({ onMessage, onState }) {
   if (fixtures) {
     onState && onState('open');
+    fixtureServer(onState);
     return subscribeFixtureEvents(onMessage);
   }
   let ws = null;

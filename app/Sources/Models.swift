@@ -142,14 +142,34 @@ struct AgentNotice: Decodable, Sendable, Equatable {
 }
 
 /// A frame from /ws/events.
+/// A moment of the proactive layer that its level lets interrupt: a notification whose click opens the moment's
+/// chat with its card (the page asks the server where it is). `why` is the line under the title.
+struct SuggestionNotice: Decodable, Sendable, Equatable {
+    let id: String
+    let title: String
+    let why: String?
+}
+
 enum ServerEvent: Sendable, Equatable {
     case agents([Agent])
     case notify(AgentNotice)
+    /// A note's reminder came.
+    case reminder(NoteReminder)
+    /// A note changed (its reminder may be done): its id and whether its reminder is still due.
+    case note(id: String, due: Bool)
+    case suggestion(SuggestionNotice)
 
     /// Decodes one frame; nil for unknown frame types or malformed JSON.
     static func decode(_ data: Data) -> ServerEvent? {
         struct Envelope: Decodable { let type: String }
         struct AgentsFrame: Decodable { let agents: [Lossy<Agent>] }
+        struct ReminderFrame: Decodable { let note: NoteReminder }
+        struct NoteFrame: Decodable {
+            struct Note: Decodable { let id: String; let remindAt: Double?; let reminded: Double? }
+            let note: Note?
+            let id: String?
+        }
+        struct SuggestionFrame: Decodable { let suggestion: SuggestionNotice }
         let decoder = JSONDecoder()
         guard let envelope = try? decoder.decode(Envelope.self, from: data) else { return nil }
         switch envelope.type {
@@ -157,6 +177,14 @@ enum ServerEvent: Sendable, Equatable {
             return (try? decoder.decode(AgentsFrame.self, from: data)).map { .agents($0.agents.compactMap(\.value)) }
         case "notify":
             return (try? decoder.decode(AgentNotice.self, from: data)).map { .notify($0) }
+        case "reminder":
+            return (try? decoder.decode(ReminderFrame.self, from: data)).map { .reminder($0.note) }
+        case "note":
+            guard let frame = try? decoder.decode(NoteFrame.self, from: data), let id = frame.note?.id ?? frame.id else { return nil }
+            let due = frame.note.map { $0.remindAt != nil && $0.remindAt == $0.reminded } ?? false
+            return .note(id: id, due: due)
+        case "suggestion":
+            return (try? decoder.decode(SuggestionFrame.self, from: data)).map { .suggestion($0.suggestion) }
         default:
             return nil
         }

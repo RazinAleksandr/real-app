@@ -6,20 +6,24 @@ import {
   useApp, getState, setState, openAgent, openNewForm, toggleCollapsed, openContextMenu,
   activeTabKey, setSidebarWidth, inboxItems, setRemote, loadRemote, refresh,
   errorToast, toast, openMapAt, openAccountDialog, accountNameOf, realSpaces, openNewSpace, openNewProject, closeNewProject,
-  createProject, openRenameSpace, removeSpace, loadRelay, setRelayOn, branchedFrom, assignProject, projectSortMenu,
+  createProject, openRenameSpace, removeSpace, loadRelay, setRelayOn, branchedFrom, assignProject, projectSortMenu, openNote,
 } from '../state.js';
 import { api, RELAY_MODE } from '../api.js';
 import {
   store, relTime, fuzzyScore, cx, STATUS_LABEL, shortPath, MOD, runsInOf, projectSourceOf, rootLabel, runsInLabel,
   projectTitle, spaceAccent, hasWindows, windowsOpen, windowsSummary, savedAgoText, agentOtherAccount, stateOf, isOpenState,
-  AGENT_DND, sortChats, splitOlder, sortProjects, hostCaps,
+  AGENT_DND, AGENT_SHORT, agentKindOf, sortChats, splitOlder, sortProjects, hostCaps,
 } from '../lib.js';
 import { enterSpace, closeSpace, saveSpace, isBusyOp, isApp } from '../app.js';
-import { agentMenuItems, projectMenuItems, copy, canMoveProject } from '../menus.js';
+import { agentMenuItems, projectMenuItems, spaceMenuItems, copy } from '../menus.js';
+import { dragAgent, endDrag, takesChat, dropChat } from './drag.js';
 import { StatusDot, useNow, Spinner, IconButton, Kbd } from './common.jsx';
+import { useFocusReturn } from '../focus.js';
 import NewAgentForm from './NewAgentForm.jsx';
+import { MomentMark } from './Proactive.jsx';
 import { AccountChip, ChatAgentMark } from './Accounts.jsx';
 import { StartPanel } from './SpaceDialog.jsx';
+import { noteMenuItems, placeParts, summaryOf, whenLabel } from './Journal.jsx';
 
 // A project row says what runs in it, folded or not: need input (yellow badge), working (blue), open (green), then
 // how many chats it has. The tooltip spells it out.
@@ -93,19 +97,6 @@ export function RootMark({ agent, space }) {
   );
 }
 
-// A chat dragged onto a Space in the left bar moves there (Move to Space); onto a project of its Space in the sidebar
-// (its header or one of its chats) or onto General, it moves there (Move to Project). A drag over a row cannot read
-// what is dragged, so the chat is kept here until the drag ends.
-let dragged = null;
-function dragAgent(e, a) {
-  e.dataTransfer.setData(AGENT_DND, a.id);
-  e.dataTransfer.effectAllowed = 'move';
-  dragged = a.id;
-}
-function endDrag() {
-  dragged = null;
-}
-
 // The project a sidebar row takes a dropped chat into: a project header, General's header, a chat's project.
 // undefined: not a drop target.
 function dropProject(r) {
@@ -121,7 +112,7 @@ function agentTooltip(a, space) {
   const proj = a.projectId ? ` · ${projectTitle(space, a.projectId)}${src === 'inferred' ? ' (automatic)' : src === 'manual' ? ' (moved by you)' : ''}` : '';
   const other = agentOtherAccount(a, space);
   const acct = other ? `\nRuns on account ${accountNameOf(other)}` : '';
-  const kind = a.agentKind === 'codex' ? ' · Codex' : '';
+  const kind = agentKindOf(a) === 'claude' ? '' : ` · ${AGENT_SHORT[a.agentKind]}`;
   const branch = a.branchOf ? `\n${branchedFrom(a)}` : '';
   return `${a.name} — ${STATUS_LABEL[a.status] || a.status}${kind}${branch}\nRuns in ${where}${proj}${acct}${a.lastPrompt ? `\n${messagePreview(a.lastPrompt, { plain: true })}` : ''}`;
 }
@@ -160,8 +151,9 @@ function SpaceView() {
     const out = [];
     // Chats in no Space (Other): the way to give their folder a Space
     if (space.virtual && !f) out.push({ key: 'add:space', type: 'add', act: 'space', depth: 0, label: 'New Space…', hint: 'give these folders a Space' });
-    const formRow = (match) =>
-      newForm && newForm.spaceId === sid && match(newForm) ? [{ key: `form`, type: 'form' }] : [];
+    // New Chat and New Project show their field whatever the filter says: it has the keyboard
+    const formIn = (projectId) => newForm && newForm.spaceId === sid && (newForm.projectId || null) === projectId;
+    const formRow = (projectId) => (formIn(projectId) ? [{ key: `form`, type: 'form' }] : []);
     const live = mine.filter((a) => !a.archived);
     const chats = live;
 
@@ -191,7 +183,7 @@ function SpaceView() {
       const all = chats.filter((a) => a.projectId === p.id);
       const list = sortChats(all.filter((a) => matches(a, f)));
       const nameHit = f && (p.title.toLowerCase().includes(f) || p.id.toLowerCase().includes(f));
-      if (f && !list.length && !nameHit) continue;
+      if (f && !list.length && !nameHit && !formIn(p.id)) continue;
       (all.length ? withAgents : empty).push({ p, list, all });
     }
     // in the order of the ↑↓ menu by Projects (Name unless changed on this device), the empty ones after them A–Z
@@ -210,7 +202,7 @@ function SpaceView() {
       const open = list.filter((a) => isOpenState(stateOf(a))).length;
       projRows.push({ key, type: 'project', project: p, depth: 1, count: list.length, needs, working, open, collapsed: c });
       if (!c) {
-        const form = formRow((nf) => nf.projectId === p.id);
+        const form = formRow(p.id);
         projRows.push(...form);
         if (!list.length && !f && !form.length)
           projRows.push({ key: `add:${key}`, type: 'add', act: 'chat', projectId: p.id, depth: 2, label: 'New chat', hint: `in ${p.title}` });
@@ -218,8 +210,8 @@ function SpaceView() {
       }
     }
     const kProj = `sec:${sid}:projects`;
-    const pForm = !f && projectForm && projectForm.spaceId === sid && space.root;
-    if (!space.virtual && (!f || projRows.length)) {
+    const pForm = projectForm && projectForm.spaceId === sid && space.root;
+    if (!space.virtual && (!f || projRows.length || pForm)) {
       out.push({ key: kProj, type: 'section', label: 'Projects', count: withAgents.length, collapsed: isCol(kProj) && !pForm, legend: true, sort: true, add: space.root ? 'project' : null });
       if (!isCol(kProj) || pForm) {
         if (pForm) out.push({ key: `pform:${projectForm.nonce}`, type: 'pform' });
@@ -232,10 +224,10 @@ function SpaceView() {
     // General: Space-root chats that are not about one project
     const general = sortChats(chats.filter((a) => !a.projectId && matches(a, f)));
     const kGen = `sec:${sid}:chats`;
-    if (!f || general.length) {
+    if (!f || general.length || formIn(null)) {
       out.push({ key: kGen, type: 'section', label: 'General', count: general.length, collapsed: isCol(kGen), add: space.virtual ? null : 'chat' });
       if (!isCol(kGen)) {
-        out.push(...formRow((nf) => !nf.projectId));
+        out.push(...formRow(null));
         out.push(...chatRows(general, kGen, 1));
         if (!general.length && !space.virtual && !(newForm && newForm.spaceId === sid && !newForm.projectId))
           out.push({ key: 'add:chat', type: 'add', act: 'chat', projectId: null, depth: 1, label: 'New chat', hint: `in ${rootLabel(space)}, not about one project` });
@@ -293,11 +285,7 @@ function SpaceView() {
   const dropProps = (r) => {
     const target = dropProject(r);
     if (target === undefined) return {};
-    const takes = (e) => {
-      if (!e.dataTransfer.types.includes(AGENT_DND)) return false;
-      const a = getState().agents.find((x) => x.id === dragged);
-      return !!a && a.spaceId === space.id && canMoveProject(a) && (a.projectId || null) !== target;
-    };
+    const takes = (e) => takesChat(e, space.id, target);
     return {
       onDragOver: (e) => {
         if (!takes(e)) return;
@@ -308,10 +296,7 @@ function SpaceView() {
       onDragLeave: () => setDropOn((k) => (k === r.key ? null : k)),
       onDrop: (e) => {
         setDropOn(null);
-        if (!takes(e)) return;
-        e.preventDefault();
-        assignProject(dragged, target);
-        endDrag();
+        if (takes(e)) dropChat(e, target);
       },
     };
   };
@@ -329,23 +314,7 @@ function SpaceView() {
 
   const withWindows = hasWindows(space);
   const busy = isBusyOp(op);
-  const spaceMenu = (x, y) =>
-    openContextMenu(x, y, [
-      { label: 'New Chat', kbd: `${MOD}N`, run: () => add(getState().lastProject?.spaceId === space.id ? getState().lastProject.projectId : null) },
-      !space.virtual && space.root && { label: 'New Project…', run: () => openNewProject(space.id) },
-      withWindows && { separator: true },
-      withWindows && { label: 'Enter Space', run: () => enterSpace(space.id), disabled: busy },
-      withWindows && { label: 'Close Space', run: () => closeSpace(space.id), disabled: busy || windowsOpen(space) === false },
-      withWindows && { label: 'Save Windows Now', run: () => saveSpace(space.id), disabled: busy || windowsOpen(space) === false },
-      { separator: true },
-      space.account && { label: 'Accounts…', run: () => openAccountDialog(space.id) },
-      { label: 'Show on Map', run: () => openMapAt(space.id) },
-      { label: 'Copy Root Path', run: () => copy(space.root || '', 'Path copied'), disabled: !space.root },
-      { label: 'Refresh', run: () => refresh().catch((e) => errorToast(e)) },
-      !space.virtual && { separator: true },
-      !space.virtual && { label: 'Rename Space…', run: () => openRenameSpace(space.id) },
-      !space.virtual && { label: 'Remove Space…', run: () => removeSpace(space.id) },
-    ]);
+  const spaceMenu = (x, y) => openContextMenu(x, y, spaceMenuItems(space));
 
   const depthOf = (r) => (r.type === 'section' ? 0 : r.type === 'project' ? 1 : r.depth);
 
@@ -426,7 +395,7 @@ function SpaceView() {
       >
         <span className="pane-title" title={space.root}>
           <span className="space-accent" style={{ background: accent }} />
-          {space.title}
+          <span className="pane-title-text">{space.title}</span>
           {busy && (
             <span className="pane-title-busy" title={op.phase === 'entering' ? 'Entering…' : 'Closing…'}>
               <Spinner size={10} />
@@ -639,6 +608,7 @@ function SpaceView() {
               <span className="row-label">
                 {a.name}
               </span>
+              <MomentMark agentId={a.id} />
               {rootRun && <RootMark agent={a} space={space} />}
               {a.pinned && <Icon name="pin" size={11} className="pin" />}
               <ChatAgentMark agent={a} />
@@ -658,6 +628,7 @@ function NewProjectRow({ space }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const inputRef = useRef(null);
+  useFocusReturn(inputRef);
   useEffect(() => inputRef.current?.focus(), []);
   const submit = async () => {
     const n = name.trim();
@@ -696,7 +667,7 @@ function NewProjectRow({ space }) {
               submit();
             }
           }}
-          onBlur={() => !name.trim() && !busy && closeNewProject()}
+          onBlur={() => !name.trim() && !busy && setTimeout(closeNewProject, 0)} // once the click has put the keyboard elsewhere
           spellCheck={false}
           autoComplete="off"
           aria-label={`New project in ${space.title}`}
@@ -712,7 +683,7 @@ function NewProjectRow({ space }) {
 
 // Window state and the Space actions: "Open · Chrome 2 · VS Code · saved 12s ago", then Enter / Close / Save.
 // While Orbit.app (or the server) enters or closes the Space, the line shows the progress instead.
-function SpaceWindows({ space, op }) {
+export function SpaceWindows({ space, op }) {
   const open = windowsOpen(space);
   const busy = isBusyOp(op);
   const app = isApp();
@@ -794,12 +765,13 @@ function SavedAgo({ space }) {
   );
 }
 
-function InboxView() {
+export function InboxView() {
   const agents = useApp((s) => s.agents);
   const done = useApp((s) => s.done);
+  const notes = useApp((s) => s.notes);
   const spaces = useApp((s) => s.spaces);
-  const items = inboxItems({ agents, done });
   const now = useNow();
+  const items = inboxItems({ agents, done, notes }, now);
   return (
     <div className="inbox-view">
       <div className="pane-header">
@@ -821,7 +793,8 @@ export function InboxList({ items, spaces, now, compact }) {
   if (!items.length) return <div className="pane-empty muted">Nothing needs you right now.</div>;
   return (
     <div className="inbox-list">
-      {items.map(({ agent: a, kind, ts }) => {
+      {items.map(({ agent: a, note, kind, ts }) => {
+        if (note) return <ReminderItem key={note.id} note={note} spaces={spaces} now={now} />;
         const sp = spaces.find((s) => s.id === a.spaceId);
         return (
           <button
@@ -853,6 +826,32 @@ export function InboxList({ items, spaces, now, compact }) {
         );
       })}
     </div>
+  );
+}
+
+// An AJournal note whose reminder has come: amber like a chat that needs you; a click opens the note (Done, Later).
+function ReminderItem({ note, spaces, now }) {
+  return (
+    <button
+      type="button"
+      className="inbox-item inbox-reminder"
+      data-note={note.id}
+      onClick={() => openNote(note.id)}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        openContextMenu(e.clientX, e.clientY, noteMenuItems(note));
+      }}
+    >
+      <div className="inbox-line">
+        <Icon name="clock" size={12} className="inbox-clock" />
+        <span className="inbox-name">{summaryOf(note).title}</span>
+        <span className="tag tag-warn">reminder</span>
+        <span className="row-time">{relTime(note.remindAt, now)}</span>
+      </div>
+      <div className="inbox-sub muted">
+        {placeParts(note, spaces).full} · {whenLabel(note.remindAt, now)}
+      </div>
+    </button>
   );
 }
 
