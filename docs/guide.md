@@ -163,6 +163,12 @@ In a narrow window the Wall shows as many columns as fit, at least one. On the p
   message is sent once you answer in the terminal. Kimi gives a chat its id with the first message, so a new tab
   follows it then. Real lists every Kimi Code chat on the computer, shows it in Chat view and finds it in search;
   **Copy Resume Command** gives `kimi --session <id>` (run it in the chat's folder). Branch is not available.
+- **OpenCode** uses [OpenCode](https://github.com/sst/opencode) 2 the same way. Install it (`npm i -g @opencode/cli`),
+  press **⌘N**, select **OpenCode** and press **Create**. It works without signing in, on OpenCode's free models; type
+  `/connect` in its chat to add a provider, and set `model` in `~/.config/opencode/opencode.json` to choose the one the
+  Space header shows. Real lists every OpenCode chat on the computer, shows it in Chat view and finds it in search. A chat
+  can be open in your own terminal and in Real at once. **Stop** also stops the answer OpenCode is writing.
+  **Copy Resume Command** gives `opencode -s <id>`. Branch is not available.
 - **A screen per Space**: each Space keeps its own tabs and split. Switching Spaces switches the screen, framed in
   the Space's colour with its name at the start of the tabs; a chat of another Space (from the Inbox, the Map, ⌥Space
   or a notification) opens on its Space's screen. A mark under a Space in the left bar means its screen has tabs.
@@ -292,7 +298,7 @@ Its repository and all its copies (the clone, worktrees) live in that folder, or
 
 Click the agent’s name in the Space header or choose **… → Accounts…**. Each installed agent has a tab.
 Claude Code and Codex support separate accounts for each Space. Antigravity uses the Google account on the
-computer running Real, Qwen Code and Kimi Code the setup made in their chat (`/auth`, `/login`). **Sign in** opens the selected agent’s browser sign-in.
+computer running Real, Qwen Code, Kimi Code and OpenCode the setup made in their chat (`/auth`, `/login`, `/connect`). **Sign in** opens the selected agent’s browser sign-in.
 
 - Every Space can use its own Claude account: a separate `CLAUDE_CONFIG_DIR` made by `ctx account <space> --new`.
   Signing in or out in one Space does not touch the others.
@@ -532,7 +538,7 @@ Every Space starts at **Off**: nothing is looked at until you pick a level. `"fe
   title folds it, × closes it. **About Real** (in the machine menu) has **Take the Tour** and **Show Checklist**. An
   iPhone paired before this version never starts it on its own.
 - Tap the pencil at the top of Spaces, a Space or a project to open **New Chat**. The first message and name
-  are optional. Pick Claude Code, Codex, Antigravity, Qwen Code or Kimi Code when available. The agent picker shows the sign-in
+  are optional. Pick Claude Code, Codex, Antigravity, Qwen Code, Kimi Code or OpenCode when available. The agent picker shows the sign-in
   status on your computer. Choose the Space, the project and where the chat runs (a copy of the
   project's repository, the main one first; the project's folder; or the Space folder). **Start** starts it on the Mac and opens it. **Branch…** in a chat's **…** menu starts a new chat
   with its conversation so far, as on the Mac.

@@ -2661,7 +2661,7 @@ export function refreshAccounts() {
 export function accountById(id, s = state) {
   if (!id) return null;
   const fromSpace = (kind) => s.spaces.map((sp) => spaceAccount(sp, kind)).find((a) => a?.id === id);
-  return s.accounts?.find((a) => a.id === id) || fromSpace('claude') || fromSpace('codex') || fromSpace('antigravity') || fromSpace('qwen') || fromSpace('kimi') || null;
+  return s.accounts?.find((a) => a.id === id) || fromSpace('claude') || fromSpace('codex') || fromSpace('antigravity') || fromSpace('qwen') || fromSpace('kimi') || fromSpace('opencode') || null;
 }
 export function accountNameOf(id, s = state) {
   const acc = accountById(id, s);
