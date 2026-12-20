@@ -15,12 +15,13 @@ node index.js        # http://127.0.0.1:47800 (port from ~/.config/orbit/config.
 
 The server serves `../web/dist` (SPA fallback to `index.html`) or a placeholder page when the UI is not built.
 
-CLI (linked as `~/.local/bin/orbit`):
+CLI (the server writes it as `~/.config/orbit/bin/orbit` at start, with its own Node and port, and puts that folder on
+the PATH of what it starts; from source you can also link it as `~/.local/bin/orbit`):
 
 ```sh
 orbit agents [--space S] [--all] [--json]
 orbit new --space S [--project P] --name N [--prompt T] [--parent NAME|ID] [--agent claude|codex|antigravity]
-orbit send <name|id> "text"        # types and submits; resumes a dormant agent first
+orbit send <name|id> "text" [--space S]   # types and submits, in any Space; starts a stopped chat first
 orbit tail <name|id>               # claude logs
 orbit spaces [--json]
 orbit notes [--space S] [--project P|general] [--chat NAME|ID] [--all] [--search T] [--json]   # Journal notes here
@@ -32,7 +33,9 @@ orbit sticky <id|title> "text" ["text"…] [--to LABEL]                         
 ```
 
 Inside a Claude session `orbit send`/`orbit new` pass `CLAUDE_CODE_SESSION_ID` as the sender, so the graph shows who
-delegated to whom. Names resolve as: exact name, then id/id8 prefix, then case-insensitive substring; ambiguity is an error.
+delegated to whom. Names resolve in every Space (`--space` by id or title narrows it, for `send` and `tail`) as: exact
+name, then id/id8 prefix, then case-insensitive substring; ambiguity is an error that lists the matches with their Space ·
+project and status. `send` says what happened: `Sent to «X» (Personal · site); it was stopped, now running.`
 `--parent` (or `$ORBIT_AGENT_ID`) accepts a name or an id and is stored as the parent's sessionId.
 
 ## Files
