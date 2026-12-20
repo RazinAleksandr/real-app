@@ -60,7 +60,7 @@ brew install --cask razinaleksandr/real/real
 
 - Windows 版没有空间窗口（进入和关闭）、VS Code 集成和全局 ⌘K 面板。
 - 在 Linux 服务器上，Real 运行时没有 Mac 的窗口和 VS Code 功能（[docs/self-hosting.md](docs/self-hosting.md)）。
-- 已验证的智能体是 Claude Code 和 Codex。Codex 对话暂时不能在 VS Code 中打开，并且会在 Real 退出时停止（再次打开时继续）。
+- 已验证的智能体是 Claude Code 和 Codex。Codex 对话暂时不能在 VS Code 中打开，并且会在 Real 退出时停止（再次打开时继续）。Google Antigravity 和 [Qwen Code](https://github.com/QwenLM/qwen-code) 对话也以同样方式运行，但 Real 不能为它们创建分支。
 - 在其他终端中以交互方式启动的会话，在 Real 中是只读的，直到你在那里输入 `/bg` 把它交给 Real。
 - 没有客户端连接的 Claude Code 后台会话大约一小时后会停止。它们显示为休眠，在你打开或发送消息时继续。
 - 从源码构建 Mac 应用需要 `ctx`，它的源码尚未公开。服务器和网页界面不需要它也能构建（[CONTRIBUTING.md](CONTRIBUTING.md)）。

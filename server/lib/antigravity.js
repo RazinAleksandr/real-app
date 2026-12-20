@@ -140,17 +140,8 @@ class AntigravityRuntime extends PtyRuntime {
       this.procs.set(id, proc);
       this.emit('renamed', { from, to: id, pending });
     }
-    const before = proc.status;
-    proc.status = antigravityStatus(ev);
     if (ev.agent_state === 'idle') proc.setReady(true);
-    if (before === proc.status) return;
-    if ((proc.status === 'working' || proc.status === 'needs_input') && !proc.turn) proc.turn = { turnId: randomUUID(), since: Date.now() };
-    this.emit('activity', proc);
-    if (proc.turn && ['idle', 'needs_input'].includes(proc.status)) {
-      this.emit('notice', { agentId: proc.id, kind: proc.status === 'idle' ? 'done' : 'needs_input',
-        turnId: proc.turn.turnId, workedMs: Date.now() - proc.turn.since });
-    }
-    if (proc.status === 'idle' || proc.status === 'failed') proc.turn = null;
+    this.setStatus(proc, antigravityStatus(ev));
   }
 }
 

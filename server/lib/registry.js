@@ -4,10 +4,12 @@
 import { EventEmitter } from 'node:events';
 import path from 'node:path';
 import { listAgents, readSessionFiles } from './claude.js';
-import { accountDirs, accountIdForDir } from './accounts.js';
+import { SHARED_KINDS, accountDirs, accountIdForDir } from './accounts.js';
 import { readTranscript, scanTranscripts } from './transcripts.js';
 import { codexRuntime, codexShort, codexStatus, parseRollout, scanCodex } from './codex.js';
 import { antigravityRuntime, scanAntigravity } from './antigravity.js';
+import { qwenElsewhere, qwenRuntime, scanQwen } from './qwen.js';
+import { transcriptSummary } from './chat.js';
 import { discoverProjects, getSpace, loadSpaces, locate, OTHER_SPACE, projectIdIn } from './spaces.js';
 import { guessProject, updateTopics } from './topics.js';
 import { HOME, ORBIT_HOME, REAL_ORBIT_HOME, SMOKE_TEST_HOMES, isUnder, pidAlive, saveState } from './util.js';
@@ -81,21 +83,22 @@ export class Registry extends EventEmitter {
       const fresh = !!this.freshNext;
       this.freshNext = false;
       const dirs = accountDirs();
-      const [lists, transcripts, codex, antigravity] = await Promise.all([
+      const [lists, transcripts, codex, antigravity, qwen] = await Promise.all([
         Promise.all(dirs.map((d) => listAgents(d, { fresh }))), scanTranscripts(dirs), scanCodex(accountDirs('codex')), scanAntigravity(this.state.agents),
+        scanQwen(),
       ]);
       const keep = new Map();
       dirs.forEach((d, i) => { const k = d || ''; keep.set(k, lists[i] || this.live.get(k) || []); });
       this.live = keep;
-      this.build([...keep.values()].flat(), readSessionFiles(dirs), transcripts, codex, antigravity);
+      this.build([...keep.values()].flat(), readSessionFiles(dirs), transcripts, codex, antigravity, qwen);
       this.lastScanMs = Date.now() - t0;
       this.updateTopicsInBackground();
     })().finally(() => { this.inflight = null; });
     return this.inflight;
   }
 
-  build(live, sessions, transcripts, codex = new Map(), antigravity = new Map()) {
-    this.inputs = [live, sessions, transcripts, codex, antigravity];
+  build(live, sessions, transcripts, codex = new Map(), antigravity = new Map(), qwen = new Map()) {
+    this.inputs = [live, sessions, transcripts, codex, antigravity, qwen];
     codex = new Map(codex);
     // Overlay current runtime state after asynchronous scans, so an old scan cannot roll back a protocol event.
     for (const proc of codexRuntime.procs.values()) if (proc.alive) codex.set(proc.id, { ...proc.info, file: proc.file, home: proc.home });
@@ -127,7 +130,7 @@ export class Registry extends EventEmitter {
       if (excluded(cwd)) return;
       const t = tx || transcripts.get(id);
       const isCodex = kind === 'codex';
-      const native = isCodex || kind === 'antigravity';
+      const native = isCodex || kind === 'antigravity' || kind === 'qwen';
       const s = sessByld.get(id);
       const f = flags[id] || {};
       // The Space: the folder's, unless the user moved the chat to another one (Move to Space, from any folder).
@@ -189,7 +192,7 @@ export class Registry extends EventEmitter {
         archived: !!f.archived,
         // Proactive sent it a message (Yes on a moment): when, until the user looks at it after that turn (seenProactive).
         proactiveAt: f.proactiveAt || null,
-        account: kind === 'antigravity' ? kind : known ? accountIdForDir(dir, isCodex ? 'codex' : 'claude') : null,
+        account: SHARED_KINDS.has(kind) ? kind : known ? accountIdForDir(dir, isCodex ? 'codex' : 'claude') : null,
         configDir: dir,
         agentKind: native ? kind : 'claude',
         ...(kind === 'antigravity' && antigravityRuntime.get(id)?.pending && { pending: true }),
@@ -270,6 +273,24 @@ export class Registry extends EventEmitter {
         t: t || {},
       });
     }
+    // Qwen Code: every chat in its history, and the ones Real runs that have no message yet. One open in another
+    // terminal shows as running there.
+    const qwenOpen = qwen.size ? qwenElsewhere() : new Map();
+    const qwenIds = new Set([...qwen.keys(), ...[...qwenRuntime.procs.values()].filter((p) => p.alive).map((p) => p.id)]);
+    for (const id of qwenIds) {
+      if (agents.has(id)) continue;
+      const proc = qwenRuntime.get(id);
+      const t = qwen.get(id);
+      if (!proc && !t?.userCount && !flags[id]) continue;
+      const pid = !proc && qwenOpen.get(id);
+      const first = t?.firstPrompt?.replace(/\s+/g, ' ').trim();
+      add(id, {
+        cwd: t?.cwd || proc?.cwd, startedAt: t?.startedAt || proc?.startedAt, kind: 'qwen', configDir: null,
+        name: flags[id]?.name || t?.name || (first ? (first.length > 48 ? first.slice(0, 47) + '…' : first) : `qwen-${id.slice(0, 8)}`),
+        status: proc ? proc.status : pid ? 'live_elsewhere' : 'dormant', attachable: !!proc, pid: proc?.pid || pid || null,
+        t: t || {},
+      });
+    }
     this.agents = agents;
     this.meta = meta;
     // A chat Proactive sent a message to: seen at work once, its turn can end (seenProactive).
@@ -343,7 +364,8 @@ export class Registry extends EventEmitter {
     if (file) {
       try {
         await new Promise((r) => setTimeout(r, 300));
-        const t = a.agentKind === 'codex' ? await parseRollout(file) : await readTranscript(file);
+        // Each agent's own transcript format: Codex's rollout, Claude's JSONL, or the plain chat of the others.
+        const t = a.agentKind === 'codex' ? await parseRollout(file) : a.agentKind === 'claude' ? await readTranscript(file) : await transcriptSummary(file, a.agentKind);
         prompt = t.lastPrompt || prompt;
         reply = t.lastReply || null;
       } catch { /* keep what the scan had */ }
