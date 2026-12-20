@@ -274,10 +274,14 @@ export function readDraft(id) {
   }
 }
 // A draft put into a chat's message field from elsewhere (Yes on a moment that the user finishes); an open Chat view
-// takes it at once.
+// takes it at once. Text the user typed there and did not send stays: the new text goes below it. Returns true then.
 export function setChatDraft(id, text) {
-  saveDraft(id, text);
-  window.dispatchEvent(new CustomEvent('orbit-chat-draft', { detail: { id, text } }));
+  const cur = readDraft(id).replace(/\s+$/, '');
+  const kept = !!cur.trim() && !cur.includes(text.trim());
+  const next = kept ? `${cur}\n\n${text}` : text;
+  saveDraft(id, next);
+  window.dispatchEvent(new CustomEvent('orbit-chat-draft', { detail: { id, text: next } }));
+  return kept;
 }
 
 export function saveDraft(id, text) {

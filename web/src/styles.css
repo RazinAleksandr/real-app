@@ -55,6 +55,9 @@
   --orb-2: #4c8dff;
   --orb-3: #a274ff;
   --orb-glow: rgba(110, 130, 255, 0.45);
+  /* a chat Proactive sent a message to: the orb's violet, as a thin ring with a soft glow */
+  --proactive: #a274ff;
+  --proactive-glow: rgba(162, 116, 255, 0.3);
   /* the narrow window and the phone (Mobile.jsx): the iPhone app's grouped look in this theme */
   --m-bg: #111111;
   --m-card: #1f1f1f;
@@ -126,6 +129,8 @@
   --orb-2: #2f6fde;
   --orb-3: #7d4fe0;
   --orb-glow: rgba(70, 90, 220, 0.3);
+  --proactive: #7d4fe0;
+  --proactive-glow: rgba(125, 79, 224, 0.2);
   --m-bg: #eee8d5;
   --m-card: #fdf6e3;
   --m-pressed: #e6dfca;
@@ -12377,3 +12382,67 @@ body.mod-held .wall-index {
 .sp-shortcut-key.off { color: var(--fg-muted); padding: 0 8px; border-color: var(--border-strong); }
 .sp-shortcut-key.recording { padding: 0 8px; border-color: var(--focus); color: var(--fg-muted); outline: none; }
 .sp-shortcut-hint { color: var(--fg-faint); font-size: 11px; }
+
+/* ---- a chat Proactive sent a message to (Agent.proactiveAt): a thin violet ring on its row, tab, pane and Map node
+   while it works on it and until the user looks at it after the turn. One soft pulse when it appears, none with
+   reduced motion. */
+.row-agent.proactive,
+.inbox-item.proactive,
+.tab.proactive,
+.m-row.proactive,
+.agent-view.proactive {
+  position: relative;
+}
+.row-agent.proactive::after,
+.inbox-item.proactive::after,
+.tab.proactive::after,
+.m-row.proactive::after,
+.agent-view.proactive::after {
+  content: '';
+  position: absolute;
+  inset: 1px 3px;
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1px var(--proactive), 0 0 6px var(--proactive-glow);
+  pointer-events: none;
+  animation: proactive-in 1.6s ease-out 1;
+}
+.tab.proactive::after {
+  inset: 5px 4px;
+}
+.inbox-item.proactive::after {
+  inset: 2px 4px;
+  border-radius: 6px;
+}
+.m-row.proactive::after {
+  inset: 3px 6px;
+  border-radius: 10px;
+}
+/* the pane: along its edges, the glow inside (the pane is flush with the window) */
+.agent-view.proactive::after {
+  inset: 0;
+  border-radius: 0;
+  z-index: 4;
+  box-shadow: inset 0 0 0 1px var(--proactive), inset 0 0 10px var(--proactive-glow);
+}
+@keyframes proactive-in {
+  0% {
+    opacity: 0;
+  }
+  40% {
+    opacity: 1;
+    filter: drop-shadow(0 0 5px var(--proactive-glow));
+  }
+  100% {
+    opacity: 1;
+    filter: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .row-agent.proactive::after,
+  .inbox-item.proactive::after,
+  .tab.proactive::after,
+  .m-row.proactive::after,
+  .agent-view.proactive::after {
+    animation: none;
+  }
+}

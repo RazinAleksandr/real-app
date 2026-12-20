@@ -507,7 +507,7 @@ struct MomentCard: View {
 
   private var busy: Bool { model.proactive.busy.contains(moment.id) }
   private var away: Bool { model.proactiveAway(moment.spaceId) }
-  /// A message goes to a chat only when it is not working (the Mac refuses it too).
+  /// A working chat gets the message too, the way it gets one sent from the composer while it works.
   private var chatWorks: Bool { moment.canEdit && moment.agentId.flatMap { model.agent($0)?.status } == "working" }
 
   var body: some View {
@@ -595,7 +595,7 @@ struct MomentCard: View {
         .foregroundStyle(away ? AnyShapeStyle(.secondary) : AnyShapeStyle(Theme.failed))
         .accessibilityIdentifier("moment-problem")
     } else if chatWorks {
-      Text("The chat is working. Send it when it stops, or edit it first.").font(.footnote).foregroundStyle(.secondary)
+      Text("The chat is working. It gets the message the way it gets one you send while it works.").font(.footnote).foregroundStyle(.secondary)
     }
   }
 
@@ -645,7 +645,6 @@ struct MomentCard: View {
     }
     .buttonStyle(.borderedProminent)
     .tint(Theme.proactive)
-    .disabled(chatWorks)
     .accessibilityHint(moment.yesHint)
     .accessibilityIdentifier("moment-yes")
   }
