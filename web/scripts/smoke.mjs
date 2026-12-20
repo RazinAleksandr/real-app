@@ -9214,7 +9214,8 @@ try {
   // ---------------------------------------------------------------- the Wall (Wall.jsx)
   // Many chats side by side, each its live terminal: fill, layout, drag, resize, zoom, keys, focus, persistence.
   const wallPage = async (opts = {}) => {
-    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark', ...opts });
+    // Tall enough for the Space header's agents and General below them: a drag that scrolls the sidebar is not delivered.
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, colorScheme: 'dark', ...opts });
     const p = await ctx.newPage();
     p.setDefaultTimeout(6000);
     watch(p);
