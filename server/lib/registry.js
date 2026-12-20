@@ -4,10 +4,14 @@
 import { EventEmitter } from 'node:events';
 import path from 'node:path';
 import { listAgents, readSessionFiles } from './claude.js';
-import { accountDirs, accountIdForDir } from './accounts.js';
+import { SHARED_KINDS, accountDirs, accountIdForDir } from './accounts.js';
 import { readTranscript, scanTranscripts } from './transcripts.js';
 import { codexRuntime, codexShort, codexStatus, parseRollout, scanCodex } from './codex.js';
 import { antigravityRuntime, scanAntigravity } from './antigravity.js';
+import { qwenElsewhere, qwenRuntime, scanQwen } from './qwen.js';
+import { kimiElsewhere, kimiRuntime, scanKimi } from './kimi.js';
+import { opencodeRuntime, scanOpenCode } from './opencode.js';
+import { transcriptSummary } from './chat.js';
 import { discoverProjects, getSpace, loadSpaces, locate, projectIdIn } from './spaces.js';
 import { guessProject, updateTopics } from './topics.js';
 import { HOME, ORBIT_HOME, REAL_ORBIT_HOME, SMOKE_TEST_HOMES, isUnder, pidAlive, saveState } from './util.js';
@@ -37,6 +41,9 @@ function pickName({ live, derived, t, cwd, short }) {
   if (live === short) live = null;
   return t?.name || (live && !derived ? live : null) || t?.aiTitle || live || `${path.basename(cwd || '') || 'session'}-${short}`;
 }
+
+// A chat's short id: Kimi's ids start with "session_", OpenCode's with "ses_" and the time (its random part ends them).
+const agentShort = (kind, id) => (kind === 'kimi' ? id.replace(/^session_/, '').slice(0, 8) : kind === 'opencode' ? id.slice(-8) : id.slice(0, 8));
 
 export class Registry extends EventEmitter {
   constructor({ config, state }) {
@@ -76,21 +83,22 @@ export class Registry extends EventEmitter {
     this.inflight = (async () => {
       const t0 = Date.now();
       const dirs = accountDirs();
-      const [lists, transcripts, codex, antigravity] = await Promise.all([
+      const [lists, transcripts, codex, antigravity, qwen, kimi, opencode] = await Promise.all([
         Promise.all(dirs.map((d) => listAgents(d))), scanTranscripts(), scanCodex(accountDirs('codex')), scanAntigravity(this.state.agents),
+        scanQwen(), scanKimi(), scanOpenCode(),
       ]);
       const keep = new Map();
       dirs.forEach((d, i) => { const k = d || ''; keep.set(k, lists[i] || this.live.get(k) || []); });
       this.live = keep;
-      this.build([...keep.values()].flat(), readSessionFiles(dirs), transcripts, codex, antigravity);
+      this.build([...keep.values()].flat(), readSessionFiles(dirs), transcripts, codex, antigravity, qwen, kimi, opencode);
       this.lastScanMs = Date.now() - t0;
       this.updateTopicsInBackground();
     })().finally(() => { this.inflight = null; });
     return this.inflight;
   }
 
-  build(live, sessions, transcripts, codex = new Map(), antigravity = new Map()) {
-    this.inputs = [live, sessions, transcripts, codex, antigravity];
+  build(live, sessions, transcripts, codex = new Map(), antigravity = new Map(), qwen = new Map(), kimi = new Map(), opencode = new Map()) {
+    this.inputs = [live, sessions, transcripts, codex, antigravity, qwen, kimi, opencode];
     codex = new Map(codex);
     // Overlay current runtime state after asynchronous scans, so an old scan cannot roll back a protocol event.
     for (const proc of codexRuntime.procs.values()) if (proc.alive) codex.set(proc.id, { ...proc.info, file: proc.file, home: proc.home });
@@ -122,14 +130,14 @@ export class Registry extends EventEmitter {
       if (excluded(cwd)) return;
       const t = tx || transcripts.get(id);
       const isCodex = kind === 'codex';
-      const native = isCodex || kind === 'antigravity';
+      const native = isCodex || kind === 'antigravity' || kind === 'qwen' || kind === 'kimi' || kind === 'opencode';
       const s = sessByld.get(id);
       const f = flags[id] || {};
       // The Space: the folder's, unless the user moved the chat to another one (Move to Space, from any folder).
       const folderLoc = locate(cwd);
       const moved = typeof f.spaceSet === 'string' && f.spaceSet !== folderLoc.spaceId && !!getSpace(f.spaceSet);
       const loc = moved ? { spaceId: f.spaceSet, projectId: null } : folderLoc;
-      const short = isCodex ? codexShort(id) : id.slice(0, 8);
+      const short = isCodex ? codexShort(id) : agentShort(kind, id);
       // The account whose service knows the session; plain transcripts belong to none (null).
       const known = kind !== 'transcript';
       const dir = known ? (configDir !== undefined ? configDir : s?.configDir ?? null) : null;
@@ -182,10 +190,10 @@ export class Registry extends EventEmitter {
         pinned: !!f.pinned,
         pinnedAt: pinnedAtOf(f),
         archived: !!f.archived,
-        account: kind === 'antigravity' ? kind : known ? accountIdForDir(dir, isCodex ? 'codex' : 'claude') : null,
+        account: SHARED_KINDS.has(kind) ? kind : known ? accountIdForDir(dir, isCodex ? 'codex' : 'claude') : null,
         configDir: dir,
         agentKind: native ? kind : 'claude',
-        ...(kind === 'antigravity' && antigravityRuntime.get(id)?.pending && { pending: true }),
+        ...((kind === 'antigravity' ? antigravityRuntime : kind === 'kimi' ? kimiRuntime : null)?.get(id)?.pending && { pending: true }),
       });
       meta.set(id, { kind, state: state || null, inAgentList: !!inAgentList, transcript: t?.file || null, userCount: t?.userCount ?? 0 });
     };
@@ -263,6 +271,28 @@ export class Registry extends EventEmitter {
         t: t || {},
       });
     }
+    // Qwen Code, Kimi Code and OpenCode: every chat in their history, and the ones Real runs that have no message yet.
+    // One open in another Qwen or Kimi terminal shows as running there. OpenCode's terminals all share one service,
+    // where a chat may be open in several at once, so its chats open here whatever else shows them.
+    const nowhere = () => new Map();
+    for (const [kind, history, runtime, elsewhere] of [['qwen', qwen, qwenRuntime, qwenElsewhere], ['kimi', kimi, kimiRuntime, kimiElsewhere], ['opencode', opencode, opencodeRuntime, nowhere]]) {
+      const open = history.size ? elsewhere() : new Map();
+      const ids = new Set([...history.keys(), ...[...runtime.procs.values()].filter((p) => p.alive).map((p) => p.id)]);
+      for (const id of ids) {
+        if (agents.has(id)) continue;
+        const proc = runtime.get(id);
+        const t = history.get(id);
+        if (!proc && !t?.userCount && !flags[id]) continue;
+        const pid = !proc && open.get(id);
+        const first = t?.firstPrompt?.replace(/\s+/g, ' ').trim();
+        add(id, {
+          cwd: t?.cwd || proc?.cwd, startedAt: t?.startedAt || proc?.startedAt, kind, configDir: null,
+          name: flags[id]?.name || t?.name || (first ? (first.length > 48 ? first.slice(0, 47) + '…' : first) : `${kind}-${agentShort(kind, id)}`),
+          status: proc ? proc.status : pid ? 'live_elsewhere' : 'dormant', attachable: !!proc, pid: proc?.pid || pid || null,
+          t: t || {},
+        });
+      }
+    }
     this.agents = agents;
     this.meta = meta;
     this.detectTransitions(now);
@@ -329,7 +359,8 @@ export class Registry extends EventEmitter {
     if (file) {
       try {
         await new Promise((r) => setTimeout(r, 300));
-        const t = a.agentKind === 'codex' ? await parseRollout(file) : await readTranscript(file);
+        // Each agent's own transcript format: Codex's rollout, Claude's JSONL, or the plain chat of the others.
+        const t = a.agentKind === 'codex' ? await parseRollout(file) : a.agentKind === 'claude' ? await readTranscript(file) : await transcriptSummary(file, a.agentKind);
         prompt = t.lastPrompt || prompt;
         reply = t.lastReply || null;
       } catch { /* keep what the scan had */ }

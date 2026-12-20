@@ -129,6 +129,113 @@ function fromAntigravityRecord(o, offset, index, out) {
   });
 }
 
+// ---- Qwen Code ----------------------------------------------------------------------------------------------------
+// ~/.qwen/projects/<cwd with non-alphanumerics as '-'>/chats/<session>.jsonl: one record per line, the message in
+// Gemini's shape ({role, parts: [{text} | {functionCall} | {functionResponse}]}). Only the prompts the user typed and
+// the visible replies are chat text: never thoughts, sub-agents, notifications or system records.
+
+const partsText = (parts) => parts.filter((p) => typeof p?.text === 'string' && !p.thought).map((p) => p.text).join('\n').trim();
+
+export function qwenMessage(o) {
+  if (!o || o.isSidechain || !Array.isArray(o.message?.parts)) return null;
+  const ts = Date.parse(o.timestamp) || 0;
+  if (o.type === 'user' && !o.subtype) {
+    const shown = o.systemPayload?.displayText;
+    const text = typeof shown === 'string' && shown.trim() ? shown.trim() : partsText(o.message.parts);
+    return text ? { role: 'user', ts, text } : null;
+  }
+  if (o.type === 'assistant') {
+    const text = partsText(o.message.parts);
+    return text ? { role: 'assistant', ts, text } : null;
+  }
+  return null;
+}
+
+// A tool call in a line: what it says it does, its command, file, pattern or address (Qwen Code, Kimi Code).
+export function argsTitle(args = {}) {
+  const pick = args.description || args.command || short(args.file_path || args.absolute_path || args.path) || args.pattern || args.query || args.url;
+  return oneLine(pick || Object.values(args).find((v) => typeof v === 'string' && v.trim()) || '');
+}
+
+function fromQwenRecord(o, offset, index, out) {
+  const message = qwenMessage(o);
+  if (message) out.messages.push({ id: `m${offset}`, ...message });
+  if (!o || o.isSidechain || !Array.isArray(o.message?.parts)) return;
+  const ts = Date.parse(o.timestamp) || 0;
+  if (o.type === 'assistant') {
+    o.message.parts.forEach((p, i) => {
+      const call = p?.functionCall;
+      if (typeof call?.name !== 'string') return;
+      const msg = { id: `m${offset}.${i + 1}`, role: 'tool', ts, tool: { name: call.name, title: argsTitle(call.args), status: null } };
+      if (call.id) index.set(call.id, msg);
+      out.messages.push(msg);
+    });
+  } else if (o.type === 'tool_result') {
+    for (const p of o.message.parts) {
+      const r = p?.functionResponse;
+      const msg = r?.id && index.get(r.id);
+      if (!msg) continue;
+      msg.tool.status = o.toolCallResult?.status === 'success' ? 'ok' : 'error';
+      const output = typeof r.response?.output === 'string' ? r.response.output.trim() : '';
+      if (output) msg.tool.output = output.length > OUTPUT_MAX ? output.slice(0, OUTPUT_MAX) + '…' : output;
+      out.updated.add(msg);
+    }
+  }
+}
+
+// ---- Kimi Code ----------------------------------------------------------------------------------------------------
+// <KIMI_CODE_HOME>/sessions/<folder key>/<session>/agents/main/wire.jsonl: one event per line. The user's prompts are
+// context.append_message records from the user (reminders Kimi adds have another origin); the replies, tool calls and
+// their results are loop events. Thinking parts and sub-agents (their own wire files) stay out.
+
+const kimiText = (content) => (Array.isArray(content) ? content : [])
+  .filter((c) => c?.type === 'text' && typeof c.text === 'string').map((c) => c.text).join('\n').trim();
+
+export function kimiMessage(o) {
+  const ts = Number(o?.time) || 0;
+  if (o?.type === 'context.append_message' && o.message?.role === 'user' && o.message.origin?.kind === 'user') {
+    const text = kimiText(o.message.content);
+    return text ? { role: 'user', ts, text } : null;
+  }
+  const part = o?.type === 'context.append_loop_event' && o.event?.type === 'content.part' ? o.event.part : null;
+  if (part?.type === 'text' && typeof part.text === 'string' && part.text.trim()) return { role: 'assistant', ts, text: part.text.trim() };
+  return null;
+}
+
+function fromKimiRecord(o, offset, index, out) {
+  const message = kimiMessage(o);
+  if (message) return out.messages.push({ id: `m${offset}`, ...message });
+  const ev = o?.type === 'context.append_loop_event' ? o.event : null;
+  if (ev?.type === 'tool.call' && typeof ev.name === 'string') {
+    const msg = { id: `m${offset}`, role: 'tool', ts: Number(o.time) || 0, tool: { name: ev.name, title: argsTitle(ev.args || {}), status: null } };
+    if (ev.toolCallId) index.set(ev.toolCallId, msg);
+    out.messages.push(msg);
+  } else if (ev?.type === 'tool.result') {
+    const msg = ev.toolCallId && index.get(ev.toolCallId);
+    if (!msg) return;
+    msg.tool.status = ev.result?.isError ? 'error' : 'ok';
+    const output = kimiText(ev.result?.output);
+    if (output) msg.tool.output = output.length > OUTPUT_MAX ? output.slice(0, OUTPUT_MAX) + '…' : output;
+    out.updated.add(msg);
+  }
+}
+
+// ---- OpenCode -----------------------------------------------------------------------------------------------------
+// Real's copy of an OpenCode chat (opencode.js): {type: user | assistant | tool, ts, text | name, title, status, output}.
+
+export function opencodeMessage(o) {
+  if ((o?.type === 'user' || o?.type === 'assistant') && typeof o.text === 'string' && o.text) return { role: o.type, ts: Number(o.ts) || 0, text: o.text };
+  return null;
+}
+
+function fromOpenCodeRecord(o, offset, index, out) {
+  const message = opencodeMessage(o);
+  if (message) return out.messages.push({ id: `m${offset}`, ...message });
+  if (o?.type === 'tool' && typeof o.name === 'string') {
+    out.messages.push({ id: `m${offset}`, role: 'tool', ts: Number(o.ts) || 0, tool: { name: o.name, title: String(o.title || ''), status: o.status === 'error' ? 'error' : 'ok', ...(o.output && { output: String(o.output) }) } });
+  }
+}
+
 // ---- Codex ------------------------------------------------------------------------------------------------------
 
 function codexCommand(item) {
@@ -221,7 +328,7 @@ async function readSlice(file, start, end) {
 // Parse the complete lines of [start, end). If start is mid-line, the partial first line is skipped.
 // Returns messages, tool updates, and the offset just past the last complete line.
 async function parseRange(file, start, end, { alignStart, format }) {
-  const parse = format === 'codex' ? fromCodexRecord : format === 'antigravity' ? fromAntigravityRecord : fromRecord;
+  const parse = { codex: fromCodexRecord, antigravity: fromAntigravityRecord, qwen: fromQwenRecord, kimi: fromKimiRecord, opencode: fromOpenCodeRecord }[format] || fromRecord;
   const buf = await readSlice(file, start, end);
   let pos = 0;
   if (alignStart && start > 0) {
@@ -326,6 +433,26 @@ export async function readMessages(file, { after, before, at, findUser, limit = 
   if (messages.length > limit) messages = messages.slice(-limit);
   // A page of older messages leaves the caller's live cursor alone.
   return { messages, cursor: before ? null : cursorAt(cursor ?? size), hasMore };
+}
+
+// What the chat list shows of an append-only transcript (Qwen Code's, Kimi Code's): the first and last prompt, the last reply, the
+// number of prompts and the last activity. `prev` is the last pass's summary: only what was added since is read.
+export async function transcriptSummary(file, format, prev) {
+  const stat = await fs.promises.stat(file).catch(() => null);
+  if (!stat?.isFile()) return null;
+  if (prev?.file === file && prev.size === stat.size && prev.mtime === stat.mtimeMs) return prev;
+  const append = prev?.file === file && prev.size < stat.size && prev.ino === stat.ino;
+  const info = append ? { ...prev } : { file, userCount: 0 };
+  const page = await readMessages(file, { format, after: info.cursor || '0' });
+  for (const m of page.messages) {
+    if (m.role === 'user') {
+      info.firstPrompt ||= m.text;
+      info.lastPrompt = m.text;
+      info.userCount++;
+    } else if (m.role === 'assistant') info.lastReply = m.text;
+    if (m.ts) info.lastActive = Math.max(info.lastActive || 0, m.ts);
+  }
+  return Object.assign(info, { cursor: page.cursor, size: stat.size, mtime: stat.mtimeMs, ino: stat.ino });
 }
 
 export function transcriptExists(file) {

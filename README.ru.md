@@ -92,7 +92,9 @@ Mac и свой рабочий стол с вкладками браузера �
 - На Linux-сервере Real работает без окон Mac и функций VS Code
   ([docs/self-hosting.md](docs/self-hosting.md)).
 - Проверено с Claude Code и Codex. Чаты Codex пока не открываются в VS Code и останавливаются, когда Real закрывается
-  (продолжаются, когда вы их открываете).
+  (продолжаются, когда вы их открываете). Так же работают чаты Google Antigravity,
+  [Qwen Code](https://github.com/QwenLM/qwen-code), [Kimi Code](https://github.com/MoonshotAI/kimi-code) и
+  [OpenCode](https://github.com/sst/opencode); ответвить их Real не умеет.
 - Сессии, запущенные интерактивно в другом терминале, в Real только для чтения, пока вы не передадите их командой
   `/bg`.
 - Фоновые сессии Claude Code без клиента засыпают примерно через час. Они показаны как спящие и продолжаются, когда вы

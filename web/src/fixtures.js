@@ -294,6 +294,14 @@ function buildState() {
   const signedIn = !globalThis.__orbitFixtureGoogleSignedOut;
   const google = { id: 'antigravity', agent: 'antigravity', configDir: null, path: '~/.gemini/antigravity-cli',
     loggedIn: signedIn, email: signedIn ? 'dev@personal.example' : null, authMethod: signedIn ? 'google' : null };
+  // Qwen Code is set up in its own terminal (/auth): the model it runs names the account.
+  const qwen = { id: 'qwen', agent: 'qwen', configDir: null, path: '~/.qwen', loggedIn: true, email: null, label: 'qwen3-coder-plus',
+    authMethod: 'openai', signIn: 'terminal' };
+  // Kimi Code installed, not set up yet: it signs in inside its chat (/login).
+  const kimi = { id: 'kimi', agent: 'kimi', configDir: null, path: '~/.kimi-code', loggedIn: false, email: null, authMethod: null, signIn: 'terminal' };
+  // OpenCode works without a sign-in (its free models): the model in its settings names the account.
+  const opencode = { id: 'opencode', agent: 'opencode', configDir: null, path: '~/.config/opencode', loggedIn: true, email: null, label: 'opencode/big-pickle',
+    authMethod: null, signIn: 'terminal' };
   return {
     spaces,
     agents,
@@ -320,6 +328,9 @@ function buildState() {
           { id: 'acme', agent: 'claude', configDir: `${HOME}/.claude-accounts/acme`, path: '~/.claude-accounts/acme', loggedIn: true, email: 'you@acme.example', orgName: 'Acme', authMethod: 'sso' },
           { id: 'codex', agent: 'codex', configDir: null, path: '~/.codex', loggedIn: true, email: 'you@example.com', orgName: null, plan: 'plus', authMethod: 'chatgpt' },
           google,
+          qwen,
+          kimi,
+          opencode,
         ]
       : [
           { id: 'default', agent: 'claude', configDir: null, path: '~/.claude', loggedIn: true, email: 'user@fabrikam.example', orgId: 'f0a1b2c3-0001', orgName: 'Fabrikam', authMethod: 'claude.ai' },
@@ -328,6 +339,9 @@ function buildState() {
           { id: 'contoso', agent: 'claude', configDir: `${HOME}/.claude-accounts/contoso`, path: '~/.claude-accounts/contoso', loggedIn: true, email: 'user@contoso.example', orgId: 'c0n7050-0001', orgName: 'Contoso', authMethod: 'claude.ai' },
           { id: 'codex', agent: 'codex', configDir: null, path: '~/.codex', loggedIn: true, email: 'dev@personal.example', orgName: null, plan: 'plus', authMethod: 'chatgpt' },
           google,
+          qwen,
+          kimi,
+          opencode,
         ],
     spaceAccount: DEMO ? { ...DEMO_SPACE_ACCOUNT } : { northwind: 'northwind', research: 'default', personal: 'default' },
     spaceCodex: {}, // spaceId -> Codex account id (default: 'codex')
@@ -371,7 +385,8 @@ export function subscribeFixtureEvents(fn) {
 
 function simulateStep() {
   const d = getDb();
-  const working = d.agents.filter((a) => a.status === 'working' && !a.archived);
+  // a chat the user just sent a message to finishes that turn itself (finishLater), not at random
+  const working = d.agents.filter((a) => a.status === 'working' && !a.archived && !((turnsDue.get(a.id) || 0) > Date.now()));
   const idle = d.agents.filter((a) => a.status === 'idle' && !a.archived);
   if (working.length && (rnd() < 0.6 || !idle.length)) {
     const a = working[Math.floor(rnd() * working.length)];
@@ -400,16 +415,17 @@ export class FixtureHttpError extends Error {
 
 // ---------------------------------------------------------------- Accounts
 
+const SHARED = ['antigravity', 'qwen', 'kimi', 'opencode']; // one sign-in on the computer for every Space
 const labelOf = (a) => (a.provider ? [a.provider.model, a.provider.host].filter(Boolean).join(' · ') : null)
-  || (a.agent === 'codex' ? a.email : a.orgName || a.email)
+  || (a.agent === 'codex' ? a.email : a.orgName || a.email) || a.label
   || (a.agent === 'antigravity' ? 'Google account' : a.path.split('/').pop().replace(/^\./, ''));
 const accountView = (a) => ({
   id: a.id, agent: a.agent, configDir: a.configDir, path: a.path, label: labelOf(a), loggedIn: a.loggedIn, email: a.email, orgId: a.orgId || null, orgName: a.orgName,
-  plan: a.plan || null, problem: a.problem || null, ...(a.provider && { provider: a.provider }),
+  plan: a.plan || null, problem: a.problem || null, ...(a.signIn && { signIn: a.signIn }), ...(a.provider && { provider: a.provider }),
 });
 function accountOfSpace(spaceId, kind = 'claude') {
   const d = getDb();
-  if (kind === 'antigravity') return d.accounts.find((a) => a.agent === kind);
+  if (SHARED.includes(kind)) return d.accounts.find((a) => a.agent === kind);
   const id = kind === 'codex' ? d.spaceCodex[spaceId] || 'codex' : d.spaceAccount[spaceId] || 'default';
   return d.accounts.find((a) => a.id === id) || d.accounts.find((a) => a.agent === kind);
 }
@@ -478,7 +494,8 @@ function usageView() {
       week: codex(14.2e6, [{ model: 'gpt-5-codex', tokens: 14.2e6 }]),
     },
   };
-  const accounts = accountsView().accounts.map((a) => ({
+  // Qwen Code, Kimi Code and OpenCode report no limits or usage of their own: Usage has no card for them, as on a server.
+  const accounts = accountsView().accounts.filter((a) => !['qwen', 'kimi', 'opencode'].includes(a.agent)).map((a) => ({
     id: a.id, agent: a.agent, label: a.label, spaces: a.spaces, loggedIn: a.loggedIn, ...(a.provider && { provider: a.provider }),
     ...(byId[a.id] || {
       plan: null,
@@ -580,7 +597,7 @@ function loginView(l) {
 
 // POST /api/agents and resumes in a Space whose account is signed out.
 function requireSignedIn(spaceId, kind = 'claude', acc = accountOfSpace(spaceId, kind)) {
-  if (kind === 'antigravity') return; // the terminal can sign in interactively
+  if (SHARED.includes(kind)) return; // the terminal can sign in interactively
   if (acc.loggedIn === false) {
     if (acc.problem === 'not_installed') throw new FixtureHttpError(400, { error: 'not_installed', agent: kind, message: `${kind === 'codex' ? 'The Codex CLI' : 'Claude Code'} is not installed.` });
     throw new FixtureHttpError(401, {
@@ -602,7 +619,7 @@ function spacesView() {
     savedAt: s.id === 'other' ? null : new Date(tick - i * 3000).toISOString(),
     autosave: s.id === 'other' ? null : { everySec: 15 },
     account: accountView(accountOfSpace(s.id)),
-    accounts: { claude: accountView(accountOfSpace(s.id)), codex: accountView(accountOfSpace(s.id, 'codex')), antigravity: accountView(accountOfSpace(s.id, 'antigravity')) },
+    accounts: Object.fromEntries(['claude', 'codex', ...SHARED].map((k) => [k, accountOfSpace(s.id, k)]).filter(([, a]) => a).map(([k, a]) => [k, accountView(a)])),
     projects: s.projects.map((p) => {
       const list = d.agents.filter((a) => a.spaceId === s.id && a.projectId === p.id);
       return {
@@ -1997,6 +2014,7 @@ export async function fixtureRequest(method, rawPath, body, { keepalive = false 
   let m = path.match(/^\/api\/spaces\/([^/]+)\/account$/);
   if (m && method === 'PUT') {
     if (body?.agent === 'antigravity') throw new FixtureHttpError(400, { error: 'bad_account', message: 'Antigravity uses one Google account for all Spaces.' });
+    if (['qwen', 'kimi', 'opencode'].includes(body?.agent)) throw new FixtureHttpError(400, { error: 'bad_account', message: 'This agent uses the same sign-in in every Space.' });
     const s = d.spaces.find((x) => x.id === m[1]);
     if (!s) throw new FixtureHttpError(404, { error: 'not_found', message: `Unknown space ${m[1]}` });
     const choice = body?.account;
@@ -2049,6 +2067,11 @@ export async function fixtureRequest(method, rawPath, body, { keepalive = false 
   }
   m = path.match(/^\/api\/accounts\/([^/]+)\/login$/);
   if (m && m[1] === 'new' && body?.agent === 'antigravity') m = [null, 'antigravity'];
+  const inTerminal = m && method === 'POST' && (['qwen', 'kimi', 'opencode'].includes(m[1]) ? m[1] : m[1] === 'new' && ['qwen', 'kimi', 'opencode'].includes(body?.agent) ? body.agent : null);
+  if (inTerminal) {
+    const [title, command] = { qwen: ['Qwen Code', '/auth'], kimi: ['Kimi Code', '/login'], opencode: ['OpenCode', '/connect'] }[inTerminal];
+    throw new FixtureHttpError(400, { error: 'sign_in_in_terminal', agent: inTerminal, message: `${title} signs in inside its chat: start a ${title} chat and type ${command}.` });
+  }
   if (m && method === 'POST' && m[1] === 'new') {
     // Add Account: a new folder (account-1, …) in the agent's accounts dir; removed again if the sign-in does not finish
     const agent = body?.agent === 'codex' ? 'codex' : 'claude';
@@ -2367,7 +2390,10 @@ export async function fixtureRequest(method, rawPath, body, { keepalive = false 
   throw new FixtureHttpError(404, { error: 'not_found', message: `No fixture for ${method} ${path}` });
 }
 
+// When the turn the user started in a chat ends (finishLater), by chat id.
+const turnsDue = new Map();
 function finishLater(a) {
+  turnsDue.set(a.id, Date.now() + 9000);
   setTimeout(() => {
     if (a.status !== 'working') return;
     a.status = 'idle';
@@ -2649,8 +2675,9 @@ export class FakeTermSocket {
   // Like a real TUI, repaint everything for the current width.
   _redraw() {
     const c = this.cols;
-    if (this.agent.agentKind === 'antigravity') {
-      this._out(`${ESC}?2004h${ESC}H${ESC}2JGoogle Antigravity\r\n${this.history.join('\r\n')}\r\n› ${this.buf}`);
+    if (['antigravity', 'qwen', 'kimi', 'opencode'].includes(this.agent.agentKind)) {
+      const title = { qwen: '>_ Qwen Code', kimi: 'Kimi Code', opencode: 'OpenCode' }[this.agent.agentKind] || 'Google Antigravity';
+      this._out(`${ESC}?2004h${ESC}H${ESC}2J${title}\r\n${this.history.join('\r\n')}\r\n› ${this.buf}`);
       return;
     }
     const codex = this.agent.agentKind === 'codex';
@@ -2712,7 +2739,7 @@ export class FakeTermSocket {
   _submit() {
     const text = this.buf;
     this.buf = '';
-    if (this.agent.agentKind === 'antigravity') {
+    if (['antigravity', 'qwen', 'kimi', 'opencode'].includes(this.agent.agentKind)) {
       if (text.trim()) this.history.push(text);
       this._redraw();
       return;

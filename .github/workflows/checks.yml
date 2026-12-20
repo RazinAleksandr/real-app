@@ -44,7 +44,7 @@ jobs:
         working-directory: server
         run: |
           failed=""
-          for t in launch brain chat commands codex-events antigravity history-search history-memory registry topics usage provider journal boards voice-providers dirs files term-size trust-prompt branch noise relay spaces headless machines ssh no-claude; do
+          for t in launch brain chat commands codex-events antigravity qwen kimi opencode history-search history-memory registry topics usage provider journal boards voice-providers dirs files term-size trust-prompt branch noise relay spaces headless machines ssh no-claude; do
             echo "::group::$t"
             node test/$t.mjs || failed="$failed $t"
             echo "::endgroup::"
@@ -59,6 +59,7 @@ jobs:
     timeout-minutes: 15
     env:
       SMOKE_VERBOSE: '1'
+      SMOKE_SHOTS: ${{ github.workspace }}/smoke-shots
       SMOKE_GROUP: webkit
     steps:
       - uses: actions/checkout@v4
@@ -75,8 +76,15 @@ jobs:
         working-directory: web
       - run: npm run build
         working-directory: web
-      - run: npm run smoke
+      - run: mkdir -p "$SMOKE_SHOTS" && npm run smoke
         working-directory: web
+      # A failed check's picture (smoke.mjs writes it to SMOKE_SHOTS), to see what the page showed.
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: smoke-shots
+          path: smoke-shots
+          if-no-files-found: ignore
       # The Codex runtime and the remote listener need a Mac PTY and network binding, so they run here, not on Linux.
       - run: npm ci --no-audit --no-fund
         working-directory: server
@@ -99,6 +107,7 @@ jobs:
       SMOKE_VERBOSE: '1'
       SMOKE_GROUP: chromium
       SMOKE_SHARD: ${{ matrix.part }}/3
+      SMOKE_SHOTS: ${{ github.workspace }}/smoke-shots
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -116,8 +125,14 @@ jobs:
       - run: sudo apt-get install -y --no-install-recommends fonts-jetbrains-mono
       - run: npm run build
         working-directory: web
-      - run: npm run smoke
+      - run: mkdir -p "$SMOKE_SHOTS" && npm run smoke
         working-directory: web
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: smoke-shots-chromium-${{ matrix.part }}
+          path: smoke-shots
+          if-no-files-found: ignore
 
   # The web job's name as before, passed only when every part passed.
   web:
