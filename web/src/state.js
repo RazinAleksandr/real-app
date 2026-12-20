@@ -748,6 +748,34 @@ export function dayTime(t, now = Date.now()) {
   return `${d.toLocaleDateString([], { weekday: 'short' })} at ${hm}`;
 }
 
+// Chats Proactive sent a message to (`proactiveAt`, from the server, so every window and the phone agree) wear a violet
+// ring while they work on it and until the user looks at them after the turn. Looking: the chat is on screen in a
+// window that has the focus (a tab of either group, the Wall's focused tile, the phone's chat screen); the server
+// decides whether the turn is over and clears the mark for everyone.
+export const proactiveMarked = (a) => !!a?.proactiveAt;
+export function chatsOnScreen(s = state) {
+  if (s.isMobile) return mobileChatId(s) ? [mobileChatId(s)] : [];
+  const ids = [];
+  s.groups.forEach((g, gi) => {
+    if (g.active?.startsWith('agent:')) ids.push(g.active.slice(6));
+    else if (g.active === 'wall' && wallOf(wallSpaceOf(gi, s), s).focus) ids.push(wallOf(wallSpaceOf(gi, s), s).focus);
+  });
+  return ids;
+}
+const seenAsked = new Map(); // agentId -> what was last reported (its mark and status), so a look is said once
+export function noteProactiveSeen(s = state) {
+  if (typeof document === 'undefined' || document.visibilityState !== 'visible' || !document.hasFocus()) return;
+  for (const id of chatsOnScreen(s)) {
+    const a = agentById(id, s);
+    if (a?.status === 'working') seenAsked.delete(id); // its turn: the look after it counts
+    if (!proactiveMarked(a) || a.status === 'working') continue;
+    const key = `${a.proactiveAt}|${a.status}`;
+    if (seenAsked.get(id) === key) continue;
+    seenAsked.set(id, key);
+    api.agentSeen(id).catch(() => {});
+  }
+}
+
 // A notification of a moment was clicked (macOS, a push, the browser): open its chat, where the card is; an idea has
 // no chat yet, so the orb's panel opens on it.
 export async function openMoment(id) {

@@ -63,6 +63,9 @@ public struct Agent: Codable, Identifiable, Sendable, Hashable {
   /// up to then are that chat's.
   public let branchOf: String?
   public let branchedAt: Double?
+  /// Proactive sent it a message (ms): a violet ring on its row until the chat is looked at after that turn (`seen`).
+  /// nil from a Mac without it.
+  public let proactiveAt: Double?
 
   public var title: String { name?.isEmpty == false ? name! : (short ?? String(id.prefix(8))) }
   public var lastActiveDate: Date? { lastActive.map { Date(timeIntervalSince1970: $0 / 1000) } }
@@ -560,6 +563,12 @@ public struct RealAPI {
       let name = agentKind == "codex" ? "Codex" : "Claude Code"
       throw APIError(status: 200, code: "not_trusted", message: "\(name) still doesn’t trust \(path). Open it once in a terminal there and answer its question.")
     }
+  }
+
+  /// The chat is on screen (`POST /api/agents/:id/seen`): the Mac clears its Proactive mark once its turn is over, for
+  /// every device. A Mac without the route answers 404, which changes nothing.
+  public func seen(_ agentId: String) async throws {
+    try await call("POST", "/api/agents/\(Self.escape(agentId))/seen", json: [:])
   }
 
   /// Types into the chat; `submit` adds Enter. Raw keys (an option pick: "↓ × n, Enter") go with submit false.

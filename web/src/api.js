@@ -260,6 +260,8 @@ export const api = {
   vscode: (id) => request('POST', `/api/agents/${encodeURIComponent(id)}/vscode`),
   takeOver: (id) => request('POST', `/api/agents/${encodeURIComponent(id)}/take-over`),
   send: (id, text, submit) => request('POST', `/api/agents/${encodeURIComponent(id)}/send`, { text, submit }),
+  // The chat is on screen: Proactive's mark on it goes once its turn is over (an older server answers 404).
+  agentSeen: (id) => request('POST', `/api/agents/${encodeURIComponent(id)}/seen`, {}),
   // the chat as normalized messages (phone chat view): { limit } | { after: cursor } | { before: messageId, limit }
   messages: (id, params = {}) => {
     const qs = new URLSearchParams();

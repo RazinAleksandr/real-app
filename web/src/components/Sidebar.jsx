@@ -6,7 +6,7 @@ import {
   useApp, getState, setState, openAgent, openNewForm, toggleCollapsed, openContextMenu,
   activeTabKey, setSidebarWidth, inboxItems, setRemote, loadRemote, refresh,
   errorToast, toast, openMapAt, openAccountDialog, accountNameOf, realSpaces, openNewSpace, openNewProject, closeNewProject,
-  createProject, openRenameSpace, removeSpace, loadRelay, setRelayOn, branchedFrom, assignProject, projectSortMenu, openNote,
+  createProject, openRenameSpace, removeSpace, loadRelay, setRelayOn, branchedFrom, assignProject, projectSortMenu, openNote, proactiveMarked,
 } from '../state.js';
 import { api, RELAY_MODE } from '../api.js';
 import {
@@ -587,7 +587,7 @@ function SpaceView() {
               key={r.key}
               ref={ref}
               role="treeitem"
-              className={cx('row row-agent', isCursor && 'cursor', activeKey === `agent:${a.id}` && 'active', a.archived && 'dim', rootRun && 'root-run', dropOn === r.key && 'chat-drop')}
+              className={cx('row row-agent', isCursor && 'cursor', activeKey === `agent:${a.id}` && 'active', a.archived && 'dim', rootRun && 'root-run', dropOn === r.key && 'chat-drop', proactiveMarked(a) && 'proactive')}
               style={{ paddingLeft: 10 + r.depth * 10 }}
               onClick={(e) => activate(r, e)}
               onContextMenu={(e) => {
@@ -800,7 +800,7 @@ export function InboxList({ items, spaces, now, compact }) {
           <button
             type="button"
             key={a.id}
-            className="inbox-item"
+            className={cx('inbox-item', proactiveMarked(a) && 'proactive')}
             draggable={!compact}
             onDragStart={(e) => dragAgent(e, a)}
             onDragEnd={endDrag}

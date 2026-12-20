@@ -25,6 +25,7 @@ export function themeColors() {
     fgFaint: v('--fg-faint'),
     bg: v('--bg-editor'),
     edge: v('--graph-edge'),
+    proactive: v('--proactive'),
   };
 }
 
@@ -238,6 +239,9 @@ export function buildStyle(theme) {
         'underlay-shape': 'ellipse',
       },
     },
+    // Proactive sent it a message: a thin violet ring, outside the status border (a picked chat's ring wins)
+    { selector: 'node.chat.chip[?proactive]', style: { 'outline-width': 1.25, 'outline-color': c.proactive, 'outline-offset': 2, 'outline-opacity': 0.95 } },
+    { selector: 'node.chat.dot[?proactive]', style: { 'outline-width': 1.25, 'outline-color': c.proactive, 'outline-offset': 2.5, 'outline-opacity': 0.95 } },
     { selector: 'node.chat.picked', style: { opacity: 1, 'z-index': 21, 'outline-width': 2, 'outline-color': c.fgStrong, 'outline-offset': 2.5, 'outline-opacity': 0.85 } },
     { selector: 'node.chat.grabbed, node.cdot.grabbed, node.age.grabbed', style: { 'z-index': 30, opacity: 1 } },
     // ---- edges
