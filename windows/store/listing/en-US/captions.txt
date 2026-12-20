@@ -1,0 +1,6 @@
+1-chat: A chat waits for an answer. It is the agent's own session in its own terminal.
+2-map: The Map: every chat on one screen. Amber waits for you, blue is working, green is open.
+3-home: Home shows the chats that need you first, then your Spaces.
+4-side-by-side: Two chats side by side.
+5-palette: Ctrl+K finds a chat by its name or by what was said in it.
+6-light: The light theme.

@@ -2,9 +2,12 @@
 
 import {
   openAgent, openRenameChat, openBranchChat, patchAgent, archiveAgent, stopAgent, resumeAgent, takeOverAgent, openInVscode, openNewForm, toast, toggleCollapsed,
-  getState, openQuickPick, assignProject, assignSpace, openMapAt,
+  getState, openQuickPick, assignProject, assignSpace, openMapAt, proactiveLevel, setProactiveLevel, toggleProactivePanel, PROACTIVE_LEVELS,
+  addToWall, wallOf, focusedSpaceId,
+  openNewProject, openRenameSpace, removeSpace, openAccountDialog, refresh, errorToast,
 } from './state.js';
-import { hostCaps, runsInOf, rootLabel, projectFolderLabel, projectTitle, shortPath } from './lib.js';
+import { enterSpace, closeSpace, saveSpace, isBusyOp } from './app.js';
+import { MOD, hasWindows, windowsOpen, hostCaps, runsInOf, rootLabel, projectFolderLabel, projectTitle, shortPath, agentKindOf, resumeCommand } from './lib.js';
 
 export function copy(text, label = 'Copied') {
   const done = () => toast({ kind: 'info', title: label, body: text, timeout: 2500, mono: true });
@@ -92,20 +95,26 @@ export function agentMenuItems(a, extra = []) {
   const running = a.attachable && a.status !== 'dormant';
   const canResume = a.status === 'dormant' || a.status === 'failed';
   const movable = canMoveProject(a);
-  const codex = a.agentKind === 'codex';
+  const claude = agentKindOf(a) === 'claude';
   return [
     { label: 'Open', run: () => openAgent(a.id) },
     { label: 'Open to the Side', run: () => openAgent(a.id, { side: true }), hidden: getState().isMobile },
     {
+      label: wallOf(focusedSpaceId()).tiles.includes(a.id) ? 'Show on Wall' : 'Add to Wall',
+      run: () => addToWall([a.id]),
+      hidden: getState().isMobile || !focusedSpaceId(),
+    },
+    {
       label: 'Open in VS Code',
       run: () => openInVscode(a.id),
-      hidden: getState().isMobile || a.spaceId === 'other' || codex || !hostCaps.vscode || !!a.machine,
+      hidden: getState().isMobile || a.spaceId === 'other' || !claude || !hostCaps.vscode || !!a.machine,
       disabled: a.status === 'live_elsewhere',
     },
     ...extra,
     { separator: true },
     {
       label: 'Branch…',
+      hidden: a.agentKind === 'antigravity',
       run: () => openBranchChat(a),
       // Nothing to copy before its first message (a Codex branch's history is its source's).
       disabled: !a.userCount && !a.lastPrompt && !a.branchOf,
@@ -126,19 +135,49 @@ export function agentMenuItems(a, extra = []) {
     { label: 'Resume', run: () => resumeAgent(a.id), disabled: !canResume },
     { label: 'Stop', run: () => stopAgent(a.id), disabled: !running },
     { separator: true },
-    { label: 'Copy Session ID', run: () => copy(a.id, 'Session ID copied') },
+    { label: 'Copy Session ID', run: () => copy(a.id, 'Session ID copied'), disabled: !!a.pending },
     {
-      label: running && !codex ? 'Copy Attach Command' : 'Copy Resume Command',
-      run: () =>
-        codex
-          ? copy(`codex resume ${a.id}`, 'Resume command copied')
-          : running
-            ? copy(`claude attach ${a.job || a.short}`, 'Attach command copied')
-            : copy(`claude --resume ${a.id}`, 'Resume command copied'),
-      disabled: a.status === 'live_elsewhere',
+      label: running && claude ? 'Copy Attach Command' : 'Copy Resume Command',
+      run: () => running && claude
+        ? copy(`claude attach ${a.job || a.short}`, 'Attach command copied')
+        : copy(resumeCommand(a), 'Resume command copied'),
+      disabled: !!a.pending || a.status === 'live_elsewhere',
     },
   ].filter((i) => !i.hidden);
 }
+
+// The proactive layer in a Space's menu (it opens the orb's panel on that Space) and in a project's (its own level, or
+// its Space's).
+export function proactiveMenuItems(spaceId, projectId = null) {
+  const st = getState();
+  if (!spaceId || spaceId === 'other' || !st.proactive) return [];
+  const { level, own } = proactiveLevel(spaceId, projectId);
+  const name = (lv) => `${lv[0].toUpperCase()}${lv.slice(1)}`;
+  if (!projectId) return [{ separator: true }, { label: `Proactive: ${name(level)}…`, hint: 'Choose what Real points out in this Space’s chats.', run: () => toggleProactivePanel(true, null, spaceId) }];
+  const spaceLv = proactiveLevel(spaceId, null).level;
+  return [
+    { separator: true },
+    {
+      label: `Proactive: ${name(level)}${own ? '' : ' (Space)'}…`,
+      hint: 'This project’s own level, or its Space’s.',
+      run: () => openQuickPick({
+        title: 'Proactive in this project',
+        placeholder: 'What Real points out in its chats',
+        items: [
+          { id: null, label: `Like the Space (${name(spaceLv)})`, detail: 'follows the Space’s level', current: !own },
+          ...PROACTIVE_LEVELS.map((lv) => ({ id: lv, label: name(lv), detail: LEVEL_HINT[lv], current: own && lv === level })),
+        ],
+        onPick: (item) => setProactiveLevel(spaceId, projectId, item.id),
+      }),
+    },
+  ];
+}
+const LEVEL_HINT = {
+  off: 'Nothing',
+  light: 'Only what is stuck',
+  medium: 'Also next steps',
+  high: 'Also ideas, a look every morning',
+};
 
 export function projectMenuItems(space, project, collapsedKey, isCollapsed) {
   return [
@@ -147,5 +186,32 @@ export function projectMenuItems(space, project, collapsedKey, isCollapsed) {
     { label: 'Show on Map', run: () => openMapAt(space.id, project.id) },
     { separator: true },
     { label: 'Copy Path', run: () => copy(project.path, 'Path copied') },
+    ...proactiveMenuItems(space.id, project.id),
   ];
+}
+
+// A Space's menu: the sidebar's header, the mobile layout's list.
+export function spaceMenuItems(space) {
+  const st = getState();
+  const withWindows = hasWindows(space);
+  const busy = isBusyOp(st.spaceOps[space.id]);
+  const last = st.lastProject?.spaceId === space.id ? st.lastProject.projectId : null;
+  return [
+    { label: 'New Chat', kbd: `${MOD}N`, run: () => openNewForm({ spaceId: space.id, projectId: last }) },
+    !space.virtual && space.root && { label: 'New Project…', run: () => openNewProject(space.id) },
+    withWindows && { separator: true },
+    withWindows && { label: 'Enter Space', run: () => enterSpace(space.id), disabled: busy },
+    withWindows && { label: 'Close Space', run: () => closeSpace(space.id), disabled: busy || windowsOpen(space) === false },
+    withWindows && { label: 'Save Windows Now', run: () => saveSpace(space.id), disabled: busy || windowsOpen(space) === false },
+    { separator: true },
+    space.account && { label: 'Accounts…', run: () => openAccountDialog(space.id) },
+    { label: 'Show on Map', run: () => openMapAt(space.id) },
+    { label: 'Copy Root Path', run: () => copy(space.root || '', 'Path copied'), disabled: !space.root },
+    { label: 'Refresh', run: () => refresh().catch((e) => errorToast(e)) },
+    !space.virtual && { separator: true },
+    ...(!space.virtual ? proactiveMenuItems(space.id) : []),
+    !space.virtual && { separator: true },
+    !space.virtual && { label: 'Rename Space…', run: () => openRenameSpace(space.id) },
+    !space.virtual && { label: 'Remove Space…', run: () => removeSpace(space.id) },
+  ].filter(Boolean);
 }

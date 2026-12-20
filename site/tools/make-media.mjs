@@ -1,17 +1,17 @@
-// Regenerates the pictures and clips of the website from the real UI in fixtures mode (fake data only):
+// Regenerates the pictures and clips of the website's other pages, its icons and the READMEs' cards from the real UI in
+// fixtures mode (fake data only). The home page's own pictures and og.png are home-media.mjs's:
 //   node site/tools/make-media.mjs                       → everything
-//   node site/tools/make-media.mjs --only phone,icons    → some parts: clips, shots, ajournal, phone, icons, readme, iphone
+//   node site/tools/make-media.mjs --only phone,icons    → some parts: clips, shots, phone, icons, readme, iphone
 //   node site/tools/make-media.mjs --only iphone --shots <dir>   → the iPhone app's screens for /iphone/, from the plain
 //     screens of ios/AppStore/screenshots.mjs (<its out>/raw, default ~/.config/real/appstore/screenshots/raw)
 //   node site/tools/make-media.mjs --web ../real-deploy/web   → screenshots from another checkout's web build
 //   node site/tools/make-media.mjs --record              → re-render the captionless guide first
 // Needs a built web (cd web && npm run build), its node_modules (Playwright, Vite), ffmpeg and python3 with Pillow.
-// Writes site/static/media/*, site/static/readme/demo-*.webp and site/static/{og.png,social-preview.png,apple-touch-icon.png,favicon.ico,
-// icon.svg}. Commit the results:
-// the Pages build only copies them.
+// Writes site/static/media/*, site/static/readme/demo-*.webp and site/static/{social-preview.png,apple-touch-icon.png,favicon.ico,icon.svg}.
+// Commit the results: the Pages build only copies them.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { mkdir, writeFile, copyFile, rm } from 'node:fs/promises';
+import { mkdir, copyFile, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
@@ -58,7 +58,7 @@ for w in ws:
 
 await mkdir(media, { recursive: true });
 await mkdir(tmp, { recursive: true });
-if (['clips', 'shots', 'phone', 'ajournal', 'icons', 'readme'].some(part) && !existsSync(path.join(web, 'dist', 'index.html'))) throw new Error(`${web}/dist is missing: npm run build there`);
+if (['clips', 'shots', 'phone', 'icons', 'readme'].some(part) && !existsSync(path.join(web, 'dist', 'index.html'))) throw new Error(`${web}/dist is missing: npm run build there`);
 
 // ------------------------------------------------------------------ clips from the captionless video guide
 if (part('clips')) {
@@ -71,19 +71,22 @@ if (part('clips')) {
   const CROP = 'crop=1600:1000:160:172,scale=1280:800:flags=lanczos';
   // name, from, to, poster at: the guide's story seconds (demo/timeline.js), turned into seconds of the video
   const { CLIPS, video } = await import(path.join(repo, 'demo', 'timeline.js'));
-  for (const [name, a, b, p] of CLIPS.map(([n, sa, sb, sp]) => [n, video(sa), video(sb), video(sp) - video(sa)])) {
-    const d = (b - a).toFixed(2);
-    run('ffmpeg', [
-      '-y', '-loglevel', 'error', '-ss', String(a), '-t', d, '-i', clean,
-      '-vf', `${CROP},fade=t=in:st=0:d=0.25,fade=t=out:st=${(b - a - 0.3).toFixed(2)}:d=0.3`,
-      '-c:v', 'libx264', '-preset', 'slow', '-crf', '27', '-profile:v', 'high', '-pix_fmt', 'yuv420p',
-      '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709',
-      '-movflags', '+faststart', '-an', path.join(media, `${name}.mp4`),
-    ]);
+  const PLAYED = ['space']; // the pages show one picture of the others
+  for (const [name, a, b, p] of CLIPS.filter(([n]) => ['space', 'palette', 'map'].includes(n)).map(([n, sa, sb, sp]) => [n, video(sa), video(sb), video(sp) - video(sa)])) {
+    if (PLAYED.includes(name)) {
+      const d = (b - a).toFixed(2);
+      run('ffmpeg', [
+        '-y', '-loglevel', 'error', '-ss', String(a), '-t', d, '-i', clean,
+        '-vf', `${CROP},fade=t=in:st=0:d=0.25,fade=t=out:st=${(b - a - 0.3).toFixed(2)}:d=0.3`,
+        '-c:v', 'libx264', '-preset', 'slow', '-crf', '27', '-profile:v', 'high', '-pix_fmt', 'yuv420p',
+        '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709',
+        '-movflags', '+faststart', '-an', path.join(media, `${name}.mp4`),
+      ]);
+    }
     const png = path.join(tmp, `${name}.png`);
     run('ffmpeg', ['-y', '-loglevel', 'error', '-ss', String(a + p), '-i', clean, '-vf', CROP, '-frames:v', '1', png]);
     webp(png, path.join(media, name), [], 80);
-    log(`clip ${name}.mp4 + poster`);
+    log(`clip ${name}`);
   }
   // posters of the video guide (the demo dialog plays web/public/demo/real-guide-<lang>.mp4): its title card
   for (const lang of ['en', 'ru']) {
@@ -95,7 +98,7 @@ if (part('clips')) {
 }
 
 // ------------------------------------------------------------------ screenshots of the real UI (fixtures, demo world)
-if (part('shots') || part('phone') || part('ajournal')) {
+if (part('shots') || part('phone')) {
   const server = await preview({ root: web, preview: { host: '127.0.0.1', port: 0 }, logLevel: 'warn' });
   const port = server.httpServer.address().port;
   const APP = `http://127.0.0.1:${port}/?fixtures=1&demo=simple`;
@@ -121,8 +124,7 @@ if (part('shots') || part('phone') || part('ajournal')) {
     });
   try {
     if (part('shots')) {
-      // the whole window with the Map: the hero image; the halos' positions; the account dialog
-      const hero = {};
+      // the whole window with the Map, for social-preview.png; the account dialog
       const c = await context(DESK);
       const page = await c.newPage();
       await page.goto(APP);
@@ -130,16 +132,6 @@ if (part('shots') || part('phone') || part('ajournal')) {
       await page.waitForSelector('.map-view');
       await wait(2500);
       await page.waitForFunction(() => window.__orbitMap && window.__orbitMap.idOf('dark-mode'));
-      hero.dots = await page.evaluate(() => {
-        const m = window.__orbitMap;
-        const res = {};
-        for (const [k, name] of [['working', 'onboarding-flow'], ['needs', 'dark-mode']]) {
-          const id = m.idOf(name);
-          const p = m.point(`d:${id}`) || m.point(id);
-          if (p) res[k] = { x: +((100 * p.x) / 1440).toFixed(2), y: +((100 * p.y) / 900).toFixed(2) };
-        }
-        return res;
-      });
       await page.screenshot({ path: path.join(tmp, 'hero.png') });
       await page.click('.space-menu-btn');
       await page.click('.context-menu >> text=Claude Account…');
@@ -148,28 +140,9 @@ if (part('shots') || part('phone') || part('ajournal')) {
       const box = await dlg.boundingBox();
       await page.screenshot({ path: path.join(tmp, 'account.png'), clip: { x: box.x - 1, y: box.y - 1, width: box.width + 2, height: box.height + 2 } });
       await c.close();
-      webp(path.join(tmp, 'hero.png'), path.join(media, 'hero'), [720, 1440, 2880], 84);
+      webp(path.join(tmp, 'hero.png'), path.join(media, 'hero'), [2880], 84);
       webp(path.join(tmp, 'account.png'), path.join(media, 'account'), [], 86);
-      await writeFile(path.join(media, 'hero.json'), JSON.stringify(hero, null, 1) + '\n');
       log('screenshots: hero, account');
-    }
-    if (part('ajournal')) {
-      // AJournal on the Mac: All Entries (notes with a photo and a voice memo) beside the chats, in the fixture world that has
-      // notes (Northwind, Research, Personal; the demo world has none)
-      const c = await context(DESK);
-      const page = await c.newPage();
-      await page.goto(APP.replace('&demo=simple', ''));
-      await page.addStyleTag({ content: `${HIDE} .acct-chip.signed-out { display: none !important; }` });
-      await wait(1500);
-      await page.click('.ab-journal');
-      await page.click('.jn-row[data-journal="all"]');
-      await wait(1500);
-      await scrub(page);
-      // the right part of the window, 16:10: the Map's edge and the AJournal panel, large enough to read
-      await page.screenshot({ path: path.join(tmp, 'ajournal.png'), clip: { x: 544, y: 0, width: 896, height: 560 } });
-      await c.close();
-      webp(path.join(tmp, 'ajournal.png'), path.join(media, 'ajournal'), [896, 1792], 84);
-      log('screenshots: ajournal');
     }
     if (part('phone')) {
       // Mac: the Remote panel with Use from anywhere switched on, down to the QR code the iPhone scans
@@ -241,9 +214,8 @@ im.save(sys.argv[2] + '/favicon.ico', sizes=[(16, 16), (32, 32), (48, 48)])
 `, appIcon, out]);
   await copyFile(path.join(repo, 'web', 'public', 'icon.svg'), path.join(out, 'icon.svg'));
   const b = await chromium.launch();
-  // The same card twice: og.png (1200×630, for links to the website) and social-preview.png (1280×640, uploaded by
-  // hand in the repository's Settings → Social preview, for links to the repository), the card centred in the second.
-  for (const [w, h, file] of [[1200, 630, 'og.png'], [1280, 640, 'social-preview.png']]) {
+  // social-preview.png: uploaded by hand in the repository's Settings → Social preview, for links to the repository
+  const [w, h] = [1280, 640];
   const page = await b.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: 1 });
   // inline the pictures: Chromium does not load file:// URLs into a setContent page
   const img = (f) => `data:image/${path.extname(f).slice(1)};base64,${readFileSync(f).toString('base64')}`;
@@ -267,11 +239,9 @@ im.save(sys.argv[2] + '/favicon.ico', sizes=[(16, 16), (32, 32), (48, 48)])
     <h1>Stop reading code. <span>Talk to your agents.</span></h1><p>All your coding agents. One place.</p></div>
   </div></body></html>`);
   await wait(500);
-  await page.screenshot({ path: path.join(out, file) });
-  await page.close();
-  }
+  await page.screenshot({ path: path.join(out, 'social-preview.png') });
   await b.close();
-  log('icons + og.png + social-preview.png');
+  log('icons + social-preview.png');
 }
 // ------------------------------------------------------------------ the README's demo card (links to the video guide)
 if (part('readme')) {

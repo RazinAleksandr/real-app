@@ -1,0 +1,2 @@
+# the clip of the video button: it lives on the branch site-media, never in main (README.md, "The video button")
+static/media/clip.*

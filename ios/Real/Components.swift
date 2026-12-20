@@ -63,6 +63,8 @@ struct ChatRow: View {
   var showPlace = false
   /// One line of prompt (the switcher), not two.
   var compact = false
+  /// The passage a search matched (its words in bold), in place of the last prompt.
+  var passage: AttributedString? = nil
 
   var body: some View {
     HStack(alignment: .firstTextBaseline, spacing: 12) {
@@ -82,14 +84,15 @@ struct ChatRow: View {
           Text(agent.title)
             .font(.body.weight(.semibold))
             .lineLimit(1)
-          if agent.isCodex {
-            Text("Codex")
+          if agent.isCodex || agent.isAntigravity {
+            Text(agent.isCodex ? "Codex" : "Antigravity")
               .font(.caption2.weight(.semibold))
               .foregroundStyle(.secondary)
               .padding(.horizontal, 5)
               .padding(.vertical, 1)
               .background(.quaternary, in: .capsule)
           }
+          MomentMark(chat: agent.id)
           Spacer(minLength: 8)
           TimelineView(.everyMinute) { ctx in
             Text(Theme.ago(agent.lastActiveDate, now: ctx.date))
@@ -98,7 +101,12 @@ struct ChatRow: View {
               .monospacedDigit()
           }
         }
-        if let prompt = agent.lastPrompt, !prompt.isEmpty {
+        if let passage {
+          Text(passage)
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .lineLimit(2)
+        } else if let prompt = agent.lastPrompt, !prompt.isEmpty {
           Text(MarkdownText.preview(prompt))
             .font(.subheadline)
             .foregroundStyle(.secondary)
@@ -321,4 +329,41 @@ func shortPath(_ path: String?) -> String? {
   let home = NSHomeDirectory()
   if let r = path.range(of: #"^/Users/[^/]+"#, options: .regularExpression), !home.isEmpty { return "~" + path[r.upperBound...] }
   return path
+}
+
+extension View {
+  /// Trust and Start, for a 409 `untrusted`: "Trust <folder>?" with its path and what trusting it allows, as the agent
+  /// asks in its own terminal. Cancel leaves everything as it was; `trust` gets the refusal to answer.
+  func trustDialog(_ refusal: Binding<APIError?>, agentKind: String?, trust: @escaping (APIError) -> Void) -> some View {
+    modifier(TrustDialog(refusal: refusal, agentKind: agentKind, trust: trust))
+  }
+}
+
+private struct TrustDialog: ViewModifier {
+  @Binding var refusal: APIError?
+  let agentKind: String?
+  let trust: (APIError) -> Void
+  /// The one asked last: the title stays while the dialog goes away.
+  @State private var shown: APIError?
+
+  private var folder: String {
+    guard let path = (refusal ?? shown)?.path, !path.isEmpty else { return "this folder" }
+    return (path as NSString).lastPathComponent
+  }
+
+  private func agentName(_ e: APIError) -> String { (e.agent ?? agentKind) == "codex" ? "Codex" : "Claude Code" }
+
+  func body(content: Content) -> some View {
+    content
+      .confirmationDialog(
+        "Trust \(folder)?", isPresented: Binding(get: { refusal != nil }, set: { if !$0 { refusal = nil } }),
+        titleVisibility: .visible, presenting: refusal
+      ) { e in
+        Button("Trust and Start") { trust(e) }
+        Button("Cancel", role: .cancel) {}
+      } message: { e in
+        Text("\(e.path ?? "")\n\(agentName(e)) will be able to read and run code in this folder.")
+      }
+      .onChange(of: refusal?.path) { _, _ in if let refusal { shown = refusal } }
+  }
 }

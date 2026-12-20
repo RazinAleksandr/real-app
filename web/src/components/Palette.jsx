@@ -1,24 +1,32 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import { api, RELAY_MODE } from '../api.js';
 import {
   useApp, getState, setState, closePalette, openAgent, showSidebarView, toggleSplit, toggleSidebar,
   setRemote, setTheme, refresh, closeActiveTab, closeAllTabs, closeOtherTabs, newAgentHere, openNewForm, selectSpace, toggleCollapsed,
-  agentById, activeAgent, createAgent, sendToAgent, deliverText, toast, errorToast, visibleSpaces,
-  openMapAt, syncTheme, openSettings, openUsage, openQuickPick, openSpaceBeside, spacesSideBySide, closeSpaceSide,
+  agentById, rememberHistoryAgent, activeAgent, createAgent, newChatKind, sendToAgent, deliverText, toast, errorToast, visibleSpaces,
+  openMapAt, openBoard, createBoard, syncTheme, openSettings, openUsage, openQuickPick, switchLayout, openSpaceBeside, spacesSideBySide, closeSpaceSide,
   openNewSpace, openRenameSpace, openNewProject, removeSpace, openAddAccount,
+  focusedSpaceId, activeTabKey, wallOf, wallPresets, fillWall, openWall, addToWall, loadWallLayout, toggleWallZoom, clearWall, nextNeedsInput,
   openConnectServer,
   openConnectPhone,
 } from '../state.js';
 import { queueInput, peekSession, jumpToAgent } from '../terminals.js';
 import { post, panelHooks, enterSpace, closeSpace, saveSpace, isBusyOp } from '../app.js';
-import { bestScore, fuzzyScore, relTime, cx, MOD, CLOSE_ALL_KBD, isMac, shortPath, runsInOf, hasWindows, windowsSummary } from '../lib.js';
-import { StatusDot, Spinner } from './common.jsx';
+import { bestScore, fuzzyScore, relTime, cx, MOD, CLOSE_ALL_KBD, WALL_KBD, isMac, shortPath, runsInOf, hasWindows, windowsSummary } from '../lib.js';
+import { StatusDot, Spinner, Marked } from './common.jsx';
 import { parseQuestion, answerQuestion } from '../questions.js';
 import { Dialog } from './Overlays.jsx';
+import { notePaletteShown } from '../tour.js';
+
+let opener = null; // where the keyboard was when the palette opened
 
 export default function Palette() {
   const palette = useApp((s) => s.palette);
+  const open = !!palette;
+  useLayoutEffect(() => {
+    if (open) opener = document.activeElement; // before the palette's input takes the focus
+  }, [open]);
   if (!palette) return null;
   return <PaletteInner key={palette.nonce} initial={palette.text || ''} />;
 }
@@ -37,6 +45,7 @@ export function PalettePage() {
     const show = () => {
       if (Date.now() - lastShow < 300) return;
       lastShow = Date.now();
+      notePaletteShown(); // the tour's ⌥Space step, in the main window
       setNonce((n) => n + 1);
       syncTheme();
       refresh().catch(() => {});
@@ -85,8 +94,11 @@ export function PalettePage() {
 }
 
 // The main window takes over: Orbit.app gets openAgent; a browser opens the main page with the agent.
-function openInMain(agentId, draft, done) {
-  if (post('openAgent', draft ? { agentId, draft } : { agentId })) {
+function openInMain(agentId, draft, done, viewOnly = false) {
+  const payload = { agentId };
+  if (draft) payload.draft = draft;
+  if (viewOnly) payload.viewOnly = true;
+  if (post('openAgent', payload)) {
     done();
     return;
   }
@@ -94,6 +106,7 @@ function openInMain(agentId, draft, done) {
   if (getState().fixtures) q.set('fixtures', '1');
   q.set('agent', agentId);
   if (draft) q.set('draft', draft);
+  if (viewOnly) q.set('viewOnly', '1');
   location.assign(`${location.pathname}?${q}`);
 }
 
@@ -108,12 +121,18 @@ function panelCommands(s) {
     ]);
 }
 
-function close({ refocus = true } = {}) {
+// refocus: the keyboard goes back to where it was, at once, so the next key lands there (a command that opens a field
+// takes it from there). When that was nowhere, or the command removed it: to the active chat's terminal.
+export function close({ refocus = true } = {}) {
   closePalette();
-  if (refocus) {
-    const a = activeAgent();
-    if (a) setTimeout(() => peekSession(a.id)?.focus(), 0);
-  }
+  if (!refocus) return;
+  if (opener?.isConnected) opener.focus({ preventScroll: true });
+  const a = activeAgent();
+  if (!a) return;
+  setTimeout(() => {
+    const at = document.activeElement;
+    if (!at || at === document.body) peekSession(a.id)?.focus();
+  }, 0);
 }
 
 async function jump(agent, text) {
@@ -126,15 +145,15 @@ async function send(agent, text) {
   await sendToAgent(agent.id, text, { submit: true });
 }
 
+// The router's "new chat", with the agent New Chat would start there.
+const createTarget = ({ spaceId, projectId, name }, prompt) => createAgent({
+  spaceId, projectId: projectId || null, name, prompt, agentKind: newChatKind(getState().spaces.find((s) => s.id === spaceId)),
+});
+
 async function createFrom(target, text, submit) {
   close({ refocus: !!submit });
   try {
-    const a = await createAgent({
-      spaceId: target.spaceId,
-      projectId: target.projectId || null,
-      name: target.name,
-      prompt: submit ? text : undefined,
-    });
+    const a = await createTarget(target, submit ? text : undefined);
     if (!a || !a.id) return;
     if (submit) {
       toast({ kind: 'success', title: `Created ${a.name}`, body: text, actions: [{ label: 'Open', run: () => openAgent(a.id) }] });
@@ -153,13 +172,17 @@ function buildCommands(s) {
     { id: 'new-agent', label: 'New Chat in Current Project', kbd: `${MOD}N`, run: newAgentHere },
     { id: 'new-space', label: 'Spaces: New Space…', run: () => openNewSpace() },
     { id: 'map', label: 'Open Map', kbd: `${MOD}G`, run: () => openMapAt() },
+    { id: 'board', label: 'Open Board', run: () => openBoard() },
+    { id: 'board-new', label: 'Boards: New Board', run: () => createBoard({ title: 'Untitled board', spaceId: sp && !sp.virtual ? sp.id : null }).catch((e) => errorToast(e, 'Could not make a board')) },
     { id: 'inbox', label: 'Show Inbox', kbd: `${MOD}I`, run: () => showSidebarView('inbox', { toggle: false }) },
     { id: 'split', label: 'Move Tab to Other Group', kbd: `${MOD}\\`, run: toggleSplit },
     { id: 'close', label: 'Close Tab', kbd: `${MOD}W`, run: closeActiveTab },
     { id: 'close-others', label: 'Close Other Tabs', run: () => { const st = getState(); const g = st.groups[st.activeGroup]; if (g?.active) closeOtherTabs(st.activeGroup, g.active); } },
     { id: 'close-all', label: 'Close All Tabs', kbd: CLOSE_ALL_KBD, run: () => closeAllTabs() },
     { id: 'sidebar', label: 'Toggle Sidebar', kbd: `${MOD}B`, run: toggleSidebar },
-  ];
+    // a narrow window has no room for the other one
+    !s.narrow && !s.isMobile && { id: 'layout', label: s.simple ? 'Switch to Desktop Layout' : 'Switch to Mobile Layout', run: switchLayout },
+  ].filter(Boolean);
   if (!RELAY_MODE) cmds.splice(2, 0, { id: 'connect-server', label: 'Computers: Add Computer…', run: () => openConnectServer() }, { id: 'connect-phone', label: 'Computers: Connect iPhone…', run: () => openConnectPhone() });
   // Two Spaces side by side (⌥-click a Space in the left bar).
   const beside = spacesSideBySide(s);
@@ -183,6 +206,24 @@ function buildCommands(s) {
   }
   if (beside) cmds.push({ id: 'space-one', label: 'Spaces: Show One Space', run: () => { const st = getState(); closeSpaceSide(1 - st.activeGroup); } });
   if (sp) cmds.push({ id: 'map-space', label: `Map: Zoom to ${sp.title}`, run: () => openMapAt(sp.id) });
+  // The Wall of the focused screen's Space (Wall.jsx): open it, fill it, a saved layout, zoom.
+  const wallSpace = focusedSpaceId(s);
+  if (wallSpace && !s.isMobile) {
+    cmds.push(
+      { id: 'wall', label: 'Open Wall', kbd: WALL_KBD.open, run: () => openWall() },
+      { id: 'next-needs', label: 'Go to the Next Chat That Needs Input', kbd: WALL_KBD.next, run: nextNeedsInput },
+      ...wallPresets(wallSpace, s)
+        .filter((p) => p.ids.length)
+        .map((p) => ({ id: `wall-${p.id}`, label: `Wall: ${p.label} (${p.ids.length})`, run: () => fillWall(wallSpace, p.id) })),
+      ...s.wallLayouts.map((l) => ({ id: `wall-layout-${l.name}`, label: `Wall: Open Layout ${l.name}`, run: () => loadWallLayout(wallSpace, l.name) })),
+    );
+    if (activeTabKey(s) === 'wall' && wallOf(wallSpace, s).tiles.length) {
+      cmds.push(
+        { id: 'wall-zoom', label: 'Wall: Zoom the Focused Chat', kbd: WALL_KBD.zoom, run: () => toggleWallZoom(wallSpace) },
+        { id: 'wall-clear', label: 'Wall: Clear', run: () => clearWall(wallSpace) },
+      );
+    }
+  }
   if (sp && !sp.virtual && sp.root) {
     cmds.push(
       { id: 'new-project', label: `Projects: New Project in ${sp.title}…`, run: () => openNewProject(sp.id) },
@@ -205,7 +246,7 @@ function buildCommands(s) {
     { id: 'theme-s', label: 'Theme: Follow System', run: () => setTheme('system') },
     { id: 'settings', label: 'Open Settings', kbd: `${MOD},`, run: () => openSettings() },
     { id: 'usage', label: 'Open Usage (Limits and Cost)', run: () => openUsage() },
-    { id: 'add-account', label: 'Add Account… (Claude or Codex)', run: () => openAddAccount('claude') },
+    { id: 'add-account', label: 'Add Account… (Claude, Codex or Antigravity)', run: () => openAddAccount('claude') },
     { id: 'refresh', label: 'Reload Chats', run: () => refresh().catch((e) => errorToast(e)) },
   );
   return cmds;
@@ -213,9 +254,20 @@ function buildCommands(s) {
 
 let routeCache = new Map();
 
+// Does a row's name have every word that is typed?
+function isNamed(item, words) {
+  const name = (item?.cmd?.label || item?.project?.title || item?.space?.title || item?.agent?.name || '').toLowerCase();
+  return words.length > 0 && words.every((w) => name.includes(w.toLowerCase()));
+}
+
+// The whole name of a command, its "…" or not.
+const isWholeName = (query, label) => label.toLowerCase().replace(/…$/, '') === query.toLowerCase().replace(/(…|\.{3})$/, '');
+
 function PaletteInner({ initial, panel = false, onDone }) {
   const [text, setText] = useState(initial);
-  const [sel, setSel] = useState(0);
+  const [picked, setPicked] = useState(null); // the row chosen with the keys or the mouse, until you type on
+  const first = useRef({}); // the first row found by its name when this was typed: { query, item }
+  const [found, setFound] = useState(null); // the chat search's answer: { key, text, results, indexing, error }
   const [route, setRoute] = useState({ status: 'idle' });
   const [retry, setRetry] = useState(0);
   const [status, setStatus] = useState(null); // panel: { kind: busy|ok|error, text }
@@ -233,16 +285,52 @@ function PaletteInner({ initial, panel = false, onDone }) {
   const isCommand = trimmed.startsWith('>');
   const query = isCommand ? trimmed.slice(1).trim() : trimmed;
   const words = query.split(/\s+/).filter(Boolean);
+  const commandsNow = () => (panel ? panelCommands(getState()) : buildCommands({ ...getState(), remote }));
+  // a command's whole name is that command, however many words it has: it comes first and nothing is routed
+  const exact = !isCommand && !!query && commandsNow().some((c) => isWholeName(query, c.label));
   // "who needs me?", "what was done today?", "open the last chat about X": answered here, never routed
-  const question = useMemo(() => (isCommand ? null : parseQuestion(query)), [isCommand, query]);
-  const routeEligible = !isCommand && !question && (words.length >= 3 || query.length >= 24);
+  const question = useMemo(() => (isCommand || exact ? null : parseQuestion(query)), [isCommand, exact, query]);
+  const routeEligible = !isCommand && !exact && !question && (words.length >= 3 || query.length >= 24);
   const routeKey = `${spaceId}|${query}`;
+  // Whatever is typed searches chat names and conversations ("the last chat about X" too, newest first); the last
+  // word counts as a prefix until a space follows it.
+  const about = question?.kind === 'about';
+  const searchText = isCommand || (question && !about) ? '' : about ? question.topic : query;
+  const searchLatest = !!(about && question.latest);
+  const searchPrefix = !about && !/\s$/.test(text);
+  const searchKey = searchText ? `${showOther ? 1 : 0}${searchLatest ? 1 : 0}${searchPrefix ? 1 : 0}|${searchText}` : '';
 
   useEffect(() => {
     inputRef.current?.focus();
     const len = inputRef.current?.value.length || 0;
     inputRef.current?.setSelectionRange(len, len);
   }, []);
+
+  // Opening the palette brings the search index up to date, so the first search finds it ready.
+  useEffect(() => {
+    api.searchChats({ q: '' }).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!searchKey) return undefined;
+    let current = true;
+    let timer;
+    const ask = async () => {
+      try {
+        const r = await api.searchChats({ q: searchText, latest: searchLatest, includeOther: showOther, prefix: searchPrefix });
+        if (!current) return;
+        setFound({ key: searchKey, text: searchText, results: r.results || [], indexing: r.indexing || null });
+        if (r.indexing) timer = setTimeout(ask, 700); // the first pass still reads older chats: ask again
+      } catch (e) {
+        if (current) setFound({ key: searchKey, text: searchText, results: [], indexing: null, error: e.message });
+      }
+    };
+    timer = setTimeout(ask, 60);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [searchKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Debounced routing for free text.
   useEffect(() => {
@@ -270,20 +358,47 @@ function PaletteInner({ initial, panel = false, onDone }) {
     return () => clearTimeout(t);
   }, [routeKey, routeEligible, retry]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Chats found by what was said in them come a moment after the rest and stand above it. Enter still runs the row that
+  // was selected: the one you chose, or the first one found by its name when that has what is typed. One that only
+  // resembles it (letters in order) gives way to the best answer.
+  const keptRow = () => {
+    if (picked) return picked;
+    return !routeEligible && first.current.query === query && isNamed(first.current.item, words) ? first.current.item : null;
+  };
+  const held = keptRow();
+
   const sections = useMemo(() => {
     const st = getState();
     const out = [];
     const spaceTitle = (id) => spaces.find((s) => s.id === id)?.title || id;
     const visibleIds = new Set(visibleSpaces({ spaces, settings: { showOther } }).map((s) => s.id));
     const live = agents.filter((a) => visibleIds.has(a.spaceId));
+    // The search's answer for what is typed; while the next one comes, the last one if this text goes on from it.
+    const hits = found?.key === searchKey ? found : null;
+    const shown = hits || (found && searchText.startsWith(found.text) && !found.error ? found : null);
+    const indexing = hits?.indexing;
+    const searchHint = indexing ? `Indexing older chats… ${indexing.total ? Math.floor((100 * indexing.done) / indexing.total) : 0}%` : null;
+    const foundItems = (src) =>
+      (src?.results || []).map((r) => {
+        const a = agentById(r.agent.id, st) || r.agent; // the live record has the current status
+        return { type: 'agent', agent: a, key: `a:${a.id}`, sub: spaceTitle(a.spaceId), nameRanges: r.nameRanges, snippet: r.snippet, found: true };
+      });
 
     if (question) {
-      const ans = answerQuestion(question, live, { spaceTitle });
+      const ans = about
+        ? {
+            title: question.latest ? `Last chat about “${question.topic}”` : `Chats about “${question.topic}”`,
+            items: foundItems(shown),
+            empty: hits ? hits.error || `No chat mentions “${question.topic}”.` : 'Searching chats…',
+          }
+        : answerQuestion(question, live);
       out.push({
         title: ans.title,
         empty: ans.empty,
         answer: true,
-        items: ans.items.map(({ agent: a, detail }) => ({ type: 'agent', agent: a, key: `q:${a.id}`, sub: spaceTitle(a.spaceId), detail })),
+        loading: about && !hits,
+        hint: about ? searchHint : null,
+        items: about ? ans.items : ans.items.map(({ agent: a, detail }) => ({ type: 'agent', agent: a, key: `q:${a.id}`, sub: spaceTitle(a.spaceId), detail })),
       });
       return out;
     }
@@ -318,11 +433,10 @@ function PaletteInner({ initial, panel = false, onDone }) {
       out.push({ title: 'Send to', loading: route.status === 'loading', items });
     }
 
-    const allCommands = () => (panel ? panelCommands(st) : buildCommands({ ...st, remote }));
     const spaceItems = (list) => list.map((sp) => ({ type: 'space', space: sp, key: `s:${sp.id}` }));
 
     if (isCommand) {
-      const cmds = allCommands()
+      const cmds = commandsNow()
         .map((c) => ({ c, s: query ? fuzzyScore(query, c.label) : 0 }))
         .filter((x) => x.s >= 0)
         .sort((a, b) => b.s - a.s)
@@ -352,13 +466,21 @@ function PaletteInner({ initial, panel = false, onDone }) {
       return out;
     }
 
-    const ag = live
+    // One list of chats: the search's (names and conversations, each with the passage that matched), then names that
+    // only match loosely (letters in order). Before the first answer, the names alone: instant.
+    const byName = live
       .map((a) => ({ a, s: bestScore(query, [a.name, `${a.projectId || ''} ${a.name}`, spaceTitle(a.spaceId)]) }))
       .filter((x) => x.s >= 0)
       .sort((x, y) => y.s - x.s || (y.a.lastActive || 0) - (x.a.lastActive || 0))
-      .slice(0, routeEligible ? 4 : 8)
       .map(({ a }) => ({ type: 'agent', agent: a, key: `a:${a.id}`, sub: spaceTitle(a.spaceId) }));
-    if (ag.length) out.push({ title: 'Chats', items: ag });
+    const seen = new Set();
+    const most = routeEligible ? 5 : 8;
+    const named = new Set(byName.map((item) => item.agent.id));
+    const ag = [...(shown ? foundItems(shown) : []).map((item) => ({ ...item, said: !named.has(item.agent.id) })), ...byName]
+      .filter((item) => !seen.has(item.agent.id) && seen.add(item.agent.id))
+      .slice(0, most);
+    if (held?.type === 'agent' && !ag.some((item) => item.key === held.key)) ag.splice(most - 1, 1, held); // it keeps its row
+    if (ag.length || !hits) out.push({ title: 'Chats', items: ag, loading: !hits, hint: searchHint, empty: 'Searching chats…' });
 
     const projects = [];
     for (const sp of spaces) {
@@ -382,22 +504,21 @@ function PaletteInner({ initial, panel = false, onDone }) {
       .sort((a, b) => b.s - a.s);
     if (sps.length && !routeEligible) out.push({ title: 'Spaces', items: spaceItems(sps.slice(0, 3).map(({ sp }) => sp)) });
 
-    const cmds = allCommands()
+    const cmds = commandsNow()
       .map((c) => ({ c, s: fuzzyScore(query, c.label) }))
       .filter((x) => x.s >= 0)
-      .sort((a, b) => b.s - a.s)
+      .sort((a, b) => isWholeName(query, b.c.label) - isWholeName(query, a.c.label) || b.s - a.s)
       .slice(0, routeEligible ? 2 : 4)
       .map(({ c }) => ({ type: 'command', cmd: c, key: `c:${c.id}` }));
-    if (cmds.length) out.push({ title: 'Commands', items: cmds });
+    if (cmds.length) out[exact ? 'unshift' : 'push']({ title: 'Commands', items: cmds });
     return out;
-  }, [agents, spaces, showOther, route, routeEligible, isCommand, query, question, spaceId, remote, panel]);
+  }, [agents, spaces, showOther, route, routeEligible, isCommand, exact, query, question, spaceId, remote, panel, found, searchKey, held]);
 
   const flat = useMemo(() => sections.flatMap((s) => s.items), [sections]);
-  const selIndex = Math.min(sel, Math.max(0, flat.length - 1));
-
-  useEffect(() => {
-    setSel(0);
-  }, [query]);
+  if (first.current.query !== query) first.current = { query, item: flat.find((item) => !item.said) };
+  const kept = keptRow();
+  const selIndex = kept ? Math.max(0, flat.findIndex((item) => item.key === kept.key)) : 0;
+  const pick = (item) => item && item.key !== picked?.key && setPicked(item);
 
   useEffect(() => {
     const el = listRef.current?.querySelector('.pal-item.sel');
@@ -422,12 +543,7 @@ function PaletteInner({ initial, panel = false, onDone }) {
   const panelCreate = async (target, t, submit) => {
     setStatus({ kind: 'busy', text: `Creating ${target.name}…` });
     try {
-      const a = await createAgent({
-        spaceId: target.spaceId,
-        projectId: target.projectId || null,
-        name: target.name,
-          prompt: submit ? t : undefined,
-      });
+      const a = await createTarget(target, submit ? t : undefined);
       if (!a || !a.id) throw new Error('the server returned no agent');
       if (submit) finish({ kind: 'ok', text: `Created ${a.name} and sent the request ✓` });
       else openInMain(a.id, t, onDone);
@@ -448,7 +564,7 @@ function PaletteInner({ initial, panel = false, onDone }) {
         panelCreate(item.target, query, how === 'send');
         return;
       case 'agent':
-        openInMain(item.agent.id, '', onDone);
+        openInMain(item.agent.id, '', onDone, !!item.found); // a found chat opens to be read, not typed into
         return;
       case 'space':
         enterSpace(item.space.id);
@@ -486,8 +602,10 @@ function PaletteInner({ initial, panel = false, onDone }) {
         setRetry((r) => r + 1);
         return;
       case 'agent':
+        if (!agentById(item.agent.id)) rememberHistoryAgent(item.agent); // an older chat, outside the chat list
         close({ refocus: false });
-        openAgent(item.agent.id, { side: how === 'send' });
+        if (how === 'wall') addToWall([item.agent.id]);
+        else openAgent(item.agent.id, { side: how === 'send' });
         return;
       case 'project':
         close();
@@ -501,7 +619,7 @@ function PaletteInner({ initial, panel = false, onDone }) {
         selectSpace(item.space.id);
         return;
       case 'command':
-        close({ refocus: !['new-agent', 'new-orch'].includes(item.cmd.id) });
+        close();
         item.cmd.run(st);
         return;
       default:
@@ -528,13 +646,13 @@ function PaletteInner({ initial, panel = false, onDone }) {
       else close();
     } else if (e.key === 'ArrowDown' || (e.ctrlKey && e.key === 'n')) {
       e.preventDefault();
-      setSel((selIndex + 1) % Math.max(1, flat.length));
+      pick(flat[(selIndex + 1) % flat.length]);
     } else if (e.key === 'ArrowUp' || (e.ctrlKey && e.key === 'p')) {
       e.preventDefault();
-      setSel((selIndex - 1 + flat.length) % Math.max(1, flat.length));
+      pick(flat[(selIndex - 1 + flat.length) % flat.length]);
     } else if (e.key === 'Enter' && !e.isComposing) {
       e.preventDefault();
-      activate(flat[selIndex], mod ? 'send' : 'jump');
+      activate(flat[selIndex], e.altKey && !panel && flat[selIndex]?.type === 'agent' ? 'wall' : mod ? 'send' : 'jump');
     } else if (e.key === 'Tab') {
       e.preventDefault();
     }
@@ -551,11 +669,12 @@ function PaletteInner({ initial, panel = false, onDone }) {
           value={text}
           placeholder={
             panel
-              ? 'Type a request to route it, search chats, or ask “who needs me?”'
-              : 'Search, type a request to route it, or ask “who needs me?” ( > for commands)'
+              ? 'Search chats, type a request to route it, or ask “who needs me?”'
+              : 'Search chats, type a request to route it, or ask “who needs me?” ( > for commands)'
           }
           onChange={(e) => {
             setText(e.target.value);
+            setPicked(null);
             if (status && status.kind !== 'busy') setStatus(null);
           }}
           onKeyDown={onKey}
@@ -586,7 +705,7 @@ function PaletteInner({ initial, panel = false, onDone }) {
                   item={item}
                   selected={i === selIndex}
                   spaces={spaces}
-                  onHover={() => setSel(i)}
+                  onHover={() => pick(item)}
                   onClick={(e) => activate(item, (isMac ? e.metaKey : e.ctrlKey) ? 'send' : 'jump')}
                 />
               );
@@ -616,6 +735,11 @@ function PaletteInner({ initial, panel = false, onDone }) {
                 <kbd>{MOD.replace('+', '')}⏎</kbd> open to the side
               </span>
             )}
+            {!panel && (
+              <span>
+                <kbd>{WALL_KBD.add}</kbd> add to Wall
+              </span>
+            )}
           </>
         ) : sel0 && sel0.type === 'space' && panel ? (
           <span>
@@ -638,7 +762,14 @@ function PaletteInner({ initial, panel = false, onDone }) {
   );
   if (panel) return card;
   return (
-    <div className="palette-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
+    <div
+      className="palette-backdrop"
+      onMouseDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        e.preventDefault(); // the click itself would take the focus away again
+        close();
+      }}
+    >
       {card}
     </div>
   );
@@ -722,18 +853,28 @@ function PaletteItem({ item, selected, spaces, onHover, onClick }) {
     );
   if (item.type === 'agent') {
     const a = item.agent;
+    const snip = item.snippet;
     return (
       <div {...common}>
         <div className="pal-line">
           <StatusDot agent={a} />
-          <span className="pal-label">{a.name}</span>
+          <span className="pal-label">
+            <Marked text={a.name} ranges={item.nameRanges} />
+          </span>
           <span className="pal-sub muted">
             {item.sub}
             {a.projectId ? ` / ${a.projectId}` : ''}
           </span>
           <span className="pal-right muted small">{relTime(a.lastActive)}</span>
         </div>
-        {item.detail && <div className="pal-reason muted">{item.detail}</div>}
+        {snip ? (
+          <div className="pal-reason pal-snippet muted" title={snip.text}>
+            {snip.role === 'user' && <span className="pal-who">You: </span>}
+            <Marked text={snip.text} ranges={snip.ranges} />
+          </div>
+        ) : (
+          item.detail && <div className="pal-reason muted">{item.detail}</div>
+        )}
       </div>
     );
   }
