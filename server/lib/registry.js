@@ -50,6 +50,7 @@ export class Registry extends EventEmitter {
     this.prev = new Map(); // sessionId -> {status, workingSince}
     this.snapshot = '';
     this.inflight = null;
+    this.freshNext = false; // the next cycle runs `claude agents` even if its files did not change
     this.timer = null;
     this.lastScanMs = 0;
   }
@@ -66,8 +67,10 @@ export class Registry extends EventEmitter {
     clearTimeout(this.timer);
   }
 
-  // Coalesces concurrent calls; `force` waits for a cycle that starts after this call.
+  // Coalesces concurrent calls; `force` waits for a cycle that starts after this call, and that cycle asks Claude
+  // afresh instead of keeping a list whose files did not change (a forced refresh follows the user's own action).
   async refresh(force = false) {
+    if (force) this.freshNext = true;
     if (this.inflight) {
       if (!force) return this.inflight;
       await this.inflight.catch(() => {});
@@ -75,9 +78,11 @@ export class Registry extends EventEmitter {
     }
     this.inflight = (async () => {
       const t0 = Date.now();
+      const fresh = !!this.freshNext;
+      this.freshNext = false;
       const dirs = accountDirs();
       const [lists, transcripts, codex, antigravity] = await Promise.all([
-        Promise.all(dirs.map((d) => listAgents(d))), scanTranscripts(dirs), scanCodex(accountDirs('codex')), scanAntigravity(this.state.agents),
+        Promise.all(dirs.map((d) => listAgents(d, { fresh }))), scanTranscripts(dirs), scanCodex(accountDirs('codex')), scanAntigravity(this.state.agents),
       ]);
       const keep = new Map();
       dirs.forEach((d, i) => { const k = d || ''; keep.set(k, lists[i] || this.live.get(k) || []); });
