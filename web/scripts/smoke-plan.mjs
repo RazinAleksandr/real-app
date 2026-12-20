@@ -73,10 +73,13 @@ export function smokePlan(file, env = process.env) {
       names.push(a.type === 'Literal' ? String(a.value) : a.type === 'TemplateLiteral' ? a.quasis.map((q, i) => q.value.cooked + (a.expressions[i] ? src.slice(a.expressions[i].start - 2, a.expressions[i].end + 1) : '')).join('') : src.slice(a.start, a.end));
     });
     if (!names.length) continue;
+    if (/Declaration/.test(s.type)) throw new Error(`${file}:${lineAt[s.start]}: a declaration that calls check() cannot be split into parts`);
     const base = createHash('sha1').update(names[0]).digest('hex').slice(0, 8);
     const n = (keys.get(base) || 0) + 1;
     keys.set(base, n);
     units.push({
+      start: s.start,
+      end: s.end,
       from: lineAt[s.start],
       to: lineAt[s.end],
       key: n > 1 ? `${base}-${n}` : base,
@@ -115,21 +118,24 @@ export function smokePlan(file, env = process.env) {
     units.forEach((u, i) => u.shared && i < last && u.part === part && picked.add(u)); // the shared page's state before
   }
   const unitAt = (line) => units.find((u) => u.from <= line && line <= u.to);
-  const base = path.basename(file);
   const ran = new Map(); // unit → seconds its checks took here
+  // smoke.mjs as it runs here: the units of other parts are blank lines, so every line keeps its number.
+  let source = null;
+  if (picked.size < units.length) {
+    source = src;
+    for (const u of [...units].reverse()) if (!picked.has(u)) source = source.slice(0, u.start) + src.slice(u.start, u.end).replace(/[^\n]/g, '') + source.slice(u.end);
+  }
 
   return {
     label: [m && `part ${part}/${parts}`, only && `SMOKE_ONLY="${env.SMOKE_ONLY.trim()}"`].filter(Boolean).join(', '),
     estimate: load[part - 1],
     units,
-    // The check being called, found by the line that calls check(): whether it runs here, and where its time goes.
-    at() {
-      const callers = new Error().stack.split('\n').filter((l) => l.includes(`/${base}:`));
+    source,
+    // The time of the check that is being called, by the line that calls check() (in smoke.mjs or its copy).
+    took(ms) {
+      const callers = new Error().stack.split('\n').filter((l) => /\/\.?smoke(-part-\d+)?\.mjs:\d+/.test(l));
       const u = unitAt(Number(callers[1]?.match(/:(\d+):\d+\)?$/)?.[1]));
-      return {
-        runs: u ? picked.has(u) : part === 1 && !only, // outside the units: with the shared page's checks
-        took: (ms) => u && ran.set(u, (ran.get(u) || 0) + ms / 1000),
-      };
+      if (u) ran.set(u, (ran.get(u) || 0) + ms / 1000);
     },
     // SMOKE_TIMES=1: write the measured durations of the units that ran into smoke-times.json (on macos-latest, for CI).
     saveTimes() {
