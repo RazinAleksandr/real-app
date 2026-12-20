@@ -16,7 +16,7 @@ import { GENERAL } from './registry.js';
 import { readMessages } from './chat.js';
 import { deliverToTerminal, terminalClients } from './deliver.js';
 import { hasCtx } from './host.js';
-import { CLAUDE_BIN, CLAUDE_DIR, CODEX_DIR, CTX_BIN, HOME, HttpError, claudeEnv, isUnder, readJson, run, sleep, stripAnsi } from './util.js';
+import { CLAUDE_BIN, CLAUDE_DIR, CLI_COMMAND, CODEX_DIR, CTX_BIN, HOME, HttpError, claudeEnv, isUnder, readJson, run, sleep, stripAnsi } from './util.js';
 
 export function terminalRuntime(kind) {
   return kind === 'codex' ? codexRuntime : kind === 'antigravity' ? antigravityRuntime : null;
@@ -105,7 +105,7 @@ export class Agents {
       } else {
         const home = acc ? acc.configDir : space.codexHome;
         await requireSignedIn(home, 'codex');
-        const args = withCodexBrief(this.config.codexArgs, spaceBrief(space, project), home);
+        const args = withCodexBrief(this.config.codexArgs, chatBrief(space, project), home);
         r = persistEmpty || String(prompt ?? '').trim()
           ? await codexRuntime.create({ cwd, home, args, name, prompt: String(prompt ?? '') })
           : await codexRuntime.createEmpty({ cwd, home, args });
@@ -122,7 +122,7 @@ export class Agents {
     const configDir = acc ? acc.configDir : space.claudeConfigDir;
     await requireSignedIn(configDir);
     const launch = (args) => createBackground({ cwd, name: name || undefined, args, prompt: prompt || undefined, configDir });
-    const entry = await withInstructions(project, cwd, withClaudeBrief(this.config.claudeArgs, spaceBrief(space, project)), launch);
+    const entry = await withInstructions(project, cwd, withClaudeBrief(this.config.claudeArgs, chatBrief(space, project)), launch);
     this.registry.setFlags(entry.sessionId, {
       parent: parentId || undefined,
       projectSet: project ? (runIn === 'root' ? project.id : undefined) : GENERAL, // made in General: stays there, no guess
@@ -555,10 +555,23 @@ export async function trustFolder(dir, account = null, agentKind = 'claude') {
 
 // ---- the Space brief (spaces.js spaceBrief) --------------------------------------------------------------------------
 
+// What a chat Real starts in a Space is told: the Space's layout, and Real's command line, so that "give this to the
+// chat X" is done with `orbit send` (it reaches a chat in any Space and starts a stopped one) instead of a prompt the
+// user pastes by hand. The full path is for a chat whose PATH lacks Real's `orbit` (util.js CLI_COMMAND).
+export function chatBrief(space, project) {
+  const brief = spaceBrief(space, project);
+  if (!brief) return null;
+  const cmd = /\s/.test(CLI_COMMAND) ? `"${CLI_COMMAND}"` : CLI_COMMAND;
+  return `${brief} Real's command line is \`orbit\` (${cmd} when it is not on PATH): \`orbit agents --all\` lists the `
+    + 'user\'s chats in every Space (name, Space/project, status); `orbit send <name|id> "text" [--space S]` sends one a '
+    + 'message and starts it if it is stopped. When the user asks to tell, ask or give something to another chat, send '
+    + 'it with these instead of asking the user to paste it. `orbit help` lists the rest (Journal notes, boards).';
+}
+
 // A chat's brief from where the registry puts it: its Space and project now.
 function briefFor(a) {
   const space = getSpace(a.spaceId);
-  return spaceBrief(space, space && a.projectId ? findProject(space, a.projectId) : null);
+  return chatBrief(space, space && a.projectId ? findProject(space, a.projectId) : null);
 }
 
 // Claude: an appended system prompt. It is not saved in the conversation, so a resume never repeats it; a job keeps

@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import {
   CLAUDE_BIN, CLAUDE_DIR, CODEX_DIR, HttpError, ORBIT_HOME, VERSION, WEB_DIST, claudeEnv, isUnder, loadConfig, loadState, newToken,
-  run, saveRemoteConfig, saveState,
+  run, saveRemoteConfig, saveState, writeCliCommand,
 } from './lib/util.js';
 import { Registry } from './lib/registry.js';
 import { Agents, branchFlags, terminalRuntime, trustFolder } from './lib/agents.js';
@@ -952,6 +952,7 @@ local.on('error', (e) => {
 });
 local.listen(config.port, listenHost, () => {
   console.log(`[orbit] ${VERSION} listening on http://${listenHost.includes(':') ? `[${listenHost}]` : listenHost}:${config.port}${HEADLESS ? ' (headless; sign in with `orbit access`)' : ''}`);
+  writeCliCommand(config.port, ['0.0.0.0', '::'].includes(listenHost) ? '127.0.0.1' : listenHost);
   startRelay(config.port);
 });
 
