@@ -1,26 +1,52 @@
 // "Enjoying Real?": an honest ask for a GitHub star, shaped like Orca's. It comes at a good moment, when a chat has just
-// finished its work and you are not typing, and only after real use: 20 finished replies, and not on the first day.
+// finished its work and you are not typing, and only after some use: 5 finished replies, an hour after the first.
 // "Star on GitHub" stars the repository through your own `gh` (the server checks first whether you already did, and
-// then never asks); without gh it opens the repository in the browser. "Later" (or ×) waits 3 days and twice as many
-// replies as last time; "Don't ask again" ends it. The counters live in localStorage, apart for the fixture worlds.
+// then never asks); without gh it opens the repository in the browser. "Later" (or ×) asks again after 2 days and 15
+// more replies; "Don't ask again" ends it, and so does the fifth time the card shows. What's New ends with one line
+// that asks the same until you star or choose "Don't ask again". The counters live in localStorage, apart for the
+// fixture worlds.
 import { useSyncExternalStore } from 'react';
 import { api, isFixtures } from './api.js';
 import { store } from './lib.js';
 
 export const REPO_URL = 'https://github.com/RazinAleksandr/real-app';
-const FIRST_ASK = 20; // finished replies before the first ask
-const MIN_AGE = 24 * 3600 * 1000; // and not on the first day
-const LATER_MS = 3 * 24 * 3600 * 1000;
+const HOUR = 3600 * 1000;
+const FIRST_ASK = 5; // finished replies before the first ask
+const MIN_AGE = HOUR; // and at least an hour after the first one
+const AGAIN = 15; // after Later: this many more replies
+const LATER_MS = 48 * HOUR; // and two days
+const MAX_ASKS = 5; // the card shows at most this many times
 const QUIET_MS = 1500; // no keys for this long before the card shows
 
 const key = () => (isFixtures() ? 'starAsk.fixtures' : 'starAsk');
-const load = () => ({ turns: 0, firstAt: 0, step: FIRST_ASK, next: FIRST_ASK, until: 0, done: false, ...store.get(key(), {}) });
+// Version 2 of the counters (asks, no doubling). A stored state from before keeps turns, firstAt, done and never; a
+// Later pressed then (it doubled `step` from 20 and waited 3 days) moves to the new rhythm, counted from that Later.
+const OLD_FIRST = 20;
+const OLD_LATER_MS = 72 * HOUR;
+function migrate(v) {
+  if (v.v === 2) return v;
+  const out = { ...v, v: 2, asks: 0 };
+  if (!v.step || v.step <= OLD_FIRST) out.next = FIRST_ASK; // never pressed Later
+  else {
+    out.asks = Math.round(Math.log2(v.step / OLD_FIRST)); // one Later per doubling, each after a show
+    out.next = v.next - v.step + AGAIN;
+    out.until = v.until ? v.until - OLD_LATER_MS + LATER_MS : 0;
+  }
+  delete out.step;
+  return out;
+}
+const fresh = () => ({ v: 2, turns: 0, firstAt: 0, next: FIRST_ASK, until: 0, asks: 0, done: false });
+const load = () => {
+  const v = store.get(key(), null);
+  return v ? { ...fresh(), ...migrate(v) } : fresh();
+};
 function save(patch) {
   const v = { ...load(), ...patch };
   store.set(key(), v);
   return v;
 }
-const isDue = (v, now) => !v.done && v.turns >= v.next && now >= v.until && now - v.firstAt >= MIN_AGE;
+const isDue = (v, now) =>
+  !v.done && v.asks < MAX_ASKS && v.turns >= v.next && now >= v.until && now - v.firstAt >= MIN_AGE;
 
 // ---- the card's state ------------------------------------------------------------------------------------------
 let ui = { open: false, mode: 'gh', busy: false, thanks: false };
@@ -58,7 +84,11 @@ async function ask() {
     ({ starred } = await api.starStatus());
   } catch { /* unknown: offer the browser */ }
   if (starred === true) return void save({ done: true }); // already starred: never ask
-  if (!load().done) set({ open: true, mode: starred === false ? 'gh' : 'web', busy: false, thanks: false });
+  const v = load();
+  if (v.done || ui.open) return;
+  // A show counts, and sets the next one as Later would (the card may be left open, or the window closed under it).
+  save({ asks: v.asks + 1, next: v.turns + AGAIN, until: Date.now() + LATER_MS });
+  set({ open: true, mode: starred === false ? 'gh' : 'web', busy: false, thanks: false });
 }
 
 function close() {
@@ -82,9 +112,7 @@ export async function starFromCard() {
 
 export function starLater() {
   if (ui.busy) return;
-  const v = load();
-  const step = v.step * 2;
-  save({ step, next: v.turns + step, until: Date.now() + LATER_MS });
+  save({ next: load().turns + AGAIN, until: Date.now() + LATER_MS });
   close();
 }
 
@@ -105,6 +133,30 @@ export async function starNow() {
     if (ui.open) close();
   }
   return ok;
+}
+
+/** What's New's last line, asked when the dialog opens: null (hidden: starred or "Don't ask again"), 'gh' (star with
+ * gh) or 'web' (gh is missing or signed out: open the repository). */
+export async function starLineMode() {
+  if (load().done) return null;
+  let starred = null;
+  try {
+    ({ starred } = await api.starStatus());
+  } catch { /* unknown: offer the browser */ }
+  if (starred === true) {
+    save({ done: true });
+    return null;
+  }
+  return load().done ? null : starred === false ? 'gh' : 'web';
+}
+
+/** The line's button, as the card's: true once starred (or the repository opened), else 'web' (gh could not). */
+export async function starFromLine(mode) {
+  if (mode === 'web') {
+    openRepo();
+    return true;
+  }
+  return (await starNow()) || 'web';
 }
 
 /** Help and a word to the author, also about an agent's answer that should not be there (the Microsoft Store asks for it). */

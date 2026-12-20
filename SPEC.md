@@ -303,8 +303,8 @@ regardless.
 | POST | `/api/proactive/moments/:id/seen` | | The card was on screen (an unanswered seen moment is a weak no when it expires) |
 | POST | `/api/proactive/moments/:id/closed` | | Its notification was closed unopened (a weak "not now") |
 | POST | `/api/proactive/moments/:id/feedback` | `{rating?: 0–5, comment?}` | 400 `bad_rating`. Kept on the moment and in the log; a comment goes to the Space's profile |
-| GET | `/api/star` | | `{starred: true\|false\|null, url}`: `gh api user/starred/RazinAleksandr/real-app` with the user's own GitHub CLI (`ORBIT_GH_BIN`); null when gh is missing or signed out. The UI asks only right before it would show the "Enjoying Real?" card |
-| POST | `/api/star` | | `{ok, url}`: `gh api -X PUT user/starred/…`, only on the user's click (the card, or Settings → About) |
+| GET | `/api/star` | | `{starred: true\|false\|null, url}`: `gh api user/starred/RazinAleksandr/real-app` with the user's own GitHub CLI (`ORBIT_GH_BIN`); null when gh is missing or signed out. The UI asks only right before it would show the "Enjoying Real?" card, and when What's New opens (for its star line) |
+| POST | `/api/star` | | `{ok, url}`: `gh api -X PUT user/starred/…`, only on the user's click (the card, What's New's star line, or Settings → About) |
 | GET | `/api/accounts` | | `{accounts: Account[], loginChanges: LoginChange[]}`: Claude and Codex accounts plus the shared Google account when `agy` is installed. Claude and Codex use cached `claude auth status` / `codex login status` (refreshed in the background every 5 min, and as soon as the login named in a Claude folder's `.claude.json`, its `oauthAccount` e-mail and organization, is another one: a stat per folder, no `claude` run). `loginChanges`: Claude account folders now signed in to another login than the one Real knows (below) |
 | POST | `/api/accounts/login-changes/:id/keep` | | `{ok}`: the new login is that folder's login from now on (`account_login_resolved`); settled already → 404 `not_found` |
 | PUT | `/api/spaces/:id/account` | `{account: "default"\|"<accountId>"\|"new", agent?: "claude"\|"codex"}` | `{ok, account}`: Claude runs `ctx account` (without `ctx`, on Windows, the server writes `claude_config_dir` in contexts.json itself; `new`: `~/.claude-accounts/<space>` with the shared settings linked to `~/.claude`); Codex writes `codex_home` in contexts.json (`new`: `~/.codex-accounts/<space>`, with config.toml, AGENTS.md, skills, plugins, prompts and rules linked to `~/.codex`); broadcasts `{type:"spaces"}` |
@@ -939,6 +939,16 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
 - **Status bar**: "N open · N working · N need input", remote on/off, current Space, Map. Remote is on when the local
   network or Use from anywhere (the relay) is; the activity bar's Remote icon says the same in its tooltip and dot.
 - **Space header**: "Windows: … · saved 12s ago" from `savedAt` (nothing when the field is missing).
+- **GitHub star** (`star.js`): the "Enjoying Real?" card above the toasts, never on the phone. It shows when a chat just
+  finished its reply, the window is visible, no dialog is open and no key was pressed for 1.5 s; first after 5 finished
+  replies and at least an hour after the first one. Each showing (and Later or ×) sets the next one at 15 more finished
+  replies and 2 days; at most 5 showings in all. Star on GitHub stars through the user's `gh` (POST `/api/star`), else
+  opens the repository; "Don't ask again", a star, an opened repository, or `gh` saying it is starred end it for good.
+  What's New ends with one row, "Enjoying Real? A star on GitHub helps the project grow." and a Star on GitHub button
+  (the same star, then "Thanks!"), shown while Real is not starred and "Don't ask again" was not chosen (it asks GET
+  `/api/star` when it opens). The counters are in localStorage `orbit.starAsk` (`{v: 2, turns, firstAt, next, until,
+  asks, done, never}`); counters from before version 2 (`step`, doubled by each Later) move over: a Later pressed then
+  counts as a showing and is followed by the new rhythm, `done` and `never` stay.
 - **Orbit.app**: one native window; Spaces switch in place (an earlier per-Space window mode was removed at the user's request).
 - **Keys**: Cmd+K palette · Cmd+1..9 tabs (on the Wall: its tiles) · Cmd+W close tab · Cmd+N new chat in the current project · Cmd+G map · Cmd+E Wall · Cmd+Shift+I next chat that needs input · Cmd+I inbox.
 - **Mobile** (a phone's browser: under 768 px with touch and no mouse; a computer and a tablet have *The mobile layout*
