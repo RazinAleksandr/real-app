@@ -2028,6 +2028,20 @@ button.hs-latest:hover .hs-latest-name { color: var(--fg-strong); text-decoratio
 .wn-section li::marker { color: var(--fg-faint); }
 .wn-section li strong { font-weight: 600; color: var(--fg-strong); }
 .wn-section li code { font-size: 11px; word-break: normal; }
+.wn-star {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+.wn-star > .icon { flex: none; color: var(--status-needs); }
+.wn-star-text { flex: 1; min-width: 0; }
+.wn-star-btn, .wn-star-thanks { flex: none; }
+.wn-star-thanks { color: var(--fg); line-height: 20px; } /* the button's height: the dialog does not jump */
 .wn-foot { align-items: center; justify-content: flex-end; margin-top: 14px; }
 .wn-foot .wn-page { margin-right: auto; }
 

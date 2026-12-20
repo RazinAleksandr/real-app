@@ -1,4 +1,5 @@
-// Real updates itself from its GitHub releases: the same Real.dmg the website links to.
+// Real updates itself from its GitHub releases: Real-update.dmg, a copy of the Real.dmg the website links to (the same
+// bytes under another name, so GitHub's count of Real.dmg is new installs only); a release without it gives Real.dmg.
 //   check:    the latest release (api.github.com, every 6 hours while Real runs from an Applications folder, and from
 //             Real → Check for Updates…); newer than this copy → "available", which the page offers as a toast.
 //   download: only when the user says so. Real.dmg goes to ~/Library/Caches/<bundle id>/Update, its Real.app is
@@ -42,14 +43,19 @@ struct Release: Equatable, Sendable {
     /// The release text (markdown, from CHANGELOG.md): the page shows its New / Improved / Fixed in What's New.
     var notes = ""
 
-    /// `GET /repos/<owner>/<repo>/releases/latest` → the release, if it is final and has an https Real.dmg.
+    /// The image the updater downloads, first found first: the update copy, then the one older releases have.
+    static let assetNames = ["Real-update.dmg", "Real.dmg"]
+
+    /// `GET /repos/<owner>/<repo>/releases/latest` → the release, if it is final and has an https Real-update.dmg or
+    /// Real.dmg.
     static func parse(_ data: Data) -> Release? {
         guard let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let tag = o["tag_name"] as? String, let version = Version(tag),
               (o["draft"] as? Bool) != true, (o["prerelease"] as? Bool) != true,
               let page = (o["html_url"] as? String).flatMap(URL.init(string:)),
               let assets = o["assets"] as? [[String: Any]],
-              let link = assets.first(where: { ($0["name"] as? String) == "Real.dmg" })?["browser_download_url"] as? String,
+              let link = assetNames.lazy.compactMap({ name in assets.first(where: { ($0["name"] as? String) == name }) })
+                .first?["browser_download_url"] as? String,
               let dmg = URL(string: link), dmg.scheme == "https" else { return nil }
         return Release(version: version.description, pageURL: page, dmgURL: dmg, notes: String((o["body"] as? String ?? "").prefix(20_000)))
     }

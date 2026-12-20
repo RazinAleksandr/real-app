@@ -178,11 +178,13 @@ Closing the main window keeps the app running in the menu bar, with no Dock icon
 
 ## Updates (`Updater.swift`)
 
-Real updates itself from its GitHub releases, the same `Real.dmg` the website links to.
+Real updates itself from its GitHub releases: `Real-update.dmg`, the same bytes as the `Real.dmg` the website links
+to under another name, so GitHub's download count of `Real.dmg` is new installs and that of `Real-update.dmg` is
+updates (`app/release.sh` uploads both). A release without `Real-update.dmg` (0.10.1 and older) gives `Real.dmg`.
 
 - **Check**: `api.github.com/repos/RazinAleksandr/real-app/releases/latest`, 30 s after launch and every 6 hours, only
   for a copy in `/Applications` or `~/Applications` that the user can write to; also Real → Check for Updates… and
-  Settings → About. A newer, final release with an https `Real.dmg` is `available`: the page shows a toast that counts
+  Settings → About. A newer, final release with an https `Real-update.dmg` (or `Real.dmg`) is `available`: the page shows a toast that counts
   what is new in it ("3 new, 2 fixed") and opens What's New, the New / Improved / Fixed lists of the release text.
 - **Release text**: the version's section of `CHANGELOG.md`, put on the GitHub release by `app/release.sh` (which
   refuses a version without one), then the install steps. The app reads it from the release's `body`.
@@ -195,7 +197,8 @@ Real updates itself from its GitHub releases, the same `Real.dmg` the website li
 - **Install**: Restart to update quits Real (the server stops as usual); a `/bin/sh` script waits for the process to
   end, moves the old bundle aside, copies the new one in place (the old one comes back if that fails) and opens it.
 
-The self-test checks the version order, the release parsing (with its text), a check against a feed file, a copy of
+The self-test checks the version order, the release parsing (with its text, and `Real-update.dmg` chosen before
+`Real.dmg`), a check against a feed file, a copy of
 the app (accepted) and the same copy with one changed file (refused), an image with an unsigned app (refused) and the
 install script.
 
@@ -289,8 +292,9 @@ asks it to show its window and exits. `Real.exe --quit` asks the running copy to
 (the installer and uninstaller use it); `--port N` picks the port; `--self-test` is below.
 
 **Updates.** As on the Mac (30 s after launch, every 6 hours, Check for Updates…, Settings → About), from the same
-GitHub release, which carries `Real-Setup.exe` next to `Real.dmg`. Only a copy the installer put in place updates
-itself. Update downloads the installer to `%LOCALAPPDATA%\Real\Update`; its SHA-256 must be the digest GitHub lists
+GitHub release, which carries `Real-Setup.exe` next to `Real.dmg` and the same installer again as `Real-update.exe`:
+the updater takes `Real-update.exe` (`Real-Setup.exe` in older releases), so GitHub counts installs and updates apart.
+Only a copy the installer put in place updates itself. Update downloads the installer to `%LOCALAPPDATA%\Real\Update`; its SHA-256 must be the digest GitHub lists
 for the asset and its version resource the release's version. Restart to update starts it with `/SILENT /RELAUNCH`
 and quits Real; the installer waits for Real to exit, replaces the app and starts the new version.
 
