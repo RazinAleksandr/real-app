@@ -186,6 +186,8 @@ export class Registry extends EventEmitter {
         pinned: !!f.pinned,
         pinnedAt: pinnedAtOf(f),
         archived: !!f.archived,
+        // Proactive sent it a message (Yes on a moment): when, until the user looks at it after that turn (seenProactive).
+        proactiveAt: f.proactiveAt || null,
         account: SHARED_KINDS.has(kind) ? kind : known ? accountIdForDir(dir, isCodex ? 'codex' : 'claude') : null,
         configDir: dir,
         agentKind: native ? kind : 'claude',
@@ -289,6 +291,13 @@ export class Registry extends EventEmitter {
     }
     this.agents = agents;
     this.meta = meta;
+    // A chat Proactive sent a message to: seen at work once, its turn can end (seenProactive).
+    let worked = false;
+    for (const a of agents.values()) {
+      const f = flags[a.id];
+      if (f?.proactiveAt && !f.proactiveWorked && a.status === 'working') worked = f.proactiveWorked = true;
+    }
+    if (worked) saveState(this.state);
     this.detectTransitions(now);
     const list = this.list();
     const snap = JSON.stringify(list);
@@ -434,6 +443,22 @@ export class Registry extends EventEmitter {
     return Object.keys(this.state.links || {}).map((k) => k.split('>'));
   }
 
+  // Proactive sent this chat a message: every window and the phone mark it (`proactiveAt`) while it works on it and
+  // until the user looks at it.
+  markProactive(id, at = Date.now()) {
+    return this.setFlags(id, { proactiveAt: at, proactiveWorked: null });
+  }
+
+  // The user has the chat on screen. Once its turn is over the mark goes; not before it started (a Yes sends while the
+  // user looks at the chat, and a chat waking up takes seconds), unless it never started working within 2 minutes.
+  seenProactive(id, now = Date.now()) {
+    const f = this.state.agents[id];
+    const a = this.agents.get(id);
+    if (!f?.proactiveAt || !a) return a || null;
+    if (a.status === 'working' || (!f.proactiveWorked && now - f.proactiveAt < 120e3)) return a;
+    return this.setFlags(id, { proactiveAt: null, proactiveWorked: null });
+  }
+
   // An unsent Codex draft has no saved thread to keep its name or project for.
   dropFlags(id) {
     if (!this.state.agents[id]) return;
@@ -466,6 +491,7 @@ export class Registry extends EventEmitter {
       a.pinnedAt = pinnedAtOf(cur);
       a.archived = !!cur.archived;
       a.parent = cur.parent || null;
+      a.proactiveAt = cur.proactiveAt || null;
       const list = this.list();
       this.snapshot = JSON.stringify(list);
       this.emit('agents', list);

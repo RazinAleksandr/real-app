@@ -385,6 +385,7 @@ struct ChatView: View {
     .defaultScrollAnchor(.bottom)
     .sheet(item: $selecting) { SelectTextSheet(text: $0.text) }
     .onChange(of: agent?.status, initial: true) { _, s in chat.fast = s == "working" }
+    .onChange(of: "\(agent?.status ?? "")|\(agent?.proactiveAt ?? 0)", initial: true) { model.proactiveSeen(agentId) }
     .defaultScrollAnchor(.bottom, for: .sizeChanges)
     .scrollPosition($scroll)
     .scrollEdgeEffectStyle(.hard, for: .all)

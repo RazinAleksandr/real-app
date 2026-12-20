@@ -554,13 +554,19 @@ Every Space starts at **Off**: nothing is looked at until you pick a level. `"fe
   choose **Proactive: …** to give it its own level.
 - **A moment** shows as a card over its chat (and a small orb on the chat's row). It says what and why, shows the
   message it would send, and **Why this?** quotes what it found in the chat.
-  - **Yes, send** sends the message to the chat as yours. **Edit first** types it into the chat for you to change.
-  - **Yes, type it** (a question you owe, or a chat that waits on its own question) only types it: you finish and send.
+  - **Yes, send** sends the message to the chat as yours, and the agent starts on it, as if you had sent it from the
+    message field: a stopped chat wakes up first, a working chat takes it the way it takes a message you send while it
+    works. **Edit first** types it into the chat for you to change.
+  - **Yes, type it** (a chat that waits on its own question, or a message that ends on a blank "…") only types it: you
+    finish and send. On the phone, text you typed in that chat and did not send stays; the message goes below it.
   - **Yes, new chat…** (an idea) opens the New chat form in its project with the first message; you start it. Cancel
     keeps the idea for later.
   - **Later**: in an hour, this evening or tomorrow morning. **No**: already done, not useful, or no more like this in
     the Space (the panel lists those; click one to take it back).
   - After a Yes, the chat asks how useful it was, 0 to 5, with a comment if you like. Real reads it.
+- **A thin violet ring** (the orb's violet) marks a chat Proactive sent a message to: its row in the lists, its tab, its
+  pane and its dot on the Map, in every window and on the phone. It stays while the chat works on it and until you look
+  at that chat after it finished; then it goes everywhere.
 - A moment goes away by itself after 3 days, when you carry on in that chat, or when you turn its Space down or off. The
   panel keeps **Later** (never back inside quiet hours) and **Earlier** (answered, with their rating).
 - **Quiet hours** (22:00–9:00 unless you change them at the bottom of the panel): no looks and no moments; what comes
@@ -570,7 +576,8 @@ Every Space starts at **Off**: nothing is looked at until you pick a level. `"fe
   look every 20 minutes per Space and a few a day (the panel shows today's looks and their cost). It only reads.
 - **On the iPhone** the orb is at the top left of the home. Tap it for what waits now, each Space's level and the quiet
   hours; tap a moment to open its chat with the card over the message field. The arrow on the card folds it, and so does
-  typing; over the terminal it folds to the orb. A moment's notification opens its chat with the card. While the Mac is
+  typing; over the terminal it folds to the orb. A moment's notification opens its chat with the card. A chat Proactive
+  sent a message to has the violet ring on its row until you open it after it finished. While the Mac is
   offline the card says so and takes no answers: nothing is sent later behind your back.
 - Why it proposed something or kept quiet: `~/.config/orbit/brain/log.jsonl`.
 
@@ -781,6 +788,11 @@ window. You can switch at any moment: the chat, what you are typing, a recording
 `orbit agents|new|send|tail|spaces|notes|note|boards|board|sticky` (the CLI keeps the app's former name), see
 [server/README.md](../server/README.md). Chats use the same commands when asked; `orbit notes` lists the Journal notes
 about the folder it runs in, `orbit board` reads a board.
+
+Ask a chat to pass something on ("give these instructions to the chat site-chat in Personal") and it sends it with
+`orbit send`: the other chat can be in any Space, and a stopped one starts. A working chat gets the message after the
+step it is on, as when you type while it works. Real puts `orbit` in `~/.config/orbit/bin` and tells every new chat in
+a Space about it, so you do not have to.
 
 ## Usage: limits and cost per account
 

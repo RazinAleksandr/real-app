@@ -135,8 +135,8 @@ async function unitChecks() {
   const faded = decayed({ a: 3, b: 15, at: now }, now + 21 * 86400e3);
   check('learning: what was learned fades toward the prior (half in 3 weeks)', Math.abs(faded.b - 9) < 0.01 && Math.abs(faded.a - 3) < 0.01, JSON.stringify(faded));
 
-  check('what Yes does: an idea opens a new chat; a question you owe, or a draft with a blank, is only typed in; the rest is sent',
-    actionOf('idea', 'x') === 'new_chat' && actionOf('owed', 'x') === 'draft' && actionOf('unfinished', 'Checked it: …') === 'draft' && actionOf('next_step', 'Run the suite.') === 'send');
+  check('what Yes does: an idea opens a new chat; a draft ending on a blank is only typed in; the rest, a question you owe too, is sent',
+    actionOf('idea', 'x') === 'new_chat' && actionOf('owed', 'Back to the drop: what do you need from me?') === 'send' && actionOf('unfinished', 'Checked it: …') === 'draft' && actionOf('next_step', 'Run the suite.') === 'send');
 
   // The recorded answer, bound to stand-in chats with its ids.
   const rchats = RECORDED.chats.map((c) => ({ agent: { ...c, spaceId: 'acme', lastActive: now - 86400e3 }, messages: [] }));
@@ -169,6 +169,8 @@ async function unitChecks() {
     agents: [chat({ n: 'g', status: 'idle', lastActive: clock - 3600e3 }), chat({ n: 'h', status: 'needs_input', lastActive: clock - 3600e3 })],
     list({ space } = {}) { return this.agents.filter((a) => !space || a.spaceId === space); },
     get(id) { return this.agents.find((a) => a.id === id) || null; },
+    marked: [],
+    markProactive(id) { this.marked.push(id); },
   });
   const state = { proactive: { spaces: {}, projects: {} } };
   let judged = 0;
@@ -210,9 +212,7 @@ async function unitChecks() {
   reg.agents[0].status = 'needs_input';
   check('Yes while the chat waits on a question of its own: only typed in (it must not answer that question)', brain.plan(id1).action === 'draft');
   reg.agents[0].status = 'working';
-  let busy = null;
-  try { brain.plan(id1); } catch (err) { busy = err; }
-  check('Yes while the chat works → 409 chat_working', busy?.status === 409 && busy.body.error === 'chat_working');
+  check('Yes while the chat works: sent all the same (the chat takes it as it takes a message from the composer then)', brain.plan(id1).action === 'send');
   reg.agents[0].status = 'idle';
   brain.seen(id1);
   // The phone's connection dropped during a Yes and the user tapped it again while the chat was still waking up.
@@ -230,7 +230,17 @@ async function unitChecks() {
     check('a second Yes while the first is still on its way sends nothing; after a failed send it can be said again',
       second?.status === 409 && second.body?.error === 'answering' && failed?.message === 'no chat' && sent.join() === 'first,again', JSON.stringify([second?.body, sent]));
   }
-  const accepted = brain.accept(id1, { via: 'sent' });
+  // Yes while the chat works: sent the composer's way (the route passes agents.send with submit), and the chat is marked
+  // as Proactive's. Before, a working chat refused it (409) and an "owed" moment was only typed in, never sent.
+  reg.agents[0].status = 'working';
+  const sends = [];
+  const yes = await brain.yes(id1, {}, async (agentId, text) => sends.push([agentId, text]));
+  reg.agents[0].status = 'idle';
+  check('Yes on a chat at work: its draft is sent into the chat once and the chat is marked as Proactive\'s',
+    yes.action === 'send' && sends.length === 1 && sends[0][0] === reg.agents[0].id && sends[0][1] === 'Finish it' && reg.marked.join() === reg.agents[0].id, JSON.stringify([yes.action, sends, reg.marked]));
+  check('an "owed" moment kept from before as "draft" (typed only) is sent now; one ending on a blank "…" is still typed in',
+    brain.view({ kind: 'owed', action: 'draft', draft: 'Back to the drop: what do you need from me?' }).action === 'send' && brain.view({ kind: 'owed', action: 'draft', draft: 'Checked it: …' }).action === 'draft');
+  const accepted = yes.moment;
   let again = null;
   try { brain.plan(id1); } catch (err) { again = err; }
   check('accepted: answered once, it teaches "useful"; a second Yes → 409 answered', accepted.status === 'accepted' && accepted.answer === 'sent' && brain.learning['acme/unfinished'].a === 4 && again?.body?.error === 'answered');

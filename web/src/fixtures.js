@@ -1681,9 +1681,12 @@ function proactiveDb() {
   return proactive;
 }
 
+// As the server: what Yes does follows today's rules (an idea starts a chat, a draft ending on a blank is typed in).
+const momentAction = (m) => (m.kind === 'idea' ? 'new_chat' : /(…|\.\.\.)\s*$/.test(m.draft || '') ? 'draft' : 'send');
+
 function proactiveView() {
   const p = proactiveDb();
-  return { spaces: p.spaces, projects: p.projects, muted: p.muted, quiet: p.quiet, moments: p.moments.map((m) => ({ ...m })), today: p.today, looking: p.looking, learned: {} };
+  return { spaces: p.spaces, projects: p.projects, muted: p.muted, quiet: p.quiet, moments: p.moments.map((m) => ({ ...m, action: momentAction(m) })), today: p.today, looking: p.looking, learned: {} };
 }
 // What a change of the level or the quiet hours answers, as the server: no moments in it.
 function proactiveSettings() {
@@ -1749,19 +1752,19 @@ async function proactiveRequest(method, path, body) {
   if (mm[2] === 'yes') {
     if (!open) throw answered();
     const a = mo.agentId ? getDb().agents.find((x) => x.id === mo.agentId) : null;
-    let action = mo.action;
+    let action = momentAction(mo);
     if (action === 'send' && (body?.edit || a?.status === 'needs_input')) action = 'draft';
-    if (action === 'send' && a?.status === 'working') throw new FixtureHttpError(409, { error: 'chat_working', message: `${a.name} is working now. Answer when it stops, or choose Edit First.` });
     // an idea's Yes opens the New chat form; it is taken when that chat starts (`started`)
     if (action === 'new_chat' && typeof body?.started !== 'string') {
       return { action, agentId: null, spaceId: mo.spaceId, projectId: mo.projectId, draft: mo.draft, name: mo.title, moment: { ...mo } };
     }
     if (action === 'new_chat') mo.agentId = body.started;
+    // as the server: sent and submitted (a sleeping chat wakes, a working one takes it too); the chat works on it and
+    // wears Proactive's mark until it is looked at after the turn
     if (action === 'send' && a) {
-      a.status = 'working';
-      a.lastActive = now;
-      a.lastPrompt = mo.draft;
+      Object.assign(a, { status: 'working', attachable: a.status === 'live_elsewhere' ? a.attachable : true, lastActive: now, lastPrompt: mo.draft, proactiveAt: now });
       emitAgents();
+      finishLater(a);
     }
     Object.assign(mo, { status: 'accepted', answer: action === 'send' ? 'sent' : action, answeredAt: now });
     emitProactive();
@@ -2341,7 +2344,7 @@ export async function fixtureRequest(method, rawPath, body, { keepalive = false 
     if (/\.html?$/i.test(name)) return { text: '<!doctype html><html><head><style>h1 { color: teal }</style></head><body><h1>Evaluation report</h1><p>128 checks passed.</p></body></html>' };
     return { text: FIXTURE_MD.replace('{name}', name) };
   }
-  m = path.match(/^\/api\/agents\/([^/]+)(?:\/(resume|stop|send|vscode|messages|commands|take-over))?$/);
+  m = path.match(/^\/api\/agents\/([^/]+)(?:\/(resume|stop|send|vscode|messages|commands|take-over|seen))?$/);
   if (m) {
     const a = d.agents.find((x) => x.id === m[1] || x.short === m[1]);
     if (!a) throw new FixtureHttpError(404, { error: 'not_found', message: 'Agent not found' });
@@ -2430,6 +2433,14 @@ export async function fixtureRequest(method, rawPath, body, { keepalive = false 
       a.lastActive = Date.now();
       emitAgents();
       return { ...a };
+    }
+    // as the server: the user has the chat on screen; Proactive's mark goes once its turn is over
+    if (method === 'POST' && action === 'seen') {
+      if (a.proactiveAt && a.status !== 'working') {
+        a.proactiveAt = null;
+        emitAgents();
+      }
+      return { ok: true, proactiveAt: a.proactiveAt || null };
     }
     if (method === 'POST' && action === 'vscode' && a.agentKind === 'codex') {
       throw new FixtureHttpError(400, { error: 'not_supported', message: 'Codex chats open in Real only, not in VS Code' });
@@ -2851,6 +2862,15 @@ globalThis.__orbitFixtureFinish = (name) => {
   a.lastActive = Date.now();
   emitAgents();
   emit({ type: 'notify', agentId: a.id, kind: 'done', name: a.name });
+  return true;
+};
+
+// Test hook: a chat starts a turn of its own (it works until __orbitFixtureFinish).
+globalThis.__orbitFixtureWork = (name) => {
+  const a = getDb().agents.find((x) => x.name === name);
+  if (!a) return false;
+  Object.assign(a, { status: 'working', attachable: true, lastActive: Date.now() });
+  emitAgents();
   return true;
 };
 

@@ -180,7 +180,10 @@ Agent   = { id: sessionId, short: id8, name, spaceId, projectId: string|null, cw
             job: string|null,         // the id `claude attach`/`claude stop` take (the job's; stays when /clear,
                                       // compaction or /branch gives the job a new session); null unless attachable
             pid: number|null, lastActive: number /*ms*/, lastPrompt: string|null,
-            pinned: boolean, archived: boolean }
+            pinned: boolean, archived: boolean,
+            proactiveAt: number|null }  // Proactive sent it a message (Yes on a moment), ms; null again once the user
+                                        // looked at the chat after that turn (POST /api/agents/:id/seen); an older
+                                        // client ignores it
 ```
 
 `lastActive` is the time of the chat's last message (a prompt, a tool result or a reply; for Codex its response items
@@ -255,6 +258,7 @@ itself. Both while remote or the relay is on, if nobody has touched the Mac for 
 | POST | `/api/agents/:id/resume` | `{free?: true}` | `Agent`: `claude --resume <id> --bg` (`-n <name>` and `claudeArgs` when no background service knows it). 409 `job_taken` (`other`: the chat its job runs now, `running`) when its job runs another session after `/branch` or `/clear`; with `free: true` (the user confirmed) Real stops and removes that job and starts both under their own ids (SPEC above); 409 `job_not_removed` when Claude refuses to remove the job. 409 `live_elsewhere` (with `pid` for Codex) while it runs in another terminal; 500 `resume_failed` with Claude's own first line in `message` and its output in `output` |
 | POST | `/api/agents/:id/take-over` | | `Agent`: "Move here", only when the user explicitly picks it and confirms. Opening a chat (list, Map, palette, notification) leaves it running in its other terminal. Ends the chat in the terminal it runs in (SIGHUP, then SIGTERM; never SIGKILL) and resumes it in Real under the same id. Claude: the pid in its session file, if its start time still matches (Claude Code records it in UTC). Codex: the `codex` process that holds its rollout open (`lsof`); Codex does not restore its terminal, so the server then writes a reset to that tty (keyboard protocol, focus events, synchronized output off; cursor on). 409 `not_found` (no process to end), `still_running` (it ignored both signals) |
 | POST | `/api/agents/:id/stop` | | `{ok}` |
+| POST | `/api/agents/:id/seen` | | `{ok, proactiveAt}`: the user has the chat on screen. Its Proactive mark (`proactiveAt`) goes once its turn is over: not while it works, and not before it started working (a Yes sends while the user looks at the chat), unless it did not start within 2 minutes. 404 `not_found` |
 | POST | `/api/agents/:id/send` | `{text, submit: boolean}` | `{ok, via}`: types the text into the agent; `submit` adds Enter; multi-line text goes in as a bracketed paste. `via`: `attach` (live background session, server-side attach PTY), `resume` (dormant: `claude --resume --bg` first), `vscode` (interactive in a VS Code terminal: the Contexts extension types it, see below). 409 `not_reachable` when no VS Code window owns that terminal |
 | POST | `/api/agents/:id/paths` | `{paths: [text], bases?: [text]}` (≤ 200 paths, ≤ 20 bases) | `{links: [{text, path, line, col, space, code, dir}]}`: which of the texts the page found in the chat are files or folders that exist (`server/lib/files.js`). A text is a path, absolute, `~/…` or relative, with an optional `:line` or `:line:col` (a file only). A relative path is looked for in the chat's folder, then its project's folder, then its Space's root and other folders; the first hit wins, and a hit outside the chat's own folder counts only inside a Space. `bases`: folders named in the same message (or block of terminal lines), looked for the same way; a bare file name (no `/`) is also looked for in each of them that is a folder inside a Space. `dir`: a folder, only inside a Space. Missing files are left out. `space`: inside a Space's folders (its real path, so a symlink out of the Space does not count). `code`: a text file in a Space, and VS Code's `code` command is installed. 400 `bad_paths` when `paths` or `bases` is not a list |
 | GET | `/api/files` | `path` · `token` off this Mac | the file, read-only, for a page without Real.app (a browser, the phone) and for the Markdown and HTML viewer. Only inside a Space's folders, except for Real's own page on this Mac (loopback and not `Sec-Fetch-Site: cross-site`/`same-site`), which may read any file Quick Look could show: 403 `outside_space`, 404 `not_found`, 413 `too_large` (over 30 MB). Images, PDF, audio and video go out as themselves, other text as `text/plain` (never HTML), anything else as a download; always `nosniff`, `no-store` and a sandboxing CSP, so nothing in a file runs on Real's origin |
@@ -331,7 +335,7 @@ itself. Both while remote or the relay is on, if nobody has touched the Mac for 
 | PUT | `/api/proactive/quiet` | `{quiet: {from, to} \| null}` | Quiet hours, whole hours 0–23 (`from > to` spans midnight); `null` turns them off (400 `bad_quiet`) |
 | POST | `/api/proactive/unmute` | `{spaceId, kind}` | Takes back a "No more like this": the kind is proposed in the Space again |
 | POST | `/api/proactive/run` | `{spaceId}` | One judge call for that Space now (400 `bad_space`), past the 20-minute gap; the gate still decides what is shown. `{moments, costUsd, model, silentReason}` or `{skipped}` |
-| POST | `/api/proactive/moments/:id/yes` | `{edit?, started?}` | The Yes. `{action: 'send'\|'draft'\|'new_chat', agentId, spaceId, projectId, draft, name, moment}`. `send`: the server sends the draft into the chat (as `/api/agents/:id/send` with submit). It becomes `draft` (nothing sent; the page types it into the chat's field) with `edit: true`, for a moment about the user's own answer, or when the chat waits on its own question. `new_chat` (an idea) only answers the plan and the moment keeps waiting; the New chat form sends Yes again with `started` (the new chat's id) once it created the chat, which takes the idea and makes that chat the one that asks for its rating. 409 `chat_working` while the chat works (only Edit First then), 409 `answering` while an earlier Yes is still being sent (a phone that lost its connection may ask twice; it is sent once), 409 `answered`, 404 `not_found` |
+| POST | `/api/proactive/moments/:id/yes` | `{edit?, started?}` | The Yes. `{action: 'send'\|'draft'\|'new_chat', agentId, spaceId, projectId, draft, name, moment}`. `send`: the server sends the draft into the chat and submits it, as `/api/agents/:id/send` with `submit: true` does for the composer: a running chat gets it at once, a stopped one is woken first (Claude resumed, Codex started with it), a working one takes it the way it takes a message sent while it works (Claude Code and Codex queue it). The chat then gets `proactiveAt`. It becomes `draft` (nothing sent; the page types it into the chat's field) with `edit: true`, for a draft that ends on a blank (`…`, written by earlier judges for `owed`), or when the chat waits on its own question (needs input). `new_chat` (an idea) only answers the plan and the moment keeps waiting; the New chat form sends Yes again with `started` (the new chat's id) once it created the chat, which takes the idea and makes that chat the one that asks for its rating. (409 `chat_working` is no longer returned: a working chat gets the message), 409 `answering` while an earlier Yes is still being sent (a phone that lost its connection may ask twice; it is sent once), 409 `answered`, 404 `not_found` |
 | POST | `/api/proactive/moments/:id/later` | `{until?}` | Back at `until` (ms, within 30 days; 400 `bad_time`), default in 3 hours, moved past quiet hours. A second Later on the same moment counts as a soft no |
 | POST | `/api/proactive/moments/:id/no` | `{reason?, comment?}` | `reason`: `done` (already done), `not_useful` (default), `mute` (no more of this kind in this Space) (400 `bad_reason`). Not shown again for 14 days; the comment goes to the Space's profile the judge reads |
 | POST | `/api/proactive/moments/:id/seen` | | The card was on screen (an unanswered seen moment is a weak no when it expires) |
@@ -437,6 +441,11 @@ is told, at launch, how the Space is laid out: "You are working in a Real Space 
 user's work. Each first-level folder of the Space is a project. Keep everything that belongs to a project (copies of
 its repository, branches, data, notes) inside that project's folder; do not create new folders at the Space level
 unless the user asks. This chat belongs to project <title> (<folder>)." (General chats: without the last sentence.)
+Then Real's command line (`chatBrief` in `agents.js`): "Real's command line is `orbit` (<ORBIT_HOME/bin/orbit> when it
+is not on PATH): `orbit agents --all` lists the user's chats in every Space …; `orbit send <name|id> "text" [--space S]`
+sends one a message and starts it if it is stopped. When the user asks to tell, ask or give something to another chat,
+send it with these instead of asking the user to paste it. `orbit help` lists the rest." A job started before keeps
+the brief it was started with (a known resume adds no flags).
 Nothing is written to the user's folders. Claude gets it as `--append-system-prompt` (not saved in the conversation,
 so a resume does not repeat it; the job keeps it in `respawnFlags`, so a known resume, which adds no flags, and
 Branch… keep it; a chat from history gets it when it resumes). Codex gets `-c developer_instructions="…"` on start
@@ -605,10 +614,18 @@ ciphertext; nothing new is trusted. The tokens are in `ORBIT_HOME/machines.json`
 - **Router**: `/api/route` searches the request among its candidates (`ids`, waiting up to 0.8 s) and puts the chats
   whose history matches first in its prompt and its fallback.
 
-## CLI for chats (`server/bin/orbit.js`, linked as `~/.local/bin/orbit`; Orbit was the app's first name)
+## CLI for chats (`server/bin/orbit.js`; Orbit was the app's first name)
+
+The server writes `ORBIT_HOME/bin/orbit` (`orbit.cmd` on Windows) at every start (`util.js writeCliCommand`): it runs
+this server's `orbit.js` with the Node that runs the server (Real.app's bundled one) and sets `ORBIT_URL` (this
+server's address) and `ORBIT_HOME` (its token, when headless) unless the caller set them. That folder is on the server's PATH, so the chats and terminals Real starts have
+`orbit`; a Claude chat runs under Claude's background service, whose environment is that of whoever started it, so the
+chat brief (below) also gives the full path. A source checkout can still link `~/.local/bin/orbit`.
 
 `orbit agents [--space S] [--json]` · `orbit new --space S [--project P] --name N [--prompt T]` (records `parent` = `$ORBIT_AGENT_ID`) ·
-`orbit send <name|id> "text"` (submits) · `orbit tail <name|id>` (= `claude logs`) · `orbit spaces`.
+`orbit send <name|id> "text" [--space S] [--json]` (submits, through `POST /api/agents/:id/send` as the composer does: a
+stopped chat is started (`via: "resume"`), a working one gets it typed in and Claude queues it; it prints what
+happened: `Sent to «X» (Personal · site); it was stopped, now running.`) · `orbit tail <name|id>` (= `claude logs`) · `orbit spaces`.
 `orbit notes [--space S] [--project P|general] [--chat NAME|ID] [--all] [--search T] [--json]`: the Journal notes about
 the place (by default the cwd's Space and project; `--chat`: that chat's project), with attachment paths ·
 `orbit note "text" [--space] [--project] [--chat] [--attach FILE]...` (`--chat`: into that chat's project; `--attach`: copies files
@@ -626,7 +643,9 @@ Computer… in Real on a Mac; `--json` prints only `{link, expiresAt, relay}` (w
 (headless, no device on the relay) turns the relay on and prints the same text to its log (`docker compose logs`,
 `journalctl --user -u real`, `orbit serve`); later starts print nothing (`server/lib/pair-text.js`).
 The CLI sends the token from `config.json` (or `ORBIT_TOKEN`); a headless server wants it from loopback too.
-These are thin HTTP clients of the server. Any chat can use them when asked ("start a chat in alpha for …").
+These are thin HTTP clients of the server. A chat is found by name or id in every Space (`--space` by id or title
+narrows `send` and `tail`); an ambiguous name is an error listing the matches with Space · project and status. Any chat
+can use them when asked ("start a chat in alpha for …", "give this to the chat site-chat").
 
 ## UI (web/, served by the server from web/dist)
 
@@ -1464,13 +1483,22 @@ with the first version's answer (`{levels, suggestions}`), the same way.
   all that have the layer (their names at each Space and moment, quiet hours per machine), and an answer goes to the
   moment's own machine. One that got no reply is marked on the card, and the
   Mac's next picture says whether it went through.
-- **5. The answer**: **Yes** (`send`: the server sends the draft into the chat; `draft`: typed into the chat's field
-  for the user to finish, used for `owed`, a draft with "…", Edit First, and a chat waiting on its own question;
+- **5. The answer**: **Yes** (`send`: the server sends the draft into the chat and submits it, so the agent starts at
+  once; a stopped chat wakes first, a working one takes it as it takes a message sent from the composer then; `draft`:
+  typed into the chat's field for the user to finish, used for Edit First, a draft ending on a blank "…" and a chat
+  waiting on its own question; on the phone page text the user typed there and did not send stays, the draft goes
+  below it with a toast;
   `new_chat`: the New chat form with the first message; the idea counts as taken only when the user creates the chat,
   Cancel leaves it waiting), **Later** (in 1 hour, this evening, tomorrow morning; never inside quiet hours: it comes
   back when they end), **No** (already done, not useful, no more like this). After a Yes the chat shows "How useful?"
   0–5 with a comment. A moment unanswered for 3 days expires; a chat that moved on resolves it; one its level no longer
   allows (the Space or project turned off or down, its kind muted) is dropped at once, so the orb stops counting it.
+- **A chat Proactive sent a message to** gets `proactiveAt` (kept in state.json with the chat's flags) and a thin
+  violet ring (`--proactive`, the orb's violet: `#a274ff` dark, `#7d4fe0` light; 1 px with a soft glow, one fade-in,
+  none with reduced motion) on its row in the sidebar, the Inbox and the phone's lists, its tab, its pane and its node
+  on the Map; the iPhone app rings its row. The ring stays while the chat works on it and until the user looks at
+  the chat after the turn: a window with the focus that shows it (a tab of either group, the Wall's focused tile, the
+  phone's chat screen) calls `POST /api/agents/:id/seen`, and the server clears the mark for every window and phone.
 - **6. Memory**, in `ORBIT_HOME/brain/`: `moments.json` (the last 500: `pending` → `shown` → `accepted` \| `dismissed` \|
   `snoozed` (back to `pending` at its time) \| `resolved` \| `expired` \| `dropped`; answer, rating, comment;
   `suggestions.json` of the first version is migrated), `learning.json` (a Beta(a, b) per Space and kind, prior 3/3,
