@@ -77,6 +77,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 const args = process.argv.slice(2);
+// A flag's value as a yargs-style parser reads it: --name=value, or --name value when the value does not start with a dash.
+const flag = name => {
+  const eq = args.find(a => a.startsWith(name + '='));
+  if (eq) return eq.slice(name.length + 1);
+  const i = args.indexOf(name);
+  return i >= 0 && args[i + 1] !== undefined && !args[i + 1].startsWith('-') ? args[i + 1] : null;
+};
 const signedIn = path.join(process.env.HOME, 'google-signed-in');
 if (args.join(' ') === 'login --status') {
   if (!fs.existsSync(signedIn)) process.exit(1);
@@ -117,7 +124,7 @@ function send(text) {
 if (!fs.existsSync(signedIn)) fs.writeFileSync(signedIn, 'interactive');
 console.log('Antigravity', id || 'empty');
 report('idle');
-if (args.includes('--prompt-interactive')) send(args[args.indexOf('--prompt-interactive') + 1]);
+if (flag('--prompt-interactive')) send(flag('--prompt-interactive'));
 process.stdin.setRawMode(true);
 process.stdin.setEncoding('utf8');
 let buf = '';
@@ -161,8 +168,9 @@ process.stdin.on('data', data => {
   console.log('PASS Antigravity: signing in inside the terminal updates Space status');
   const first = await open('/ws/term?agent=' + blank.id);
   await waitFor(() => first.frames.join('').includes('Antigravity empty'));
-  const other = await request('agents', { ...options, prompt: 'Other session' });
-  await waitFor(async () => (await list()).some(a => a.name === 'Other session'));
+  // A first prompt that starts with a dash is the prompt, not one of agy's flags.
+  const other = await request('agents', { ...options, prompt: '--yolo: other session' });
+  await waitFor(async () => (await list()).some(a => a.name === '--yolo: other session'));
   first.send('invoice review\r');
   const renamed = await waitFor(() => events.frames.map(f => JSON.parse(f)).find(e => e.type === 'agent_renamed' && e.from === blank.id));
   const id = renamed.to;
