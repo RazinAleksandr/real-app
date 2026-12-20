@@ -12,6 +12,7 @@ import { antigravityRuntime } from './antigravity.js';
 import { ownsCodexBackend, acquireBackend } from './codex-protocol.js';
 import { isSharedCodexBackend } from './takeover.js';
 import { closeSenderFor, sendText, spawnPty, waitQuiet } from './pty.js';
+import { trustPromptChoice } from './trust-prompt.js';
 import { GENERAL } from './registry.js';
 import { readMessages } from './chat.js';
 import { deliverToTerminal, terminalClients } from './deliver.js';
@@ -535,13 +536,19 @@ export async function trustFolder(dir, account = null, agentKind = 'claude') {
     while (Date.now() < until && !exited) {
       await sleep(300);
       const s = screen();
-      if (/Itrustthisfolder/i.test(s)) {
+      const seen = trustPromptChoice(buf);
+      if (seen) {
         // Let the dialog settle first: keys sent while it initialises are dropped, and Enter on the
-        // default choice ("No, exit") would quit. Then move down to "Yes, I trust this folder".
+        // default choice ("No, exit") would quit. Then move to the "Yes, I trust this folder/repository" option,
+        // wherever it is in the list.
         await waitQuiet(p, { quietMs: 1000, maxMs: 5000 });
         await sleep(500);
-        p.write('\x1b[B');
-        await sleep(800);
+        const { moves } = trustPromptChoice(buf) || seen;
+        for (let i = 0; i < Math.abs(moves); i++) {
+          p.write(moves > 0 ? '\x1b[B' : '\x1b[A');
+          await sleep(300);
+        }
+        await sleep(500);
         p.write('\r');
         accepted = true;
         buf = '';
