@@ -600,7 +600,7 @@ public struct RealAPI {
   /// The chat is on screen (`POST /api/agents/:id/seen`): the Mac clears its Proactive mark once its turn is over, for
   /// every device. A Mac without the route answers 404, which changes nothing.
   public func seen(_ agentId: String) async throws {
-    try await call("POST", "/api/agents/\(Self.escape(agentId))/seen", json: [:])
+    try await call("POST", "/api/agents/\(Self.escape(local(agentId)))/seen", json: [:])
   }
 
   /// Types into the chat; `submit` adds Enter. Raw keys (an option pick: "↓ × n, Enter") go with submit false.
