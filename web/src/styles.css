@@ -9596,6 +9596,16 @@ a.jn-asked-name:hover {
 .ns-note { margin: 4px 0 6px !important; font-size: 11.5px; line-height: 1.4; color: var(--fg-muted); }
 .ns-note.warn, .m-folder-note.warn { color: var(--status-needs); }
 .ns-dialog .btn-row { margin-top: 16px; }
+/* Choose… without Real.app: the server's folders (FolderBrowser.jsx) */
+.fb { margin-top: 8px; border: 1px solid var(--border); border-radius: 4px; }
+.fb-path { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--border); color: var(--fg-strong); }
+.fb-path svg { flex: none; color: var(--fg-muted); }
+.fb-path-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; }
+.fb-list { max-height: 220px; overflow-y: auto; padding: 4px; display: flex; flex-direction: column; gap: 1px; }
+.fb-empty { padding: 6px 8px; font-size: 12px; color: var(--fg-muted); }
+.fb .ns-error { margin: 0 8px 6px !important; }
+.fb-foot { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-top: 1px solid var(--border); }
+.fb-hidden { display: flex; align-items: center; gap: 5px; margin-right: auto; font-size: 12px; color: var(--fg-muted); }
 .start-panel { padding: 18px 14px 20px 16px; }
 .start-panel h2 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--fg-strong); }
 .start-panel p { margin: 0 0 14px; font-size: 12px; line-height: 1.5; color: var(--fg-muted); }

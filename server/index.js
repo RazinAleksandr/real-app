@@ -36,6 +36,7 @@ import { JournalWork } from './lib/journal-work.js';
 import { Journal } from './lib/journal.js';
 import { Boards, MAX_SCENE } from './lib/boards.js';
 import { checkPaths, fallbackDirs, openInVscode, spaceFile } from './lib/files.js';
+import { listDirs } from './lib/dirs.js';
 import { starRepo, starStatus } from './lib/star.js';
 import { HEADLESS, LISTEN_HOST, PUBLIC_URL, capabilities, hasCtx } from './lib/host.js';
 import { Usage } from './lib/usage.js';
@@ -532,6 +533,8 @@ async function api(req, res, url, auth = {}) {
     if (!hasCtx()) throw new HttpError(404, { error: 'not_available', message: 'Space windows need Real on a Mac.' });
     return ctxAction(space.id, mm[2]);
   }
+  // The folder picker of a page without Real.app: folder names in one folder of the home folder or a Space.
+  if (m === 'GET' && p === '/api/dirs') return listDirs(q.get('path') || '', { hidden: q.get('hidden') === '1' });
   if (m === 'GET' && p === '/api/accounts') {
     await refreshStatus(null, 'antigravity');
     return { accounts: listAccounts(), loginChanges: loginChanges() };
