@@ -435,7 +435,13 @@ export function setHostCaps(caps) {
 }
 export const isServerHost = () => hostCaps.host === 'server';
 // A Space can be entered when it is a real context (not the virtual "Other") on a Mac.
-export const hasWindows = (space) => !!space && !space.virtual && space.id !== 'other' && hostCaps.windows;
+export const hasWindows = (space) => !!space && !space.virtual && space.id !== 'other' && !space.machine && hostCaps.windows;
+// The machine of a chat or Space of another machine (server lib/machines.js: `<id>~<m>`), or null for this one's.
+export const machineOf = (id) => {
+  const s = String(id || '');
+  const i = s.lastIndexOf('~');
+  return i > 0 ? s.slice(i + 1) : null;
+};
 // true / false, or null when the server does not know (no ctx state).
 export function windowsOpen(space) {
   const w = space?.windows;
@@ -462,27 +468,37 @@ export function savedAgoText(savedAt, now = Date.now()) {
 }
 
 // ---------------------------------------------------------------- Accounts (one per Space and coding agent)
-// Space.accounts = { claude, codex, antigravity }, each { id, agent, configDir, label, loggedIn, email, orgName, plan, problem };
+// Space.accounts = { claude, codex, antigravity, qwen }, each { id, agent, configDir, label, loggedIn, email, orgName, plan, problem };
 // Space.account is the Claude one (older servers send only that). configDir null = the default (~/.claude, ~/.codex),
 // loggedIn null = not checked yet; label = orgName || email || dir name. GET /api/accounts adds isDefault, path
 // ("~/.claude-accounts/northwind"), authMethod and spaces. problem: 'expired' (Codex said its login no longer works),
 // 'not_installed' (the agent's CLI is not on the Space's computer) or 'unavailable' (the sign-in check failed).
-export const AGENT_KINDS = ['claude', 'codex', 'antigravity'];
-export const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' };
-export const AGENT_SHORT = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' };
-const DEFAULT_DIRS = { claude: '~/.claude', codex: '~/.codex', antigravity: '~/.gemini/antigravity-cli' };
+// signIn: 'terminal' (Qwen Code): the agent signs in inside its own chat, so Real has no sign-in to start.
+export const AGENT_KINDS = ['claude', 'codex', 'antigravity', 'qwen'];
+export const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', qwen: 'Qwen Code' };
+export const AGENT_SHORT = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', qwen: 'Qwen' };
+const DEFAULT_DIRS = { claude: '~/.claude', codex: '~/.codex', antigravity: '~/.gemini/antigravity-cli', qwen: '~/.qwen' };
+// How to install each agent's CLI (Claude Code's own installer is claudeInstall()).
+export const AGENT_INSTALL = { codex: 'npm i -g @openai/codex', antigravity: 'the Antigravity CLI (agy)', qwen: 'npm i -g @qwen-code/qwen-code' };
+// Agents with one sign-in on the computer, shared by every Space (Real lists it, never switches it).
+export const sharedAccount = (kind) => kind === 'antigravity' || kind === 'qwen';
+export const signsInTerminal = (acc) => acc?.signIn === 'terminal';
+// Real can branch a chat of these agents (Branch…).
+export const canBranch = (a) => !a?.agentKind || a.agentKind === 'claude' || a.agentKind === 'codex';
 export const agentKindOf = (a) => AGENT_KINDS.includes(a?.agentKind) ? a.agentKind : 'claude';
 export function resumeCommand(a) {
   if (a.agentKind === 'antigravity') return `agy --conversation ${a.id}`;
+  if (a.agentKind === 'qwen') return `qwen --resume ${a.id}`;
   return a.agentKind === 'codex' ? `codex resume ${a.id}` : `claude --resume ${a.id}`;
 }
 export const accountKind = (acc) => AGENT_KINDS.includes(acc?.agent) ? acc.agent : AGENT_KINDS.includes(acc?.id) ? acc.id : 'claude';
 export const spaceAccount = (space, kind = 'claude') => space?.accounts?.[kind] || (kind === 'claude' ? space?.account : null) || null;
-export const isDefaultAccount = (acc) => !!acc && (acc.id === 'default' || acc.id === 'codex' || acc.id === 'antigravity' || acc.isDefault === true);
+export const isDefaultAccount = (acc) => !!acc && (acc.id === 'default' || acc.id === 'codex' || sharedAccount(acc.id) || acc.isDefault === true);
 export const accountDir = (acc) => acc?.path || (acc?.configDir ? shortPath(acc.configDir) : DEFAULT_DIRS[accountKind(acc)]);
 export const accountLabel = (acc) => acc?.label || acc?.email || (isDefaultAccount(acc) ? 'Default' : acc?.id || '');
 export const notInstalled = (acc) => acc?.problem === 'not_installed';
-export const isSignedOut = (acc) => !!acc && acc.loggedIn === false && !notInstalled(acc); // a sign-in would help
+// A sign-in would help (one Real can start: not an agent that signs in inside its own chat).
+export const isSignedOut = (acc) => !!acc && acc.loggedIn === false && !notInstalled(acc) && !signsInTerminal(acc);
 // Claude Code's own installer, for the computer Real runs on (a phone shows that computer's command too).
 export const claudeInstall = () => (hostCaps.host === 'windows'
   ? { where: 'PowerShell', command: 'irm https://claude.ai/install.ps1 | iex' }
@@ -498,7 +514,7 @@ export function accountWho(acc) {
 export function accountDetail(acc) {
   if (!acc) return '';
   const label = accountLabel(acc);
-  return [acc.email, acc.orgName || planName(acc.plan)].filter((x) => x && x !== label).join(' · ') || 'Signed in';
+  return [acc.email, acc.orgName || planName(acc.plan)].filter((x) => x && x !== label).join(' · ') || (signsInTerminal(acc) ? 'Set up' : 'Signed in');
 }
 // Why an account cannot be used now, in a few words (null: it can, or it was not checked yet).
 export function accountProblem(acc) {
@@ -506,6 +522,7 @@ export function accountProblem(acc) {
   if (acc.problem === 'not_installed') return `${AGENT_SHORT[accountKind(acc)]} CLI not installed`;
   if (acc.problem === 'unavailable') return 'Sign-in status unavailable';
   if (acc.problem === 'expired') return 'Signed out: the login expired';
+  if (acc.loggedIn === false && signsInTerminal(acc)) return 'Not set up: type /auth in a chat';
   if (acc.loggedIn === false) return 'Not signed in';
   return null;
 }
@@ -518,6 +535,7 @@ export function accountTooltip(acc) {
   else if (acc.loggedIn == null) lines.push('Sign-in not checked yet');
   else if (acc.email || acc.orgName || acc.plan) lines.push(accountWho(acc));
   if (kind === 'antigravity') lines.push('One Google account for all Spaces on this computer');
+  else if (sharedAccount(kind)) lines.push(`One setup for all Spaces on this computer, ${DEFAULT_DIRS[kind]}`);
   else lines.push(isDefaultAccount(acc) ? `default account, ${DEFAULT_DIRS[kind]}` : `separate account, ${accountDir(acc)}`);
   return lines.join('\n');
 }

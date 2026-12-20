@@ -29,7 +29,7 @@ function baseUrl() {
 
 const USAGE = `usage:
   orbit agents [--space S] [--all] [--json]
-  orbit new --space S [--project P] --name N [--prompt T] [--parent NAME|ID] [--agent claude|codex|antigravity]
+  orbit new --space S [--project P] --name N [--prompt T] [--parent NAME|ID] [--agent claude|codex|antigravity|qwen]
   orbit send <name|id> "text" [--space S] [--json]
       send a chat in any Space a message (submitted); a stopped chat is started, a working one queues it
   orbit tail <name|id>
@@ -51,9 +51,12 @@ const USAGE = `usage:
   orbit access [--url https://real.example.com]
       sign a browser in to a Real server: a 6-digit code (10 minutes, one use) and a link with the access token
       (--url, or ORBIT_PUBLIC_URL, is the address people open)
-  orbit pair
-      pair a phone (Add Machine… in Real for iPhone) or a Mac with this Real through the relay: turns the relay on and
-      prints a QR code and its link (10 minutes, one use)`;
+  orbit pair [--json]
+      pair Real for iPhone (Add Computer… → Scan, or Paste Link) or a Mac with this Real through the relay: turns the
+      relay on and prints a QR code and its link (10 minutes, one use). Real on a Mac does this itself over SSH:
+      + → Add Computer… (--json: only the link, for a program)
+  orbit serve
+      run Real here as a server, in the foreground (ORBIT_HEADLESS=1); its first start prints the pairing QR`;
 
 function die(msg, code = 1) {
   console.error(msg);
@@ -294,12 +297,19 @@ async function main() {
     if (!info.enabled) info = await call('POST', '/api/relay', { enabled: true });
     if (!info.url) die('orbit: no relay is set for this Real (ORBIT_RELAY_URL).');
     info = await call('POST', '/api/relay/pair');
-    if (!info.pair?.link) die('orbit: no pairing code: run this on the machine Real runs on (a Mac makes it in Remote).');
-    const { default: QRCode } = await import('qrcode');
-    console.log(await QRCode.toString(info.pair.link, { type: 'terminal', small: true, errorCorrectionLevel: 'M' }));
-    console.log(`Link: ${info.pair.link}`);
-    console.log('Scan the code in Real for iPhone (Machines… → Add Machine…), or paste the link. Valid 10 minutes, once.');
-    if (info.status !== 'online') console.log(`The relay is ${info.status}${info.error ? ` (${info.error})` : ''}; the code works once it is online.`);
+    if (!info.pair?.link) die('orbit: no pairing code: run this on the machine Real runs on (on a Mac: + → Connect iPhone…).');
+    // --json: for Real on another computer, which runs this over SSH (Connect a Server…) and reads the link
+    if (flags.json) return console.log(JSON.stringify({ link: info.pair.link, expiresAt: info.pair.expiresAt || null, relay: info.status }));
+    const { pairingText } = await import('../lib/pair-text.js');
+    return console.log(await pairingText(info.pair.link, { status: info.status, error: info.error }));
+  }
+
+  // Real as a server in this terminal (docs/self-hosting.md); a service manager runs index.js the same way.
+  if (cmd === 'serve') {
+    const index = path.join(path.dirname(path.dirname(fs.realpathSync(process.argv[1]))), 'index.js');
+    const child = spawn(process.execPath, [index], { stdio: 'inherit', env: { ORBIT_HEADLESS: '1', ...process.env } });
+    for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => child.kill(sig));
+    child.on('exit', (code) => process.exit(code ?? 0));
     return;
   }
 

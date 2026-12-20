@@ -88,7 +88,8 @@ privacy and network, FAQ), [use cases](https://real-agents.dev/use-cases/), and
 - On a Linux server Real runs without the Mac's windows and VS Code features
   ([docs/self-hosting.md](docs/self-hosting.md)).
 - Claude Code and Codex are the agents it is checked with. Codex chats don't open in VS Code yet, and stop when Real
-  quits (they resume when you open them).
+  quits (they resume when you open them). Google Antigravity and [Qwen Code](https://github.com/QwenLM/qwen-code) chats
+  run the same way; Real cannot branch them.
 - Sessions started interactively in another terminal are read-only in Real until you hand them over with `/bg`.
 - Idle Claude Code background sessions stop after about an hour without a client. They show as asleep and resume when
   you open or message them.

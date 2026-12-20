@@ -156,7 +156,7 @@ struct SpacesTab: View {
   /// Several machines: how many answer now.
   private var machinesLine: String {
     let (all, online) = model.machineCount
-    return online == all ? "\(all) machines" : "\(online) of \(all) machines online"
+    return online == all ? "\(all) computers" : "\(online) of \(all) computers online"
   }
 }
 
