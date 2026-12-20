@@ -2956,7 +2956,7 @@ try {
       await check('app: registers window.orbitApp and posts ready after boot', async () => {
         await a.waitForFunction(() => window.__posted.some((m) => m.type === 'ready'));
         const api = await a.evaluate(() => Object.keys(window.orbitApp || {}).sort().join(','));
-        expect(api === 'dropFiles,folderPicked,openAgent,openMap,openNote,openPalette,openSettings,openSuggestion,saveAll,selectSpace,spaceEvent,switchLayout,updateState,zoomChanged', `orbitApp: ${api}`);
+        expect(api === 'dropFiles,folderPicked,openAgent,openMap,openNote,openPalette,openSettings,openSuggestion,paletteShortcut,saveAll,selectSpace,spaceEvent,switchLayout,updateState,zoomChanged', `orbitApp: ${api}`);
       });
 
       await check('app: Spaces switch in place (no Space windows)', async () => {
@@ -3058,6 +3058,67 @@ try {
         expect((await lastPosted(a, 1))[0]?.action === 'reset', 'reset did not post zoom reset');
         await a.waitForSelector('[data-setting="notify"] a[href^="x-apple.systempreferences:"]');
         expect(!(await a.locator('[data-setting="desktopNotify"]').count()), 'the browser notification toggle shows in the app');
+      });
+
+      await check('app: Settings → the palette shortcut over any app: a click records the next keys (page.keyboard), Esc cancels, Turn Off, Reset, the app\'s answer and its refusals', async () => {
+        const row = '[data-setting="key:Palette from any app"]';
+        const key = `${row} .sp-shortcut-key`;
+        const shortcutPosts = async () => (await posted(a)).filter((m) => m.type === 'paletteShortcut');
+        await a.waitForSelector(`${row} .sp-shortcut-key kbd:has-text("Space")`); // ⌥Space until the app answers
+        expect(!(await a.locator(`${row}.modified`).count()), 'the default shows as changed');
+        await a.click(key);
+        await a.waitForSelector(`${key}.recording:has-text("Type a shortcut…")`);
+        expect(await a.evaluate(() => document.activeElement?.classList.contains('sp-shortcut-key')), 'the recording button has no focus');
+        await a.keyboard.press('Escape');
+        await a.waitForSelector(`${key}:not(.recording) kbd:has-text("Space")`);
+        expect(!(await shortcutPosts()).length, 'Esc posted a change');
+        expect(await a.locator('.tab.active:has-text("Settings")').count(), 'Esc closed Settings');
+
+        await a.click(key);
+        await a.keyboard.down('Shift'); // a modifier alone waits for the key
+        await a.keyboard.up('Shift');
+        await a.waitForSelector(`${key}.recording`);
+        await a.keyboard.press('Alt+Meta+KeyP');
+        let [m] = await shortcutPosts();
+        expect(JSON.stringify(m) === '{"type":"paletteShortcut","action":"set","code":"KeyP","meta":true,"alt":true,"ctrl":false,"shift":false}', `posted: ${JSON.stringify(m)}`);
+        await a.evaluate(() => window.orbitApp.paletteShortcut({ name: '⌥⌘P', state: 'registered' }));
+        await a.waitForSelector(`${row}.modified .sp-shortcut-key:not(.recording)`);
+        const keys = await a.locator(`${key} kbd`).allInnerTexts();
+        expect(keys.join(' ') === '⌥ ⌘ P', `keys: ${keys}`);
+        expect((await a.getAttribute(`${row} .sp-reset`, 'title')) === 'Reset to ⌥Space', 'the reset button does not name ⌥Space');
+
+        // ⌘K while recording is the shortcut asked for, not the in-window palette; the app's refusal shows under the row
+        await a.click(key);
+        await a.keyboard.press('Meta+KeyK');
+        expect(!(await a.locator('.palette').count()), '⌘K opened the palette while recording');
+        [m] = (await shortcutPosts()).slice(-1);
+        expect(m.code === 'KeyK' && m.meta && !m.alt, `posted: ${JSON.stringify(m)}`);
+        await a.evaluate(() => window.orbitApp.paletteShortcut({ name: '⌥⌘P', state: 'registered', message: 'Every app uses ⌘K. Pick another.' }));
+        await a.waitForSelector(`${row} .sp-warn:has-text("Every app uses ⌘K. Pick another.")`);
+        // ⌥Space by keyboard: recorded once, Space does not click the button into recording again
+        await a.click(key);
+        await a.waitForSelector(`${row} .sp-warn`, { state: 'detached' }); // the refusal goes while recording
+        await a.keyboard.press('Alt+Space');
+        [m] = (await shortcutPosts()).slice(-1);
+        expect(m.code === 'Space' && m.alt && !m.meta, `posted: ${JSON.stringify(m)}`);
+        await wait(100);
+        expect(!(await a.locator(`${key}.recording`).count()), 'Space started recording again');
+        await a.evaluate(() => window.orbitApp.paletteShortcut({ name: '⌥⌘P', state: 'registered', message: 'Another app uses ⌥Space. Pick another.' }));
+        await a.waitForSelector(`${row} .sp-warn:has-text("Another app uses ⌥Space. Pick another.")`);
+
+        await a.click(`${row} button:has-text("Turn Off")`);
+        [m] = (await shortcutPosts()).slice(-1);
+        expect(m.action === 'off', `posted: ${JSON.stringify(m)}`);
+        await a.evaluate(() => window.orbitApp.paletteShortcut({ state: 'off' }));
+        await a.waitForSelector(`${row}.modified .sp-shortcut-key.off:has-text("Off")`);
+        expect(!(await a.locator(`${row} button:has-text("Turn Off")`).count()), 'Turn Off shows while off');
+        await a.click(`${row} .sp-reset`);
+        [m] = (await shortcutPosts()).slice(-1);
+        expect(m.action === 'reset', `posted: ${JSON.stringify(m)}`);
+        await a.evaluate(() => window.orbitApp.paletteShortcut({ name: '⌥Space', state: 'taken', message: 'Another app uses ⌥Space. Pick another.' }));
+        await a.waitForSelector(`${row}:not(.modified) .sp-warn:has-text("Another app uses ⌥Space")`);
+        await a.evaluate(() => window.orbitApp.paletteShortcut({ name: '⌥Space', state: 'registered' }));
+        await a.waitForSelector(`${row} .sp-warn`, { state: 'detached' });
       });
 
       await check('app: View → Mobile Layout (orbitApp.switchLayout) goes there and back; the page tells the menu its layout, and that a narrow window has no other', async () => {
@@ -5712,16 +5773,19 @@ try {
     const m = await ctx.newPage();
     watch(m);
     const creates = () => m.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'POST' && r.path === '/api/agents').length);
+    let at = 'open the page'; // the step a failure names, with a picture of the page when SMOKE_SHOTS is set
     try {
       await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
       await m.evaluate(() => {
         window.__opened = [];
         window.open = (u) => (window.__opened.push(u), null);
       });
+      at = 'open New chat in ledger';
       await m.click('.m-space-row:has-text("Northwind")');
       await m.click('.m-project-row:has(.m-group-title:text-is("ledger"))');
       await m.click('.m-project .m-new-chat-row');
       await m.waitForSelector('.m-new-chat .nf-account.signed-out');
+      at = 'Start: the sign-in over the sheet';
       await m.click('.m-new-chat .btn.primary');
       await m.waitForSelector('.sign-in h3:has-text("Sign in to Claude for Northwind")', { timeout: 3000 });
       const onTop = await m.locator('.sign-in .si-email').evaluate((el) => {
@@ -5730,19 +5794,29 @@ try {
       });
       expect(onTop, 'the sign-in is under the New chat sheet');
       expect((await creates()) === 1, `POST /api/agents before the sign-in: ${await creates()}`);
+      at = 'start the sign-in';
       await m.fill('.si-email', 'me@northwind.example');
       await m.click('.si-start');
       await m.waitForSelector('.si-wait', { timeout: 3000 });
+      at = 'Open sign-in page';
       await m.click('.si-open');
+      at = 'the code field (.si-code input)';
       await m.waitForSelector('.si-code input', { timeout: 4000 });
+      at = 'send the code';
       await m.fill('.si-code input', 'fixture-code-123');
       await m.click('.si-code button[type="submit"]');
+      at = 'the sign-in closes';
       await m.waitForSelector('.sign-in', { state: 'detached', timeout: 6000 });
       // the create was retried after the sign-in, and the new chat is open
+      at = 'the new chat opens (.m-agent)';
       await m.waitForSelector('.m-agent', { timeout: 4000 });
       expect((await creates()) === 2, `POST /api/agents after the sign-in: ${await creates()}`);
       expect((await m.locator('.m-new-chat').count()) === 0, 'the New chat sheet is still open');
       expect((await m.locator('.m-agent .m-top').innerText()).includes('ledger'), 'the chat is not in ledger');
+    } catch (e) {
+      if (process.env.SMOKE_SHOTS) await m.screenshot({ path: path.join(process.env.SMOKE_SHOTS, 'narrow-sign-in.png') }).catch(() => {});
+      const seen = await m.evaluate(() => document.querySelector('.sign-in')?.innerText.replace(/\s+/g, ' ').slice(0, 200) || 'no sign-in').catch(() => '?');
+      throw new Error(`${at}: ${e.message.split('\n')[0]} (sign-in: ${seen}; POST /api/agents: ${await creates().catch(() => '?')})`);
     } finally {
       await ctx.close();
     }
@@ -7992,6 +8066,26 @@ try {
         await wait(200);
         expect(!/Take the Tour/i.test(await g.locator('.palette').innerText()), 'the palette offers the tour');
         await g.keyboard.press('Escape');
+      });
+    } finally {
+      await ctx.close();
+    }
+
+    ({ ctx, g } = await open());
+    try {
+      await g.addInitScript(appBridge);
+      await g.goto(`http://127.0.0.1:${PORT}/?fixtures=1&demo=new`);
+      await check('tour in Real.app: the palette step names the shortcut the app has; turned off, the step is left out', async () => {
+        await card(g, 'Pick the folder you work in');
+        await g.mouse.click(1000, 140);
+        await g.waitForSelector('.gs');
+        await g.waitForSelector('.gs li[data-step="palette"]:has-text("⌥Space from any app")');
+        await g.evaluate(() => window.orbitApp.paletteShortcut({ name: '⌥⌘P', state: 'registered' }));
+        await g.waitForSelector('.gs li[data-step="palette"]:has-text("⌥⌘P from any app")');
+        expect(/0 of 5/.test(await g.locator('.gs-count').innerText()), 'not 0 of 5');
+        await g.evaluate(() => window.orbitApp.paletteShortcut({ state: 'off' }));
+        await g.waitForSelector('.gs li[data-step="palette"]', { state: 'detached' });
+        expect(/0 of 4/.test(await g.locator('.gs-count').innerText()), 'not 0 of 4 with the shortcut off');
       });
     } finally {
       await ctx.close();

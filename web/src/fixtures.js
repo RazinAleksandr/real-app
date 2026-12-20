@@ -380,7 +380,8 @@ export function subscribeFixtureEvents(fn) {
 
 function simulateStep() {
   const d = getDb();
-  const working = d.agents.filter((a) => a.status === 'working' && !a.archived);
+  // a chat the user just sent a message to finishes that turn itself (finishLater), not at random
+  const working = d.agents.filter((a) => a.status === 'working' && !a.archived && !((turnsDue.get(a.id) || 0) > Date.now()));
   const idle = d.agents.filter((a) => a.status === 'idle' && !a.archived);
   if (working.length && (rnd() < 0.6 || !idle.length)) {
     const a = working[Math.floor(rnd() * working.length)];
@@ -2366,7 +2367,10 @@ export async function fixtureRequest(method, rawPath, body, { keepalive = false 
   throw new FixtureHttpError(404, { error: 'not_found', message: `No fixture for ${method} ${path}` });
 }
 
+// When the turn the user started in a chat ends (finishLater), by chat id.
+const turnsDue = new Map();
 function finishLater(a) {
+  turnsDue.set(a.id, Date.now() + 9000);
   setTimeout(() => {
     if (a.status !== 'working') return;
     a.status = 'idle';

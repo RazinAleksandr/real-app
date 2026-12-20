@@ -335,7 +335,8 @@ token totals. Setup, permissions and workspace trust stay in the Google terminal
 Missing CLI returns `not_installed`, an invalid agent returns `bad_agent`, and a failed
 terminal launch returns `start_failed`. Branch, VS Code attach and programmatic trust return `not_supported`.
 
-Real starts `agy` in the selected folder with an optional `--prompt-interactive`. Its session-only title command
+Real starts `agy` in the selected folder with an optional `--prompt-interactive=<text>` (one argument, so a prompt
+that starts with a dash is not read as a flag). Its session-only title command
 reports the native conversation ID, activity, pending tool confirmations, background tasks and running subagents.
 Until the first message the ID is temporary (`pending: true`). The existing `agent_renamed` event moves the
 tab, flags and journal links to the conversation ID. A stopped conversation resumes with
@@ -621,8 +622,9 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   views of it. Steps in the window: **Space** (New Space… and the suggestions, then the New Space dialog; done when a
   Space exists), **Project** (the project rows; done when New chat opens), **Chat** (the New chat form; done when a chat
   is made; a signed-out Claude account shows Sign In… in the card), **Map** (the activity bar's Map with the status
-  colours; done when the Map opens), and **⌥Space** (optional; ⌘K in a browser and on Windows; done when the palette or the ⌥Space
-  panel opens, which the panel reports through `localStorage`). The phone's page has three: Space, Chat, Map. The
+  colours; done when the Map opens), and **⌥Space** (optional; the shortcut set in Settings, and left out when it is
+  turned off; ⌘K in a browser and on Windows; done when the palette or the ⌥Space panel opens, which the panel reports
+  through `localStorage`). The phone's page has three: Space, Chat, Map. The
   mobile layout on a computer has the five, pointing into its list; a narrow window's New chat form and open chat hide the
   card. A step
   is checked off by doing it, whichever view is on (or none).
@@ -996,6 +998,18 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   - Questions are answered in place, never routed (`questions.js`, English and Russian): *who needs me?*, *what was
     done today?*, and *the last chat about X* / *chat where we …*, which searches X with `latest` (or by relevance for
     "chat where") and shows the same rows.
+  - **Over any app** (Real.app on the Mac): the same palette in a floating panel on a global shortcut, ⌥Space unless
+    changed. Settings → Keyboard Shortcuts → *Palette from any app* shows it as a button: a click records the next key
+    combination (*Type a shortcut…*; a modifier alone waits for the key, Esc cancels, a click elsewhere too) and posts
+    it to the app (`paletteShortcut`, APP.md), which checks it, registers it at once and answers with the shortcut as it
+    now is. *Turn Off* removes it (the button then reads *Off*; a click records one again); a changed or turned-off
+    shortcut has the row's mark and *Reset to ⌥Space*, and Restore defaults resets it too. The combination needs ⌘, ⌥
+    or ⌃ (⇧ alone is not enough), not one macOS uses (⌘Space, ⌃Space, ⌃⌥Space, ⌥⌘Space, ⌃⌘Space, ⌃⌘Q, ⇧⌘3/4/5) and not
+    ⌘ with a key alone (⌘Q, ⌘C: every app's own); keys: letters, digits, punctuation, Space, F1–F12. A refused one, or
+    one another app holds, leaves the old shortcut working; the row says why in one line ("Another app uses ⌥⌘P. Pick
+    another."), also while another app holds the shortcut chosen before. The menu-bar item's Palette and the tour's
+    step show the current shortcut; with it off the tour leaves its step out. Cmd+K in the window does not change.
+    Real for Windows has no panel over other apps, so no such row.
 - **Windows over the page** (dialogs, questions, the guide, What's New, a picture, a file, the narrow window's screens)
   take the keyboard when they open and keep it: Tab and Shift+Tab go around the window's own controls, buttons too
   (WebKit's own Tab passes them over), and never reach the chat under it. One listener does it for all of them
