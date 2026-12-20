@@ -173,6 +173,8 @@ In a narrow window the Wall shows as many columns as fit, at least one. On the p
   Space header shows. Real lists every OpenCode chat on the computer, shows it in Chat view and finds it in search. A chat
   can be open in your own terminal and in Real at once. **Stop** also stops the answer OpenCode is writing.
   **Copy Resume Command** gives `opencode -s <id>`. Branch is not available.
+  On iPhone, New Chat lists Qwen Code, Kimi Code and OpenCode when the computer has them installed, and their chats
+  carry the agent's name in the chat list, as Codex and Antigravity chats do.
 - **A screen per Space**: each Space keeps its own tabs and split. Switching Spaces switches the screen, framed in
   the Space's colour with its name at the start of the tabs; a chat of another Space (from the Inbox, the Map, ⌥Space
   or a notification) opens on its Space's screen. A mark under a Space in the left bar means its screen has tabs.

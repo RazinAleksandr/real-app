@@ -265,6 +265,29 @@ func offline() throws {
     others.allSatisfy { !$0.isUntrusted } && others[0].spaceId == "acme" && others[2].status == 502 && others[2].code == nil)
   let chat = try! JSONDecoder().decode(Agent.self, from: Data(#"{"id":"c1","status":"dormant","agentKind":"codex","account":"codex-work"}"#.utf8))
   check("a chat's account decodes (trusting its folder for it)", chat.account == "codex-work" && chat.isCodex)
+  // the agents Real runs: each chat's mark and Branch…, a kind from a newer Mac decodes and shows as Claude Code
+  let kinds = ["claude", "codex", "antigravity", "qwen", "kimi", "opencode", "future-agent"].map { k in
+    try! JSONDecoder().decode(Agent.self, from: Data(#"{"id":"k","status":"idle","agentKind":"\#(k)"}"#.utf8))
+  }
+  let unnamed = try! JSONDecoder().decode(Agent.self, from: Data(#"{"id":"k","status":"idle"}"#.utf8))
+  check("chats of every agent decode; their marks are Codex, Antigravity, Qwen, Kimi, OpenCode, none for Claude Code",
+    kinds.map { $0.mark ?? "-" } == ["-", "Codex", "Antigravity", "Qwen", "Kimi", "OpenCode", "-"] && unnamed.mark == nil)
+  check("an agent this app does not know yet is Claude Code to it (a newer Mac's chat)", kinds[6].kind == "claude" && unnamed.kind == "claude")
+  check("Branch… only for Claude Code and Codex (web canBranch)", kinds.map(\.canBranch) == [true, true, false, false, false, false, true])
+  check("bare file paths for Codex, Antigravity, Kimi and OpenCode; Claude Code and Qwen Code read \"@…\"",
+    kinds.map(\.typesPaths) == [false, true, true, false, true, true, false])
+  let six = try! JSONDecoder().decode(Space.self, from: Data(#"""
+    {"id":"n","title":"N","accounts":{"claude":{"loggedIn":true},"codex":{"loggedIn":true},"antigravity":{"problem":"not_installed"},
+     "qwen":{"loggedIn":true,"signIn":"terminal","label":"qwen3-coder-plus","agent":"qwen"},"kimi":{"loggedIn":false,"signIn":"terminal"},
+     "opencode":{"problem":"outdated"},"future-agent":{"loggedIn":true}}}
+    """#.utf8))
+  let old = try! JSONDecoder().decode(Space.self, from: Data(#"{"id":"o","title":"O","accounts":{"claude":{"loggedIn":true},"codex":{"loggedIn":true}}}"#.utf8))
+  check("New chat offers the agents the Mac has installed, Claude Code first; an unknown one is left out",
+    six.agentKinds == ["claude", "codex", "qwen", "kimi"] && !six.offers("future-agent") && !six.offers("opencode"))
+  check("a Mac without the new agents offers none of them", old.agentKinds == ["claude", "codex"] && Space(id: "x", title: "x", root: nil, projects: nil, virtual: nil, accounts: nil).agentKinds == ["claude"])
+  check("an agent that signs in inside its chat: how, and the model it runs",
+    six.accounts?["qwen"]?.signIn == "terminal" && six.accounts?["qwen"]?.label == "qwen3-coder-plus" && six.accounts?["kimi"]?.loggedIn == false
+      && AgentKind.signInCommand("kimi") == "/login" && AgentKind.name("opencode") == "OpenCode")
   // Notifications: a payload sealed by the Mac (server/lib/relay.js sealPush, key 00…1f, nonce 07×12) opens here.
   let pushKey = Data(0..<32)
   let sealed = "BwcHBwcHBwcHBwcH3XbpjQkQPuDQ8JeEeZ+9jznQ456FIgSDGo9YFfrwmbJI0fI1Ka6JyfMoAqTfbIb6LgWWDnRjpjkuwo+bSl+pddvCtMCv18n4SqaolnCz7AXCvXNeuv23Jm9K1hlkS0R2Sk65KNKxBwpZytPnX5I="

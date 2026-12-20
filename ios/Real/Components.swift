@@ -97,8 +97,8 @@ struct ChatRow: View {
               .lineLimit(1)
               .layoutPriority(-1)
           }
-          if agent.isCodex || agent.isAntigravity {
-            Text(agent.isCodex ? "Codex" : "Antigravity")
+          if let mark = agent.mark {
+            Text(mark)
               .font(.caption2.weight(.semibold))
               .foregroundStyle(.secondary)
               .padding(.horizontal, 5)
