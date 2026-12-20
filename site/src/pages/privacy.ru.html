@@ -55,6 +55,8 @@
   <h2 id="site">Этот сайт</h2>
   <ul>
     <li>Он размещён на GitHub Pages. GitHub может записывать IP-адреса посетителей (<a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" rel="noopener">политика GitHub</a>).</li>
+    <li><b>Посещения</b> считает <b>Cloudflare Web Analytics</b> — без cookie и без записи чего-либо в браузер. Он видит страницу, сайт, с которого пришли, страну и браузер и не ведёт профиль посетителя (<a href="https://www.cloudflare.com/web-analytics/" rel="noopener">как это устроено</a>, <a href="https://www.cloudflare.com/privacypolicy/" rel="noopener">политика Cloudflare</a>).</li>
+    <li><b>Скачивания</b> с сайта и из README идут через нашу ссылку <code>dl.real-agents.dev</code>: она считает нажатие и отправляет к файлу на GitHub. Сохраняются день, файл, место кнопки, страна и номер посетителя — односторонний хеш IP-адреса, браузера и даты с секретным ключом. Номер каждый день новый: одного человека можно посчитать один раз за день, но нельзя проследить от дня к дню. IP-адрес и строка браузера не сохраняются. Код: <a href="{{repo}}/blob/main/dl/src/worker.js" rel="noopener">dl/src/worker.js</a>.</li>
     <li><b>Google Analytics</b> считает посещения, только если нажать «Разрешить» в баннере. До этого он даже не загружается. Google signals и персонализация рекламы выключены. Выбор хранится в локальном хранилище браузера, изменить его можно по ссылке «{{consentSettingsLabel}}» в подвале. См. <a href="https://policies.google.com/privacy" rel="noopener">политику Google</a>.</li>
     <li>Других cookie, трекеров и сторонних шрифтов нет.</li>
   </ul>

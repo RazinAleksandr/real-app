@@ -18,11 +18,11 @@ Codex сразу. Все сессии собраны в одном окне, и 
 brew install --cask razinaleksandr/real/real
 ```
 
-Или скачайте [Real.dmg](https://github.com/RazinAleksandr/real-app/releases/latest/download/Real.dmg) и перетащите Real в «Программы». Приложение подписано и
+Или скачайте [Real.dmg](https://dl.real-agents.dev/mac?src=readme) и перетащите Real в «Программы». Приложение подписано и
 заверено Apple и обновляется само.
 
 **Windows** (10 версии 1903 или новее либо 11; x64). Скачайте
-[Real-Setup.exe](https://github.com/RazinAleksandr/real-app/releases/latest/download/Real-Setup.exe) и запустите. Права администратора не нужны, обновляется
+[Real-Setup.exe](https://dl.real-agents.dev/windows?src=readme) и запустите. Права администратора не нужны, обновляется
 само. Установщик пока не подписан: если Windows покажет «Система Windows защитила ваш компьютер», нажмите
 **Подробнее**, затем **Выполнить в любом случае**.
 
