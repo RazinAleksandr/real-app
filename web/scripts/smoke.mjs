@@ -3244,7 +3244,7 @@ try {
       await p.waitForSelector('.cs-dialog h3:text-is("Add Computer")');
       await p.waitForSelector('.cs-host[data-host="build-box"]');
       const hosts = await p.locator('.cs-host').evaluateAll((els) => els.map((e) => `${e.dataset.host}:${e.disabled ? 'off' : 'on'}:${e.querySelector('.ns-sugg-meta').textContent}`));
-      expect(hosts.join(' ; ') === 'homelab:off:Connected ; build-box:on:dev@build.example ; gpu:on:gpu.example', `hosts: ${hosts.join(' ; ')}`);
+      expect(hosts.join(' ; ') === 'homelab:off:Connected ; build-box:on:dev@build.example ; gpu:on:gpu.example ; nas:on:admin@nas.example', `hosts: ${hosts.join(' ; ')}`);
       await p.click('.cs-host[data-host="gpu"]');
       await p.waitForSelector('.cs-dialog .ns-error:has-text("gpu has no Real yet.")');
       expect((await p.locator('.cs-dialog .ns-error button:has-text("How to set up Real on a server")').count()) === 1, 'no docs link for a host without Real');
@@ -3384,6 +3384,7 @@ try {
       await p.waitForSelector('.fb .fb-dir:has-text("projects")');
       await p.click('.fb .fb-dir:has-text("projects")');
       await p.click('.fb .fb-dir:has-text("api")');
+      await p.waitForSelector('.fb-path-text:text-is("~/projects/api")');
       await p.click('.fb-use');
       await p.click('.ns-create');
       await p.waitForSelector('.ns-dialog', { state: 'detached' });
@@ -3507,7 +3508,7 @@ try {
       await p.keyboard.press('Escape');
       await p.click('.ab-add');
       await p.click('.cm-item:has-text("New Space…")');
-      await p.waitForSelector('.ns-where button.on:text-is("This computer")');
+      await p.waitForSelector('.ns-where button.on .ns-where-name:text-is("This computer")');
     } finally {
       await ctx.close();
     }

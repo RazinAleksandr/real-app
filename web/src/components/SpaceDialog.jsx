@@ -8,7 +8,7 @@ import {
 } from '../state.js';
 import { RELAY_MODE } from '../api.js';
 import { isApp, pickFolder, canTryDemo, tryDemo } from '../app.js';
-import { suggestSpaceFolders, folderTitle, shortPath, cx, isServerHost } from '../lib.js';
+import { suggestSpaceFolders, folderTitle, shortPath, cx, isServerHost, hostName } from '../lib.js';
 import { Spinner } from './common.jsx';
 import { FolderBrowser } from './FolderBrowser.jsx';
 import { useFocusReturn } from '../focus.js';
@@ -37,7 +37,7 @@ function WhereList({ machine, hosts, onPick, onAdd }) {
   const machines = useApp((s) => s.machines);
   const [joining, setJoining] = useState(null); // the host being connected
   const [failed, setFailed] = useState({}); // host → { text, docs }
-  const here = isServerHost() ? 'This computer' : 'This Mac';
+  const here = isServerHost() ? 'This computer' : `This ${hostName()}`; // This Mac, This PC
   const added = (h) => machines.some((mc) => mc.ssh === h.host || mc.name === h.host);
   const fresh = hosts.filter((h) => !h.machine && !added(h));
   if (!machines.length && !fresh.length && !onAdd) return null; // a phone through the relay, and no other computer

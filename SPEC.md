@@ -477,7 +477,7 @@ ciphertext; nothing new is trusted. The tokens are in `ORBIT_HOME/machines.json`
   Tab and Shift+Tab go around their own controls (`keepTabInside`, one listener for every window over the page), and
   the app's shortcuts (Cmd+1–9, K, N, W, …) do nothing under them (`windowOpen`). In the narrow window Cmd+K still
   opens Go to Chat over a note, a chat's notes and a file.
-  **New Space → Where**: a list of This Mac ("This computer" on a server's page), then each computer by name (one that
+  **New Space → Where**: a list of This Mac (This PC on Windows, "This computer" on a server's page), then each computer by name (one that
   is not online is greyed with its state, "grace · offline", and cannot be picked), then the hosts of `~/.ssh/config`
   not added yet (`GET /api/machines/hosts`; one whose computer is added, by its `ssh` or under the same name, shows
   once, as the computer), by alias with `user@hostName` in grey; then Add Computer… for a host not in the config or a
