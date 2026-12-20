@@ -98,6 +98,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 const args = process.argv.slice(2);
+// Flags as qwen's parser (yargs) reads them: --name=value, or --name value when the value does not start with a dash.
+const flag = (name) => {
+  const eq = args.find((a) => a.startsWith(name + '='));
+  if (eq) return eq.slice(name.length + 1);
+  const i = args.indexOf(name);
+  return i >= 0 && args[i + 1] !== undefined && !args[i + 1].startsWith('-') ? args[i + 1] : null;
+};
 if (args[0] === '--version') { console.log('0.30.8'); process.exit(0); }
 const qwen = path.join(process.env.HOME, '.qwen');
 const resume = args.includes('--resume') ? args[args.indexOf('--resume') + 1] : null;
@@ -128,7 +135,8 @@ function send(text) {
 process.stdout.write('Qwen Code ' + (resume ? 'resumed ' : 'new ') + id + '\\r\\n\\x1b]75');
 setTimeout(() => {
   process.stdout.write('01;state=idle:app=qwen-code\\x07');
-  if (args.includes('--prompt-interactive')) send(args[args.indexOf('--prompt-interactive') + 1]);
+  const prompt = flag('--prompt-interactive');
+  if (prompt) send(prompt);
 }, 100);
 process.on('exit', () => { try { fs.unlinkSync(path.join(qwen, 'sessions', process.pid + '.json')); } catch {} });
 process.on('SIGHUP', () => process.exit(0));
@@ -181,6 +189,12 @@ process.stdin.on('data', (data) => {
   assert.equal((await search('hidden')).results.length, 0);
   assert.equal((await search('thinking')).results.length, 0);
   console.log('PASS Qwen Code: a new chat has its id at once, its first prompt, history and search');
+
+  // A first prompt that starts with a dash is the prompt, not one of qwen's flags (--yolo would skip every approval).
+  const dashed = await request('agents', { ...options, prompt: '--yolo' });
+  await waitFor(async () => (await request('agents/' + dashed.id)).lastReply === 'Echo --yolo', 'the reply to a dash-led prompt');
+  await request('agents/' + dashed.id + '/stop', {});
+  console.log('PASS Qwen Code: a first prompt that starts with a dash');
 
   await request(url + '/send', { text: 'approve', submit: true });
   await waitFor(async () => (await current()).status === 'needs_input', 'needs input');
