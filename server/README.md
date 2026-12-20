@@ -19,7 +19,7 @@ CLI (linked as `~/.local/bin/orbit`):
 
 ```sh
 orbit agents [--space S] [--all] [--json]
-orbit new --space S [--project P] --name N [--prompt T] [--parent NAME|ID] [--agent claude|codex|antigravity|qwen|kimi]
+orbit new --space S [--project P] --name N [--prompt T] [--parent NAME|ID] [--agent claude|codex|antigravity|qwen|kimi|opencode]
 orbit send <name|id> "text"        # types and submits; resumes a dormant agent first
 orbit tail <name|id>               # claude logs
 orbit spaces [--json]

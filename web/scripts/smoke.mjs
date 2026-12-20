@@ -4455,6 +4455,38 @@ try {
     } finally { await ctx.close(); }
   });
 
+  await check('OpenCode: one setup for every Space, a chat from the new chat form, Copy Resume Command, no Branch', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const p = await ctx.newPage();
+    watch(p);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.home');
+      const chip = p.locator('.space-meta .acct-chip[data-agent="opencode"]');
+      expect((await chip.innerText()).includes('opencode/big-pickle') && !(await chip.getAttribute('class')).includes('signed-out'), `OpenCode chip: ${await chip.innerText()}`);
+      await chip.click();
+      await p.waitForSelector('.acct-agents [data-agent="opencode"][aria-selected="true"]');
+      const dialog = p.locator('.acct-dialog');
+      expect((await dialog.innerText()).includes('/connect') && !await dialog.locator('.acct-new').count(), 'OpenCode setup is made in its chat');
+      await p.keyboard.press('Escape');
+      await p.keyboard.press('Meta+n');
+      await p.click('.nf-agent [data-agent="opencode"]');
+      await p.click('.new-form .nf-prompt');
+      await p.keyboard.type('Check the build');
+      await p.click('.new-form .btn.primary');
+      await p.waitForSelector('.row-agent .chat-agent.opencode');
+      await p.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('OpenCode'));
+      const creates = await p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter(r => r.path === '/api/agents' && r.method === 'POST'));
+      expect(creates.length === 1 && creates[0].body.agentKind === 'opencode' && creates[0].body.prompt === 'Check the build', 'one OpenCode chat with its prompt');
+      await p.click('.row-agent:has(.chat-agent.opencode)', { button: 'right' });
+      await p.click('.cm-item:has-text("Copy Resume Command")');
+      await p.waitForSelector('.toast:has-text("opencode -s ")');
+      await p.click('.row-agent:has(.chat-agent.opencode)', { button: 'right' });
+      expect(!await p.locator('.cm-item:has-text("Branch…")').count(), 'no Branch for OpenCode');
+      await p.keyboard.press('Escape');
+    } finally { await ctx.close(); }
+  });
+
   await check('Codex: a second account per Space, sign-in, a Codex chat from the new chat form', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
     const p = await ctx.newPage();
@@ -4568,7 +4600,7 @@ try {
       await p.keyboard.press('Meta+n');
       await p.waitForSelector('.new-form [data-agent="antigravity"][aria-checked="true"]');
       await p.click('.new-form .btn:has-text("Cancel")');
-      for (const kind of ['antigravity', 'qwen', 'kimi']) await installed(p, kind, false);
+      for (const kind of ['antigravity', 'qwen', 'kimi', 'opencode']) await installed(p, kind, false);
       await p.keyboard.press('Meta+n');
       await p.waitForSelector('.new-form [data-agent="antigravity"]:disabled');
       expect(await agent(p, 'claude').isDisabled() && await agent(p, 'codex').isDisabled(), 'an agent that is not installed can be picked');
@@ -4615,7 +4647,7 @@ try {
         expect((await p.locator('.m-new-chat .install-cli').innerText()).includes(COMMAND), `${width} px: the form does not say how to install it`);
         const wide = await p.evaluate(() => Math.max(document.documentElement.scrollWidth - innerWidth, ...[...document.querySelectorAll('.m-create-body')].map((e) => e.scrollWidth - e.clientWidth)));
         expect(wide <= 0, `${width} px: the command makes the sheet ${wide}px too wide`);
-        for (const kind of ['codex', 'antigravity', 'qwen', 'kimi']) await installed(p, kind, false);
+        for (const kind of ['codex', 'antigravity', 'qwen', 'kimi', 'opencode']) await installed(p, kind, false);
         await p.waitForSelector('.m-new-chat .btn.primary:disabled');
         await installed(p, 'claude', true);
         await p.waitForSelector('.m-new-chat [data-agent="claude"][aria-checked="true"]:enabled');
@@ -4629,7 +4661,7 @@ try {
     ({ ctx, p } = await world({ width: 1440, height: 900 }, '&demo=new'));
     try {
       await p.waitForSelector('.tour-card:has-text("Pick the folder you work in")');
-      for (const kind of ['claude', 'codex', 'antigravity', 'qwen', 'kimi']) await installed(p, kind, false);
+      for (const kind of ['claude', 'codex', 'antigravity', 'qwen', 'kimi', 'opencode']) await installed(p, kind, false);
       await p.click('.start-actions .ns-sugg:has-text("~/work/acme")');
       await p.click('.ns-create');
       await p.waitForSelector('.tour-card:has-text("Start a chat in a project")');
@@ -5122,7 +5154,8 @@ try {
   });
 
   await check('Sidebar: drag a chat onto a project (its header, folded or not, or one of its chats) or onto General: Move to Project; a chat run inside a project folder is not moved and nothing lights up', async () => {
-    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+    // Tall enough for the Space header's six agents and every project: a drag that scrolls the list is not delivered.
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, colorScheme: 'dark' });
     const p = await ctx.newPage();
     watch(p);
     try {
