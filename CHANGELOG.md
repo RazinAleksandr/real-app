@@ -5,6 +5,30 @@ Improved and Fixed lists in What's New before the user updates (`app/release.sh`
 one). How to write it: `.claude/skills/release/SKILL.md`. Releases before 0.5.0 are on the
 [releases page](https://github.com/RazinAleksandr/real-app/releases).
 
+## 0.11.0 — 2026-12-20
+
+### New
+
+- **Spaces on your other computers.** New Space → **Where** lists This Mac (This PC on Windows), the computers you
+  added and the hosts in your `~/.ssh/config`. Pick one, and Real connects to it over SSH with your keys; Choose… then
+  browses that computer's folders. Its Spaces and chats show next to your own, with the computer's name in grey.
+  Settings → Computers renames and removes them.
+- **Real on a server.** Real runs on a Linux machine without a screen, also in Docker or a Coder workspace, and you use
+  it from a browser, from Real on your Mac and from the phone. Add it with **Add Computer…**, or run `orbit pair` there
+  and paste the link it prints.
+- **Connect iPhone… in one place.** **+** → Connect iPhone… shows the code to pair your iPhone. The iPhone app that
+  lists several computers in one list comes separately, through TestFlight.
+
+### Improved
+
+- **Change or turn off ⌥Space.** In Settings → Keyboard Shortcuts → Palette from any app, click the keys and type new
+  ones, or choose Turn Off. If another app already uses the keys, Real says so and keeps the old ones.
+
+### Fixed
+
+- **Trust and Start works with Claude Code 2.1.353,** which now asks "Trust this repository?" in a new folder.
+- **A long chat name in a Home card ends in "…"** on macOS 15 instead of running past the card.
+
 ## 0.10.1 — 2026-12-17
 
 ### Improved

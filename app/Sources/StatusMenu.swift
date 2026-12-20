@@ -20,7 +20,8 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
 
     /// Read when the menu opens.
     struct Settings {
-        var hotKeyName: String
+        /// The palette's shortcut; nil when the user turned it off.
+        var hotKey: KeyCombo?
         var hotKeyRegistered: Bool
         var launchAtLogin: LoginItem.State
         var launchAtLoginError: String?
@@ -117,9 +118,10 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         addAgents(now: now)
 
         menu.addItem(action("Open Real", #selector(openOrbit), key: "o"))
-        let palette = action("Palette", #selector(togglePalette), key: " ", modifiers: .option)
-        if !settings.hotKeyRegistered {
-            palette.toolTip = "\(settings.hotKeyName) is taken by another app; this item still opens the palette."
+        let palette = action("Palette", #selector(togglePalette), key: settings.hotKey?.menuKey ?? "",
+                             modifiers: settings.hotKey?.menuModifiers ?? [])
+        if let hotKey = settings.hotKey, !settings.hotKeyRegistered {
+            palette.toolTip = "\(hotKey.name) is taken by another app; this item still opens the palette."
         }
         menu.addItem(palette)
         menu.addItem(.separator())
