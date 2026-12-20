@@ -3945,6 +3945,36 @@ try {
     } finally { await ctx.close(); }
   });
 
+  await check('Qwen Code: one setup for every Space, a chat from the new chat form, no Branch', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const p = await ctx.newPage();
+    watch(p);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.home');
+      const chip = p.locator('.space-meta .acct-chip[data-agent="qwen"]');
+      expect((await chip.innerText()).includes('qwen3-coder-plus') && !(await chip.getAttribute('class')).includes('signed-out'), `Qwen chip: ${await chip.innerText()}`);
+      await chip.click();
+      await p.waitForSelector('.acct-agents [data-agent="qwen"][aria-selected="true"]');
+      const dialog = p.locator('.acct-dialog');
+      const text = await dialog.innerText();
+      expect(text.includes('All Spaces') && text.includes('/auth') && !await dialog.locator('.acct-new').count(), 'one shared Qwen setup, changed with /auth');
+      await p.keyboard.press('Escape');
+      await p.keyboard.press('Meta+n');
+      await p.click('.nf-agent [data-agent="qwen"]');
+      await p.keyboard.type('Check the build');
+      await p.click('.new-form .btn.primary');
+      await p.waitForSelector('.row-agent .chat-agent.qwen');
+      await p.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('Qwen Code'));
+      const creates = await p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter(r => r.path === '/api/agents' && r.method === 'POST'));
+      expect(creates.length === 1 && creates[0].body.agentKind === 'qwen' && creates[0].body.prompt === 'Check the build', 'one Qwen chat with its prompt');
+      await p.click('.row-agent:has(.chat-agent.qwen)', { button: 'right' });
+      await p.waitForSelector('.cm-item:has-text("Copy Resume Command")');
+      expect(!await p.locator('.cm-item:has-text("Open in VS Code"), .cm-item:has-text("Branch…")').count(), 'no unsupported actions');
+      await p.keyboard.press('Escape');
+    } finally { await ctx.close(); }
+  });
+
   await check('Codex: a second account per Space, sign-in, a Codex chat from the new chat form', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
     const p = await ctx.newPage();

@@ -104,7 +104,7 @@ function listItem(step, st) {
     const newChat = () => (mobile && space ? openNewForm({ spaceId: space.id, projectId: null }) : newAgentHere());
     return {
       title: 'Give an agent its first task',
-      line: 'Start a session with Claude Code, Codex or Antigravity.',
+      line: 'Start a session with Claude Code, Codex or another coding agent.',
       button: out ? ['Sign In…', () => openSignIn(space.id, out.id)] : ['New Chat', newChat],
     };
   }
@@ -137,7 +137,7 @@ function cardContent(step, st) {
       return {
         kicker: 'Chat',
         title: 'Start a chat',
-        body: <p>Open a project and tap New chat. Pick Claude Code, Codex or Antigravity and write the first task.</p>,
+        body: <p>Open a project and tap New chat. Pick a coding agent and write the first task.</p>,
         action: signIn,
       };
     }
@@ -157,7 +157,7 @@ function cardContent(step, st) {
       title: out ? 'Sign in, then give it a task' : 'Give an agent its first task',
       body: (
         <>
-          <p>Pick Claude Code, Codex or Antigravity and write what to do. The chat opens the agent’s own session in that folder.</p>
+          <p>Pick a coding agent (Claude Code, Codex, Antigravity, Qwen Code) and write what to do. The chat opens the agent’s own session in that folder.</p>
           {out && <p>Claude Code is not signed in for {space?.title || 'this Space'} yet.</p>}
         </>
       ),

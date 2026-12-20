@@ -271,6 +271,9 @@ function buildState() {
   const signedIn = !globalThis.__orbitFixtureGoogleSignedOut;
   const google = { id: 'antigravity', agent: 'antigravity', configDir: null, path: '~/.gemini/antigravity-cli',
     loggedIn: signedIn, email: signedIn ? 'dev@personal.example' : null, authMethod: signedIn ? 'google' : null };
+  // Qwen Code is set up in its own terminal (/auth): the model it runs names the account.
+  const qwen = { id: 'qwen', agent: 'qwen', configDir: null, path: '~/.qwen', loggedIn: true, email: null, label: 'qwen3-coder-plus',
+    authMethod: 'openai', signIn: 'terminal' };
   return {
     spaces,
     agents,
@@ -296,6 +299,7 @@ function buildState() {
           { id: 'acme', agent: 'claude', configDir: `${HOME}/.claude-accounts/acme`, path: '~/.claude-accounts/acme', loggedIn: true, email: 'you@acme.example', orgName: 'Acme', authMethod: 'sso' },
           { id: 'codex', agent: 'codex', configDir: null, path: '~/.codex', loggedIn: true, email: 'you@example.com', orgName: null, plan: 'plus', authMethod: 'chatgpt' },
           google,
+          qwen,
         ]
       : [
           { id: 'default', agent: 'claude', configDir: null, path: '~/.claude', loggedIn: true, email: 'user@fabrikam.example', orgId: 'f0a1b2c3-0001', orgName: 'Fabrikam', authMethod: 'claude.ai' },
@@ -304,6 +308,7 @@ function buildState() {
           { id: 'contoso', agent: 'claude', configDir: `${HOME}/.claude-accounts/contoso`, path: '~/.claude-accounts/contoso', loggedIn: true, email: 'user@contoso.example', orgId: 'c0n7050-0001', orgName: 'Contoso', authMethod: 'claude.ai' },
           { id: 'codex', agent: 'codex', configDir: null, path: '~/.codex', loggedIn: true, email: 'dev@personal.example', orgName: null, plan: 'plus', authMethod: 'chatgpt' },
           google,
+          qwen,
         ],
     spaceAccount: DEMO ? { ...DEMO_SPACE_ACCOUNT } : { northwind: 'northwind', research: 'default', personal: 'default' },
     spaceCodex: {}, // spaceId -> Codex account id (default: 'codex')
@@ -376,15 +381,16 @@ export class FixtureHttpError extends Error {
 
 // ---------------------------------------------------------------- Accounts
 
-const labelOf = (a) => (a.agent === 'codex' ? a.email : a.orgName || a.email)
+const SHARED = ['antigravity', 'qwen']; // one sign-in on the computer for every Space
+const labelOf = (a) => (a.agent === 'codex' ? a.email : a.orgName || a.email) || a.label
   || (a.agent === 'antigravity' ? 'Google account' : a.path.split('/').pop().replace(/^\./, ''));
 const accountView = (a) => ({
   id: a.id, agent: a.agent, configDir: a.configDir, path: a.path, label: labelOf(a), loggedIn: a.loggedIn, email: a.email, orgId: a.orgId || null, orgName: a.orgName,
-  plan: a.plan || null, problem: a.problem || null,
+  plan: a.plan || null, problem: a.problem || null, ...(a.signIn && { signIn: a.signIn }),
 });
 function accountOfSpace(spaceId, kind = 'claude') {
   const d = getDb();
-  if (kind === 'antigravity') return d.accounts.find((a) => a.agent === kind);
+  if (SHARED.includes(kind)) return d.accounts.find((a) => a.agent === kind);
   const id = kind === 'codex' ? d.spaceCodex[spaceId] || 'codex' : d.spaceAccount[spaceId] || 'default';
   return d.accounts.find((a) => a.id === id) || d.accounts.find((a) => a.agent === kind);
 }
@@ -453,7 +459,8 @@ function usageView() {
       week: codex(14.2e6, [{ model: 'gpt-5-codex', tokens: 14.2e6 }]),
     },
   };
-  const accounts = accountsView().accounts.map((a) => ({
+  // Qwen Code reports no limits or usage of its own: Usage has no card for it, as on a server.
+  const accounts = accountsView().accounts.filter((a) => a.agent !== 'qwen').map((a) => ({
     id: a.id, agent: a.agent, label: a.label, spaces: a.spaces, loggedIn: a.loggedIn,
     ...(byId[a.id] || {
       plan: null,
@@ -554,7 +561,7 @@ function loginView(l) {
 
 // POST /api/agents and resumes in a Space whose account is signed out.
 function requireSignedIn(spaceId, kind = 'claude', acc = accountOfSpace(spaceId, kind)) {
-  if (kind === 'antigravity') return; // the terminal can sign in interactively
+  if (SHARED.includes(kind)) return; // the terminal can sign in interactively
   if (acc.loggedIn === false) {
     if (acc.problem === 'not_installed') throw new FixtureHttpError(400, { error: 'not_installed', agent: kind, message: `${kind === 'codex' ? 'The Codex CLI' : 'Claude Code'} is not installed.` });
     throw new FixtureHttpError(401, {
@@ -576,7 +583,7 @@ function spacesView() {
     savedAt: s.id === 'other' ? null : new Date(tick - i * 3000).toISOString(),
     autosave: s.id === 'other' ? null : { everySec: 15 },
     account: accountView(accountOfSpace(s.id)),
-    accounts: { claude: accountView(accountOfSpace(s.id)), codex: accountView(accountOfSpace(s.id, 'codex')), antigravity: accountView(accountOfSpace(s.id, 'antigravity')) },
+    accounts: Object.fromEntries(['claude', 'codex', ...SHARED].map((k) => [k, accountOfSpace(s.id, k)]).filter(([, a]) => a).map(([k, a]) => [k, accountView(a)])),
     projects: s.projects.map((p) => {
       const list = d.agents.filter((a) => a.spaceId === s.id && a.projectId === p.id);
       return {
@@ -1902,6 +1909,7 @@ export async function fixtureRequest(method, rawPath, body, { keepalive = false 
   let m = path.match(/^\/api\/spaces\/([^/]+)\/account$/);
   if (m && method === 'PUT') {
     if (body?.agent === 'antigravity') throw new FixtureHttpError(400, { error: 'bad_account', message: 'Antigravity uses one Google account for all Spaces.' });
+    if (body?.agent === 'qwen') throw new FixtureHttpError(400, { error: 'bad_account', message: 'Qwen Code uses the same sign-in in every Space.' });
     const s = d.spaces.find((x) => x.id === m[1]);
     if (!s) throw new FixtureHttpError(404, { error: 'not_found', message: `Unknown space ${m[1]}` });
     const choice = body?.account;
@@ -1938,6 +1946,9 @@ export async function fixtureRequest(method, rawPath, body, { keepalive = false 
   }
   m = path.match(/^\/api\/accounts\/([^/]+)\/login$/);
   if (m && m[1] === 'new' && body?.agent === 'antigravity') m = [null, 'antigravity'];
+  if (m && method === 'POST' && (m[1] === 'qwen' || (m[1] === 'new' && body?.agent === 'qwen'))) {
+    throw new FixtureHttpError(400, { error: 'sign_in_in_terminal', agent: 'qwen', message: 'Qwen Code signs in inside its chat: start a Qwen Code chat and type /auth.' });
+  }
   if (m && method === 'POST' && m[1] === 'new') {
     // Add Account: a new folder (account-1, …) in the agent's accounts dir; removed again if the sign-in does not finish
     const agent = body?.agent === 'codex' ? 'codex' : 'claude';
@@ -2538,8 +2549,9 @@ export class FakeTermSocket {
   // Like a real TUI, repaint everything for the current width.
   _redraw() {
     const c = this.cols;
-    if (this.agent.agentKind === 'antigravity') {
-      this._out(`${ESC}?2004h${ESC}H${ESC}2JGoogle Antigravity\r\n${this.history.join('\r\n')}\r\n› ${this.buf}`);
+    if (this.agent.agentKind === 'antigravity' || this.agent.agentKind === 'qwen') {
+      const title = this.agent.agentKind === 'qwen' ? '>_ Qwen Code' : 'Google Antigravity';
+      this._out(`${ESC}?2004h${ESC}H${ESC}2J${title}\r\n${this.history.join('\r\n')}\r\n› ${this.buf}`);
       return;
     }
     const codex = this.agent.agentKind === 'codex';
@@ -2601,7 +2613,7 @@ export class FakeTermSocket {
   _submit() {
     const text = this.buf;
     this.buf = '';
-    if (this.agent.agentKind === 'antigravity') {
+    if (this.agent.agentKind === 'antigravity' || this.agent.agentKind === 'qwen') {
       if (text.trim()) this.history.push(text);
       this._redraw();
       return;
