@@ -10,6 +10,8 @@
 //   qwen:   Qwen Code's own setup in ~/.qwen (a key or a plan, chosen with /auth in its terminal), shared by every Space.
 //   kimi:   Kimi Code's own setup in ~/.kimi-code (/login in its terminal, or a provider's key in config.toml), shared
 //           by every Space.
+//   opencode: OpenCode's own setup (its free models, or providers connected with /connect in its terminal), shared by
+//           every Space.
 // Every account is listed whether a Space uses it or not, so one person can stay signed in to several logins, and to
 // several organizations of one login (each sign-in picks its organization in the browser), at once.
 //
@@ -21,7 +23,7 @@ import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import {
   AGY_BIN, CLAUDE_ACCOUNTS_DIR, CLAUDE_BIN, CLAUDE_DIR, CODEX_ACCOUNTS_DIR, CODEX_BIN, CODEX_DIR, CONTEXTS_FILE, CTX_BIN, HOME, HttpError, ORBIT_HOME,
-  QWEN_BIN, QWEN_DIR, KIMI_BIN, KIMI_DIR,
+  QWEN_BIN, QWEN_DIR, KIMI_BIN, KIMI_DIR, OPENCODE_BIN, OPENCODE_CONFIG_DIR,
   claudeEnv, codexEnv, readJson, run, stripAnsi, writeJsonAtomic,
 } from './util.js';
 import { getSpace, loadSpaces, OTHER_SPACE } from './spaces.js';
@@ -33,12 +35,12 @@ const STATUS_TTL_MS = 5 * 60 * 1000;
 const MISSING_TTL_MS = 5000; // a CLI that is not there: one installed while Real runs is found within seconds
 const LOGIN_TIMEOUT_MS = 10 * 60 * 1000;
 
-export const AGENT_TITLES = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', qwen: 'Qwen Code', kimi: 'Kimi Code' };
+export const AGENT_TITLES = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', qwen: 'Qwen Code', kimi: 'Kimi Code', opencode: 'OpenCode' };
 export const AGENT_KINDS = Object.keys(AGENT_TITLES);
 // Agents with one sign-in on this computer, kept by their CLI and shared by every Space. Real lists it but never
 // switches it; the account's id is the agent's.
-export const SHARED_KINDS = new Set(['antigravity', 'qwen', 'kimi']);
-// "Claude Code, Codex, Antigravity, Qwen Code or Kimi Code": the agents an error offers.
+export const SHARED_KINDS = new Set(['antigravity', 'qwen', 'kimi', 'opencode']);
+// "Claude Code, Codex, Antigravity, Qwen Code, Kimi Code or OpenCode": the agents an error offers.
 export function agentChoices() {
   const titles = Object.values(AGENT_TITLES);
   return `${titles.slice(0, -1).join(', ')} or ${titles.at(-1)}`;
@@ -50,6 +52,7 @@ const KINDS = {
   // Qwen Code is set up in its own terminal (/auth): signIn 'terminal' tells the client there is no sign-in to start.
   qwen: { defaultDir: QWEN_DIR, label: 'Qwen Code', signIn: 'terminal', signInCommand: '/auth' },
   kimi: { defaultDir: KIMI_DIR, label: 'Kimi Code', signIn: 'terminal', signInCommand: '/login' },
+  opencode: { defaultDir: OPENCODE_CONFIG_DIR, label: 'OpenCode', signIn: 'terminal', signInCommand: '/connect' },
   claude: {
     defaultDir: CLAUDE_DIR,
     accountsDir: CLAUDE_ACCOUNTS_DIR,
@@ -96,6 +99,7 @@ const NOT_INSTALLED = {
   antigravity: 'Install the Antigravity CLI (agy) to sign in.',
   qwen: 'Qwen Code is not installed (npm i -g @qwen-code/qwen-code).',
   kimi: 'Kimi Code is not installed (npm i -g @moonshot-ai/kimi-code).',
+  opencode: 'OpenCode is not installed (npm i -g @opencode/cli).',
 };
 const notInstalled = (kind) => new HttpError(400, { error: 'not_installed', agent: kind, message: NOT_INSTALLED[kind] });
 
@@ -286,7 +290,7 @@ export function refreshStatus(configDir, kind = 'claude') {
   const k = key(configDir, kind);
   if (checking.has(k)) return checking.get(k);
   const login = kind === 'claude' ? savedLogin(configDir) : ''; // before the check: one saved during it is checked again
-  const check = { antigravity: antigravityStatus, qwen: qwenStatus, kimi: kimiStatus, codex: codexStatus }[kind] || claudeStatus;
+  const check = { antigravity: antigravityStatus, qwen: qwenStatus, kimi: kimiStatus, opencode: opencodeStatus, codex: codexStatus }[kind] || claudeStatus;
   const p = check(configDir)
     .then((st) => {
       const before = shown(status.get(k));
@@ -331,6 +335,23 @@ async function kimiStatus() {
   const key = /^\s*api_key(?:_env)?\s*=\s*"[^"]+"/m.test(config);
   const model = config.match(/^\s*default_model\s*=\s*"([^"]+)"/m)?.[1] || null;
   return { loggedIn: saved.length > 0 || key, authMethod: saved.length ? 'kimi' : key ? 'api_key' : null, label: model };
+}
+
+// OpenCode needs no sign-in (it has free models), and Real runs only OpenCode 2 (1.x prints a bare version). The
+// model in its settings names the account.
+async function opencodeStatus() {
+  const r = await run(OPENCODE_BIN, ['--version'], { timeout: 10000 });
+  if (notFound(r)) return { loggedIn: false, problem: 'not_installed' };
+  const major = Number(String(r.stdout).match(/(\d+)\.\d+\.\d+/)?.[1]);
+  if (major < 2) return { loggedIn: false, problem: 'outdated' };
+  let model = null;
+  for (const n of ['opencode.jsonc', 'opencode.json', 'config.json']) {
+    let text = '';
+    try { text = fs.readFileSync(path.join(OPENCODE_CONFIG_DIR, n), 'utf8'); } catch { continue; }
+    model = text.match(/^\s*"model"\s*:\s*"([^"]+)"/m)?.[1] || null;
+    if (model) break;
+  }
+  return { loggedIn: true, authMethod: null, label: model };
 }
 
 async function claudeStatus(configDir) {
