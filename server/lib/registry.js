@@ -9,6 +9,7 @@ import { readTranscript, scanTranscripts } from './transcripts.js';
 import { codexRuntime, codexShort, codexStatus, parseRollout, scanCodex } from './codex.js';
 import { antigravityRuntime, scanAntigravity } from './antigravity.js';
 import { qwenElsewhere, qwenRuntime, scanQwen } from './qwen.js';
+import { transcriptSummary } from './chat.js';
 import { discoverProjects, getSpace, loadSpaces, locate, projectIdIn } from './spaces.js';
 import { guessProject, updateTopics } from './topics.js';
 import { HOME, ORBIT_HOME, REAL_ORBIT_HOME, SMOKE_TEST_HOMES, isUnder, pidAlive, saveState } from './util.js';
@@ -349,7 +350,8 @@ export class Registry extends EventEmitter {
     if (file) {
       try {
         await new Promise((r) => setTimeout(r, 300));
-        const t = a.agentKind === 'codex' ? await parseRollout(file) : await readTranscript(file);
+        // Each agent's own transcript format: Codex's rollout, Claude's JSONL, or the plain chat of the others.
+        const t = a.agentKind === 'codex' ? await parseRollout(file) : a.agentKind === 'claude' ? await readTranscript(file) : await transcriptSummary(file, a.agentKind);
         prompt = t.lastPrompt || prompt;
         reply = t.lastReply || null;
       } catch { /* keep what the scan had */ }
