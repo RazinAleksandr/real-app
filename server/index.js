@@ -27,6 +27,7 @@ import { codexRuntime } from './lib/codex.js';
 import { antigravityRuntime } from './lib/antigravity.js';
 import { qwenHasHistory, qwenRuntime } from './lib/qwen.js';
 import { kimiRuntime } from './lib/kimi.js';
+import { opencodeHasHistory, opencodeRuntime } from './lib/opencode.js';
 import { allIPv4, isLoopback, redeemPairCode, remoteInfo, requestToken } from './lib/remote.js';
 import { addTerminalClient } from './lib/deliver.js';
 import { listCommands } from './lib/commands.js';
@@ -956,6 +957,17 @@ kimiRuntime.on('renamed', ({ from, to, pending }) => {
   broadcast({ type: 'agent_renamed', from, to, reuse: true });
   registry.refresh(true).catch(() => {});
 });
+opencodeRuntime.on('exit', async (proc) => {
+  // a chat closed before its first message is gone, its name with it
+  if (proc.fresh && !(await opencodeHasHistory(proc))) registry.dropFlags(proc.id);
+  registry.refresh().catch(() => {});
+});
+opencodeRuntime.on('notice', ev => registry.notifyNative(ev));
+// A finished turn is in OpenCode's database a moment after its report: Real's copy of the chat is brought up to date.
+opencodeRuntime.on('activity', (proc) => {
+  registry.rebuild();
+  if (proc.status === 'idle' || proc.status === 'needs_input') setTimeout(() => registry.refresh().catch(() => {}), 300);
+});
 // A suggestion the gate let through: Real.app posts it as a macOS notification; the phone gets a push when nobody is
 // at the Mac. Its tap opens ./?suggestion=<id>, which asks the server what to open.
 // Every window and the phone redraw the orb and the cards from one frame; a moment the level lets interrupt is also
@@ -1211,6 +1223,7 @@ function shutdown() {
   antigravityRuntime.stopAll();
   qwenRuntime.stopAll();
   kimiRuntime.stopAll();
+  opencodeRuntime.stopAll();
   for (const p of termPtys) { try { p.kill(); } catch {} }
   closeExternal();
   stopRelay();

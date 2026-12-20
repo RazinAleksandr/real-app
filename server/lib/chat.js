@@ -152,7 +152,7 @@ export function qwenMessage(o) {
 }
 
 // A tool call in a line: what it says it does, its command, file, pattern or address (Qwen Code, Kimi Code).
-function argsTitle(args = {}) {
+export function argsTitle(args = {}) {
   const pick = args.description || args.command || short(args.file_path || args.absolute_path || args.path) || args.pattern || args.query || args.url;
   return oneLine(pick || Object.values(args).find((v) => typeof v === 'string' && v.trim()) || '');
 }
@@ -217,6 +217,22 @@ function fromKimiRecord(o, offset, index, out) {
     const output = kimiText(ev.result?.output);
     if (output) msg.tool.output = output.length > OUTPUT_MAX ? output.slice(0, OUTPUT_MAX) + '…' : output;
     out.updated.add(msg);
+  }
+}
+
+// ---- OpenCode -----------------------------------------------------------------------------------------------------
+// Real's copy of an OpenCode chat (opencode.js): {type: user | assistant | tool, ts, text | name, title, status, output}.
+
+export function opencodeMessage(o) {
+  if ((o?.type === 'user' || o?.type === 'assistant') && typeof o.text === 'string' && o.text) return { role: o.type, ts: Number(o.ts) || 0, text: o.text };
+  return null;
+}
+
+function fromOpenCodeRecord(o, offset, index, out) {
+  const message = opencodeMessage(o);
+  if (message) return out.messages.push({ id: `m${offset}`, ...message });
+  if (o?.type === 'tool' && typeof o.name === 'string') {
+    out.messages.push({ id: `m${offset}`, role: 'tool', ts: Number(o.ts) || 0, tool: { name: o.name, title: String(o.title || ''), status: o.status === 'error' ? 'error' : 'ok', ...(o.output && { output: String(o.output) }) } });
   }
 }
 
@@ -312,7 +328,7 @@ async function readSlice(file, start, end) {
 // Parse the complete lines of [start, end). If start is mid-line, the partial first line is skipped.
 // Returns messages, tool updates, and the offset just past the last complete line.
 async function parseRange(file, start, end, { alignStart, format }) {
-  const parse = { codex: fromCodexRecord, antigravity: fromAntigravityRecord, qwen: fromQwenRecord, kimi: fromKimiRecord }[format] || fromRecord;
+  const parse = { codex: fromCodexRecord, antigravity: fromAntigravityRecord, qwen: fromQwenRecord, kimi: fromKimiRecord, opencode: fromOpenCodeRecord }[format] || fromRecord;
   const buf = await readSlice(file, start, end);
   let pos = 0;
   if (alignStart && start > 0) {

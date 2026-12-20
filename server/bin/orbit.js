@@ -29,7 +29,7 @@ function baseUrl() {
 
 const USAGE = `usage:
   orbit agents [--space S] [--all] [--json]
-  orbit new --space S [--project P] --name N [--prompt T] [--parent NAME|ID] [--agent claude|codex|antigravity|qwen|kimi]
+  orbit new --space S [--project P] --name N [--prompt T] [--parent NAME|ID] [--agent claude|codex|antigravity|qwen|kimi|opencode]
   orbit send <name|id> "text" [--space S] [--json]
       send a chat in any Space a message (submitted); a stopped chat is started, a working one queues it
   orbit tail <name|id>
