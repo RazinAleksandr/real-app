@@ -215,13 +215,16 @@ off in Settings → Keyboard Shortcuts → *Palette from any app*.
 A Space has a root folder, a browser profile and its windows. Projects are the folders under the root.
 
 - **New Space**: **+** under the Spaces in the left bar → *New Space…* (also ⌘K → *Spaces: New Space…*, and at first
-  launch the sidebar's *Start with a Space*). **Where** comes first: *This Mac*, or another computer you added (an
-  offline one is greyed and cannot be picked; *Add Computer…* adds one and comes back here with it picked). On
-  another computer the folder, *Choose…*, the suggestions and the folder check are that computer's. On the desktop,
-  *Choose…* opens the local folder picker on Mac and Windows. In a browser or on a server it lists folders on the
-  computer running Real. Click a folder to open it, `..` to go up, or *Use This Folder* to pick it. You can also type a path
-  or pick a folder your chats ran in. Real suggests a name from the folder you pick. Choose a unique name
-  (case and surrounding spaces do not make a name different, and Other is reserved).
+  launch the sidebar's *Start with a Space*). **Where** comes first: *This Mac*, another computer you added (an
+  offline one is greyed and cannot be picked), or a host from your `~/.ssh/config` by its name. Picking a host that is
+  not added yet connects it right there ("Connecting to build-box…") over SSH with your keys, the same as *Add
+  Computer…*, and picks it; if it fails, the reason shows under it and you can pick it again. *Add Computer…* at the
+  end is for a host that is not in the config, or a pairing link; it comes back here with the computer picked. On
+  another computer the folder, *Choose…*, the suggestions and the folder check are that computer's. On Mac and
+  Windows, *Choose…* opens the folder picker. In a browser, on Real on a server, and on another computer it lists the
+  folders of the computer the Space will be on: a click opens a folder, `..` goes up, *Use This Folder* picks it. You
+  can also type a path or pick a folder your chats ran in. Real suggests a name from the folder you pick. Choose a
+  unique name (case and surrounding spaces do not make a name different, and Other is reserved).
   The folder is created if it does not exist; the home folder itself is
   refused. Its folders become projects, and the chats that ran in it leave Other for it. Pick the folder that holds
   your projects, not a repository: the dialog warns when the folder is a Git repository (its `src` and `docs` would
@@ -899,7 +902,7 @@ the server lists it as "Real on <your Mac>" and can remove it.
 - A file link in a server's chat opens read-only from the server (inside its Spaces); Quick Look, Finder and VS Code
   are only for the Mac's own files.
 - A server's chat moves only between that server's Spaces, and its accounts are changed on the server.
-- More Spaces there: New Space → **Where** → the server.
+- More Spaces there: New Space → **Where** → the server. A host of your `~/.ssh/config` is in that list too: picking it there connects it, no need for Add Computer… first.
 - Rename…, Remove and Add Computer… are in Settings → Computers too. Remove also takes the Mac off the server's devices when it answers.
 - The phone paired with the Mac sees the server's chats too. Notifications for them come from the server: pair the
   phone with the server as well (`orbit pair` there, then Add Computer… in the iPhone app).

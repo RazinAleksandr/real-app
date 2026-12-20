@@ -313,7 +313,7 @@ itself. Both while remote or the relay is on, if nobody has touched the Mac for 
 | DELETE | `/api/relay/devices/:id` | | removes a paired phone and closes its sessions |
 | GET | `/api/machines` | | `[{id, short, name, ssh, status: connecting\|online\|offline\|failed, error, lastSeen, version, host}]`: the other machines in this Real ([Machines](#machines)); no tokens. `host`: what it runs on, its `/api/health` `capabilities.host` (null until it answered) |
 | POST | `/api/machines` | `{link, name?}` | pairs with another Real from the link `orbit pair` printed there → the machine. This Mac only (403 `local_only`); 400 `bad_link`, `own_machine` (this Real's own link), `offer_expired`/`bad_secret` (a used or old link), `too_many_devices`; 504 `machine_unreachable`. The same machine again replaces its token |
-| GET | `/api/machines/hosts` | | `[{host, hostName, user, machine}]`: the concrete `Host` names of `~/.ssh/config` (and its `Include`s; no patterns, no Git hosting such as github.com), `machine` the id of the machine connected from it. This Mac only |
+| GET | `/api/machines/hosts` | | `[{host, hostName, user, machine}]`: the concrete `Host` names of `~/.ssh/config` (`ORBIT_SSH_CONFIG` names another file; its `Include`s in place, relative ones from its folder; no patterns, no `Match` blocks, no Git hosting such as github.com; the first block of a host wins), `machine` the id of the computer connected from it (or added by its link under that name). The files are read, ssh never runs for it. New Space's Where and Add Computer…. This Mac only |
 | POST | `/api/machines/connect` | `{host, name?}` | Connect a Server: over SSH to `host` (an alias or `user@host`), runs `orbit pair --json` there and pairs from that link (as `POST /api/machines`, `ssh: host`). This Mac only; 400 `bad_host`, `ssh_unknown_host`, `ssh_host_key`; 401 `ssh_auth`; 404 `no_real` (with `docs`); 409 `several_users` (with `users`); 502 `ssh_failed`, `no_invite`; 504 `ssh_timeout`; then the errors of `POST /api/machines` |
 | PATCH | `/api/machines/:id` | `{name}` | renames it here (400 `bad_name`); this Mac only |
 | DELETE | `/api/machines/:id` | | forgets it here and, if it answers, removes this Real from its devices; its Spaces and chats leave the lists. This Mac only |
@@ -507,9 +507,14 @@ ciphertext; nothing new is trusted. The tokens are in `ORBIT_HOME/machines.json`
   Tab and Shift+Tab go around their own controls (`keepTabInside`, one listener for every window over the page), and
   the app's shortcuts (Cmd+1–9, K, N, W, …) do nothing under them (`windowOpen`). On the phone's page Cmd+K still
   opens Go to Chat over a note, a chat's notes and a file.
-  **New Space → Where**: This Mac ("This computer" on a server's page), then each computer by name; one that is not
-  online is greyed with its state ("grace · offline") and cannot be picked; then Add Computer… (Esc there comes back
-  to New Space with its name). Picking a computer clears the folder; Choose… then opens the folder browser on that
+  **New Space → Where**: a list of This Mac (This PC on Windows, "This computer" on a server's page), then each computer by name (one that
+  is not online is greyed with its state, "grace · offline", and cannot be picked), then the hosts of `~/.ssh/config`
+  not added yet (`GET /api/machines/hosts`; one whose computer is added, by its `ssh` or under the same name, shows
+  once, as the computer), by alias with `user@hostName` in grey; then Add Computer… for a host not in the config or a
+  pairing link (Esc there comes back to New Space with its name). ↑ ↓ walk the list. Picking a host connects it in the
+  dialog (`POST /api/machines/connect`, "Connecting to build-box…", the other rows wait) and picks it; its error stays
+  under its row (with the docs link for `no_real`) and the host can be picked again. Not through the relay or on the
+  phone. Picking a computer clears the folder; Choose… then opens the folder browser on that
   computer (`GET /api/dirs?machine=`, also in Real.app), the folder check asks it, and the suggestions are its chats'
   folders. Settings → Computers lists the computers (a status dot, the state, its Real version), with Rename… (in
   place), Remove (a second click confirms), Add Computer… and Connect iPhone….
@@ -598,9 +603,9 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
 
 - **Activity bar** (left, 48px): one badge per Space (initials tinted with the Space's colour, plus a counter of agents needing input), a dashed **+** (New Space),
   then AJournal, Map, Board, Inbox and Remote/Settings. Right-click a Space: Open, Open Beside, New Space…, Remove Space….
-- **New Space dialog**: Folder (typed, or Choose…: in Real.app the native picker over the bridge; in a browser a folder
-  browser in the dialog, `FolderBrowser.jsx` over `GET /api/dirs`: the current folder, `..` up, a click opens a folder,
-  Show hidden folders, Use This Folder; Esc closes only the browser), the folders where chats in
+- **New Space dialog**: Folder (typed, or Choose…: in Real.app and Real for Windows the native picker over the bridge; in
+  a browser a folder browser in the dialog, `FolderBrowser.jsx` over `GET /api/dirs`: the current folder, `..` up, a
+  click opens a folder, Show hidden folders, Use This Folder; Esc closes only the browser), the folders where chats in
   Other ran as one-click suggestions (`suggestSpaceFolders`: a chat in `~/work/acme/api` suggests `~/work/acme`; never the
   home folder), and Name (from the folder until typed). Create → `POST /api/spaces`; the server's refusal shows in the dialog.
   Under the folder: "The folder that holds your projects." and, 250 ms after typing stops,

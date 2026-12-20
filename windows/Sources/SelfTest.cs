@@ -469,6 +469,7 @@ namespace Real
                         Until(async () => await window.Web.ExecuteScriptAsync(expression) == "true", 5000);
                     Task<bool> Click(string selector) => OnPage(
                         $"(() => {{ const button = document.querySelector('{selector}'); button?.click(); return !!button; }})()");
+                    // + opens a menu (New Space…, Add Computer…, Connect iPhone…): its first item is New Space…
                     Check("New Space fills the chosen folder and suggests its name",
                         await Click(".ab-add") && await Click(".cm-item") && await Click(".ns-choose") && await OnPage(
                             $"document.querySelector('#ns-root')?.value === {Json.Stringify(folder)} && " +

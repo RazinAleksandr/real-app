@@ -539,6 +539,13 @@ export function closeConnectPhone() {
   if (state.phoneDialog) setState({ phoneDialog: null });
 }
 export const sshHosts = () => api.machineHosts();
+// New Space → Where: a host of ~/.ssh/config picked there joins over SSH (as Add Computer… does) and the dialog stays,
+// with that computer to pick. Errors go back to its row.
+export async function connectFromWhere(host) {
+  const mc = await api.connectMachine(host.trim());
+  await Promise.all([loadMachines(), refresh().catch(() => {})]);
+  return mc;
+}
 export async function connectServer(host) {
   const mc = await api.connectMachine(host.trim());
   await machineAdded(mc);

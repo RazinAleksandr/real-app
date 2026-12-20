@@ -2,10 +2,13 @@
 // where its chats run.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
-import { useApp, closeNewSpace, createSpace, renameSpace, openNewSpace, updateSettings, selectSpace, inspectFolder, openConnectServer, machineStatus } from '../state.js';
+import {
+  useApp, getState, closeNewSpace, createSpace, renameSpace, openNewSpace, updateSettings, selectSpace, inspectFolder, openConnectServer, machineStatus,
+  sshHosts, connectFromWhere,
+} from '../state.js';
 import { RELAY_MODE } from '../api.js';
 import { isApp, pickFolder, canTryDemo, tryDemo } from '../app.js';
-import { suggestSpaceFolders, folderTitle, shortPath, cx, hostName, isServerHost } from '../lib.js';
+import { suggestSpaceFolders, folderTitle, shortPath, cx, isServerHost, hostName } from '../lib.js';
 import { Spinner } from './common.jsx';
 import { FolderBrowser } from './FolderBrowser.jsx';
 import { useFocusReturn } from '../focus.js';
@@ -26,46 +29,104 @@ function useSuggestions(machine = null) {
 // What an offline computer says in Where, short (the tooltip has the whole state).
 const WHERE_STATE = { offline: 'offline', connecting: 'connecting…', failed: 'removed there' };
 
-// Where: this computer, or another one in this Real. One that is not online cannot be picked; Add Computer… connects
-// one and comes back to this dialog with it picked.
-function WhereRow({ machine, onPick, onAdd }) {
+// Where: this computer, the computers added to this Real, then the hosts of ~/.ssh/config not added yet. One that is
+// not online cannot be picked. Picking a host connects it right here over SSH (as Add Computer… does): "Connecting to
+// build-box…", then it is picked, and Choose… lists its folders. A host that fails says why under its row and can be
+// picked again. Add Computer… at the end is for a host that is not in the config, or a pairing link.
+function WhereList({ machine, hosts, onPick, onAdd }) {
   const machines = useApp((s) => s.machines);
-  const here = isServerHost() ? 'This computer' : `This ${hostName()}`;
-  if (!machines.length && !onAdd) return null; // a phone through the relay, and no other computer
+  const [joining, setJoining] = useState(null); // the host being connected
+  const [failed, setFailed] = useState({}); // host → { text, docs }
+  const here = isServerHost() ? 'This computer' : `This ${hostName()}`; // This Mac, This PC
+  const added = (h) => machines.some((mc) => mc.ssh === h.host || mc.name === h.host);
+  const fresh = hosts.filter((h) => !h.machine && !added(h));
+  if (!machines.length && !fresh.length && !onAdd) return null; // a phone through the relay, and no other computer
+  const join = async (host) => {
+    if (joining) return;
+    setJoining(host);
+    setFailed((f) => ({ ...f, [host]: null }));
+    try {
+      const mc = await connectFromWhere(host);
+      if (mc.status === 'online') onPick(mc.short);
+      else setFailed((f) => ({ ...f, [host]: { text: `${host} joined, but it is offline now. Pick it when it is back.` } }));
+    } catch (e) {
+      setFailed((f) => ({ ...f, [host]: { text: e?.message || String(e), docs: e?.body?.docs || null } }));
+    } finally {
+      setJoining(null);
+    }
+  };
+  // ↑ ↓ move between the rows, as in a list of radio buttons
+  const onKeyDown = (e) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    const rows = [...e.currentTarget.querySelectorAll('button:not(:disabled)')];
+    const i = rows.indexOf(document.activeElement);
+    if (i < 0) return;
+    e.preventDefault();
+    rows[(i + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length].focus();
+  };
+  const row = ({ key, on, off = false, icon, name, meta, title, data, run }) => (
+    <button
+      key={key}
+      type="button"
+      role="radio"
+      aria-checked={on}
+      className={cx('ns-sugg ns-where-opt', on && 'on', off && 'off')}
+      {...data}
+      disabled={(off && !on) || (!!joining && key !== `h:${joining}`)}
+      title={title}
+      onClick={run}
+    >
+      <Icon name={icon} size={14} />
+      <span className="ns-where-name">{name}</span>
+      {meta && <span className="ns-sugg-meta">{meta}</span>}
+    </button>
+  );
   return (
     <>
-    <div className="ns-label">Where</div>
-    <div className="ns-where-row">
-      <div className="sp-seg ns-where" role="radiogroup" aria-label="Where">
-        <button type="button" role="radio" aria-checked={!machine} className={cx(!machine && 'on')} data-machine="" onClick={() => onPick(null)}>
-          {here}
-        </button>
+      <div className="ns-label" id="ns-where-label">Where</div>
+      <div className="ns-where" role="radiogroup" aria-labelledby="ns-where-label" onKeyDown={onKeyDown}>
+        {row({ key: 'here', on: !machine, icon: 'desktop', name: here, title: `A Space on ${here.toLowerCase()}`, data: { 'data-machine': '' }, run: () => onPick(null) })}
         {machines.map((mc) => {
           const off = mc.status !== 'online';
+          return row({
+            key: `m:${mc.id}`, on: machine === mc.short, off, icon: 'globe', name: mc.name,
+            meta: off ? WHERE_STATE[mc.status] || 'offline' : null,
+            title: off ? `${mc.name}: ${machineStatus(mc)}` : `A Space on ${mc.name}`,
+            data: { 'data-machine': mc.short }, run: () => onPick(mc.short),
+          });
+        })}
+        {fresh.map((h) => {
+          const at = h.hostName ? `${h.user ? `${h.user}@` : ''}${h.hostName}` : h.user ? `${h.user}@${h.host}` : '';
+          const busy = joining === h.host;
+          const err = failed[h.host];
           return (
-            <button
-              key={mc.id}
-              type="button"
-              role="radio"
-              aria-checked={machine === mc.short}
-              className={cx(machine === mc.short && 'on', off && 'off')}
-              data-machine={mc.short}
-              disabled={off && machine !== mc.short}
-              title={off ? `${mc.name}: ${machineStatus(mc)}` : `A Space on ${mc.name}`}
-              onClick={() => onPick(mc.short)}
-            >
-              {mc.name}
-              {off && <span className="ns-where-state"> · {WHERE_STATE[mc.status] || 'offline'}</span>}
-            </button>
+            <div key={`h:${h.host}`} className="ns-where-host">
+              {row({
+                key: `h:${h.host}`, on: false, icon: 'globe', name: h.host,
+                meta: busy ? <><Spinner size={10} /> Connecting to {h.host}…</> : at,
+                title: `From ~/.ssh/config: Real signs in over SSH with your keys and ${h.host} joins this Real`,
+                data: { 'data-host': h.host }, run: () => join(h.host),
+              })}
+              {err && (
+                <p className="ns-where-err" role="alert" ref={(el) => el?.scrollIntoView({ block: 'nearest' })}>
+                  {err.text}
+                  {err.docs && (
+                    <button type="button" className="link" onClick={() => window.open(err.docs, '_blank', 'noopener')}>
+                      How to set up Real on a server
+                    </button>
+                  )}
+                </p>
+              )}
+            </div>
           );
         })}
+        {onAdd && (
+          <button type="button" className="ns-sugg ns-where-add" disabled={!!joining} onClick={onAdd} title="Real on another computer: a host not in ~/.ssh/config, or a pairing link">
+            <Icon name="plus" size={14} />
+            <span className="ns-where-name">Add Computer…</span>
+          </button>
+        )}
       </div>
-      {onAdd && (
-        <button type="button" className="link ns-where-add" onClick={onAdd} title="Real on another computer, over SSH">
-          Add Computer…
-        </button>
-      )}
-    </div>
     </>
   );
 }
@@ -146,6 +207,16 @@ function SpaceDialogInner({ d }) {
   useFocusReturn(dialogRef);
   const app = isApp();
   const note = useFolderNote(renaming ? '' : root, machine);
+  // the hosts of ~/.ssh/config for Where (this computer's page only: not through the relay, not on the phone)
+  const [hosts, setHosts] = useState([]);
+  useEffect(() => {
+    if (renaming || RELAY_MODE || getState().isMobile) return undefined;
+    let live = true;
+    sshHosts().then((h) => live && Array.isArray(h) && setHosts(h), () => {});
+    return () => {
+      live = false;
+    };
+  }, [renaming]);
   // another computer's folders: a path from this one means nothing there
   const pickWhere = (m) => {
     if (m === machine) return;
@@ -217,8 +288,9 @@ function SpaceDialogInner({ d }) {
         {!renaming && (
           <>
             <p className="muted">A Space is a folder you work in. The folders inside it are its projects, and the chats that ran there show up in it.</p>
-            <WhereRow
+            <WhereList
               machine={machine}
+              hosts={hosts}
               onPick={pickWhere}
               onAdd={RELAY_MODE ? null : () => openConnectServer({ root: '', title: named ? title : '' })}
             />
