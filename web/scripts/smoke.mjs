@@ -3471,7 +3471,7 @@ try {
       await p.waitForSelector('.cs-dialog h3:text-is("Add Computer")');
       await p.waitForSelector('.cs-host[data-host="build-box"]');
       const hosts = await p.locator('.cs-host').evaluateAll((els) => els.map((e) => `${e.dataset.host}:${e.disabled ? 'off' : 'on'}:${e.querySelector('.ns-sugg-meta').textContent}`));
-      expect(hosts.join(' ; ') === 'homelab:off:Connected ; build-box:on:dev@build.example ; gpu:on:gpu.example', `hosts: ${hosts.join(' ; ')}`);
+      expect(hosts.join(' ; ') === 'homelab:off:Connected ; build-box:on:dev@build.example ; gpu:on:gpu.example ; nas:on:admin@nas.example', `hosts: ${hosts.join(' ; ')}`);
       await p.click('.cs-host[data-host="gpu"]');
       await p.waitForSelector('.cs-dialog .ns-error:has-text("gpu has no Real yet.")');
       expect((await p.locator('.cs-dialog .ns-error button:has-text("How to set up Real on a server")').count()) === 1, 'no docs link for a host without Real');
@@ -3532,7 +3532,7 @@ try {
       await p.click('.ab-add');
       await p.click('.cm-item:has-text("New Space…")');
       await p.waitForSelector('.ns-dialog .ns-where');
-      const opts = await p.locator('.ns-where button').evaluateAll((els) => els.map((e) => `${e.textContent}|${e.disabled ? 'off' : 'on'}|${e.getAttribute('aria-checked')}`));
+      const opts = await p.locator('.ns-where button[data-machine]').evaluateAll((els) => els.map((e) => `${[e.querySelector('.ns-where-name').textContent, e.querySelector('.ns-sugg-meta')?.textContent].filter(Boolean).join(' · ')}|${e.disabled ? 'off' : 'on'}|${e.getAttribute('aria-checked')}`));
       expect(opts.join(' ; ') === 'This Mac|on|true ; Homelab|on|false ; Build box · offline|off|false', `Where: ${opts.join(' ; ')}`);
       expect(/Offline, last seen/.test(await p.locator('.ns-where button[data-machine="Bx4nE8wq"]').getAttribute('title')), 'the offline one says its state');
       await p.locator('.ns-where button[data-machine="Bx4nE8wq"]').click({ force: true });
@@ -3567,6 +3567,57 @@ try {
       await p.waitForSelector('.ns-dialog:not(.cs-dialog) .ns-where');
       expect((await p.inputValue('#ns-title-input')) === 'Later', 'the name was lost');
       await p.keyboard.press('Escape');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('New Space → Where lists the hosts of ~/.ssh/config not added yet; picking one with the keyboard connects it in the dialog ("Connecting to build-box…"), then it is picked and Choose… lists its folders; a host that fails says why under its row and stays pickable; Add Computer… stays last', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, colorScheme: 'dark' });
+    const p = await ctx.newPage();
+    watch(p);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&machines=1`);
+      await p.waitForSelector('.ab-space[data-space="lab~Hm7kQ2xa"] .ab-machine.online');
+      await p.click('.ab-add');
+      await p.click('.cm-item:has-text("New Space…")');
+      await p.waitForSelector('.ns-where button[data-host="build-box"]');
+      // homelab is in the config but added already (Homelab): listed once, as the computer
+      const rows = await p.locator('.ns-where > button, .ns-where > div > button').evaluateAll((els) => els.map((e) => e.dataset.host ?? (e.dataset.machine !== undefined ? `m:${e.querySelector('.ns-where-name').textContent}` : e.textContent)));
+      expect(rows.join(' ; ') === 'm:This Mac ; m:Homelab ; build-box ; gpu ; nas ; Add Computer…', `Where: ${rows.join(' ; ')}`);
+      expect((await p.locator('.ns-where button[data-host="build-box"] .ns-sugg-meta').innerText()) === 'dev@build.example', 'the host\'s user@host');
+      // the keyboard: from This Mac, ↓ walks the rows, Enter picks
+      await p.focus('.ns-where button[data-machine=""]');
+      for (let i = 0; i < 4; i++) await p.keyboard.press('ArrowDown');
+      expect((await p.evaluate(() => document.activeElement?.dataset.host)) === 'nas', `focus on ${await p.evaluate(() => document.activeElement?.outerHTML.slice(0, 80))}`);
+      await p.keyboard.press('Enter');
+      await p.waitForSelector('.ns-where-err:has-text("nas did not accept your SSH key")');
+      expect(!(await p.locator('.ns-where button[data-host="nas"]').isDisabled()), 'a host that failed cannot be picked again');
+      expect((await p.locator('.ns-where button.on').getAttribute('data-machine')) === '', 'a failed host changed Where');
+      // gpu has no Real: the docs link under its row
+      await p.keyboard.press('ArrowUp');
+      await p.keyboard.press('Enter');
+      await p.waitForSelector('.ns-where-err:has-text("gpu has no Real yet.") button:has-text("How to set up Real on a server")');
+      await p.keyboard.press('ArrowUp');
+      expect((await p.evaluate(() => document.activeElement?.dataset.host)) === 'build-box', 'focus did not reach build-box');
+      await p.keyboard.press('Enter');
+      await p.waitForSelector('.ns-where button[data-host="build-box"]:has-text("Connecting to build-box…")');
+      expect(await p.locator('.ns-where button[data-host="gpu"]').isDisabled(), 'the other rows are pickable while one connects');
+      await p.waitForSelector('.ns-where button.on[data-machine="Cn5rT2vy"]:has-text("build-box")');
+      await p.waitForSelector('.ns-dialog label[for="ns-root"]:text-is("Folder on build-box")');
+      expect(!(await p.locator('.ns-where button[data-host="build-box"]').count()), 'build-box is still listed as a host');
+      expect((await p.evaluate(() => document.activeElement?.id)) === 'ns-root', 'the folder field did not get the keyboard');
+      await p.click('.ns-choose');
+      await p.waitForSelector('.fb .fb-dir:has-text("projects")');
+      await p.click('.fb .fb-dir:has-text("projects")');
+      await p.click('.fb .fb-dir:has-text("api")');
+      await p.waitForSelector('.fb-path-text:text-is("~/projects/api")');
+      await p.click('.fb-use');
+      await p.click('.ns-create');
+      await p.waitForSelector('.ns-dialog', { state: 'detached' });
+      const made = await p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'POST' && r.path === '/api/spaces').pop());
+      expect(made?.body?.machine === 'Cn5rT2vy' && made.body.root === '~/projects/api', `POST /api/spaces: ${JSON.stringify(made?.body)}`);
+      await p.waitForSelector('.ab-space.selected[data-space="api~Cn5rT2vy"]');
     } finally {
       await ctx.close();
     }
@@ -3684,7 +3735,7 @@ try {
       await p.keyboard.press('Escape');
       await p.click('.ab-add');
       await p.click('.cm-item:has-text("New Space…")');
-      await p.waitForSelector('.ns-where button.on:text-is("This computer")');
+      await p.waitForSelector('.ns-where button.on .ns-where-name:text-is("This computer")');
     } finally {
       await ctx.close();
     }

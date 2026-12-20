@@ -160,7 +160,7 @@ final class AppModel {
   }
 
   /// The Spaces of the first machine: the AJournal's notes are placed in them.
-  var journalSpaces: [Space] { spaces.filter { MachineId.machine(of: $0.id) == nil } }
+  var journalSpaces: [Space] { visibleSpaces.filter { MachineId.machine(of: $0.id) == nil } }
 
   /// A tapped notification's chat as the lists name it.
   func chatId(_ id: String, host: String?) -> String {
@@ -595,9 +595,11 @@ final class AppModel {
       return
     }
     if wasFirst {
-      // the next one is first now: its ids lose their suffix, the others keep theirs; the AJournal is its
+      // the next one is first now: its ids lose their suffix, the others keep theirs; the AJournal and the
+      // proactive layer are its
       setSuffixes()
       journal.set([])
+      proactive.reset()
       for x in machines { (x.agents, x.spaces) = ([], []) }
       Task { await refresh() }
     }

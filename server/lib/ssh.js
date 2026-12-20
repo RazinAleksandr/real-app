@@ -6,7 +6,10 @@ import path from 'node:path';
 import { HOME, HttpError, run } from './util.js';
 
 const SSH_BIN = process.env.ORBIT_SSH_BIN || 'ssh';
-const SSH_DIR = process.env.ORBIT_SSH_DIR || path.join(HOME, '.ssh');
+// The user's ssh config; ORBIT_SSH_CONFIG points tests at a fixture file. Relative Include paths are read from the
+// folder of the config (ssh reads them from ~/.ssh, which holds it).
+const SSH_CONFIG = process.env.ORBIT_SSH_CONFIG || path.join(process.env.ORBIT_SSH_DIR || path.join(HOME, '.ssh'), 'config');
+const SSH_DIR = process.env.ORBIT_SSH_DIR || path.dirname(SSH_CONFIG);
 const DOCS = 'https://github.com/RazinAleksandr/real-app/blob/main/docs/self-hosting.md';
 
 // "alias", "user@host" or "user@host:port" style names only: nothing that ssh could read as an option or the remote
@@ -33,7 +36,7 @@ function includes(arg) {
 const GIT_HOSTS = /(^|\.)(github\.com|gitlab\.com|bitbucket\.org|ssh\.dev\.azure\.com|vs-ssh\.visualstudio\.com)$/i;
 
 // → [{ host, hostName, user }] in the file's order: concrete Host names only (no patterns, no Git hosting), the first
-// block of each.
+// block of each. Read-only: the files are parsed here, ssh is never run for it.
 export function sshHosts() {
   const hosts = new Map();
   const seen = new Set();
@@ -65,7 +68,7 @@ export function sshHosts() {
       }
     }
   };
-  read(path.join(SSH_DIR, 'config'), 0);
+  read(SSH_CONFIG, 0);
   return [...hosts.values()].filter((h) => !GIT_HOSTS.test(h.hostName || h.host));
 }
 

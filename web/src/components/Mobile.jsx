@@ -8,7 +8,7 @@ import Icon from '../icons.jsx';
 import {
   useApp, setState, getState, counts, agentById, openContextMenu, visibleSpaces, toast, errorToast,
   setJournalAt, openAgent, openNewForm, openRenameSpace, branchedFrom, projectSortMenu, openMapAt, isDue, reminderNotes, openNote,
-  mobileChatId, setChatMode, activeTabKey, closeNewProject, noteOpened,
+  mobileChatId, setChatMode, activeTabKey, openNewSpace, closeNewProject, noteOpened,
   machineFor, machineLine, toggleProactivePanel,
 } from '../state.js';
 import { api } from '../api.js';

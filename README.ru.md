@@ -32,6 +32,9 @@ Mac и открыть Real в браузере телефона.
 выберите папку, в которой работаете, например `~/work/acme`: она станет пространством, её папки — проектами, а чаты,
 которые в них запускались, появятся внутри.
 
+Нет Mac под рукой? Real работает и на Linux-сервере (Docker, домашний сервер, workspace в Coder), а пользуетесь вы им из
+браузера и с телефона: [docs/self-hosting.md](docs/self-hosting.md).
+
 <p>
 <a href="docs/guide.md"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/ru/task-phone.svg"><img align="top" width="100%" src="demo/assets/readme/ru/task.svg" alt="09:20. Напишите задачу. Real знает, кому её отдать. Панель ⌘K, в ней набрано «people get logged out»; нить обводит чат, который выбрал Real: fix-login-bug в Acme / website."></picture></a>
 <a href="docs/guide.md"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/ru/two-phone.svg"><img align="top" width="100%" src="demo/assets/readme/ru/two.svg" alt="11:30. Два клиента. Два аккаунта Claude. Один компьютер. Рядом пространства Acme и Side project, у каждого свой вход в Claude и Codex; нить проходит через оба."></picture></a>
@@ -82,6 +85,8 @@ Mac и свой рабочий стол с вкладками браузера �
 <summary><b>Ограничения</b>: чего Real пока не умеет</summary>
 
 - В Windows нет окон пространства («Войти» и «Закрыть»), интеграции с VS Code и глобальной панели ⌘K.
+- На Linux-сервере Real работает без окон Mac и функций VS Code
+  ([docs/self-hosting.md](docs/self-hosting.md)).
 - Проверено с Claude Code и Codex. Чаты Codex пока не открываются в VS Code и останавливаются, когда Real закрывается
   (продолжаются, когда вы их открываете).
 - Сессии, запущенные интерактивно в другом терминале, в Real только для чтения, пока вы не передадите их командой

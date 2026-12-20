@@ -445,7 +445,7 @@ function newAccountDir(kind) {
   return dir;
 }
 
-// The same as `ctx account` where there is no ctx (a server, Windows): a Space's own Claude folder is
+// The same as `ctx account` where there is no ctx (Windows, a server): a Space's own Claude folder is
 // ~/.claude-accounts/<space>, set up like an added account; contexts.json gets its claude_config_dir.
 async function setClaudeAccountDirect(space, choice) {
   let dir;

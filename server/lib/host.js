@@ -1,6 +1,6 @@
 // Where this server runs: on a Mac next to Real.app and ctx, on Windows next to Real for Windows, or headless on a
-// server (Linux, Docker, a Coder workspace) that is used only from a browser and the phone. Features that need the Mac's desktop are offered only
-// when their tools are here; /api/health tells the page which ones, so it hides the rest.
+// server (Linux, Docker, a Coder workspace) that is used only from a browser and the phone. Features that need the
+// Mac's desktop are offered only when their tools are here; /api/health tells the page which ones, so it hides the rest.
 import fs from 'node:fs';
 import { CTX_BIN } from './util.js';
 import { IS_WINDOWS } from './launch.js';
