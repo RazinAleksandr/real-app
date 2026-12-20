@@ -1507,7 +1507,7 @@ try {
       await p.waitForSelector(`${row}.proactive`);
       expect((await p.locator('.tab.active.proactive').count()) === 1 && (await p.locator('.agent-view.proactive').count()) === 1, 'no ring on the tab or the pane');
       const ring = await p.locator(`${row}.proactive`).evaluate((el) => getComputedStyle(el, '::after').boxShadow);
-      expect(/rgb\(162, 116, 255\)/.test(ring), `the ring is not the orb's violet: ${ring}`);
+      expect(/rgb\((162, 116, 255|125, 79, 224)\)/.test(ring), `the ring is not the orb's violet (dark or light): ${ring}`);
       // looked at while it works, then elsewhere when it finishes: the ring stays until the chat is opened again
       await p.click('.row-agent:has-text("ledger-flaky-tests")');
       await p.evaluate((n) => window.__orbitFixtureFinish(n), name);
