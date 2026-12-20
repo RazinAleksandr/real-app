@@ -1527,6 +1527,31 @@ try {
     } finally { await p.close(); }
   });
 
+  await check('proactive: Yes sends even while the chat works; the chat wears a violet ring (row, tab, pane) until it is looked at after its turn', async () => {
+    const p = await proactivePage();
+    try {
+      const name = 'atlas-context-window';
+      const row = `.row-agent:has-text("${name}")`;
+      await p.evaluate((n) => window.__orbitFixtureWork(n), name);
+      await p.click(row);
+      await p.waitForSelector('.agent-view .chat-moment .moment-chat:has-text("Next step")');
+      expect(await p.locator('.chat-moment .moment-yes').isEnabled(), 'Yes is off while the chat works');
+      await p.click('.chat-moment .moment-yes:has-text("Yes, send")');
+      await p.waitForSelector(`${row}.proactive`);
+      expect((await p.locator('.tab.active.proactive').count()) === 1 && (await p.locator('.agent-view.proactive').count()) === 1, 'no ring on the tab or the pane');
+      const ring = await p.locator(`${row}.proactive`).evaluate((el) => getComputedStyle(el, '::after').boxShadow);
+      expect(/rgb\((162, 116, 255|125, 79, 224)\)/.test(ring), `the ring is not the orb's violet (dark or light): ${ring}`);
+      // looked at while it works, then elsewhere when it finishes: the ring stays until the chat is opened again
+      await p.click('.row-agent:has-text("ledger-flaky-tests")');
+      await p.evaluate((n) => window.__orbitFixtureFinish(n), name);
+      await p.waitForTimeout(400);
+      expect((await p.locator(`${row}.proactive`).count()) === 1, 'the ring went before the chat was looked at');
+      await p.click(row);
+      await p.waitForSelector(`${row}.proactive`, { state: 'detached' });
+      expect(!(await p.locator('.tab.proactive, .agent-view.proactive').count()), 'the ring stayed on the tab or pane');
+    } finally { await p.close(); }
+  });
+
   await check('proactive: in a low window the card stays clear of the chat\'s input at the bottom, and scrolls', async () => {
     const p = await proactivePage();
     try {
@@ -1540,7 +1565,7 @@ try {
     } finally { await p.close(); }
   });
 
-  await check('proactive: a moment that waits on the user only types its draft; Later and No take their reasons', async () => {
+  await check('proactive: a moment whose draft ends on a blank (…) only types it; Later and No take their reasons', async () => {
     const p = await proactivePage();
     try {
       await p.click('.row-agent:has-text("atlas-ui-polish")');
@@ -1639,6 +1664,9 @@ try {
       await q.click('.chat-moment.mobile .moment-yes');
       await q.waitForSelector('.chat-moment.mobile', { state: 'detached' });
       expect((await fixtureReq(q, 'POST', '/api/proactive/moments/mo-unfinished-ledger-flaky-tests/yes')).length === 1, 'no Yes from the phone');
+      // back in the list, the chat Proactive sent to wears the violet ring
+      await q.click('.m-top .m-back');
+      await q.waitForSelector('.m-row.proactive:has-text("ledger-flaky-tests")');
     } finally { await q.close(); }
   });
 

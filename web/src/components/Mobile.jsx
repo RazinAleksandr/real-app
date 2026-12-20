@@ -9,7 +9,7 @@ import {
   useApp, setState, getState, counts, agentById, openContextMenu, visibleSpaces, toast, errorToast,
   setJournalAt, openAgent, openNewForm, openRenameSpace, branchedFrom, projectSortMenu, openMapAt, isDue, openNote,
   mobileChatId, setChatMode, activeTabKey, openNewSpace, closeNewProject, noteOpened,
-  toggleProactivePanel,
+  toggleProactivePanel, proactiveMarked,
   machineFor, machineLine,
 } from '../state.js';
 import { api } from '../api.js';
@@ -249,7 +249,7 @@ function AgentRow({ a, now, place, inSpace, spaces }) {
   return (
     <button
       type="button"
-      className={cx('m-row', place === 'full' && 'm-row-home', !place && 'm-row-two', open && 'open')}
+      className={cx('m-row', place === 'full' && 'm-row-home', !place && 'm-row-two', open && 'open', proactiveMarked(a) && 'proactive')}
       aria-current={open || undefined}
       data-flip={a.id}
       onClick={() => tapped() && openAgent(a.id)}

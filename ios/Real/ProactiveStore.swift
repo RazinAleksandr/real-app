@@ -229,9 +229,8 @@ extension AppModel {
     let chat = mo.agentId.flatMap { agent($0) }
     var action = mo.action ?? "send"
     if action == "send", edit || chat?.status == "needs_input" { action = "draft" }
-    if action == "send", chat?.status == "working" {
-      throw APIError(status: 409, code: "chat_working", message: "\(chat?.title ?? "The chat") is working now. Answer when it stops, or choose Edit First.")
-    }
+    // as the Mac: sent (a working chat takes it too), the chat works on it and wears Proactive's ring
+    if action == "send", let id = chat?.id { demoProactiveSent(id) }
     return MomentPlan(action: action, agentId: mo.agentId, spaceId: mo.spaceId, projectId: mo.projectId, draft: mo.draft, name: mo.agentId == nil ? mo.title : nil)
   }
 

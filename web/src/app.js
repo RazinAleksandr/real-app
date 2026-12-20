@@ -5,7 +5,7 @@ import { api } from './api.js';
 import {
   getState, setState, subscribeState, openMapAt, openPalette, closePalette, selectSpace, toast, dismissToast,
   loadNotes, openNote, refresh, refreshSpaces, openAgent, agentById, rememberHistoryAgent, windowAction, openSettings, openWhatsNew, switchLayout,
-  openNewForm, onOpenSuggestion, onMomentPlan, openMoment, toggleProactivePanel,
+  openNewForm, onOpenSuggestion, onMomentPlan, openMoment, toggleProactivePanel, noteProactiveSeen,
 } from './state.js';
 import { jumpToAgent, dropPaths } from './terminals.js';
 import { setChatDraft } from './components/Chat.jsx';
@@ -234,9 +234,10 @@ export function openSuggestion(id) {
 }
 onOpenSuggestion((id) => openSuggestion(id));
 
-// Yes on a moment: the server sent the draft (open the chat to watch it work), or it is typed into the chat for the
-// user to finish (draft; on the phone page it goes into the Chat view's message field), or the New chat form opens in
-// the moment's project with it (an idea, taken only when that chat starts). Nothing more is sent here.
+// Yes on a moment: the server sent the draft and submitted it (open the chat to watch it work), or it is typed into the
+// chat for the user to finish (draft; on the phone page it goes into the Chat view's message field, below any text not
+// sent yet), or the New chat form opens in the moment's project with it (an idea, taken only when that chat starts).
+// Nothing more is sent here.
 onMomentPlan((plan) => {
   if (plan.action === 'new_chat') {
     const name = String(plan.name || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 40);
@@ -246,7 +247,7 @@ onMomentPlan((plan) => {
   }
   if (!plan.agentId) return;
   if (plan.action === 'draft' && getState().isMobile) {
-    setChatDraft(plan.agentId, plan.draft);
+    if (setChatDraft(plan.agentId, plan.draft)) toast({ title: 'Added below your unsent text', body: 'Nothing was sent.', timeout: 4000 });
     openAgent(plan.agentId);
     return;
   }
@@ -495,5 +496,13 @@ export function initBridge({ page = 'main' } = {}) {
   whenBooted(() => {
     post('ready');
     openFromUrl();
+  });
+  // Proactive's ring on a chat goes once the user looks at it after its turn (state.js, noteProactiveSeen).
+  whenBooted(() => {
+    const look = () => noteProactiveSeen();
+    subscribeState(look);
+    window.addEventListener('focus', look);
+    document.addEventListener('visibilitychange', look);
+    look();
   });
 }

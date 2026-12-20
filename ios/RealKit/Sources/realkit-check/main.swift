@@ -142,6 +142,8 @@ func offline() throws {
   // a branch: the chat it came from and when (the iPhone's ⑂ and its Chat view's line)
   let branch = try! JSONDecoder().decode(Agent.self, from: Data(#"{"id":"b","status":"idle","branchOf":"src","branchedAt":1797000000000}"#.utf8))
   check("a branch decodes the chat it came from and when (branchOf, branchedAt)", branch.branchOf == "src" && branch.branchedAt == 1_797_000_000_000)
+  let sent = try! JSONDecoder().decode(Agent.self, from: Data(#"{"id":"p","status":"working","proactiveAt":1797000000000}"#.utf8))
+  check("a chat Proactive sent a message to decodes when (proactiveAt); a Mac without it gives nil", sent.proactiveAt == 1_797_000_000_000 && branch.proactiveAt == nil)
   // a project in Git: its copies, the main one first (New chat's Runs in)
   let inGit = try! JSONDecoder().decode(Project.self, from: Data(#"{"id":"api","title":"api","path":"/w/api","checkouts":[{"path":"/w/api/api-main","branch":"main","main":true},{"path":"/w/api/api-fix","branch":"fix"}]}"#.utf8))
   let plain = try! JSONDecoder().decode(Project.self, from: Data(#"{"id":"notes","title":"notes"}"#.utf8))

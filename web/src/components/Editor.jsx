@@ -10,7 +10,7 @@ import {
   useApp, getState, editChatDraft, sendChatDraft, agentById, rememberHistoryAgent, activateTab, closeTab, closeOtherTabs, closeTabsToRight, closeAllTabs, focusGroup, moveTab,
   moveTabToOtherGroup,
   openContextMenu, setSplitRatio, resumeAgent, takeOverAgent, openPalette, openSignIn,
-  visibleSpaces, listShown, closeSpaceSide, toggleSpaceFold, openSpaceAt, setSpaceDrag, wallOf, activeTabKey, keyboardStays,
+  visibleSpaces, listShown, closeSpaceSide, toggleSpaceFold, openSpaceAt, setSpaceDrag, wallOf, activeTabKey, keyboardStays, proactiveMarked,
 } from '../state.js';
 import { getSession } from '../terminals.js';
 import { cx, STATUS_LABEL, relTime, shortPath, MOD, ALT_CLICK, CLOSE_ALL_KBD, runsInLabel, projectTitle, projectSourceOf, spaceAccent, SPACE_DND, AGENT_NAMES, AGENT_SHORT, agentKindOf, resumeCommand, WALL_KBD } from '../lib.js';
@@ -429,7 +429,7 @@ function TabStrip({ gi, group, count, pair, foldedPeer }) {
               key={key}
               role="tab"
               aria-selected={isActive}
-              className={cx('tab', isActive && 'active')}
+              className={cx('tab', isActive && 'active', proactiveMarked(info.agent) && 'proactive')}
               title={info.title || info.label}
               draggable
               onDragStart={(e) => {
@@ -547,7 +547,7 @@ export function AgentView({ id, active, mobile, fontSize, wall = false }) {
   if (mobile || wall) return panel;
   // over a terminal the card floats (the terminal keeps its size); above a panel it takes its place in the flow
   return (
-    <div className="agent-view">
+    <div className={cx('agent-view', proactiveMarked(agent) && 'proactive')}>
       {!agent.attachable && <ChatMoment agentId={agent.id} inline />}
       {panel}
       {agent.attachable && <ChatMoment agentId={agent.id} />}
