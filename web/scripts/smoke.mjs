@@ -1,15 +1,44 @@
 // Functional smoke test in fixtures mode (no server needed): npm run build && npm run smoke
+// SMOKE_GROUP=webkit|chromium, SMOKE_SHARD=k/N and SMOKE_ONLY=<words> run some of the checks (smoke-plan.mjs).
 import { preview } from 'vite';
 import { chromium, webkit, devices } from 'playwright';
 import { fileURLToPath } from 'node:url';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { journalInsights, notePlaces, spaceRows } from '../src/lib.js';
 import { chatMenu, closeEngines, command, keepsKeyboard, picksOverNote, press, typesAfterTabKeys } from './windows.mjs';
+import { smokePlan } from './smoke-plan.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const plan = smokePlan(path.join(root, 'scripts/smoke.mjs'));
+// Only some checks run here (SMOKE_SHARD, SMOKE_ONLY): run a copy of this file without the others' code.
+if (plan.source && !process.env.SMOKE_PART_COPY) {
+  const copy = path.join(root, `scripts/.smoke-part-${process.pid}.mjs`);
+  writeFileSync(copy, plan.source);
+  process.on('exit', () => unlinkSync(copy));
+  process.env.SMOKE_PART_COPY = '1';
+  await import(copy); // it ends the process
+}
 const PORT = Number(process.env.SMOKE_PORT) || 47811; // SMOKE_PORT: when another checkout runs its smoke at the same time
 const server = await preview({ root, preview: { host: '127.0.0.1', port: PORT, strictPort: true }, logLevel: 'warn' });
+// Off a Mac (CI runs the Chromium checks on Linux) Chromium is told it is on one, as in Real.app: its pages see a Mac
+// (navigator.platform, before their scripts run, gives the ⌘ shortcuts and the Mac's labels) and Playwright sends the
+// Mac's editing keys (⌘A selects all, ⌘Z undoes), which it picks by the browser's user agent.
+if (process.platform !== 'darwin') {
+  const launch = chromium.launch.bind(chromium);
+  const probe = await launch();
+  const agent = await (await probe.newPage()).evaluate(() => navigator.userAgent);
+  await probe.close();
+  const mac = agent.replace(/\([^)]*\)/, '(Macintosh; Intel Mac OS X 10_15_7)');
+  chromium.launch = (options = {}) => launch({ ...options, args: [...(options.args || []), `--user-agent=${mac}`] });
+  const Browser = Object.getPrototypeOf(probe);
+  const newContext = Browser.newContext;
+  Browser.newContext = async function (options) {
+    const ctx = await newContext.call(this, options);
+    await ctx.addInitScript(() => Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'MacIntel' }));
+    return ctx;
+  };
+}
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
 const errors = [];
@@ -18,6 +47,7 @@ page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 const results = [];
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 async function check(name, fn) {
+  const started = Date.now();
   try {
     await fn();
     results.push(`PASS ${name}`);
@@ -27,6 +57,7 @@ async function check(name, fn) {
     if (process.env.SMOKE_VERBOSE) console.log(results[results.length - 1]);
     if (process.env.SMOKE_SHOTS) await page.screenshot({ path: path.join(process.env.SMOKE_SHOTS, `fail-${results.length}.png`) });
   }
+  plan.took(Date.now() - started);
 }
 // The phone page (and the mobile layout's list on a computer), as a person walks it from Home: a chat's Space, then its
 // project's screen
@@ -58,6 +89,8 @@ const DOT = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwA
 try {
   await page.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
   await page.waitForSelector('.activity-bar');
+  const platform = await page.evaluate(() => navigator.platform);
+  if (platform !== 'MacIntel') throw new Error(`the page says it runs on ${platform}; the checks expect a Mac`);
 
   // the iPhone app's cases for AJournal's home (ios/RealKit realkit-check, JournalHome): the same answers here
   // AJournal's pane on the computer: its home, or a journal of the row there (All, This Chat, a Space).
@@ -2196,6 +2229,12 @@ try {
     return { size: cs.fontSize, family: cs.fontFamily, lineHeight: cs.lineHeight };
   });
   const savedSettings = () => page.evaluate(() => JSON.parse(localStorage.getItem('orbit.settings') || '{}'));
+  // The first font of the list that is installed (Menlo on a Mac); the list shows the others disabled.
+  const listedFont = async () => {
+    const font = await page.$eval('[data-setting="termFont"] select', (s) => [...s.options].find((o) => o.value && !o.disabled)?.value);
+    expect(font, 'no font of the list is installed');
+    return font;
+  };
 
   await check('Usage tab: limits per account (words past 80%), cost or tokens, signed out offers sign-in; Refresh asks again', async () => {
     await page.click('.ab-usage');
@@ -2305,13 +2344,14 @@ try {
     expect(before?.size === '13px', `font size before: ${before?.size}`);
     await page.click('[data-setting="fontSize"] button[aria-label="Increase Font size"]');
     await page.waitForFunction(() => getComputedStyle(document.querySelector('.group .xterm-rows')).fontSize === '14px', null, { timeout: 3000 });
-    await page.selectOption('[data-setting="termFont"] select', 'Menlo');
-    await page.waitForFunction(() => /^"?Menlo"?,/.test(getComputedStyle(document.querySelector('.group .xterm-rows')).fontFamily), null, { timeout: 3000 });
+    const font = await listedFont();
+    await page.selectOption('[data-setting="termFont"] select', font);
+    await page.waitForFunction((f) => getComputedStyle(document.querySelector('.group .xterm-rows')).fontFamily.replace(/"/g, '').startsWith(`${f},`), font, { timeout: 3000 });
     await page.fill('[data-setting="termLineHeight"] input', '1.4');
     await page.keyboard.press('Enter');
-    await page.waitForFunction(() => /^"?Menlo/.test(getComputedStyle(document.querySelector('.sp-preview')).fontFamily));
+    await page.waitForFunction((f) => getComputedStyle(document.querySelector('.sp-preview')).fontFamily.replace(/"/g, '').startsWith(f), font);
     const saved = await savedSettings();
-    expect(saved.fontSize === 14 && saved.termFont === 'Menlo' && saved.termLineHeight === 1.4, `saved: ${JSON.stringify(saved)}`);
+    expect(saved.fontSize === 14 && saved.termFont === font && saved.termLineHeight === 1.4, `saved: ${JSON.stringify(saved)}`);
     expect((await page.locator('.sp-row.modified').count()) === 3, 'three rows should be marked as changed');
   });
 
@@ -2328,12 +2368,12 @@ try {
     await page.click('.sp-clear');
     await page.click('.sp-nav-foot button:has-text("Restore defaults")');
     await page.waitForSelector('.sp-nav-foot button:has-text("Click again")');
-    expect((await savedSettings()).termFont === 'Menlo', 'one click must not reset');
+    expect((await savedSettings()).termFont === (await listedFont()), 'one click must not reset');
     await page.click('.sp-nav-foot button:has-text("Click again")');
     await page.waitForFunction(() => !JSON.parse(localStorage.getItem('orbit.settings')).termFont);
     expect(!(await page.locator('.sp-row.modified').count()), 'rows still marked after restore');
     const after = await termStyle();
-    expect(!/^"?Menlo/.test(after.family), `font after restore: ${after.family}`);
+    expect(!after.family.replace(/"/g, '').startsWith(`${await listedFont()},`), `font after restore: ${after.family}`);
   });
 
   await check('Settings: browser shows browser zoom and the notifications toggle; the guide can be hidden', async () => {
@@ -3347,6 +3387,46 @@ try {
       await ctx.close();
     }
   });
+
+  await check('Home: a long chat or reminder name in a Needs you card ends in "…" inside the card, also under Safari 18\'s own button style (WebKit, Chromium)', async () => {
+    for (const engine of [chromium, webkit]) {
+      const b = engine === chromium ? browser : await webkit.launch();
+      const ctx = await b.newContext({ viewport: { width: 1100, height: 800 }, colorScheme: 'dark' });
+      // Safari 18 (macOS 15's WKWebView, Real.app there) gives <button> align-items: flex-start of its own; Playwright's
+      // WebKit and Chromium do not. A zero-specificity rule plays that user-agent style.
+      await ctx.addInitScript(() => {
+        const s = document.createElement('style');
+        s.textContent = ':where(button) { align-items: flex-start; }';
+        addEventListener('DOMContentLoaded', () => document.head.append(s));
+      });
+      const p = await ctx.newPage();
+      watch(p);
+      try {
+        await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+        await p.waitForSelector('.home .hc-inbox.hc-reminder');
+        const cards = await p.locator('.home .hc-inbox').evaluateAll((els) => {
+          const long = 'Сократи этот текст, чтобы чтение было не больше десяти минут, и не теряй важной информации (Branch)';
+          for (const el of [els[0], els.find((e) => e.classList.contains('hc-reminder'))]) el.querySelector('.hc-name').textContent = long;
+          return els.map((el) => {
+            const right = el.getBoundingClientRect().right;
+            const name = el.querySelector('.hc-name');
+            const time = el.querySelector('.hc-time');
+            return {
+              long: name.textContent.length > 60,
+              over: Math.round(Math.max(name.getBoundingClientRect().right, time.getBoundingClientRect().right) - right),
+              cut: name.scrollWidth > name.clientWidth && getComputedStyle(name).textOverflow === 'ellipsis',
+            };
+          });
+        });
+        const bad = cards.filter((c) => c.over > 0 || (c.long && !c.cut));
+        expect(cards.filter((c) => c.long).length === 2 && !bad.length, `${engine.name()}: ${JSON.stringify(bad)}`);
+      } finally {
+        await ctx.close();
+        if (b !== browser) await b.close();
+      }
+    }
+  });
+
 
   await check('New Space → Where: This Mac first, each computer, an offline one greyed and not pickable; Choose… and the suggestions follow it; Create sends the computer; Add Computer… comes back to New Space', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, colorScheme: 'dark' });
@@ -10314,4 +10394,11 @@ try {
 }
 console.log(results.join('\n'));
 if (errors.length) console.log('Console errors:\n' + errors.join('\n'));
-process.exit(results.some((r) => r.startsWith('FAIL')) || errors.length ? 1 : 0);
+plan.saveTimes();
+const failed = results.filter((r) => r.startsWith('FAIL'));
+const passed = results.length - failed.length;
+console.log(`\nweb smoke${plan.label ? ` (${plan.label})` : ''}: ${passed}/${results.length} passed`);
+if (failed.length) console.log(`failed:\n${failed.join('\n')}`);
+if (process.env.GITHUB_ACTIONS) for (const f of failed) console.log(`::error title=web smoke${plan.label ? ` ${plan.label}` : ''}::${f.replace(/%/g, '%25').replace(/\r?\n/g, '%0A')}`);
+if (plan.label.includes('SMOKE_ONLY') && !results.length) console.log('no check has these words in its name');
+process.exit(failed.length || errors.length || !results.length ? 1 : 0);

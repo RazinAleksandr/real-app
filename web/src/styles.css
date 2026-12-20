@@ -162,6 +162,9 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* align-items: Safari 18's own style for buttons (macOS 15's WKWebView, so Real.app there) is flex-start, newer
+   WebKit and Chromium say normal. With flex-start a column-flex button card (Home's Needs you) does not stretch its
+   lines, so a long name runs past the card instead of ending in "…". */
 button {
   font: inherit;
   color: inherit;
@@ -169,6 +172,7 @@ button {
   border: 0;
   padding: 0;
   cursor: pointer;
+  align-items: normal;
 }
 button:disabled {
   cursor: default;
