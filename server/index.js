@@ -21,7 +21,7 @@ import { addViewer, closeAllSenders, refit, spawnAttach } from './lib/pty.js';
 import { flushCache } from './lib/transcripts.js';
 import { flushTopics } from './lib/topics.js';
 import {
-  AGENT_KINDS, accountEvents, accountForSpace, cancelLogin, claudeAccountsNow, claudeStateFile, getLogin, keepLoginChange, listAccounts, loginChanges, markCodexExpired, refreshStatus, sendLoginCode, setSpaceAccount, startLogin, stopAllLogins,
+  AGENT_KINDS, accountEvents, accountForSpace, cancelLogin, claudeAccountsNow, claudeStateFile, getLogin, keepLoginChange, listAccounts, loginChanges, markCodexExpired, refreshStatus, saveProviderAccount, sendLoginCode, setSpaceAccount, startLogin, stopAllLogins,
 } from './lib/accounts.js';
 import { codexRuntime } from './lib/codex.js';
 import { antigravityRuntime } from './lib/antigravity.js';
@@ -190,7 +190,7 @@ function spaceAccount(spaceId, kind = 'claude') {
   const a = accountForSpace(spaceId, kind);
   return {
     id: a.id, agent: a.agent, configDir: a.configDir, path: a.path, label: a.label, loggedIn: a.loggedIn, email: a.email, orgName: a.orgName,
-    plan: a.plan, problem: a.problem,
+    plan: a.plan, problem: a.problem, ...(a.provider && { provider: a.provider }),
   };
 }
 
@@ -570,6 +570,12 @@ async function api(req, res, url, auth = {}) {
   if (m === 'GET' && p === '/api/accounts') {
     await refreshStatus(null, 'antigravity');
     return { accounts: listAccounts(), loginChanges: loginChanges() };
+  }
+  // A Claude account on another provider: its address, key and model (the key is never sent back).
+  if (m === 'POST' && p === '/api/accounts/provider') {
+    const account = saveProviderAccount(await readBody(req));
+    broadcast({ type: 'spaces' });
+    return { account };
   }
   mm = p.match(/^\/api\/accounts\/login-changes\/([^/]+)\/keep$/);
   if (m === 'POST' && mm) return keepLoginChange(decodeURIComponent(mm[1]));

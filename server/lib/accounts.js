@@ -18,7 +18,7 @@ import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import {
   AGY_BIN, CLAUDE_ACCOUNTS_DIR, CLAUDE_BIN, CLAUDE_DIR, CODEX_ACCOUNTS_DIR, CODEX_BIN, CODEX_DIR, CONTEXTS_FILE, CTX_BIN, HOME, HttpError, ORBIT_HOME,
-  claudeEnv, codexEnv, readJson, run, stripAnsi, writeJsonAtomic,
+  claudeEnv, codexEnv, readJson, renameReplacing, run, stripAnsi, writeJsonAtomic,
 } from './util.js';
 import { getSpace, loadSpaces, OTHER_SPACE } from './spaces.js';
 import { spawnPty } from './pty.js';
@@ -201,11 +201,25 @@ function distinctLabels(list) {
   }
 }
 
+// A Claude account on another provider: its settings.json sets ANTHROPIC_BASE_URL for Claude Code (often with a key and
+// a model, as Chinese model services document it). Real reads only the address and the model; the key stays there.
+export function claudeProvider(configDir) {
+  const env = readJson(path.join(configDir || CLAUDE_DIR, 'settings.json'), null)?.env;
+  const url = typeof env?.ANTHROPIC_BASE_URL === 'string' ? env.ANTHROPIC_BASE_URL.trim() : '';
+  if (!url) return null;
+  let host = url;
+  try { host = new URL(url).host || url; } catch {}
+  const model = typeof env.ANTHROPIC_MODEL === 'string' && env.ANTHROPIC_MODEL.trim() ? env.ANTHROPIC_MODEL.trim() : null;
+  return { host, model };
+}
+
 function describe(kind, id, configDir, spaces) {
   const st = status.get(key(configDir, kind));
   if (statusOld(configDir, kind)) refreshStatus(configDir, kind);
+  const provider = kind === 'claude' ? claudeProvider(configDir) : null;
   const fallback = kind === 'antigravity' ? 'Google account' : configDir ? path.basename(configDir) : 'Default';
-  const label = kind === 'codex' ? st?.email || fallback : st?.orgName || st?.email || fallback;
+  const label = provider ? [provider.model, provider.host].filter(Boolean).join(' · ')
+    : kind === 'codex' ? st?.email || fallback : st?.orgName || st?.email || fallback;
   return {
     id,
     agent: kind,
@@ -220,6 +234,7 @@ function describe(kind, id, configDir, spaces) {
     authMethod: st?.authMethod || null,
     plan: st?.plan || null,
     problem: st?.problem || null,
+    ...(provider && { provider }),
     spaces,
   };
 }
@@ -409,9 +424,11 @@ function linkCodexShared(home) {
 }
 
 // A new Claude account folder: the shared items of ~/.claude linked, ~/.claude.json copied without the login.
-function linkClaudeShared(dir) {
+// `except`: items the account keeps its own copy of.
+function linkClaudeShared(dir, except = []) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   for (const name of CLAUDE_SHARED) {
+    if (except.includes(name)) continue;
     const src = path.join(CLAUDE_DIR, name);
     const dst = path.join(dir, name);
     let exists = false;
@@ -424,6 +441,57 @@ function linkClaudeShared(dir) {
     const kept = Object.fromEntries(Object.entries(base).filter(([k]) => !CLAUDE_ACCOUNT_KEYS.has(k)));
     fs.writeFileSync(state, JSON.stringify(kept, null, 2), { mode: 0o600 });
   }
+}
+
+// Add a Claude account on another provider (an Anthropic-compatible address and its key), or change one (`id`; the key
+// is kept when none is given). It is a folder in ~/.claude-accounts like any other, except that its settings.json is
+// its own: a copy of ~/.claude/settings.json whose env points Claude Code at the provider. Claude Code then runs on it
+// wherever it starts with that folder, in Real, a terminal or the background service.
+export function saveProviderAccount({ id, name, baseUrl, token, model } = {}) {
+  const bad = (message) => new HttpError(400, { error: 'bad_provider', message });
+  let url;
+  try { url = new URL(String(baseUrl || '').trim()); } catch {}
+  if (!url || !/^https?:$/.test(url.protocol)) throw bad('Enter the provider’s address for Claude Code, such as https://api.example.com/anthropic.');
+  const apiKey = typeof token === 'string' ? token.trim() : '';
+  if (/\s/.test(apiKey)) throw bad('The API key cannot contain spaces.');
+  let dir;
+  if (id) {
+    dir = path.join(CLAUDE_ACCOUNTS_DIR, String(id));
+    if (path.dirname(dir) !== CLAUDE_ACCOUNTS_DIR || !claudeProvider(dir)) throw new HttpError(404, { error: 'not_found', message: 'No such provider account.' });
+  } else {
+    if (!apiKey) throw bad('Enter the API key the provider gave you.');
+    const parts = url.hostname.split('.').filter((x) => x && x !== 'api' && x !== 'www');
+    const base = String(name || '').trim().toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '')
+      || (parts.length > 1 ? parts[parts.length - 2] : parts[0]) || 'provider';
+    fs.mkdirSync(CLAUDE_ACCOUNTS_DIR, { recursive: true, mode: 0o700 });
+    for (let i = 1; ; i++) {
+      dir = path.join(CLAUDE_ACCOUNTS_DIR, i === 1 ? base : `${base}-${i}`);
+      try {
+        fs.mkdirSync(dir, { mode: 0o700 }); // fails if it exists: never reuses someone's folder
+        break;
+      } catch (e) {
+        if (e.code !== 'EEXIST') throw e;
+      }
+    }
+    linkClaudeShared(dir, ['settings.json']);
+  }
+  const file = path.join(dir, 'settings.json');
+  const settings = readJson(file, null) || readJson(path.join(CLAUDE_DIR, 'settings.json'), null) || {};
+  const env = { ...(settings.env || {}) };
+  // A key of Anthropic's own would be sent instead of the provider's.
+  delete env.ANTHROPIC_API_KEY;
+  env.ANTHROPIC_BASE_URL = url.href.replace(/\/$/, '');
+  if (apiKey) env.ANTHROPIC_AUTH_TOKEN = apiKey;
+  const m = typeof model === 'string' ? model.trim() : '';
+  if (m) env.ANTHROPIC_MODEL = m;
+  else delete env.ANTHROPIC_MODEL;
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify({ ...settings, env }, null, 2) + '\n', { mode: 0o600 }); // it holds the key
+  renameReplacing(tmp, file);
+  status.delete(key(dir));
+  accountEvents.emit('changed');
+  refreshStatus(dir, 'claude');
+  return describe('claude', path.basename(dir), dir, []);
 }
 
 // A new, empty account folder in the agent's accounts dir (account-1, account-2, …), for "Add Account".
