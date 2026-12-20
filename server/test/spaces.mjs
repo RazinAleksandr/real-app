@@ -134,7 +134,7 @@ if (process.argv[2] === 'agents' && fs.existsSync(${JSON.stringify(slow)})) {
   await new Promise(resolve => portServer.close(resolve));
   const child = spawn(process.execPath, ['index.js'], {
     cwd: fileURLToPath(new URL('../', import.meta.url)), stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, HOME: path.join(tmp, 'home'), ORBIT_PORT: String(port), ORBIT_PARENT_PID: '',
+    env: { ...process.env, HOME: path.join(tmp, 'home'), USERPROFILE: path.join(tmp, 'home'), ORBIT_PORT: String(port), ORBIT_PARENT_PID: '',
       ORBIT_CLAUDE_BIN: fake, ORBIT_CODEX_BIN: fake, ORBIT_CTX_BIN: fake,
       ORBIT_CLAUDE_ACCOUNTS_DIR: path.join(tmp, 'claude-accounts'), ORBIT_CODEX_ACCOUNTS_DIR: path.join(tmp, 'codex-accounts'),
       ORBIT_NO_AUTOSAVE: '1', ORBIT_NO_OSNOTIFY: '1' },
