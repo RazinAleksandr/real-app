@@ -67,6 +67,22 @@ assert.equal(changed.label, 'deepseek-reasoner · api.deepseek.example');
 assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).env.ANTHROPIC_AUTH_TOKEN, 'sk-secret-1', 'a change without a key keeps it');
 console.log('PASS a second account of one provider, a name, and a change that keeps the key');
 
+// A provider named like an agent (api.codex.example → codex) gets a folder whose id is its own: the account list would
+// list a folder named codex under another id, and the agent's own account keeps its id.
+const agentNamed = saveProviderAccount({ baseUrl: 'https://api.codex.example/anthropic', token: 'sk-4' });
+const all = listAccounts();
+assert.ok(all.some((a) => a.id === agentNamed.id && a.configDir === agentNamed.configDir), `${agentNamed.id} is listed: ${all.map((a) => a.id)}`);
+assert.equal(path.basename(agentNamed.configDir), agentNamed.id);
+assert.equal(all.find((a) => a.id === 'codex')?.agent, 'codex');
+assert.equal(saveProviderAccount({ id: agentNamed.id, baseUrl: 'https://api.codex.example/anthropic', model: 'm1' }).id, agentNamed.id);
+// A folder made before, named like an agent, is changed under the id the list gives it.
+fs.mkdirSync(path.join(accountsDir, 'antigravity'));
+fs.copyFileSync(path.join(agentNamed.configDir, 'settings.json'), path.join(accountsDir, 'antigravity', 'settings.json'));
+const old = listAccounts('claude').find((a) => a.configDir === path.join(accountsDir, 'antigravity'));
+assert.notEqual(old.id, 'antigravity');
+assert.equal(saveProviderAccount({ id: old.id, baseUrl: 'https://api.example/anthropic' }).configDir, old.configDir);
+console.log('PASS a provider named like an agent: the id it is added and changed under is the listed one');
+
 await refreshStatus(dir, 'claude');
 const listed = listAccounts('claude').find((a) => a.id === 'deepseek');
 assert.equal(listed.loggedIn, true);

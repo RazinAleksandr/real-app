@@ -4725,6 +4725,10 @@ try {
       await p.keyboard.type('deepseek-chat');
       await p.click('.si-start');
       await p.waitForSelector('.sign-in', { state: 'detached' });
+      // The toast says what was added and where to choose it.
+      const added = p.locator('.toast:has-text("Added")');
+      await added.waitFor();
+      expect((await added.locator('.toast-title').innerText()).trim() === 'Added deepseek-chat · api.deepseek.example' && /Accounts/.test(await added.innerText()), await added.innerText());
       const sent = await p.evaluate(() => globalThis.__orbitFixtureRequests.filter((r) => r.path === '/api/accounts/provider').map((r) => r.body));
       expect(sent.length === 2 && sent[1].baseUrl === 'https://api.deepseek.example/anthropic' && sent[1].token === 'sk-fixture' && sent[1].model === 'deepseek-chat', JSON.stringify(sent));
       const card = p.locator('.us-card:has-text("deepseek-chat · api.deepseek.example")');

@@ -538,7 +538,7 @@ function SignInInner({ si }) {
   const addProvider = async () => {
     const res = await api.saveProvider({ baseUrl: provider.baseUrl.trim(), token: provider.token.trim(), model: provider.model.trim() });
     await accountSignedIn(res.account.id, res.account);
-    toast(`Added ${accountLabel(res.account)}. Choose it in a Space’s Accounts…`);
+    toast({ title: `Added ${accountLabel(res.account)}`, body: 'Choose it in a Space’s Accounts…' });
     closeSignIn(true);
   };
 
