@@ -3287,6 +3287,46 @@ try {
     }
   });
 
+  await check('Home: a long chat or reminder name in a Needs you card ends in "…" inside the card, also under Safari 18\'s own button style (WebKit, Chromium)', async () => {
+    for (const engine of [chromium, webkit]) {
+      const b = engine === chromium ? browser : await webkit.launch();
+      const ctx = await b.newContext({ viewport: { width: 1100, height: 800 }, colorScheme: 'dark' });
+      // Safari 18 (macOS 15's WKWebView, Real.app there) gives <button> align-items: flex-start of its own; Playwright's
+      // WebKit and Chromium do not. A zero-specificity rule plays that user-agent style.
+      await ctx.addInitScript(() => {
+        const s = document.createElement('style');
+        s.textContent = ':where(button) { align-items: flex-start; }';
+        addEventListener('DOMContentLoaded', () => document.head.append(s));
+      });
+      const p = await ctx.newPage();
+      watch(p);
+      try {
+        await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+        await p.waitForSelector('.home .hc-inbox.hc-reminder');
+        const cards = await p.locator('.home .hc-inbox').evaluateAll((els) => {
+          const long = 'Сократи этот текст, чтобы чтение было не больше десяти минут, и не теряй важной информации (Branch)';
+          for (const el of [els[0], els.find((e) => e.classList.contains('hc-reminder'))]) el.querySelector('.hc-name').textContent = long;
+          return els.map((el) => {
+            const right = el.getBoundingClientRect().right;
+            const name = el.querySelector('.hc-name');
+            const time = el.querySelector('.hc-time');
+            return {
+              long: name.textContent.length > 60,
+              over: Math.round(Math.max(name.getBoundingClientRect().right, time.getBoundingClientRect().right) - right),
+              cut: name.scrollWidth > name.clientWidth && getComputedStyle(name).textOverflow === 'ellipsis',
+            };
+          });
+        });
+        const bad = cards.filter((c) => c.over > 0 || (c.long && !c.cut));
+        expect(cards.filter((c) => c.long).length === 2 && !bad.length, `${engine.name()}: ${JSON.stringify(bad)}`);
+      } finally {
+        await ctx.close();
+        if (b !== browser) await b.close();
+      }
+    }
+  });
+
+
   await check('New Space → Where: This Mac first, each computer, an offline one greyed and not pickable; Choose… and the suggestions follow it; Create sends the computer; Add Computer… comes back to New Space', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, colorScheme: 'dark' });
     const p = await ctx.newPage();
