@@ -434,6 +434,11 @@ is told, at launch, how the Space is laid out: "You are working in a Real Space 
 user's work. Each first-level folder of the Space is a project. Keep everything that belongs to a project (copies of
 its repository, branches, data, notes) inside that project's folder; do not create new folders at the Space level
 unless the user asks. This chat belongs to project <title> (<folder>)." (General chats: without the last sentence.)
+Then Real's command line (`chatBrief` in `agents.js`): "Real's command line is `orbit` (<ORBIT_HOME/bin/orbit> when it
+is not on PATH): `orbit agents --all` lists the user's chats in every Space …; `orbit send <name|id> "text" [--space S]`
+sends one a message and starts it if it is stopped. When the user asks to tell, ask or give something to another chat,
+send it with these instead of asking the user to paste it. `orbit help` lists the rest." A job started before keeps
+the brief it was started with (a known resume adds no flags).
 Nothing is written to the user's folders. Claude gets it as `--append-system-prompt` (not saved in the conversation,
 so a resume does not repeat it; the job keeps it in `respawnFlags`, so a known resume, which adds no flags, and
 Branch… keep it; a chat from history gets it when it resumes). Codex gets `-c developer_instructions="…"` on start
@@ -602,10 +607,18 @@ ciphertext; nothing new is trusted. The tokens are in `ORBIT_HOME/machines.json`
 - **Router**: `/api/route` searches the request among its candidates (`ids`, waiting up to 0.8 s) and puts the chats
   whose history matches first in its prompt and its fallback.
 
-## CLI for chats (`server/bin/orbit.js`, linked as `~/.local/bin/orbit`; Orbit was the app's first name)
+## CLI for chats (`server/bin/orbit.js`; Orbit was the app's first name)
+
+The server writes `ORBIT_HOME/bin/orbit` (`orbit.cmd` on Windows) at every start (`util.js writeCliCommand`): it runs
+this server's `orbit.js` with the Node that runs the server (Real.app's bundled one) and sets `ORBIT_URL` (this
+server's address) and `ORBIT_HOME` (its token, when headless) unless the caller set them. That folder is on the server's PATH, so the chats and terminals Real starts have
+`orbit`; a Claude chat runs under Claude's background service, whose environment is that of whoever started it, so the
+chat brief (below) also gives the full path. A source checkout can still link `~/.local/bin/orbit`.
 
 `orbit agents [--space S] [--json]` · `orbit new --space S [--project P] --name N [--prompt T]` (records `parent` = `$ORBIT_AGENT_ID`) ·
-`orbit send <name|id> "text"` (submits) · `orbit tail <name|id>` (= `claude logs`) · `orbit spaces`.
+`orbit send <name|id> "text" [--space S] [--json]` (submits, through `POST /api/agents/:id/send` as the composer does: a
+stopped chat is started (`via: "resume"`), a working one gets it typed in and Claude queues it; it prints what
+happened: `Sent to «X» (Personal · site); it was stopped, now running.`) · `orbit tail <name|id>` (= `claude logs`) · `orbit spaces`.
 `orbit notes [--space S] [--project P|general] [--chat NAME|ID] [--all] [--search T] [--json]`: the Journal notes about
 the place (by default the cwd's Space and project; `--chat`: that chat's project), with attachment paths ·
 `orbit note "text" [--space] [--project] [--chat] [--attach FILE]...` (`--chat`: into that chat's project; `--attach`: copies files
@@ -623,7 +636,9 @@ Computer… in Real on a Mac; `--json` prints only `{link, expiresAt, relay}` (w
 (headless, no device on the relay) turns the relay on and prints the same text to its log (`docker compose logs`,
 `journalctl --user -u real`, `orbit serve`); later starts print nothing (`server/lib/pair-text.js`).
 The CLI sends the token from `config.json` (or `ORBIT_TOKEN`); a headless server wants it from loopback too.
-These are thin HTTP clients of the server. Any chat can use them when asked ("start a chat in alpha for …").
+These are thin HTTP clients of the server. A chat is found by name or id in every Space (`--space` by id or title
+narrows `send` and `tail`); an ambiguous name is an error listing the matches with Space · project and status. Any chat
+can use them when asked ("start a chat in alpha for …", "give this to the chat site-chat").
 
 ## UI (web/, served by the server from web/dist)
 
