@@ -231,7 +231,7 @@ if (process.argv[2] === 'agents' && fs.existsSync(${JSON.stringify(slow)})) {
   await new Promise(resolve => portServer.close(resolve));
   const child = spawn(process.execPath, ['index.js'], {
     cwd: fileURLToPath(new URL('../', import.meta.url)), stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, HOME: path.join(tmp, 'home'), ORBIT_PORT: String(port), ORBIT_PARENT_PID: '',
+    env: { ...process.env, HOME: path.join(tmp, 'home'), USERPROFILE: path.join(tmp, 'home'), ORBIT_PORT: String(port), ORBIT_PARENT_PID: '',
       ORBIT_CLAUDE_BIN: fake, ORBIT_CODEX_BIN: fake, ORBIT_CTX_BIN: fake,
       ORBIT_CLAUDE_ACCOUNTS_DIR: path.join(tmp, 'claude-accounts'), ORBIT_CODEX_ACCOUNTS_DIR: path.join(tmp, 'codex-accounts'),
       ORBIT_NO_AUTOSAVE: '1', ORBIT_NO_OSNOTIFY: '1' },
@@ -272,6 +272,9 @@ if (process.argv[2] === 'agents' && fs.existsSync(${JSON.stringify(slow)})) {
     }
     await test('external folder appears in both idle clients while the agent scan is delayed', async () => {
       fs.writeFileSync(slow, '');
+      // The registry asks `claude agents` again only when a session file changes: a session that changes makes it.
+      fs.mkdirSync(path.join(tmp, 'home', '.claude', 'sessions'), { recursive: true });
+      fs.writeFileSync(path.join(tmp, 'home', '.claude', 'sessions', '1.json'), '{}');
       await until(() => fs.existsSync(entered), 'stand-in agent was not polled');
       await changed(() => fs.mkdirSync(path.join(root, 'api')), ['api']);
       assert.equal((await projects())[0].title, 'API');
