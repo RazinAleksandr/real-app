@@ -1,0 +1,8 @@
+# gitleaks (the scan job): its default rules, and the public values that only look like keys.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Public values published in the website's pages"
+# site/site.config.json cfBeaconToken: the Cloudflare Web Analytics beacon token, public by design (every page has it)
+regexes = ['''8bee0f678ec946b18c009027efd3f1d6''']
