@@ -660,7 +660,7 @@ function SignInInner({ si }) {
               {[
                 ['claude', 'Claude account', 'Claude subscription, claude.ai login'],
                 ['sso', 'SSO', "Your organization's single sign-on"],
-                ...(isNew ? [['provider', 'Another provider', 'An Anthropic-compatible API and its key: DeepSeek, Kimi, GLM, Qwen…']] : []),
+                ...(isNew ? [['provider', 'Another provider', 'DeepSeek, Kimi, GLM, Qwen… with an API key']] : []),
               ].map(([k, label, hint]) => (
                 <button key={k} type="button" role="radio" aria-checked={method === k} className={cx('acct-opt', method === k && 'on')} onClick={() => setMethod(k)}>
                   <span className="ao-line">

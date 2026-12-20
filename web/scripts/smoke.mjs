@@ -4265,6 +4265,7 @@ try {
       await p.click('.us-add');
       await p.waitForSelector('.sign-in h3:has-text("Add a Claude account")');
       await p.click('.si-methods .acct-opt:has-text("Another provider")');
+      expect(await p.locator('.si-methods .acct-opt.on .ao-label').evaluate((e) => e.clientWidth > 0 && e.scrollWidth <= e.clientWidth), 'the method name is not cut off by its hint');
       expect((await p.locator('.si-email').count()) === 0 && (await p.locator('.si-start').innerText()).trim() === 'Add', 'the provider form');
       await p.click('.si-provider-baseUrl');
       await p.keyboard.type('api.deepseek.example');
