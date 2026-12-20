@@ -8,7 +8,7 @@ import { accountDirs, accountIdForDir } from './accounts.js';
 import { readTranscript, scanTranscripts } from './transcripts.js';
 import { codexRuntime, codexShort, codexStatus, parseRollout, scanCodex } from './codex.js';
 import { antigravityRuntime, scanAntigravity } from './antigravity.js';
-import { discoverProjects, getSpace, loadSpaces, locate, projectIdIn } from './spaces.js';
+import { discoverProjects, getSpace, loadSpaces, locate, OTHER_SPACE, projectIdIn } from './spaces.js';
 import { guessProject, updateTopics } from './topics.js';
 import { HOME, ORBIT_HOME, REAL_ORBIT_HOME, SMOKE_TEST_HOMES, isUnder, pidAlive, saveState } from './util.js';
 
@@ -82,7 +82,7 @@ export class Registry extends EventEmitter {
       this.freshNext = false;
       const dirs = accountDirs();
       const [lists, transcripts, codex, antigravity] = await Promise.all([
-        Promise.all(dirs.map((d) => listAgents(d, { fresh }))), scanTranscripts(), scanCodex(accountDirs('codex')), scanAntigravity(this.state.agents),
+        Promise.all(dirs.map((d) => listAgents(d, { fresh }))), scanTranscripts(dirs), scanCodex(accountDirs('codex')), scanAntigravity(this.state.agents),
       ]);
       const keep = new Map();
       dirs.forEach((d, i) => { const k = d || ''; keep.set(k, lists[i] || this.live.get(k) || []); });
@@ -132,12 +132,12 @@ export class Registry extends EventEmitter {
       const f = flags[id] || {};
       // The Space: the folder's, unless the user moved the chat to another one (Move to Space, from any folder).
       const folderLoc = locate(cwd);
-      const moved = typeof f.spaceSet === 'string' && f.spaceSet !== folderLoc.spaceId && !!getSpace(f.spaceSet);
+      const moved = typeof f.spaceSet === 'string' && f.spaceSet !== folderLoc.spaceId && (f.spaceSet === OTHER_SPACE || !!getSpace(f.spaceSet));
       const loc = moved ? { spaceId: f.spaceSet, projectId: null } : folderLoc;
       const short = isCodex ? codexShort(id) : id.slice(0, 8);
       // The account whose service knows the session; plain transcripts belong to none (null).
       const known = kind !== 'transcript';
-      const dir = known ? (configDir !== undefined ? configDir : s?.configDir ?? null) : null;
+      const dir = known ? (configDir !== undefined ? configDir : s?.configDir ?? null) : f.sharedAccount || null;
       // Claude resumed interactively while its id belongs to a job that runs a branch of it names it after that job, and
       // writes the branch's name into its transcript: a branch's name is never this chat's, the one before it counts.
       const own = t?.prevName && branchNames.get(id)?.has(t.name) ? { ...t, name: t.prevName } : t;

@@ -7,9 +7,9 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 're
 import Icon from '../icons.jsx';
 import {
   useApp, setState, getState, counts, agentById, openContextMenu, visibleSpaces, toast, errorToast,
-  setJournalAt, openAgent, openNewForm, openRenameSpace, branchedFrom, projectSortMenu, openMapAt, isDue, openNote,
+  setJournalAt, openAgent, openNewForm, openRenameSpace, branchedFrom, projectSortMenu, openMapAt, isDue, reminderNotes, openNote,
   mobileChatId, setChatMode, activeTabKey, openNewSpace, closeNewProject, noteOpened,
-  toggleProactivePanel,
+  machineFor, machineLine, toggleProactivePanel,
 } from '../state.js';
 import { api } from '../api.js';
 import { windowOpen } from '../focus.js';
@@ -20,13 +20,13 @@ import {
   spaceRows, spaceAccent, matchChat, hasWindows, IN_DEMO,
 } from '../lib.js';
 import { isBusyOp } from '../app.js';
-import { agentMenuItems, spaceMenuItems, copy } from '../menus.js';
+import { agentMenuItems, spaceMenuItems, openNewSpaceMenu, copy } from '../menus.js';
 import { StatusDot, useNow, Spinner } from './common.jsx';
 import { AgentView } from './Editor.jsx';
 import { ChatView, useChat, viaLabel, KEYS, readDraft, saveDraft } from './Chat.jsx';
 import { NoteSheet, noteMenuItems, placeParts, summaryOf, whenLabel } from './Journal.jsx';
 import { useStableGroups, useFlip } from './stable.js';
-import { SpaceWindows } from './Sidebar.jsx';
+import { SpaceWindows, WindowRows } from './Sidebar.jsx';
 import { dragAgent, endDrag, useChatDrop } from './drag.js';
 import { Switcher, openSwitcher, switchTo, backFromChat, nextWaiting } from './Switcher.jsx';
 import { NewSpaceScreen, NewProjectField, NewChatScreen, openNewSpaceScreen } from './MobileCreate.jsx';
@@ -321,8 +321,7 @@ function MobileHome() {
   const live = agents.filter((a) => !a.archived && (!sid || a.spaceId === sid));
   const within = (items, n) => items.filter((a, i) => i < n || a.id === openId);
   // AJournal notes whose reminder has come wait in Needs you too, before the chats.
-  const notes = useApp((s) => s.notes);
-  const due = notes.filter((n) => isDue(n, now) && (!sid || n.spaceId === sid)).sort((x, y) => x.remindAt - y.remindAt);
+  const due = useApp(reminderNotes).filter((n) => isDue(n, now) && (!sid || n.spaceId === sid)).sort((x, y) => x.remindAt - y.remindAt);
   const reminders = due.map((n) => <ReminderRow key={n.id} note={n} now={now} spaces={spaces} inSpace={!!sid} />);
   const groups = useStableGroups(
     HOME_GROUPS.map(([key, title, order]) => {
@@ -385,7 +384,7 @@ function MobileHome() {
         <section className="m-spaces">
           <h2 className="m-section m-section-add">
             Spaces
-            <button type="button" className="m-section-plus m-new-space" aria-label="New Space" title="New Space" onClick={() => (simple ? openNewSpace() : openNewSpaceScreen())}>
+            <button type="button" className="m-section-plus m-new-space" aria-label="New Space" title="New Space" onClick={(e) => (simple ? openNewSpaceMenu(e) : openNewSpaceScreen())}>
               <Icon name="plus" size={20} strokeWidth={1.6} />
             </button>
           </h2>
@@ -475,6 +474,7 @@ function SpaceChip({ space, spaces, on, off, agents, theme, onPick }) {
 }
 
 function SpaceCard({ space, spaces, agents, now, theme }) {
+  const machines = useApp((s) => s.machines);
   const simple = useApp((s) => s.simple);
   const [over, drop] = useChatDrop(space);
   const chats = agents.filter((a) => a.spaceId === space.id && !a.archived);
@@ -504,7 +504,10 @@ function SpaceCard({ space, spaces, agents, now, theme }) {
           <div className="m-row-line">
             <span className="m-row-name">{space.title}</span>
           </div>
-          <div className="m-row-sub">{projects ? `${plural(chats.length, 'chat')} · ${plural(projects, 'project')}` : plural(chats.length, 'chat')}</div>
+          <div className="m-row-sub">
+            {projects ? `${plural(chats.length, 'chat')} · ${plural(projects, 'project')}` : plural(chats.length, 'chat')}
+            {space.machine && ` · ${machineLine(machineFor(space, { machines }))}`}
+          </div>
         </div>
         <GroupCounts list={chats} />
         <Icon name="chevronRight" size={14} className="m-chev" strokeWidth={1.8} />
@@ -819,6 +822,7 @@ function MobileSpace({ id }) {
             {simple && hasWindows(space) && (
               <FoldSection id="windows" title="Windows" open={open('windows') || windowsBusy} onToggle={() => toggle('windows')}>
                 <SpaceWindows space={space} op={op} />
+                <WindowRows space={space} />
               </FoldSection>
             )}
             {archived.length > 0 && (

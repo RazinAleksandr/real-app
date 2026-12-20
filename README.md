@@ -7,8 +7,6 @@ once. Every session you have is in one window, and every chat stays a normal ses
 
 [Website](https://real-agents.dev/) · [Guide](docs/guide.md) · [Releases](https://github.com/RazinAleksandr/real-app/releases) · **English** · [Русский](README.ru.md) · [简体中文](README.zh-CN.md)
 
-The orb at the top of the window is Real's proactive layer, off until you turn it on for a Space. It points out work that looks forgotten or half-done (a question you owe, broken work, the next step, an idea) right in the chat it is about, and you answer **Yes**, **Later** or **No**. A slider sets how much it says; nothing is sent without your Yes.
-
 ## Install
 
 **Mac** (Apple silicon, macOS 13.3 or later)
@@ -27,6 +25,9 @@ itself. The installer isn't code-signed yet: if Windows says "Windows protected 
 
 **iPhone.** Soon in the App Store. Until then, [build it from source](ios/README.md), or scan the Mac's QR code and
 open Real in the phone's browser.
+
+No Mac at hand? Real also runs on a Linux server (Docker, a homelab, a Coder workspace) and you use it from a browser
+and the phone: [docs/self-hosting.md](docs/self-hosting.md).
 
 You need [Claude Code](https://docs.anthropic.com/en/docs/claude-code) installed and signed in, and
 [Codex](https://github.com/openai/codex) if you use it. On first launch press **+** in the left bar and pick a folder
@@ -82,6 +83,8 @@ privacy and network, FAQ), [use cases](https://real-agents.dev/use-cases/), and
 <summary><b>Limits</b>: what Real doesn't do yet</summary>
 
 - On Windows there are no Space windows (Enter and Close), no VS Code integration and no global ⌘K panel.
+- On a Linux server Real runs without the Mac's windows and VS Code features
+  ([docs/self-hosting.md](docs/self-hosting.md)).
 - Claude Code and Codex are the agents it is checked with. Codex chats don't open in VS Code yet, and stop when Real
   quits (they resume when you open them).
 - Sessions started interactively in another terminal are read-only in Real until you hand them over with `/bg`.

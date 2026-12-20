@@ -1,19 +1,134 @@
-// Create a Space from a folder, or rename it without changing where its chats run.
+// Create a Space from a folder, on this computer or another one in this Real (Where), or rename it without changing
+// where its chats run.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
-import { useApp, closeNewSpace, createSpace, renameSpace, openNewSpace, updateSettings, selectSpace, inspectFolder } from '../state.js';
+import {
+  useApp, getState, closeNewSpace, createSpace, renameSpace, openNewSpace, updateSettings, selectSpace, inspectFolder, openConnectServer, machineStatus,
+  sshHosts, connectFromWhere,
+} from '../state.js';
+import { RELAY_MODE } from '../api.js';
 import { isApp, pickFolder, canTryDemo, tryDemo } from '../app.js';
-import { suggestSpaceFolders, folderTitle, shortPath, cx } from '../lib.js';
+import { suggestSpaceFolders, folderTitle, shortPath, cx, isServerHost, hostName } from '../lib.js';
 import { Spinner } from './common.jsx';
+import { FolderBrowser } from './FolderBrowser.jsx';
 import { useFocusReturn } from '../focus.js';
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-// Folders where chats in no Space ran, as one-click starts for the New Space dialog.
-function useSuggestions() {
+// Folders where chats in no Space ran, as one-click starts for the New Space dialog: those of one computer (machine:
+// its short id; null for this one).
+function useSuggestions(machine = null) {
   const agents = useApp((s) => s.agents);
   const spaces = useApp((s) => s.spaces);
-  return useMemo(() => suggestSpaceFolders(agents, spaces), [agents, spaces]);
+  return useMemo(() => {
+    const on = (x) => (x.machine || null) === machine;
+    return suggestSpaceFolders(agents.filter(on), spaces.filter(on));
+  }, [agents, spaces, machine]);
+}
+
+// What an offline computer says in Where, short (the tooltip has the whole state).
+const WHERE_STATE = { offline: 'offline', connecting: 'connecting…', failed: 'removed there' };
+
+// Where: this computer, the computers added to this Real, then the hosts of ~/.ssh/config not added yet. One that is
+// not online cannot be picked. Picking a host connects it right here over SSH (as Add Computer… does): "Connecting to
+// build-box…", then it is picked, and Choose… lists its folders. A host that fails says why under its row and can be
+// picked again. Add Computer… at the end is for a host that is not in the config, or a pairing link.
+function WhereList({ machine, hosts, onPick, onAdd }) {
+  const machines = useApp((s) => s.machines);
+  const [joining, setJoining] = useState(null); // the host being connected
+  const [failed, setFailed] = useState({}); // host → { text, docs }
+  const here = isServerHost() ? 'This computer' : `This ${hostName()}`; // This Mac, This PC
+  const added = (h) => machines.some((mc) => mc.ssh === h.host || mc.name === h.host);
+  const fresh = hosts.filter((h) => !h.machine && !added(h));
+  if (!machines.length && !fresh.length && !onAdd) return null; // a phone through the relay, and no other computer
+  const join = async (host) => {
+    if (joining) return;
+    setJoining(host);
+    setFailed((f) => ({ ...f, [host]: null }));
+    try {
+      const mc = await connectFromWhere(host);
+      if (mc.status === 'online') onPick(mc.short);
+      else setFailed((f) => ({ ...f, [host]: { text: `${host} joined, but it is offline now. Pick it when it is back.` } }));
+    } catch (e) {
+      setFailed((f) => ({ ...f, [host]: { text: e?.message || String(e), docs: e?.body?.docs || null } }));
+    } finally {
+      setJoining(null);
+    }
+  };
+  // ↑ ↓ move between the rows, as in a list of radio buttons
+  const onKeyDown = (e) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    const rows = [...e.currentTarget.querySelectorAll('button:not(:disabled)')];
+    const i = rows.indexOf(document.activeElement);
+    if (i < 0) return;
+    e.preventDefault();
+    rows[(i + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length].focus();
+  };
+  const row = ({ key, on, off = false, icon, name, meta, title, data, run }) => (
+    <button
+      key={key}
+      type="button"
+      role="radio"
+      aria-checked={on}
+      className={cx('ns-sugg ns-where-opt', on && 'on', off && 'off')}
+      {...data}
+      disabled={(off && !on) || (!!joining && key !== `h:${joining}`)}
+      title={title}
+      onClick={run}
+    >
+      <Icon name={icon} size={14} />
+      <span className="ns-where-name">{name}</span>
+      {meta && <span className="ns-sugg-meta">{meta}</span>}
+    </button>
+  );
+  return (
+    <>
+      <div className="ns-label" id="ns-where-label">Where</div>
+      <div className="ns-where" role="radiogroup" aria-labelledby="ns-where-label" onKeyDown={onKeyDown}>
+        {row({ key: 'here', on: !machine, icon: 'desktop', name: here, title: `A Space on ${here.toLowerCase()}`, data: { 'data-machine': '' }, run: () => onPick(null) })}
+        {machines.map((mc) => {
+          const off = mc.status !== 'online';
+          return row({
+            key: `m:${mc.id}`, on: machine === mc.short, off, icon: 'globe', name: mc.name,
+            meta: off ? WHERE_STATE[mc.status] || 'offline' : null,
+            title: off ? `${mc.name}: ${machineStatus(mc)}` : `A Space on ${mc.name}`,
+            data: { 'data-machine': mc.short }, run: () => onPick(mc.short),
+          });
+        })}
+        {fresh.map((h) => {
+          const at = h.hostName ? `${h.user ? `${h.user}@` : ''}${h.hostName}` : h.user ? `${h.user}@${h.host}` : '';
+          const busy = joining === h.host;
+          const err = failed[h.host];
+          return (
+            <div key={`h:${h.host}`} className="ns-where-host">
+              {row({
+                key: `h:${h.host}`, on: false, icon: 'globe', name: h.host,
+                meta: busy ? <><Spinner size={10} /> Connecting to {h.host}…</> : at,
+                title: `From ~/.ssh/config: Real signs in over SSH with your keys and ${h.host} joins this Real`,
+                data: { 'data-host': h.host }, run: () => join(h.host),
+              })}
+              {err && (
+                <p className="ns-where-err" role="alert" ref={(el) => el?.scrollIntoView({ block: 'nearest' })}>
+                  {err.text}
+                  {err.docs && (
+                    <button type="button" className="link" onClick={() => window.open(err.docs, '_blank', 'noopener')}>
+                      How to set up Real on a server
+                    </button>
+                  )}
+                </p>
+              )}
+            </div>
+          );
+        })}
+        {onAdd && (
+          <button type="button" className="ns-sugg ns-where-add" disabled={!!joining} onClick={onAdd} title="Real on another computer: a host not in ~/.ssh/config, or a pairing link">
+            <Icon name="plus" size={14} />
+            <span className="ns-where-name">Add Computer…</span>
+          </button>
+        )}
+      </div>
+    </>
+  );
 }
 
 function SuggestionList({ items, onPick, current }) {
@@ -44,7 +159,7 @@ function SuggestionList({ items, onPick, current }) {
 // projects; a folder of one repository's copies would be one project, the whole Space; copies among other folders
 // show as one project. Asked once the typing stops.
 const names = (list) => (list.length > 3 ? `${list.slice(0, 2).join(', ')} and ${list.length - 2} more` : list.join(', ').replace(/, ([^,]*)$/, ' and $1'));
-export function useFolderNote(folder) {
+export function useFolderNote(folder, machine = null) {
   const [note, setNote] = useState(null);
   useEffect(() => {
     const p = folder.trim();
@@ -52,7 +167,7 @@ export function useFolderNote(folder) {
     if (!p) return undefined;
     let live = true;
     const t = setTimeout(() => {
-      inspectFolder(p).then((r) => {
+      inspectFolder(p, machine).then((r) => {
         if (!live || !r?.exists) return;
         const at = shortPath(r.path);
         if (r.repository) setNote({ warn: true, text: `${at} is a Git repository: its folders (src, docs) would become projects. Pick the folder that holds it.` });
@@ -64,7 +179,7 @@ export function useFolderNote(folder) {
       live = false;
       clearTimeout(t);
     };
-  }, [folder]);
+  }, [folder, machine]);
   return note;
 }
 
@@ -77,18 +192,41 @@ export function SpaceDialog() {
 
 function SpaceDialogInner({ d }) {
   const renaming = !!d.id;
-  const suggestions = useSuggestions();
+  const [machine, setMachine] = useState(d.machine || null); // Where: null for this computer
+  const where = useApp((s) => (machine ? s.machines.find((x) => x.short === machine) : null));
+  const suggestions = useSuggestions(machine);
   const [root, setRoot] = useState(d.root ? shortPath(d.root) : '');
   const [title, setTitle] = useState(d.title || (d.root ? folderTitle(d.root) : ''));
   const [named, setNamed] = useState(!!d.title); // the user typed a name: the folder no longer changes it
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [browsing, setBrowsing] = useState(false); // Choose… without Real.app or on another computer: its folders below the field
   const rootRef = useRef(null);
   const titleRef = useRef(null);
   const dialogRef = useRef(null);
   useFocusReturn(dialogRef);
   const app = isApp();
-  const note = useFolderNote(renaming ? '' : root);
+  const note = useFolderNote(renaming ? '' : root, machine);
+  // the hosts of ~/.ssh/config for Where (this computer's page only: not through the relay, not on the phone)
+  const [hosts, setHosts] = useState([]);
+  useEffect(() => {
+    if (renaming || RELAY_MODE || getState().isMobile) return undefined;
+    let live = true;
+    sshHosts().then((h) => live && Array.isArray(h) && setHosts(h), () => {});
+    return () => {
+      live = false;
+    };
+  }, [renaming]);
+  // another computer's folders: a path from this one means nothing there
+  const pickWhere = (m) => {
+    if (m === machine) return;
+    setMachine(m);
+    setBrowsing(false);
+    setRoot('');
+    if (!named) setTitle('');
+    setError('');
+    rootRef.current?.focus();
+  };
 
   useEffect(() => {
     const el = d.id || d.root ? titleRef.current : rootRef.current;
@@ -112,6 +250,7 @@ function SpaceDialogInner({ d }) {
     setError('');
   };
   const choose = async () => {
+    if (!app || machine) return setBrowsing(true);
     const p = await pickFolder(root);
     if (p) {
       setFolder(p);
@@ -127,7 +266,7 @@ function SpaceDialogInner({ d }) {
     setError('');
     try {
       if (renaming) await renameSpace(d.id, title.trim());
-      else await createSpace({ title: title.trim(), root: root.trim() });
+      else await createSpace({ title: title.trim(), root: root.trim(), machine });
     } catch (e) {
       setError(e?.message || String(e));
       setBusy(false);
@@ -149,8 +288,14 @@ function SpaceDialogInner({ d }) {
         {!renaming && (
           <>
             <p className="muted">A Space is a folder you work in. The folders inside it are its projects, and the chats that ran there show up in it.</p>
+            <WhereList
+              machine={machine}
+              hosts={hosts}
+              onPick={pickWhere}
+              onAdd={RELAY_MODE ? null : () => openConnectServer({ root: '', title: named ? title : '' })}
+            />
             <label className="ns-label" htmlFor="ns-root">
-              Folder
+              {where ? `Folder on ${where.name}` : 'Folder'}
             </label>
             <div className="ns-row">
               <input
@@ -167,25 +312,39 @@ function SpaceDialogInner({ d }) {
                 spellCheck={false}
                 autoComplete="off"
               />
-              {app && (
-                <button type="button" className="btn ns-choose" onClick={choose}>
-                  Choose…
-                </button>
-              )}
+              <button type="button" className="btn ns-choose" onClick={choose} disabled={browsing}>
+                Choose…
+              </button>
             </div>
-            <div className="ns-hint">The folder that holds your projects.</div>
+            {browsing && (
+              <FolderBrowser
+                key={machine || 'here'}
+                machine={machine}
+                start={root}
+                onCancel={() => {
+                  setBrowsing(false);
+                  rootRef.current?.focus();
+                }}
+                onPick={(p) => {
+                  setBrowsing(false);
+                  setFolder(p);
+                  titleRef.current?.focus();
+                }}
+              />
+            )}
+            {!browsing && <div className="ns-hint">The folder that holds your projects.</div>}
             {note && (
               <p className={cx('ns-note', note.warn && 'warn')} role="status">
                 {note.text}
               </p>
             )}
-            {suggestions.length > 0 && (
+            {!browsing && suggestions.length > 0 && (
               <>
-                <div className="ns-hint">From your chats</div>
+                <div className="ns-hint">{where ? `From your chats on ${where.name}` : 'From your chats'}</div>
                 <SuggestionList items={suggestions} current={root.trim()} onPick={(f) => setFolder(f.path)} />
               </>
             )}
-            <div className="ns-hint">{app ? 'Or type a path. ' : 'A full path. '}A folder that does not exist yet is created.</div>
+            {!browsing && <div className="ns-hint">Or type a path. A folder that does not exist yet is created.</div>}
           </>
         )}
         <label className="ns-label" htmlFor="ns-title-input">
@@ -241,6 +400,11 @@ export function StartPanel() {
           <button type="button" className="btn primary start-new" onClick={() => openNewSpace()}>
             <Icon name="plus" size={13} /> New Space…
           </button>
+          {!RELAY_MODE && (
+            <button type="button" className="btn start-connect" onClick={() => openConnectServer()} title="Real on another computer, over SSH">
+              <Icon name="globe" size={13} /> Add Computer…
+            </button>
+          )}
           {alone && canTryDemo() && (
             <button type="button" className="btn" onClick={tryDemo} title="Sample chats, to look around">
               Try the Demo

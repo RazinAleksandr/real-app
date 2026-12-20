@@ -6,8 +6,6 @@
 
 [官网](https://real-agents.dev/) · [使用指南](docs/guide.md)（英文） · [版本发布](https://github.com/RazinAleksandr/real-app/releases) · [English](README.md) · [Русский](README.ru.md) · **简体中文**
 
-窗口顶部的光球是 Real 的主动层，在你为某个空间打开之前一直关闭。它会在相关的对话里直接指出看起来被遗忘或做了一半的工作（你欠的回复、出错的工作、下一步、新想法），你回答 **Yes**、**Later** 或 **No**。滑块决定它说多少；没有你的 Yes，什么都不会发送。
-
 ## 安装
 
 **Mac**（Apple 芯片，macOS 13.3 或更高版本）
@@ -21,6 +19,9 @@ brew install --cask razinaleksandr/real/real
 **Windows**（Windows 10 1903 或更高版本，或 Windows 11；x64）。下载 [Real-Setup.exe](https://dl.real-agents.dev/windows?src=readme) 并运行。不需要管理员权限，会自动更新。安装程序暂未签名：如果 Windows 提示“Windows 已保护你的电脑”，点击 **更多信息**，再点击 **仍要运行**。
 
 **iPhone。** 即将上架 App Store。在此之前，可以[从源码构建](ios/README.md)，或扫描 Mac 上的二维码，在手机浏览器里打开 Real。
+
+手边没有 Mac？Real 也能运行在 Linux 服务器上（Docker、家用服务器、Coder 工作区），通过浏览器和手机使用：
+[docs/self-hosting.md](docs/self-hosting.md)。
 
 需要已安装并登录的 [Claude Code](https://docs.anthropic.com/en/docs/claude-code)；如果使用 [Codex](https://github.com/openai/codex)，也要登录。首次启动时，点击左栏的 **+**，选择你工作的文件夹，例如 `~/work/acme`：它会成为一个空间，里面的文件夹成为项目，在其中运行过的对话也会出现在对应项目里。
 
@@ -58,6 +59,7 @@ brew install --cask razinaleksandr/real/real
 <summary><b>限制</b>：Real 目前还做不到的</summary>
 
 - Windows 版没有空间窗口（进入和关闭）、VS Code 集成和全局 ⌘K 面板。
+- 在 Linux 服务器上，Real 运行时没有 Mac 的窗口和 VS Code 功能（[docs/self-hosting.md](docs/self-hosting.md)）。
 - 已验证的智能体是 Claude Code 和 Codex。Codex 对话暂时不能在 VS Code 中打开，并且会在 Real 退出时停止（再次打开时继续）。
 - 在其他终端中以交互方式启动的会话，在 Real 中是只读的，直到你在那里输入 `/bg` 把它交给 Real。
 - 没有客户端连接的 Claude Code 后台会话大约一小时后会停止。它们显示为休眠，在你打开或发送消息时继续。

@@ -5,7 +5,7 @@
 // other panes' with New Note and Close, the desktop's type; the phone has a large title and a round + over the list.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
-import { useApp, getState, setState, setJournalAt, openContextMenu, openNoteSheet, remindNote, isDue, toggleCollapsed, visibleSpaces } from '../state.js';
+import { useApp, getState, setState, setJournalAt, openContextMenu, openNoteSheet, remindNote, isDue, featureOn, toggleCollapsed, visibleSpaces } from '../state.js';
 import { noteFileUrl } from '../api.js';
 import { cx, isMac, MOD, initials, journalInsights, notePlaces, projectTitle, relTime, sortProjects, spaceAccent } from '../lib.js';
 import { useNow } from './common.jsx';
@@ -64,6 +64,7 @@ export function JournalHome({ onBack = null, onClose = null }) {
   const ready = useApp((s) => !!s.spaces.length && !!s.agents.length);
   useApp((s) => s.spaces);
   useApp(hereKey);
+  useApp((s) => featureOn('journalActions', s)); // reminders and dragging come when the server says they are on
   const now = useNow(30000);
   const [query, setQuery] = useState('');
   const scroll = useRef(null);

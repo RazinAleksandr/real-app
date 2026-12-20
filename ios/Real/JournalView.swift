@@ -106,7 +106,7 @@ struct JournalTab: View {
     .onChange(of: model.tab, initial: true) { _, tab in if tab == .journal { takeOrder() } }
     .onChange(of: model.loaded) { takeOrder() }
     .onChange(of: JournalNotificationInbox.shared.entry, initial: true) { _, entry in
-      guard let entry, let note = store.note(entry) ?? JournalNotificationInbox.cached(entry, host: model.pairing?.hostId) else { return }
+      guard let entry, let note = store.note(entry) ?? JournalNotificationInbox.cached(entry, host: model.machines.first?.id) else { return }
       model.tab = .journal
       compose = Compose(note: note)
       JournalNotificationInbox.shared.entry = nil
@@ -126,9 +126,10 @@ struct JournalTab: View {
 
   @ViewBuilder private var home: some View {
     let store = model.journal
-    let index = JournalIndex(store.notes, spaces: model.visibleSpaces, order: order)
+    let index = JournalIndex(store.notes, spaces: model.journalSpaces, order: order)
     let kept = store.outbox.map(\.note)
-    let due = store.due().filter { n in !kept.contains { $0.id == n.id } }
+    // reminders are on hold (journalActions): without them a note is only in its place
+    let due = !model.journalActions ? [] : store.due().filter { n in !kept.contains { $0.id == n.id } }
     let folded = Set(foldedRaw.split(separator: "\n").map(String.init))
     if !store.notes.isEmpty || !kept.isEmpty {
       InsightsLine(insights: JournalHome.insights((store.notes + kept).map(\.date)))
@@ -155,7 +156,7 @@ struct JournalTab: View {
 
   private func takeOrder() {
     let sort = ChatOrder.ProjectSort(rawValue: sortRaw) ?? .phoneDefault
-    order = Dictionary(uniqueKeysWithValues: model.visibleSpaces.map { sp in
+    order = Dictionary(uniqueKeysWithValues: model.journalSpaces.map { sp in
       let chats = model.live.filter { $0.spaceId == sp.id }
       return (sp.id, ChatOrder.spaceProjects((sp.projects ?? []).map(\.id), chats: chats, sort: sort) { model.projectTitle(sp, $0) }.compactMap { $0 })
     })
@@ -178,7 +179,7 @@ private struct JournalPage: View {
     ScrollView {
       LazyVStack(alignment: .leading, spacing: 14) {
         ForEach(kept) { n in NoteCard(note: n, scope: scope, waiting: true) { open(n) } }
-        if case .space(let id) = scope, query.isEmpty, let shelf = JournalIndex(all, spaces: model.visibleSpaces, order: order).shelves.first(where: { $0.id == id }),
+        if case .space(let id) = scope, query.isEmpty, let shelf = JournalIndex(all, spaces: model.journalSpaces, order: order).shelves.first(where: { $0.id == id }),
           shelf.places.count > 1
         {
           VStack(spacing: 0) { PlaceRows(places: shelf.places, accent: model.accent(id)) }
@@ -335,7 +336,7 @@ struct MoveMenu: View {
 
   var body: some View {
     Menu("Move to", systemImage: "folder") {
-      ForEach(model.spaces.filter { !$0.isOther }) { sp in
+      ForEach(model.journalSpaces.filter { !$0.isOther }) { sp in
         Menu(sp.title) {
           Button("General") { move(.general(sp.id)) }
           ForEach(sp.projects ?? []) { p in Button(p.title) { move(.project(sp.id, p.id)) } }
