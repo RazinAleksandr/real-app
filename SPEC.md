@@ -468,7 +468,9 @@ into it) · `orbit note --to ID --attach FILE...` (files into a note). With them
 `orbit boards [--space S] [--project P|general] [--all] [--json]`: the boards of the place (by default the cwd's) ·
 `orbit board <id|title> [--json]`: its `board.md` (words in reading order, arrows, the picture's path), `--json` the
 Excalidraw scene · `orbit sticky <id|title> "text" ["text"…] [--to LABEL]`: sticky notes onto it ·
-`orbit access [--url U]`: a 6-digit sign-in code and the `#token=` link (`--url` or `ORBIT_PUBLIC_URL` as its base).
+`orbit access [--url U]`: a 6-digit sign-in code and the `#token=` link (`--url` or `ORBIT_PUBLIC_URL` as its base) ·
+`orbit pair`: turns the relay on (`POST /api/relay`) and prints a fresh pairing link (`POST /api/relay/pair`) with a
+terminal QR code, for Real for iPhone's Add Machine… on a server without a page open.
 The CLI sends the token from `config.json` (or `ORBIT_TOKEN`); a headless server wants it from loopback too.
 These are thin HTTP clients of the server. Any chat can use them when asked ("start a chat in alpha for …").
 
@@ -1183,20 +1185,35 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   off. A file outside every Space says to open it on the Mac; the Mac's refusals (`outside_space`, `not_found`,
   `too_large`) show in its words. The demo has its own files (`Fixtures.fileLinks`, `Fixtures.file`: the
   atlas-streaming chat).
+- <a id="iphone-machines"></a>**iPhone app: several machines** (`ios/Real/Machines.swift`, `MachinesView.swift`,
+  `RealKit/Machines.swift`): the app keeps one pairing per machine (a Mac, Real on a server, a Coder workspace), each
+  its own relay session, in the Keychain (`app.real.pairing`/`machines`: `[{pairing, nickname}]`; the single pairing
+  of earlier versions moves there). Their Spaces and chats are one list: the first machine's ids stay as they are, the
+  others' get `~` + the first 8 characters of their hostId (`research~HoMeLaB0`, the form a Mac hub will use), which
+  the app strips before calling that machine; an item a hub passes on (`machine` set) is dropped when the phone is
+  paired with that machine itself. With more than one machine a Space card and a chat row name the machine in grey,
+  a machine that is offline dims its Spaces and chats, the Space's subtitle is "machine · folder", and the home's is
+  "N machines" or "N of M machines online". The banner shows only when no machine answers. The menu at the top right
+  lists the machines with their state; **Machines…** renames (a nickname on this iPhone) and removes them (unregisters
+  its notifications there), **Add Machine…** is the pairing screen (on a server: `orbit pair`). New Space asks which
+  machine; New chat's Space list names each Space's machine. AJournal stays the first machine's. A machine that
+  removed this iPhone stays listed with the reason while others remain; the only one goes back to pairing as before.
+  Debug: `-RealFixtureMachines YES` puts Research on "homelab" and Personal on an offline "coder-ws"; `-RealRoute
+  machines` opens Machines…; `-RealPair "<link> <link>"` pairs several.
 - <a id="iphone-notifications"></a>**iPhone app notifications** (`ios/Real/Notifications.swift`, `ios/RealNotify/`,
   `RealKit/Push.swift`, `server/lib/relay.js`, `relay/src/apns.js`): the same notifications as Web Push (a chat needs
   input, or is done after ≥ 20 s of work; only while nobody is at the Mac unless `pushWhen: "always"`). Once paired and
   connected, the app asks iOS for permission (the first time only), registers with Apple and sends the Mac its device
   token and a key of its own (32 random bytes in the Keychain, shared with the extension, this device only):
-  `POST /api/push/apns`. The Mac seals `{t: title, b: text, a: chat id, k: kind}` with that key (ChaCha20-Poly1305,
+  `POST /api/push/apns` (to every paired machine). The Mac seals `{t: title, b: text, a: chat id, k: kind, h: hostId}` with that key (ChaCha20-Poly1305,
   nonce ‖ ciphertext ‖ tag, base64) and posts `{token, topic, sandbox, e}` to the relay's `POST /relay/push` with its
   host secret. The relay holds the APNs key (secrets `APNS_KEY`, `APNS_KEY_ID`, `APNS_TEAM_ID`; `APNS_TOPICS`: the
   bundle ids it sends for), signs an ES256 token and sends Apple the alert "Real: A chat is waiting for you" with
   `mutable-content` and `e`. So the relay and Apple see only that text, the token and the timing; the chat's name and
   text are opened on the phone by the Notification Service Extension (`RealNotify`), which also groups by chat. If it
-  can't (no key), the generic alert shows. A tap opens the chat in the Spaces tab. Apple's 410 (the app is gone, or the
+  can't (no key), the generic alert shows. A tap opens the chat in the Spaces tab, on the machine `h` names. Apple's 410 (the app is gone, or the
   token is not for this app) makes the Mac forget the token. Forget Mac turns notifications off on the Mac and deletes
-  the key. A relay without the APNs secrets answers 501 `push_not_configured` and the Mac logs it once.
+  the key (removing one of several machines unregisters only there). A relay without the APNs secrets answers 501 `push_not_configured` and the Mac logs it once.
 
 ## Proactive
 
