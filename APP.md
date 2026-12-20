@@ -25,9 +25,12 @@ Real.app/Contents/
   Resources/server/                 server/ incl. node_modules (node-pty built for the same Node ABI)
   Resources/web/                    web/dist
   Resources/ctx/                    ctx.py, chrome_snss.py + `ctx` wrapper (runs /usr/bin/python3 or python3)
-  Resources/Real.icns               the icon (app/Resources/AppIcon.png and small/mac-*.png, from app/tools/make-icon.mjs)
+  Resources/Real.icns               the icon (app/Resources/AppIcon.png and small/icon-16/32.png, from app/tools/make-icon.mjs)
   Info.plist                        LSUIElement=false, local.orbit.app, OrbitVersion
 ```
+
+The icon is round, the orb on a transparent square. macOS 26 shows an icon of another shape on a grey rounded tile of
+its own; that is expected.
 
 The server is started as `Resources/node Resources/server/index.js` with this environment:
 - `PATH` taken from the user's login shell, so `claude`, `code` and `python3` resolve.
@@ -310,11 +313,11 @@ its icon everywhere, runs the installed app's self-test, starts it twice, update
 uninstalls it; the installer of a push to `main` is the one `app/release.sh` attaches to the release.
 
 **Icon.** `Real.ico` has every size Windows asks for: 16, 20, 24, 32, 40, 48, 64, 96, 128 and 256 px. From 40 px up it
-is the Mac icon (`app/Resources/AppIcon.png`) cropped to its rounded square. At 16 to 32 px it is
-`app/Resources/small/tile-<n>.png`, drawn for its size by `app/tools/make-icon.mjs`: the orb larger, no highlight, the
-R's height and edges on whole pixels, so it stays readable. It is Real.exe's icon resource (shortcuts, Settings → Apps, a pinned taskbar button), the
+is the Mac icon (`app/Resources/AppIcon.png`) cropped to its orb, on a transparent square. At 16 to 32 px it is
+`app/Resources/small/icon-<n>.png`, drawn for its size by `app/tools/make-icon.mjs`: the orb filling the square, no
+highlight, the R's height and edges on whole pixels, so it stays readable. It is Real.exe's icon resource (shortcuts, Settings → Apps, a pinned taskbar button), the
 window's icon at the system's size (title bar, taskbar, Alt+Tab), the notification area's, and Setup's and the
-uninstaller's (`SetupIconFile`). The installer's pictures, Real's icon on the dark of its square for the Finished page
+uninstaller's (`SetupIconFile`). The installer's pictures, Real's icon on a dark background for the Finished page
 and on white for the header, come from the same script. The workflow compares what Windows extracts from
 Real-Setup.exe, Real.exe and the uninstaller with `Real.ico` frame by frame, checks the shortcuts and Settings → Apps
 point at Real.exe, and keeps the PNGs as the `icons` artifact.
