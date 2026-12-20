@@ -53,7 +53,7 @@ struct MainView: View {
       Tab("Spaces", systemImage: "square.stack.3d.up.fill", value: AppTab.spaces) { SpacesTab() }
         .badge(model.live.filter { $0.status == "needs_input" }.count)
       Tab("AJournal", systemImage: "book.pages.fill", value: AppTab.journal) { JournalTab() }
-        .badge(model.journal.due().count)
+        .badge(model.journalActions ? model.journal.due().count : 0)
       Tab("Map", systemImage: "map.fill", value: AppTab.map) { MapTab() }
       Tab(value: AppTab.search, role: .search) { SearchTab() }
     }

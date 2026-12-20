@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		0194160A908141E6BF346698 /* VoiceIdeasTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EEDC9498CAA337115D174F11 /* VoiceIdeasTests.swift */; };
+		2984607C90658D1AB3F6BC8F /* SpaceListUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0DA9F6E86B3790176E28082 /* SpaceListUITests.swift */; };
 		46357BEF35C78B55DAD2F6CB /* RealKit in Frameworks */ = {isa = PBXBuildFile; productRef = D8706EF212C889AAE9B67CD1 /* RealKit */; };
 		49FA733417647A81DD2D520B /* ProactiveUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08ECB4A883E81D6FB0568CDD /* ProactiveUITests.swift */; };
 		6ADE93543A99CB151EDC0C6B /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB416A4F11742CD3C80D4E4A /* NotificationService.swift */; };
@@ -90,6 +91,7 @@
 		ABC684FA2E7574A72BFF9938 /* RealUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = RealUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		BB416A4F11742CD3C80D4E4A /* NotificationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationService.swift; sourceTree = "<group>"; };
 		EEDC9498CAA337115D174F11 /* VoiceIdeasTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceIdeasTests.swift; sourceTree = "<group>"; };
+		F0DA9F6E86B3790176E28082 /* SpaceListUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceListUITests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -223,6 +225,7 @@
 			isa = PBXGroup;
 			children = (
 				08ECB4A883E81D6FB0568CDD /* ProactiveUITests.swift */,
+				F0DA9F6E86B3790176E28082 /* SpaceListUITests.swift */,
 			);
 			path = RealUITests;
 			sourceTree = "<group>";
@@ -403,8 +406,8 @@
 				2FE2315F2EA7943E01D3C70D /* RealNotify */,
 				781BCB0A54EC0CE65ADAF305 /* JournalTests */,
 				58AF0141C9C99BE6D34EEE4E /* JournalUITests */,
-				C527B786A00EAE909CEF4EA2 /* JournalVoiceUITests */,
 				C37DDEE5A3D606CED5A2055A /* RealUITests */,
+				C527B786A00EAE909CEF4EA2 /* JournalVoiceUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -441,6 +444,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				49FA733417647A81DD2D520B /* ProactiveUITests.swift in Sources */,
+				2984607C90658D1AB3F6BC8F /* SpaceListUITests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

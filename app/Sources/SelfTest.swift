@@ -4,6 +4,7 @@
 // attaches (dev mode) and reads; without one it starts the bundled server, checks it and stops it again (run it
 // with ORBIT_HOME=<scratch> and a free --port so the real server and config are untouched).
 import AppKit
+import Carbon.HIToolbox
 import UserNotifications
 import WebKit
 
@@ -117,6 +118,33 @@ final class SelfTest {
         check("relative time", ages == ["just now", "12s ago", "5m ago", "2h ago", "2d ago"], ages.joined(separator: ", "))
         let menuText = StatusMenuController.windowState(of: spaces[0], phase: nil, now: saved?.addingTimeInterval(12) ?? now)
         check("menu window state", menuText == "open · saved 12s ago", menuText)
+
+        // A connected server's Spaces are in the same list; two Spaces may share a title.
+        let mixedJSON = """
+        [{"id":"pe","title":"Personal","root":"/Users/dev/work/projects","windows":{"chromeWindows":0,"vscodeOpen":false}},
+         {"id":"pe-2","title":"Personal","root":"/Users/dev/work/personal","windows":null},
+         {"id":"re","title":"Research","root":"/Users/dev/research","windows":null},
+         {"id":"wk~LAB1","title":"Work","root":"/home/dev/work","windows":null,"machine":"LAB1"},
+         {"id":"pe~LAB1","title":"Personal","root":"/home/dev/personal","windows":null,"machine":"LAB1"}]
+        """
+        let mixed = (try? JSONDecoder().decode([Lossy<Space>].self, from: Data(mixedJSON.utf8)))?.compactMap(\.value) ?? []
+        check("remote Space decodes with its machine and root", mixed.count == 5 && mixed[3].isRemote && mixed[3].machine == "LAB1"
+              && !mixed[0].isRemote && mixed[1].root == "/Users/dev/work/personal")
+        let lab = [Machine(short: "LAB1", name: "lab", status: "online")]
+        func row(_ i: Int, _ machines: [Machine] = lab) -> String {
+            let l = StatusMenuController.label(of: mixed[i], among: mixed, machines: machines, phase: nil, now: now, home: "/Users/dev")
+            return "\(l.title) | \(l.detail)"
+        }
+        check("menu: remote Space shows its machine and status, not windows", row(3) == "Work · lab | online", row(3))
+        check("menu: remote Space of an unknown machine shows its id", row(3, []) == "Work · LAB1 | connecting…", row(3, []))
+        check("menu: two local Spaces with one title show their folders",
+              row(0) == "Personal | ~/work/projects · closed" && row(1) == "Personal | ~/work/personal · closed", "\(row(0)); \(row(1))")
+        check("menu: a unique title shows no folder; a remote twin title is told apart by its machine",
+              row(2) == "Research | closed" && row(4) == "Personal · lab | online", "\(row(2)); \(row(4))")
+        let mixedState = AppState()
+        mixedState.setSpaces(mixed, machines: lab)
+        check("app state: remote Space is another machine's, its title names it",
+              mixedState.isRemoteSpace("wk~LAB1") && !mixedState.isRemoteSpace("pe") && mixedState.spaceTitle("wk~LAB1") == "Work · lab")
 
         let agentsFrame = #"{"type":"agents","agents":[{"id":"a1","name":"fix","status":"needs_input","spaceId":"nw"},{"id":"a2","status":"warp"},{"nope":1}]}"#
         if case .agents(let agents) = ServerEvent.decode(Data(agentsFrame.utf8)) {
@@ -314,12 +342,27 @@ final class SelfTest {
         check("opening a session from search preserves view-only mode",
               BridgeMessage(body: ["type": "openAgent", "agentId": "a", "viewOnly": true]) == .openAgent(agentId: "a", draft: nil, viewOnly: true)
               && BridgeCall.openAgent("a", draft: nil, viewOnly: true).script.contains(#""viewOnly":true"#))
+        let handoff = "realhandoff://open/id/commit#" + String(repeating: "a", count: 43)
+        check("handoff links route to the share dialog", isShareLink(URL(string: handoff)!)
+              && !isShareLink(URL(string: "https://example.com")!)
+              && BridgeCall.openShareLink(handoff).method == "openShareLink")
+        check("only handoff links can be copied by the share bridge",
+              BridgeMessage(body: ["type": "copyShareLink", "link": handoff]) == .copyShareLink(handoff)
+              && BridgeMessage(body: ["type": "copyShareLink", "link": "other"]) == nil)
         check("enterSpace parses", BridgeMessage(body: ["type": "enterSpace", "spaceId": "nw"]) == .enterSpace(spaceId: "nw"))
         check("openAgent with draft", BridgeMessage(body: ["type": "openAgent", "agentId": "a", "draft": "x"])
               == .openAgent(agentId: "a", draft: "x"))
         check("openAgent empty draft is nil", BridgeMessage(body: ["type": "openAgent", "agentId": "a", "draft": ""])
               == .openAgent(agentId: "a", draft: nil))
         check("ready with page", BridgeMessage(body: ["type": "ready", "page": "palette"]) == .ready(page: "palette"))
+        check("showSpaceWindow and removeSpaceWindow parse; a bad desktop is rejected",
+              BridgeMessage(body: ["type": "showSpaceWindow", "spaceId": "nw", "desktop": 2, "wid": 4012]) == .showSpaceWindow(spaceId: "nw", desktop: 2, wid: 4012)
+              && BridgeMessage(body: ["type": "showSpaceWindow", "spaceId": "nw", "desktop": 1]) == .showSpaceWindow(spaceId: "nw", desktop: 1, wid: nil)
+              && BridgeMessage(body: ["type": "showSpaceWindow", "spaceId": "nw", "desktop": 0]) == nil
+              && BridgeMessage(body: ["type": "removeSpaceWindow", "spaceId": "nw", "wid": 4012]) == .removeSpaceWindow(spaceId: "nw", wid: 4012)
+              && BridgeMessage(body: ["type": "removeSpaceWindow", "spaceId": "nw"]) == nil)
+        check("spaceWindowAdded call", BridgeCall.spaceWindowAdded(spaceId: "nw", wid: 7, title: "api", app: "com.microsoft.VSCode").script
+              .contains("\"wid\":7"))
         check("previewFile and openFile parse (a path is required)",
               BridgeMessage(body: ["type": "previewFile", "path": "/Users/dev/work/acme/README.md"]) == .previewFile(path: "/Users/dev/work/acme/README.md")
               && BridgeMessage(body: ["type": "openFile", "path": "/tmp/a.png"]) == .openFile(path: "/tmp/a.png")
@@ -335,6 +378,16 @@ final class SelfTest {
         check("a reminder opens its note; the old journalReminder message is gone (reminders live on the server)",
               BridgeMessage(body: ["type": "journalReminder", "requestId": "r", "noteId": "n", "action": "get"]) == nil
               && BridgeCall.openNote("n").script.hasSuffix(#"openNote("n")"#))
+        let featureDir = FileManager.default.temporaryDirectory.appendingPathComponent("real-features-\(UUID().uuidString)")
+        let featureConfig = featureDir.appendingPathComponent("config.json")
+        try? FileManager.default.createDirectory(at: featureDir, withIntermediateDirectories: true)
+        let offByDefault = !HeldFeature.journalActions.isOn(configFile: featureConfig)
+        try? Data(#"{"port":47800,"features":{"journalActions":1}}"#.utf8).write(to: featureConfig)
+        let onlyTrue = !HeldFeature.journalActions.isOn(configFile: featureConfig)
+        try? Data(#"{"features":{"journalActions":true}}"#.utf8).write(to: featureConfig)
+        let turnedOn = HeldFeature.journalActions.isOn(configFile: featureConfig) && !HeldFeature.sessionSearch.isOn(configFile: featureConfig)
+        try? FileManager.default.removeItem(at: featureDir)
+        check("features on hold (reminders) are off unless config.json sets them to true", offByDefault && onlyTrue && turnedOn)
         check("pickFolder parses (start optional)", BridgeMessage(body: ["type": "pickFolder", "requestId": "folder-1", "start": "~/work"])
               == .pickFolder(requestId: "folder-1", start: "~/work")
               && BridgeMessage(body: ["type": "pickFolder", "requestId": "folder-2", "start": ""]) == .pickFolder(requestId: "folder-2", start: nil)
@@ -344,6 +397,9 @@ final class SelfTest {
                 == #"window.orbitApp && window.orbitApp.folderPicked({"path":"/Users/dev/work/acme","requestId":"folder-1"})"#
               && BridgeCall.folderPicked(requestId: "folder-2", path: nil).script.hasSuffix(#"folderPicked({"path":null,"requestId":"folder-2"})"#),
               BridgeCall.folderPicked(requestId: "folder-2", path: nil).script)
+        check("Enter's buttons parse", BridgeMessage(body: ["type": "grantAccessibility"]) == .grantAccessibility
+              && BridgeMessage(body: ["type": "moveSpaceToDesktops", "spaceId": "nw"]) == .moveSpaceToDesktops(spaceId: "nw")
+              && BridgeMessage(body: ["type": "moveSpaceToDesktops"]) == nil)
         check("missing field rejected", BridgeMessage(body: ["type": "enterSpace"]) == nil)
         check("wrong field type rejected", BridgeMessage(body: ["type": "enterSpace", "spaceId": 5]) == nil)
         check("unknown type rejected", BridgeMessage(body: ["type": "rm -rf"]) == nil)
@@ -555,6 +611,7 @@ final class SelfTest {
         let spaces = [
             Space(id: "nw", title: "Northwind", windows: .init(chromeWindows: 0, vscodeOpen: false, savedAt: nil), savedAt: nil),
             Space(id: "pe", title: "Personal", windows: .init(chromeWindows: 1, vscodeOpen: true, savedAt: nil), savedAt: nil),
+            Space(id: "wk~LAB1", title: "Work", windows: nil, savedAt: nil, root: "/home/dev/work", machine: "LAB1"),
         ]
 
         func harness(axGranted: Bool = true) -> (SpaceController, FakeSpacesAPI, FakeDesktops, DesktopStore, Box<[SpaceController.Event]>, Box<[String]>) {
@@ -595,8 +652,22 @@ final class SelfTest {
             controller.enter("pe")
             await controller.idle()
             let calls = await api.calls
-            check("enter open: focus only, still entering → entered", calls == ["focus:pe"] && desktops.calls.isEmpty
-                  && events.value.first?.phase == .entering && events.value.last?.phase == .entered)
+            check("enter open on a shared desktop: what is missing opens, its own desktops are offered, nothing closes",
+                  calls == ["open:pe"] && desktops.calls.isEmpty && events.value.first?.phase == .entering
+                  && events.value.last?.phase == .entered && events.value.last?.action == .ownDesktops, "\(calls)")
+
+            controller.moveToOwnDesktops("pe")
+            await controller.idle()
+            let moved = await api.calls
+            check("Move to Its Own Desktops: Close, then Enter on a new desktop", moved == ["open:pe", "close:pe", "open:pe"]
+                  && desktops.calls == ["create"] && events.value.last?.phase == .entered && events.value.last?.action == nil,
+                  "\(moved) \(desktops.calls)")
+
+            await api.setResult(.close, WindowsActionResult(ok: true, output: "Closed 1 window", need: [.init(app: "VS Code", title: "api")]))
+            controller.moveToOwnDesktops("pe")
+            await controller.idle()
+            let kept = await api.calls
+            check("Move stops when a window has unsaved changes", kept.suffix(1) == ["close:pe"] && events.value.last?.phase == .closed, "\(kept)")
         }
         do { // desktop still has windows after close
             let (controller, _, desktops, store, events, _) = harness()
@@ -613,9 +684,19 @@ final class SelfTest {
             await controller.idle()
             let message = events.value.last?.message ?? ""
             let calls = await api.calls
-            check("without Accessibility: open here, suggest granting it", calls == ["open:nw"]
+            check("without Accessibility: open here, offer the settings", calls == ["open:nw"]
                   && desktops.calls.isEmpty && store.desktop(for: "nw") == nil && events.value.last?.phase == .entered
-                  && message.contains("Grant Accessibility"), message)
+                  && events.value.last?.action == .accessibility && message.contains("Accessibility"), message)
+            controller.accessPoll = (0.02, 5)
+            controller.enter("pe")
+            await controller.idle()
+            check("without Accessibility: the same message for a Space that is open", events.value.last?.spaceId == "pe"
+                  && events.value.last?.action == .accessibility)
+            let before = events.value.count
+            desktops.allow()
+            for _ in 0..<100 where events.value.count == before || events.value.last?.phase.isBusy == true { try? await Task.sleep(for: .milliseconds(20)) }
+            check("Accessibility allowed: Enter goes on by itself", events.value.count > before
+                  && events.value.last?.spaceId == "pe" && events.value.last?.action == .ownDesktops, "\(events.value.suffix(2))")
         }
         do { // ctx open fails: the new desktop is discarded
             let (controller, api, desktops, store, events, selected) = harness()
@@ -631,12 +712,11 @@ final class SelfTest {
             let (controller, api, desktops, store, _, _) = harness()
             store.remember(104, for: "nw")
             desktops.set(existing: [104], windows: [104: 0])
-            await api.setResult(.focus, WindowsActionResult(ok: false, output: "ctx: Northwind: no open windows to focus"))
             controller.enter("nw")
             await controller.idle()
             let calls = await api.calls
-            check("stale remembered desktop: focus, remove it, create a new one", calls == ["focus:nw", "open:nw"]
-                  && desktops.calls == ["remove:104", "create"] && store.desktop(for: "nw") == 101, "\(desktops.calls)")
+            check("stale remembered desktop: remove it, create a new one", calls == ["open:nw"]
+                  && desktops.calls == ["remove:104", "create"] && store.desktop(for: "nw") == 101, "\(calls) \(desktops.calls)")
         }
         do { // remembered desktop is gone
             let (controller, _, desktops, store, _, _) = harness()
@@ -654,7 +734,7 @@ final class SelfTest {
             let calls = await api.calls
             let maxInFlight = await api.maxInFlight
             check("one operation at a time, in order, duplicates dropped",
-                  calls == ["open:nw", "focus:pe"] && maxInFlight == 1 && desktops.calls == ["create"]
+                  calls == ["open:nw", "open:pe"] && maxInFlight == 1 && desktops.calls == ["create"]
                   && desktops.maxInFlight == 1, "\(calls) inFlight=\(maxInFlight)")
         }
         do { // a waiting request is replaced by a newer one for the same Space
@@ -666,13 +746,165 @@ final class SelfTest {
             let calls = await api.calls
             let finals = events.value.filter { !$0.phase.isBusy }.map { "\($0.spaceId):\($0.phase.rawValue)" }
             check("a newer request replaces a waiting one; each Space gets a final event",
-                  calls == ["focus:pe", "close:nw"] && finals == ["pe:entered", "nw:closed"], "\(calls) \(finals)")
+                  calls == ["open:pe", "close:nw"] && finals == ["pe:entered", "nw:closed"], "\(calls) \(finals)")
+        }
+        do { // three saved desktops: one new desktop each, its windows, then back to the desktop used last
+            let multi = [Space(id: "rs", title: "Research", windows: .init(chromeWindows: 0, vscodeOpen: false, savedAt: nil,
+                         mode: "single", desktops: [1, 2, 3], here: 2,
+                         list: [.init(desktop: 1, kind: "chrome", title: "Chrome", wid: nil),
+                                .init(desktop: 2, kind: "code", title: "api", wid: nil),
+                                .init(desktop: 3, kind: "finder", title: "Notes", wid: nil)]), savedAt: nil)]
+            let suite = "local.orbit.app.self-test"
+            UserDefaults().removePersistentDomain(forName: suite)
+            let store = DesktopStore(defaults: UserDefaults(suiteName: suite) ?? .standard, bootId: 1)
+            let api = FakeSpacesAPI(spaces: multi)
+            let desktops = FakeDesktops(available: true)
+            let controller = SpaceController(api: api, desktops: desktops, store: store)
+            controller.windowsTimeout = 0.05
+            controller.emptyDesktopTimeout = 0.1
+            var events: [SpaceController.Event] = []
+            var busy: [String] = []
+            controller.onEvent = { events.append($0) }
+            controller.onBusyChange = { id, on in busy.append("\(id):\(on)") }
+            controller.enter("rs")
+            await controller.idle()
+            let calls = await api.calls
+            check("enter by desktop: create and open desktop 1, 2, 3, back to 2",
+                  calls == ["open:rs:1", "open:rs:2", "open:rs:3"]
+                  && desktops.calls == ["create", "create", "create", "switch:102"]
+                  && store.desktops(for: "rs") == [101, 102, 103], "\(calls) \(desktops.calls)")
+            check("enter by desktop: progress names the desktop and its windows",
+                  events.contains { $0.message == "Desktop 2 of 3: api…" } && events.last?.phase == .entered
+                  && events.last?.message == "Opened 3 desktops.", events.map(\.message).joined(separator: " | "))
+            check("the watcher is told the Space is busy, then not", busy == ["rs:true", "rs:false"], "\(busy)")
+
+            controller.close("rs")
+            await controller.idle()
+            check("close removes every empty desktop of the Space", desktops.calls.suffix(3) == ["remove:101", "remove:102", "remove:103"]
+                  && store.desktops(for: "rs").isEmpty, "\(desktops.calls)")
+
+            // Mission Control fails after the first desktop: the rest opens on the current desktop.
+            let api2 = FakeSpacesAPI(spaces: multi)
+            let desktops2 = FakeDesktops(available: true)
+            desktops2.failCreateAfter = 1
+            let controller2 = SpaceController(api: api2, desktops: desktops2, store: store)
+            controller2.windowsTimeout = 0.05
+            var last: SpaceController.Event?
+            controller2.onEvent = { last = $0 }
+            controller2.enter("rs")
+            await controller2.idle()
+            let calls2 = await api2.calls
+            check("fallback: when a desktop cannot be created, the rest opens here",
+                  calls2 == ["open:rs:1", "open:rs:2", "open:rs:3"] && desktops2.calls == ["create", "create-failed"]
+                  && store.desktops(for: "rs") == [101] && last?.phase == .entered
+                  && (last?.message.contains("Opened on this desktop") ?? false), "\(calls2) \(desktops2.calls) \(last?.message ?? "")")
+
+            // Close leaves a window with unsaved changes: its desktop stays until that window closes.
+            let api3 = FakeSpacesAPI(spaces: multi)
+            await api3.setResult(.close, WindowsActionResult(ok: true, output: "Closed 2 windows; 1 needs you (unsaved changes)",
+                                                             need: [.init(app: "VS Code", title: "api")]))
+            let desktops3 = FakeDesktops(available: true)
+            store.remember([201, 202], for: "rs")
+            desktops3.set(existing: [201, 202], windows: [201: 0, 202: 1])
+            let controller3 = SpaceController(api: api3, desktops: desktops3, store: store)
+            controller3.emptyDesktopTimeout = 0.1
+            controller3.close("rs")
+            await controller3.idle()
+            check("need you: the empty desktop goes, the one with the unsaved window stays",
+                  desktops3.calls == ["remove:201"] && store.desktops(for: "rs") == [202] && controller3.leftOpen == ["rs"],
+                  "\(desktops3.calls) \(store.desktops(for: "rs"))")
+            desktops3.set(existing: [202], windows: [202: 0])
+            controller3.tidyIfDone("rs")
+            await controller3.idle()
+            check("need you: once that window closes, its desktop goes too",
+                  desktops3.calls == ["remove:201", "remove:202"] && store.desktops(for: "rs").isEmpty && controller3.leftOpen.isEmpty,
+                  "\(desktops3.calls)")
+
+            // An open Space: Enter goes to the desktop the user was on last.
+            let open = [Space(id: "rs", title: "Research", windows: .init(chromeWindows: 1, vscodeOpen: false, savedAt: nil,
+                        windowCount: 3, mode: "desktops", desktops: [1, 2], here: 2), savedAt: nil)]
+            let api4 = FakeSpacesAPI(spaces: open)
+            let desktops4 = FakeDesktops(available: true)
+            store.remember([301, 302], for: "rs")
+            desktops4.set(existing: [301, 302], windows: [301: 1, 302: 2])
+            let controller4 = SpaceController(api: api4, desktops: desktops4, store: store)
+            var last4: SpaceController.Event?
+            controller4.onEvent = { last4 = $0 }
+            controller4.enter("rs")
+            await controller4.idle()
+            let calls4 = await api4.calls
+            check("enter an open Space: switch to its desktop used last, no ctx call", calls4.isEmpty
+                  && desktops4.calls == ["switch:302"], "\(calls4) \(desktops4.calls)")
+            desktops4.current = 302
+            controller4.enter("rs")
+            await controller4.idle()
+            check("enter the Space you are in: the message says so", last4?.message.contains("already") ?? false, last4?.message ?? "")
+            controller4.show("rs", desktop: 1)
+            await controller4.idle()
+            check("Go to Desktop 1: switch to the Space's first desktop", desktops4.calls.last == "switch:301", "\(desktops4.calls)")
+
+            // One of its saved windows is not open: it opens on its desktop.
+            let partly = [Space(id: "rs", title: "Research", windows: .init(chromeWindows: 1, vscodeOpen: false, savedAt: nil,
+                          windowCount: 1, mode: "desktops", desktops: [1, 2], here: 2,
+                          list: [.init(desktop: 1, kind: "code", title: "api", wid: nil, open: false),
+                                 .init(desktop: 2, kind: "chrome", title: "Chrome", wid: 5, open: true)]), savedAt: nil)]
+            let api5 = FakeSpacesAPI(spaces: partly)
+            let desktops5 = FakeDesktops(available: true)
+            desktops5.set(existing: [301, 302], windows: [302: 1])
+            let controller5 = SpaceController(api: api5, desktops: desktops5, store: store)
+            controller5.windowsTimeout = 0.05
+            controller5.enter("rs")
+            await controller5.idle()
+            let calls5 = await api5.calls
+            check("enter a partly open Space: the missing window opens on its desktop, then back", calls5 == ["open:rs:1"]
+                  && desktops5.calls == ["switch:302", "switch:301", "switch:302"], "\(calls5) \(desktops5.calls)")
+
+            // A desktop added by hand and left empty is created too; there is nothing to open or wait for on it.
+            let empty = [Space(id: "rs", title: "Research", windows: .init(chromeWindows: 0, vscodeOpen: false, savedAt: nil,
+                         desktops: [1, 2], list: [.init(desktop: 1, kind: "chrome", title: "Chrome", wid: nil, open: false)]), savedAt: nil)]
+            store.forget("rs")
+            let api6 = FakeSpacesAPI(spaces: empty)
+            let desktops6 = FakeDesktops(available: true)
+            let controller6 = SpaceController(api: api6, desktops: desktops6, store: store)
+            controller6.windowsTimeout = 0.05
+            controller6.enter("rs")
+            await controller6.idle()
+            let calls6 = await api6.calls
+            check("enter with an empty desktop: both created, one opened", calls6 == ["open:rs:1"]
+                  && desktops6.calls == ["create", "create"], "\(calls6) \(desktops6.calls)")
+            UserDefaults().removePersistentDomain(forName: suite)
+        }
+        do { // the store reads an entry of the older version (one desktop)
+            let suite = "local.orbit.app.self-test"
+            UserDefaults().removePersistentDomain(forName: suite)
+            let defaults = UserDefaults(suiteName: suite) ?? .standard
+            defaults.set(["nw": ["desktop": 77, "boot": 1]], forKey: "desktopBySpace")
+            let store = DesktopStore(defaults: defaults, bootId: 1)
+            store.remember([77, 78], for: "pe")
+            store.setExcluded([5, 6], for: "pe")
+            check("desktop store: an older entry, a list, windows out of the Space",
+                  store.desktops(for: "nw") == [77] && store.desktops(for: "pe") == [77, 78] && store.excluded(for: "pe") == [5, 6]
+                  && DesktopStore(defaults: defaults, bootId: 2).desktops(for: "pe").isEmpty
+                  && store.spacesWithDesktops.count == 2)
+            UserDefaults().removePersistentDomain(forName: suite)
         }
         do { // unknown Space
             let (controller, _, _, _, events, _) = harness()
             controller.enter("nope")
             await controller.idle()
             check("unknown Space fails cleanly", events.value.last?.phase == .failed)
+        }
+        do { // another machine's Space: no ctx, no desktop
+            let (controller, api, desktops, _, events, _) = harness()
+            controller.enter("wk~LAB1")
+            await controller.idle()
+            let afterEnter = events.value.last
+            controller.close("wk~LAB1")
+            await controller.idle()
+            let calls = await api.calls
+            check("another machine's Space: Enter and Close fail without ctx or desktops",
+                  calls.isEmpty && desktops.calls.isEmpty && afterEnter?.phase == .failed && events.value.last?.phase == .failed
+                  && (events.value.last?.message.contains("another computer") ?? false), "\(calls) \(desktops.calls)")
         }
         UserDefaults().removePersistentDomain(forName: "local.orbit.app.self-test")
     }
@@ -702,6 +934,93 @@ final class SelfTest {
         }
         hotKey.unregister()
         check("⌥Space unregisters", !hotKey.isRegistered)
+        testPaletteShortcut()
+    }
+
+    /// Settings changes the palette's shortcut (`paletteShortcut` message): the rules, a change registered at once and
+    /// kept, Off, a combination another app holds (here: this process, which Carbon answers the same way), Reset.
+    private func testPaletteShortcut() {
+        section("palette shortcut (Settings)")
+        func set(_ code: String, meta: Bool = false, alt: Bool = false, ctrl: Bool = false, shift: Bool = false) -> BridgeMessage? {
+            BridgeMessage(body: ["type": "paletteShortcut", "action": "set", "code": code, "meta": meta, "alt": alt, "ctrl": ctrl, "shift": shift])
+        }
+        let optCmdP = KeyCombo(code: "KeyP", command: true, option: true, control: false, shift: false)
+        check("messages parse: set (code and modifiers), off, reset; a key Real does not take; bad ones rejected",
+              set("KeyP", meta: true, alt: true) == .paletteShortcut(.set(KeyCombo(keyCode: kVK_ANSI_P, modifiers: cmdKey | optionKey)))
+              && BridgeMessage(body: ["type": "paletteShortcut", "action": "off"]) == .paletteShortcut(.off)
+              && BridgeMessage(body: ["type": "paletteShortcut", "action": "reset"]) == .paletteShortcut(.reset)
+              && set("Tab", alt: true) == .paletteShortcut(.unsupported)
+              && BridgeMessage(body: ["type": "paletteShortcut", "action": "set"]) == nil
+              && BridgeMessage(body: ["type": "paletteShortcut", "action": "rm"]) == nil)
+        let names = [optCmdP, KeyCombo(code: "Space", command: false, option: true, control: false, shift: false),
+                     KeyCombo(code: "F5", command: true, option: false, control: true, shift: true),
+                     KeyCombo(code: "Backquote", command: false, option: false, control: true, shift: false)].map { $0?.name ?? "nil" }
+        check("names in the Mac's order", names == ["⌥⌘P", "⌥Space", "⌃⇧⌘F5", "⌃`"], names.joined(separator: " "))
+        check("the menu shows the same keys", optCmdP?.menuKey == "p" && optCmdP?.menuModifiers == [.option, .command]
+              && KeyCombo.optionSpace.menuKey == " " && KeyCombo.optionSpace.menuModifiers == [.option])
+        let refusals = [
+            KeyCombo(code: "KeyP", command: false, option: false, control: false, shift: true), // ⇧ alone
+            KeyCombo(code: "KeyP", command: false, option: false, control: false, shift: false),
+            KeyCombo(code: "Space", command: true, option: false, control: false, shift: false),
+            KeyCombo(code: "Space", command: false, option: false, control: true, shift: false),
+            KeyCombo(code: "KeyQ", command: true, option: false, control: false, shift: false),
+            KeyCombo(code: "Digit4", command: true, option: false, control: false, shift: true),
+        ].map { $0?.refusal ?? "nil" }
+        check("refused: no ⌘ ⌥ ⌃, Spotlight and input source, ⌘ and a key alone, screenshots",
+              refusals == ["Add ⌘, ⌥ or ⌃ to the key.", "Add ⌘, ⌥ or ⌃ to the key.", "macOS uses ⌘Space. Pick another.",
+                           "macOS uses ⌃Space. Pick another.", "Every app uses ⌘Q. Pick another.", "macOS uses ⇧⌘4. Pick another."],
+              refusals.joined(separator: " | "))
+        check("allowed: ⌥⌘P, ⌥Space, ⌘F5", optCmdP?.refusal == nil && KeyCombo.optionSpace.refusal == nil
+              && KeyCombo(code: "F5", command: true, option: false, control: false, shift: false)?.refusal == nil)
+        let call = BridgeCall.paletteShortcut(name: "⌥⌘P", state: .registered, message: nil).script
+        check("paletteShortcut call shape", call.hasSuffix(#"paletteShortcut({"name":"⌥⌘P","state":"registered"})"#)
+              && BridgeCall.paletteShortcut(name: nil, state: .off, message: nil).script.hasSuffix(#"paletteShortcut({"state":"off"})"#), call)
+
+        let suite = "local.orbit.selftest.shortcut.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suite) else { return check("scratch defaults", false) }
+        defer { defaults.removePersistentDomain(forName: suite) }
+        // Unusual combinations, so no app on this Mac holds them.
+        let first = KeyCombo(keyCode: kVK_F11, modifiers: controlKey | optionKey | shiftKey | cmdKey)
+        let second = KeyCombo(keyCode: kVK_F12, modifiers: controlKey | optionKey | shiftKey | cmdKey)
+        let shortcut = PaletteShortcut(defaults: defaults) {}
+        check("⌥Space until the user picks another", shortcut.combo == .optionSpace && defaults.string(forKey: PaletteShortcut.defaultsKey) == nil)
+        let changed = shortcut.apply(.set(first))
+        check("change: registered at once and kept", changed == nil && shortcut.combo == first && shortcut.state == .registered
+              && defaults.string(forKey: PaletteShortcut.defaultsKey) == first.stored, "\(changed ?? "") \(shortcut.state)")
+        check("a refused combination changes nothing", shortcut.apply(.set(KeyCombo(keyCode: kVK_Space, modifiers: cmdKey))) == "macOS uses ⌘Space. Pick another."
+              && shortcut.apply(.unsupported) == "That key cannot be used. Pick another." && shortcut.combo == first && shortcut.state == .registered)
+
+        let other = HotKey(second) {} // "another app" holds the second combination
+        let held = other.register()
+        let taken = shortcut.apply(.set(second))
+        check("taken: the old one stays registered and the page is told why", held && taken == "Another app uses ⌃⌥⇧⌘F12. Pick another."
+              && shortcut.combo == first && shortcut.state == .registered && defaults.string(forKey: PaletteShortcut.defaultsKey) == first.stored,
+              "\(taken ?? "nil") \(shortcut.state)")
+        shortcut.stop()
+        defaults.set(second.stored, forKey: PaletteShortcut.defaultsKey)
+        let atLaunch = PaletteShortcut(defaults: defaults) {}
+        atLaunch.start()
+        check("taken at launch: state taken, with its sentence", atLaunch.state == .taken && atLaunch.combo == second
+              && atLaunch.takenMessage == "Another app uses ⌃⌥⇧⌘F12. Pick another.", "\(atLaunch.state)")
+        other.unregister()
+        check("the same combination again once it is free", atLaunch.apply(.set(second)) == nil && atLaunch.state == .registered)
+
+        check("off: unregistered and kept", atLaunch.apply(.off) == nil && atLaunch.state == .off && atLaunch.combo == nil
+              && defaults.string(forKey: PaletteShortcut.defaultsKey) == "off")
+        let probe = HotKey(second) {}
+        check("off frees the combination", probe.register())
+        probe.unregister()
+        let offAtLaunch = PaletteShortcut(defaults: defaults) {}
+        offAtLaunch.start()
+        check("off is remembered", offAtLaunch.state == .off && offAtLaunch.combo == nil)
+        let reset = offAtLaunch.apply(.reset)
+        if reset == nil {
+            check("reset: ⌥Space again, nothing stored", offAtLaunch.combo == .optionSpace && offAtLaunch.state == .registered
+                  && defaults.string(forKey: PaletteShortcut.defaultsKey) == nil)
+        } else {
+            check("reset while ⌥Space is taken: stays off, says why", reset == "Another app uses ⌥Space. Pick another." && offAtLaunch.state == .off, reset ?? "")
+        }
+        offAtLaunch.stop()
     }
 
     private func testLoginItem() {
@@ -891,7 +1210,13 @@ final class SelfTest {
             checkServerEnvironment(pid: pid, paths: paths)
         }
 
-        if let health = await client.health() { info("health", "version \(health.version ?? "?")") }
+        if let health = await client.health() {
+            info("health", "version \(health.version ?? "?")")
+            if !devServer {
+                check("the bundled server has AJournal actions and chat search on from the first start (scratch config)",
+                      health.features.map { $0.journalActions && $0.sessionSearch } == true)
+            }
+        }
         do {
             let spaces = try await client.spaces()
             check("GET /api/spaces decodes", true, "\(spaces.count) Spaces: \(spaces.map(\.id).joined(separator: ", "))")
@@ -1077,8 +1402,8 @@ private actor FakeSpacesAPI: SpaceWindowsAPI {
 
     func spaces() async throws -> [Space] { spaceList }
 
-    func windows(_ action: WindowsAction, space spaceId: String) async throws -> WindowsActionResult {
-        calls.append("\(action.rawValue):\(spaceId)")
+    func windows(_ action: WindowsAction, space spaceId: String, desktop: Int?) async throws -> WindowsActionResult {
+        calls.append("\(action.rawValue):\(spaceId)" + (desktop.map { ":\($0)" } ?? ""))
         inFlight += 1
         maxInFlight = max(maxInFlight, inFlight)
         try? await Task.sleep(for: .milliseconds(40))
@@ -1090,9 +1415,11 @@ private actor FakeSpacesAPI: SpaceWindowsAPI {
 /// Records calls instead of touching Mission Control. Its state is guarded by a lock.
 private final class FakeDesktops: DesktopManaging, @unchecked Sendable {
     private let lock = NSLock()
-    private let available: Bool
+    private var available: Bool
+    var current = 1
     private var nextId = 101
     private var existing: Set<Int> = []
+    var failCreateAfter: Int?
     private var windows: [Int: Int] = [:]
     private var log: [String] = []
     private var inFlight = 0
@@ -1112,13 +1439,24 @@ private final class FakeDesktops: DesktopManaging, @unchecked Sendable {
         }
     }
 
-    var isAvailable: Bool { available }
+    var isAvailable: Bool { lock.withLock { available } }
+    func allow() { lock.withLock { available = true } }
     func requestAccess() {}
-    func currentDesktopId() -> Int? { 1 }
+    func currentDesktopId() -> Int? { current }
     func windowCount(onDesktop id: Int) -> Int? { lock.withLock { windows[id] ?? 0 } }
     func exists(_ id: Int) -> Bool { lock.withLock { existing.contains(id) } }
 
+    func switchTo(_ id: Int) async throws {
+        lock.withLock { log.append("switch:\(id)") }
+    }
+
     func createDesktopAndSwitch() async throws -> Int? {
+        let fail: Bool = lock.withLock {
+            guard let n = failCreateAfter, log.filter({ $0 == "create" }).count >= n else { return false }
+            log.append("create-failed")
+            return true
+        }
+        if fail { throw DesktopError.missionControlUnavailable("add-desktop button not found") }
         let id: Int = lock.withLock {
             log.append("create")
             inFlight += 1

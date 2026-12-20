@@ -1,15 +1,16 @@
-// Choose… in a page without Real.app (a browser, Real on a server): the folders of the machine Real runs on, one
-// folder at a time (GET /api/dirs). A click opens a folder, ".." goes up, Use This Folder picks the one shown.
-// Real.app keeps its own folder panel (pickFolder in app.js).
+// Choose… in a page without Real.app (a browser, Real on a server), or for another computer (New Space's Where): the
+// folders of that computer, one folder at a time (GET /api/dirs, with `machine` asked through this Real). A click opens
+// a folder, ".." goes up, Use This Folder picks the one shown. Real.app keeps its own folder panel for this Mac
+// (pickFolder in app.js).
 import { useEffect, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import { api } from '../api.js';
 import { Spinner } from './common.jsx';
 
-// "~/work/acme" for a path in the server's home folder.
+// "~/work/acme" for a path in that computer's home folder.
 const tilde = (p, home) => (home && (p === home || p.startsWith(`${home}/`)) ? `~${p.slice(home.length)}` : p);
 
-export function FolderBrowser({ start = '', onPick, onCancel }) {
+export function FolderBrowser({ start = '', machine = null, onPick, onCancel }) {
   const [view, setView] = useState(null); // { path, home, parent, dirs, truncated }
   const [hidden, setHidden] = useState(false);
   const [error, setError] = useState('');
@@ -19,7 +20,7 @@ export function FolderBrowser({ start = '', onPick, onCancel }) {
   const load = async (p, withHidden = hidden, fallback = false) => {
     setBusy(true);
     try {
-      const v = await api.dirs(p, withHidden);
+      const v = await api.dirs(p, withHidden, machine);
       setView(v);
       setError('');
       listRef.current?.scrollTo?.(0, 0);
