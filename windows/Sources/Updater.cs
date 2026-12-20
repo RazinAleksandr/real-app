@@ -1,5 +1,6 @@
-// Real updates itself from its GitHub releases, as on the Mac, with the installer the website links to
-// (releases/latest/download/Real-Setup.exe).
+// Real updates itself from its GitHub releases, as on the Mac, with Real-update.exe: a copy of the installer the website
+// links to (releases/latest/download/Real-Setup.exe), the same bytes under another name, so GitHub's count of
+// Real-Setup.exe is new installs only. A release without it gives Real-Setup.exe.
 //   check:    the latest release, 30 s after launch and every 6 hours, for a copy the installer put in place (it has
 //             its uninstaller); also Check for Updates… in the notification-area menu and Settings → About.
 //   download: only after the user chose Update. The installer goes to %LOCALAPPDATA%\Real\Update; its SHA-256 must be
@@ -57,6 +58,8 @@ namespace Real
     sealed class Release
     {
         public const string AssetName = "Real-Setup.exe";
+        /// The installer the updater downloads, first found first: the update copy, then the one older releases have.
+        public static readonly string[] AssetNames = { "Real-update.exe", AssetName };
         public string Version;
         public string PageUrl;
         public string SetupUrl;
@@ -64,8 +67,8 @@ namespace Real
         public long Size;
         public string Notes = "";
 
-        /// `GET /repos/<owner>/<repo>/releases/latest` → the release, if it is final and has an https Real-Setup.exe
-        /// with a SHA-256 digest.
+        /// `GET /repos/<owner>/<repo>/releases/latest` → the release, if it is final and has an https Real-update.exe or
+        /// Real-Setup.exe with a SHA-256 digest.
         public static Release Parse(string json)
         {
             var o = Json.ParseObject(json);
@@ -73,7 +76,8 @@ namespace Real
             if (version == null || o.Bool("draft") || o.Bool("prerelease")) return null;
             var page = o.Str("html_url");
             if (page == null || !page.StartsWith("https://")) return null;
-            var asset = o.Objects("assets").FirstOrDefault(a => a.Str("name") == AssetName);
+            var assets = o.Objects("assets").ToList();
+            var asset = AssetNames.Select(n => assets.FirstOrDefault(a => a.Str("name") == n)).FirstOrDefault(a => a != null);
             var url = asset.Str("browser_download_url");
             if (url == null || !url.StartsWith("https://")) return null;
             var digest = asset.Str("digest") ?? "";

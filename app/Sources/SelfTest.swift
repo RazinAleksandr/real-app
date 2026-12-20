@@ -778,6 +778,13 @@ final class SelfTest {
         let good = Release.parse(feed("v0.9.0"))
         check("release: its version and its Real.dmg", good?.version == "0.9.0" && good?.dmgURL.lastPathComponent == "Real.dmg"
               && good?.pageURL.absoluteString == "https://github.com/o/r/releases/tag/v0.9.0")
+        // the update copy first (GitHub then counts Real.dmg for new installs only), Real.dmg in older releases
+        let both = Data("""
+            {"tag_name":"v0.9.0","html_url":"https://github.com/o/r/releases/tag/v0.9.0","draft":false,"prerelease":false,
+             "assets":[{"name":"Real.dmg","browser_download_url":"https://github.com/o/r/releases/download/v0.9.0/Real.dmg"},
+             {"name":"Real-update.dmg","browser_download_url":"https://github.com/o/r/releases/download/v0.9.0/Real-update.dmg"}]}
+            """.utf8)
+        check("release: Real-update.dmg before Real.dmg", Release.parse(both)?.dmgURL.lastPathComponent == "Real-update.dmg")
         check("release: its text, for What's New", good?.notes == "### New\n- **Home.** Cards."
               && UpdateState(.available(good!), current: "0.8.0", canInstall: true, announce: false).notes == good?.notes)
         check("release: plain http, a draft and a prerelease are refused", Release.parse(feed("v1", dmg: "http://x.example/Real.dmg")) == nil

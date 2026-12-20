@@ -10,7 +10,9 @@
 // the opposite; en, ru, home and ga work the same way), and on the iPhone page {{phone <screen> <alt key>}} a phone with
 // media/iphone-<screen>-{390,780}.webp.
 // Settings live in site/site.config.json: siteUrl (absolute, with the trailing slash), repoUrl (the public source code),
-// downloadUrl (Real.dmg), downloadUrlWindows (Real-Setup.exe), iosAppUrl (the App Store page: the official badge, from
+// downloadUrl (Real.dmg), downloadUrlWindows (Real-Setup.exe), downloadLink (dl.real-agents.dev, the Worker in dl/ that
+// counts a click and redirects to those files: the download buttons go through it with ?src=hero or end; empty = the
+// GitHub links), cfBeaconToken (Cloudflare Web Analytics, cookieless; empty = none), iosAppUrl (the App Store page: the official badge, from
 // site/static/badges/app-store-<lang>.svg) or iosBetaUrl (a TestFlight public link), neither = "Coming soon to the App
 // Store"; nextVersion (Board and Proactive are on the page but not in the release yet: each of them says "In the next
 // version"; false on the day they are released), guideSeconds and clipSeconds (how long the two videos of the video
@@ -56,7 +58,7 @@ const ASSETS = {
 const v = createHash('sha1').update(Object.values(ASSETS).join('')).digest('hex').slice(0, 8);
 const today = new Date().toISOString().slice(0, 10);
 // The date the Privacy Policy last changed: bump it with the policy (both languages).
-const POLICY_DATE = '2026-12-16';
+const POLICY_DATE = '2026-12-20';
 
 // The author's public contacts: footer, JSON-LD and llms.txt (published on the author's request).
 const AUTHOR = {
@@ -116,6 +118,28 @@ async function fetchDownloads() {
 }
 const downloads = DL_ON ? await fetchDownloads() : null;
 
+// The owner's own visits are not counted: ?me on any page sets localStorage real-me (?me=0 clears it); with it the page
+// loads neither the Cloudflare beacon nor Google Analytics, and frame.js adds me=1 to the download links, which the
+// download Worker does not count. Nothing on the page shows it, only a line in the console.
+// Cloudflare Web Analytics (site.config.json cfBeaconToken): counts visits without cookies or local storage, so it needs
+// no consent and runs alongside Google Analytics below.
+const CF_TOKEN = String(cfg.cfBeaconToken || '').trim();
+if (CF_TOKEN && !/^[0-9a-f]{32}$/.test(CF_TOKEN)) throw new Error('site.config.json: cfBeaconToken must be 32 hex digits');
+const meHead = `<script>(function(){var k='real-me',q=new URLSearchParams(location.search),me=false;try{` +
+  `if(q.has('me')){if(q.get('me')==='0')localStorage.removeItem(k);else localStorage.setItem(k,'1');` +
+  `q.delete('me');var r=q.toString();history.replaceState(null,'',location.pathname+(r?'?'+r:'')+location.hash);` +
+  `console.log('Real: visits from this browser are '+(localStorage.getItem(k)?'not counted (?me=0 counts them again)':'counted'))}` +
+  `me=localStorage.getItem(k)==='1'}catch(e){}window.realMe=me;` +
+  (CF_TOKEN
+    ? `if(!me){var s=document.createElement('script');s.defer=true;s.src='https://static.cloudflareinsights.com/beacon.min.js';` +
+      `s.setAttribute('data-cf-beacon','{"token":"${CF_TOKEN}"}');document.head.appendChild(s)}`
+    : '') +
+  `})()</script>
+`;
+const DL = String(cfg.downloadLink || '').replace(/\/?$/, '/');
+// A download button's address: through the counting link with where it is (src), or straight to GitHub without one.
+const dlHref = (os, src) => (cfg.downloadLink ? `${DL}${os}?src=${src}` : os === 'mac' ? cfg.downloadUrl : cfg.downloadUrlWindows);
+
 // Google Analytics 4: site.config.json gaMeasurementId (empty = none). Strict consent: gtag.js is not even loaded until
 // the visitor clicks Allow in the banner (site.js); the choice stays in localStorage and the footer reopens it. Google
 // signals and ad personalisation stay off.
@@ -127,7 +151,7 @@ const gaHead = GA
   ? `<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}` +
     `var realOk=false;try{realOk=localStorage.getItem('real-analytics')==='yes'}catch(e){}` +
     `gtag('consent','default',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied',analytics_storage:realOk?'granted':'denied'});` +
-    `window.realGA=function(){if(realGA.on)return;realGA.on=1;gtag('consent','update',{analytics_storage:'granted'});` +
+    `window.realGA=function(){if(realGA.on||window.realMe)return;realGA.on=1;gtag('consent','update',{analytics_storage:'granted'});` +
     `gtag('js',new Date());gtag('config','${GA}',{allow_google_signals:false,allow_ad_personalization_signals:false});` +
     `var s=document.createElement('script');s.async=true;s.src='https://www.googletagmanager.com/gtag/js?id=${GA}';document.head.appendChild(s)};` +
     `if(realOk)addEventListener('load',realGA)</script>\n`
@@ -206,7 +230,7 @@ function common(lang, page) {
       howUrl: `${REPO}/blob/main/docs/how-it-works.md`,
       licenseUrl: LICENSE_URL,
       gh: GH,
-      ga: gaHead,
+      ga: meHead + gaHead, // the counting: owner check, Cloudflare beacon, Google Analytics with consent
       verify: cfg.googleVerification ? `<meta name="google-site-verification" content="${esc(cfg.googleVerification)}">\n` : '',
       consentSettingsLabel: t.consentSettings,
       consent: GA
@@ -269,9 +293,9 @@ function renderHome(lang) {
   const { t, vars } = common(lang, null);
   const L = (en, ru) => (lang === 'ru' ? ru : en);
   // The visitor's system first and filled (the head script: html.os-*), the other one beside it
-  const dlPair = (cls = '') => {
-    const mac = (c, text) => `<a class="btn${c}${cls}" href="${esc(cfg.downloadUrl)}" data-dl="Real.dmg">${text}</a>`;
-    const win = (c, text) => `<a class="btn${c}${cls}" href="${esc(cfg.downloadUrlWindows)}" data-dl="Real-Setup.exe">${text}</a>`;
+  const dlPair = (cls, src) => {
+    const mac = (c, text) => `<a class="btn${c}${cls}" href="${esc(dlHref('mac', src))}" data-dl="Real.dmg">${text}</a>`;
+    const win = (c, text) => `<a class="btn${c}${cls}" href="${esc(dlHref('windows', src))}" data-dl="Real-Setup.exe">${text}</a>`;
     return `<div class="dl-pair for-mac">${mac(' btn-primary', APPLE + esc(t.download))}${win('', `${WIN}Windows`)}</div>` +
       `<div class="dl-pair for-win">${win(' btn-primary', WIN + esc(t.downloadWin))}${mac('', `${APPLE}macOS`)}</div>` +
       `<div class="dl-pair for-linux"><a class="btn btn-primary${cls}" href="${esc(REPO)}" rel="noopener">${GH}${L('Source on GitHub', 'Код на GitHub')}</a>${mac('', 'macOS')}${win('', 'Windows')}</div>`;
@@ -285,10 +309,10 @@ function renderHome(lang) {
   Object.assign(vars, ICONS, {
     pageTitle: t.title,
     pageDescription: description,
-    downloadUrl: cfg.downloadUrl,
-    downloadUrlWindows: cfg.downloadUrlWindows,
-    dlPair: dlPair(),
-    dlPairLg: dlPair(' btn-lg'),
+    downloadUrl: dlHref('mac', 'end'), // the phone's plain links in the last section
+    downloadUrlWindows: dlHref('windows', 'end'),
+    dlPair: dlPair('', 'hero'),
+    dlPairLg: dlPair(' btn-lg', 'end'),
     dl: showDl ? `${new Intl.NumberFormat(t.locale.replace('_', '-')).format(downloads)} ${t.dlForms[new Intl.PluralRules(lang).select(downloads)] || t.dlForms.other} · ` : '',
     faq: faq.map(([q, a], i) => `        <details${i ? '' : ' open'}><summary>${esc(t[q])}</summary><p>${val(a)}</p></details>`).join('\n'),
     next: NEXT ? `<span class="nx">${esc(t.inNext)}</span>` : '', // beside everything that is not in the release yet
@@ -384,7 +408,7 @@ function notFound() {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(t.notFoundTitle)} · Real</title>
-<link rel="icon" href="${basePath}favicon.ico" sizes="32x32"><link rel="icon" href="${basePath}icon.svg" type="image/svg+xml">
+${meHead}<link rel="icon" href="${basePath}favicon.ico" sizes="32x32"><link rel="icon" href="${basePath}icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="${basePath}css/site.css?v=${v}"></head>
 <body><main class="end" style="min-height:100vh;display:grid;place-items:center">
 <div class="end-in"><img src="${basePath}icon.svg" width="72" height="72" alt="Real">
