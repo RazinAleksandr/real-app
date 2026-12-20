@@ -104,7 +104,8 @@ class QwenRuntime extends PtyRuntime {
     if (id && this.get(id)) return this.get(id);
     const sessionId = id ? id.toLowerCase() : randomUUID();
     const args = id ? ['--resume', sessionId] : ['--session-id', sessionId];
-    if (!id && prompt?.trim()) args.push('--prompt-interactive', prompt);
+    // One argument with '=', so a prompt that starts with a dash (--yolo) stays the prompt, not one of qwen's flags.
+    if (!id && prompt?.trim()) args.push(`--prompt-interactive=${prompt}`);
     let proc;
     try {
       proc = this.spawn(args, { cwd });
