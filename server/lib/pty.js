@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { EventEmitter } from 'node:events';
+import { randomUUID } from 'node:crypto';
 import { CLAUDE_BIN, HOME, HttpError, claudeEnv, sleep, stripAnsi } from './util.js';
 import { commandFor } from './launch.js';
 
@@ -214,17 +215,69 @@ export function closeAllSenders() {
 const RING = 2 * 1024 * 1024; // output kept for viewers that open later
 const MODE_RE = /\x1b\[\?(1049|1047|47|2004|1004|1000|1002|1003|1006|25|1)([hl])/g;
 
+// OSC 7501, "program status", which Qwen Code and Kimi Code print for their terminal:
+// ESC ] 7501 ; state=<state>[:kind=<why>][:id=<sub-agent>]… (BEL | ESC \). A report with an id is a sub-agent's.
+const PROGRAM_STATUS_RE = /\x1b\]7501;([^\x07\x1b]*)(?:\x07|\x1b\\)/g;
+const PROGRAM_STATUS_START = '\x1b]7501;';
+export function parseProgramStatus(fields) {
+  const report = {};
+  for (const field of String(fields).split(':')) {
+    const eq = field.indexOf('=');
+    if (eq > 0) report[field.slice(0, eq)] = field.slice(eq + 1);
+  }
+  return report;
+}
+// The chat's status for one report, or null for a report that says nothing about it.
+export function programStatus(report) {
+  if (!report || report.id) return null;
+  switch (report.state) {
+    case 'working': return 'working';
+    case 'blocked': return 'needs_input'; // an approval, a question or a sign-in
+    case 'error': return 'failed';
+    case 'done': case 'idle': return 'idle';
+    default: return null;
+  }
+}
+
 export class PtyRuntime extends EventEmitter {
-  // bin: the CLI; env(home): its environment for an account; ready(text): its input prompt is shown; label: its name
-  // in errors.
-  constructor({ bin, env, ready, label }) {
+  // bin: the CLI; env(home): its environment for an account; ready(text, proc): its input prompt is shown; label: its name
+  // in errors. programStatus: the CLI reports its activity through OSC 7501 (see onProgramStatus).
+  constructor({ bin, env, ready, label, programStatus = false }) {
     super();
     this.bin = bin;
     this.env = env;
     this.isReady = ready;
     this.label = label;
+    this.programStatus = programStatus;
     this.procs = new Map(); // sessionId -> proc
     this.starting = new Set(); // procs whose session id is not known yet
+  }
+
+  // A status report of the CLI: the chat's status follows it. The first idle comes before the input box takes keys:
+  // the prompt counts as ready once the screen is quiet after it.
+  onProgramStatus(proc, report) {
+    const status = programStatus(report);
+    if (!status) return;
+    if (status === 'idle' && !proc.idleSeen) {
+      proc.idleSeen = true;
+      proc.armReady();
+    }
+    this.setStatus(proc, status);
+  }
+
+  // The chat's activity changed. A turn starts with work (or a question during it) and ends idle: "done" then, and
+  // "needs input" each time it stops for the user.
+  setStatus(proc, status) {
+    const before = proc.status;
+    proc.status = status;
+    if (before === status) return;
+    if ((status === 'working' || status === 'needs_input') && !proc.turn) proc.turn = { turnId: randomUUID(), since: Date.now() };
+    this.emit('activity', proc);
+    if (proc.turn && (status === 'idle' || status === 'needs_input')) {
+      this.emit('notice', { agentId: proc.id, kind: status === 'idle' ? 'done' : 'needs_input',
+        turnId: proc.turn.turnId, workedMs: Date.now() - proc.turn.since });
+    }
+    if (status === 'idle' || status === 'failed') proc.turn = null;
   }
 
   onText() {}
@@ -240,9 +293,24 @@ export class PtyRuntime extends EventEmitter {
     const proc = { id: null, home: home || null, cwd, p, pid: p.pid, alive: true, buf: '', text: '', modes: new Map(), viewers: new Set(), chain: Promise.resolve(), cols, rows };
     proc.ready = new Promise((resolve) => { proc.setReady = resolve; });
     let quietTimer = null;
+    proc.armReady = () => {
+      clearTimeout(quietTimer);
+      quietTimer = setTimeout(() => proc.setReady(true), 700);
+    };
+    let osc = ''; // the start of a status report cut off at the end of the last chunk
     p.onData((d) => {
       proc.buf = (proc.buf + d).slice(-RING);
       for (const m of d.matchAll(MODE_RE)) proc.modes.set(m[1], m[2]);
+      if (this.programStatus && (osc || d.includes('\x1b]'))) {
+        const chunk = osc + d;
+        let end = 0;
+        for (const m of chunk.matchAll(PROGRAM_STATUS_RE)) {
+          end = m.index + m[0].length;
+          if (proc.alive) this.onProgramStatus(proc, parseProgramStatus(m[1]));
+        }
+        const open = chunk.lastIndexOf('\x1b]');
+        osc = open >= end && PROGRAM_STATUS_START.startsWith(chunk.slice(open, open + PROGRAM_STATUS_START.length)) ? chunk.slice(open, open + 4096) : '';
+      }
       const text = stripAnsi(d);
       proc.text = (proc.text + text).slice(-8000);
       for (const v of proc.viewers) v.send(d);
@@ -250,7 +318,7 @@ export class PtyRuntime extends EventEmitter {
       // Cursor updates can continue indefinitely after Codex has drawn the input prompt.
       if (!text.trim()) return;
       clearTimeout(quietTimer);
-      if (this.isReady(proc.text)) quietTimer = setTimeout(() => proc.setReady(true), 700);
+      if (this.isReady(proc.text, proc)) proc.armReady();
     });
     p.onExit(() => {
       proc.alive = false;
