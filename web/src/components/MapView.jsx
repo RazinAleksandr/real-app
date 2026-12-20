@@ -14,7 +14,7 @@ import {
 import { agentMenuItems, pickProject, pickSpace, canMoveProject } from '../menus.js';
 import {
   store as ls, cx, STATE_LABEL, stateOf, relTime, runsInOf, runsInLabel, projectTitle, projectSourceOf, rootLabel,
-  spaceAccent, MOD, shortPath, hasWindows, hostCaps, windowsOpen, windowsSummary, savedAgoText, agentOtherAccount, accountLabel, accountWho,
+  spaceAccent, MOD, shortPath, hasWindows, hostCaps, windowsOpen, windowsSummary, savedAgoText, agentOtherAccount, accountLabel, accountWho, accountProblem,
   isSignedOut, AGENT_KINDS, AGENT_SHORT, spaceAccount, agentKindOf,
 } from '../lib.js';
 import { enterSpace, closeSpace, saveSpace, isBusyOp } from '../app.js';
@@ -1269,7 +1269,8 @@ function accountLine(space) {
   return AGENT_KINDS.map(k => {
     const acc = spaceAccount(space, k);
     if (!acc || acc.problem === 'not_installed') return '';
-    const who = isSignedOut(acc) ? `not signed in (${accountLabel(acc)})` : acc.loggedIn == null ? 'status unavailable' : accountWho(acc);
+    const who = isSignedOut(acc) ? `not signed in (${accountLabel(acc)})` : acc.loggedIn == null ? 'status unavailable'
+      : acc.loggedIn === false ? accountProblem(acc) : accountWho(acc); // an agent that signs in inside its chat, not set up yet
     return `\n${AGENT_SHORT[k]}: ${who}`;
   }).join('');
 }

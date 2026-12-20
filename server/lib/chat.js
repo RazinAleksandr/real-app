@@ -151,7 +151,8 @@ export function qwenMessage(o) {
   return null;
 }
 
-function qwenToolTitle(args = {}) {
+// A tool call in a line: what it says it does, its command, file, pattern or address (Qwen Code, Kimi Code).
+export function argsTitle(args = {}) {
   const pick = args.description || args.command || short(args.file_path || args.absolute_path || args.path) || args.pattern || args.query || args.url;
   return oneLine(pick || Object.values(args).find((v) => typeof v === 'string' && v.trim()) || '');
 }
@@ -165,7 +166,7 @@ function fromQwenRecord(o, offset, index, out) {
     o.message.parts.forEach((p, i) => {
       const call = p?.functionCall;
       if (typeof call?.name !== 'string') return;
-      const msg = { id: `m${offset}.${i + 1}`, role: 'tool', ts, tool: { name: call.name, title: qwenToolTitle(call.args), status: null } };
+      const msg = { id: `m${offset}.${i + 1}`, role: 'tool', ts, tool: { name: call.name, title: argsTitle(call.args), status: null } };
       if (call.id) index.set(call.id, msg);
       out.messages.push(msg);
     });
@@ -179,6 +180,59 @@ function fromQwenRecord(o, offset, index, out) {
       if (output) msg.tool.output = output.length > OUTPUT_MAX ? output.slice(0, OUTPUT_MAX) + '…' : output;
       out.updated.add(msg);
     }
+  }
+}
+
+// ---- Kimi Code ----------------------------------------------------------------------------------------------------
+// <KIMI_CODE_HOME>/sessions/<folder key>/<session>/agents/main/wire.jsonl: one event per line. The user's prompts are
+// context.append_message records from the user (reminders Kimi adds have another origin); the replies, tool calls and
+// their results are loop events. Thinking parts and sub-agents (their own wire files) stay out.
+
+const kimiText = (content) => (Array.isArray(content) ? content : [])
+  .filter((c) => c?.type === 'text' && typeof c.text === 'string').map((c) => c.text).join('\n').trim();
+
+export function kimiMessage(o) {
+  const ts = Number(o?.time) || 0;
+  if (o?.type === 'context.append_message' && o.message?.role === 'user' && o.message.origin?.kind === 'user') {
+    const text = kimiText(o.message.content);
+    return text ? { role: 'user', ts, text } : null;
+  }
+  const part = o?.type === 'context.append_loop_event' && o.event?.type === 'content.part' ? o.event.part : null;
+  if (part?.type === 'text' && typeof part.text === 'string' && part.text.trim()) return { role: 'assistant', ts, text: part.text.trim() };
+  return null;
+}
+
+function fromKimiRecord(o, offset, index, out) {
+  const message = kimiMessage(o);
+  if (message) return out.messages.push({ id: `m${offset}`, ...message });
+  const ev = o?.type === 'context.append_loop_event' ? o.event : null;
+  if (ev?.type === 'tool.call' && typeof ev.name === 'string') {
+    const msg = { id: `m${offset}`, role: 'tool', ts: Number(o.time) || 0, tool: { name: ev.name, title: argsTitle(ev.args || {}), status: null } };
+    if (ev.toolCallId) index.set(ev.toolCallId, msg);
+    out.messages.push(msg);
+  } else if (ev?.type === 'tool.result') {
+    const msg = ev.toolCallId && index.get(ev.toolCallId);
+    if (!msg) return;
+    msg.tool.status = ev.result?.isError ? 'error' : 'ok';
+    const output = kimiText(ev.result?.output);
+    if (output) msg.tool.output = output.length > OUTPUT_MAX ? output.slice(0, OUTPUT_MAX) + '…' : output;
+    out.updated.add(msg);
+  }
+}
+
+// ---- OpenCode -----------------------------------------------------------------------------------------------------
+// Real's copy of an OpenCode chat (opencode.js): {type: user | assistant | tool, ts, text | name, title, status, output}.
+
+export function opencodeMessage(o) {
+  if ((o?.type === 'user' || o?.type === 'assistant') && typeof o.text === 'string' && o.text) return { role: o.type, ts: Number(o.ts) || 0, text: o.text };
+  return null;
+}
+
+function fromOpenCodeRecord(o, offset, index, out) {
+  const message = opencodeMessage(o);
+  if (message) return out.messages.push({ id: `m${offset}`, ...message });
+  if (o?.type === 'tool' && typeof o.name === 'string') {
+    out.messages.push({ id: `m${offset}`, role: 'tool', ts: Number(o.ts) || 0, tool: { name: o.name, title: String(o.title || ''), status: o.status === 'error' ? 'error' : 'ok', ...(o.output && { output: String(o.output) }) } });
   }
 }
 
@@ -274,7 +328,7 @@ async function readSlice(file, start, end) {
 // Parse the complete lines of [start, end). If start is mid-line, the partial first line is skipped.
 // Returns messages, tool updates, and the offset just past the last complete line.
 async function parseRange(file, start, end, { alignStart, format }) {
-  const parse = { codex: fromCodexRecord, antigravity: fromAntigravityRecord, qwen: fromQwenRecord }[format] || fromRecord;
+  const parse = { codex: fromCodexRecord, antigravity: fromAntigravityRecord, qwen: fromQwenRecord, kimi: fromKimiRecord, opencode: fromOpenCodeRecord }[format] || fromRecord;
   const buf = await readSlice(file, start, end);
   let pos = 0;
   if (alignStart && start > 0) {
@@ -381,7 +435,7 @@ export async function readMessages(file, { after, before, at, findUser, limit = 
   return { messages, cursor: before ? null : cursorAt(cursor ?? size), hasMore };
 }
 
-// What the chat list shows of an append-only transcript (Qwen Code's): the first and last prompt, the last reply, the
+// What the chat list shows of an append-only transcript (Qwen Code's, Kimi Code's): the first and last prompt, the last reply, the
 // number of prompts and the last activity. `prev` is the last pass's summary: only what was added since is read.
 export async function transcriptSummary(file, format, prev) {
   const stat = await fs.promises.stat(file).catch(() => null);
