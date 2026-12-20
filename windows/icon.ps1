@@ -4,7 +4,7 @@
 #   wizard-<w>x<h>.bmp            the installer's large picture (Welcome and Finished pages), 100 % to 200 %
 #   wizard-small-<n>.bmp          its small picture (top right of the other pages), 100 %, 150 %, 200 %
 # 40 px and up are app/Resources/AppIcon.png scaled down. 16 to 32 px are app/Resources/small/icon-<n>.png, drawn for
-# their size by app/tools/make-icon.mjs (the orb filling the square, the R on whole pixels), so the letter stays readable.
+# their size by app/tools/make-icon.mjs (no highlight, the R on whole pixels), so the letter stays readable.
 #
 #   .\windows\icon.ps1 -Out windows\obj [-Preview <folder>]     -Preview also writes every frame and picture as PNG
 #   .\windows\icon.ps1 -Out windows\obj -Tiles <folder>         and the PNGs the Microsoft Store package needs (msix.ps1)
@@ -32,10 +32,10 @@ function New-Canvas($w, $h, $format = [System.Drawing.Imaging.PixelFormat]::Form
   return $bmp, $g
 }
 
-# ---- the Mac icon, cropped to its orb ------------------------------------------------------------------------------
+# ---- the Mac icon, cropped to its rounded square --------------------------------------------------------------------
 
 $src = [System.Drawing.Bitmap]::FromFile((Join-Path $Root 'app\Resources\AppIcon.png'))
-# The Mac icon has a margin (and a shadow) around its orb; a Windows icon fills its square (the orb, transparent corners).
+# The Mac icon has a margin (and a shadow) around its rounded square; a Windows icon fills its square.
 $minX = $src.Width; $minY = $src.Height; $maxX = 0; $maxY = 0
 for ($y = 0; $y -lt $src.Height; $y += 4) {
   for ($x = 0; $x -lt $src.Width; $x += 4) {
