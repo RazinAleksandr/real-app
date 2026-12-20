@@ -6705,6 +6705,16 @@ html.palette-page #root {
   color: var(--fg-muted);
   white-space: nowrap;
 }
+/* Sign-in methods: the method's name stays whole, a long hint ends in "…". */
+.si-methods .ao-label {
+  flex: none;
+}
+.si-methods .ao-hint {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .ao-dir {
   padding: 0;
   background: none;

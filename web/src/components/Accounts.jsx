@@ -7,7 +7,7 @@ import Icon from '../icons.jsx';
 import { api } from '../api.js';
 import { copy } from '../menus.js';
 import {
-  useApp, closeAccountDialog, closeSignIn, openSignIn, openAccountDialog, setSpaceAccount, accountSignedIn, accountById, errorToast, loadAccounts,
+  useApp, closeAccountDialog, closeSignIn, openSignIn, openAccountDialog, setSpaceAccount, accountSignedIn, accountById, errorToast, loadAccounts, toast,
 } from '../state.js';
 import {
   cx, accountLabel, accountWho, accountDetail, accountTooltip, accountDir, accountKind, accountProblem, isDefaultAccount, isSignedOut, notInstalled, spaceAccount, claudeInstall,
@@ -448,8 +448,9 @@ function SignInInner({ si }) {
   const missing = kind === 'claude' && (accounts || []).some((a) => accountKind(a) === kind && notInstalled(a)); // nothing to sign in with
   const loginCommand = google ? 'agy login' : kind === 'codex' ? 'codex login' : 'claude auth login';
   const sharedWith = spaces.filter((x) => x.id !== si.spaceId && spaceAccount(x, kind)?.id === accountId).map((x) => x.title);
-  const [method, setMethod] = useState('claude'); // 'claude' | 'sso'
+  const [method, setMethod] = useState('claude'); // 'claude' | 'sso' | 'provider'
   const [email, setEmail] = useState('');
+  const [provider, setProvider] = useState({ baseUrl: '', token: '', model: '' }); // another provider's address, key, model
   const [loginId, setLoginId] = useState(null);
   const [status, setStatus] = useState(null); // GET /api/logins/:id
   const [starting, setStarting] = useState(false);
@@ -532,10 +533,27 @@ function SignInInner({ si }) {
 
   if (si.spaceId && !space) return null;
 
+  // Another provider: no sign-in, the account is ready once its folder holds the address and the key.
+  const addProvider = async () => {
+    const res = await api.saveProvider({ baseUrl: provider.baseUrl.trim(), token: provider.token.trim(), model: provider.model.trim() });
+    await accountSignedIn(res.account.id, res.account);
+    toast({ title: `Added ${accountLabel(res.account)}`, body: 'Choose it in a Space’s Accounts…' });
+    closeSignIn(true);
+  };
+
   const start = async () => {
     if (starting) return;
     setStarting(true);
     setError('');
+    if (kind === 'claude' && method === 'provider') {
+      try {
+        await addProvider();
+      } catch (e) {
+        setError(e?.message || String(e));
+        setStarting(false);
+      }
+      return;
+    }
     setCode('');
     setCodeSent(false);
     try {
@@ -669,6 +687,7 @@ function SignInInner({ si }) {
               {[
                 ['claude', 'Claude account', 'Claude subscription, claude.ai login'],
                 ['sso', 'SSO', "Your organization's single sign-on"],
+                ...(isNew ? [['provider', 'Another provider', 'DeepSeek, Kimi, GLM, Qwen… with an API key']] : []),
               ].map(([k, label, hint]) => (
                 <button key={k} type="button" role="radio" aria-checked={method === k} className={cx('acct-opt', method === k && 'on')} onClick={() => setMethod(k)}>
                   <span className="ao-line">
@@ -678,25 +697,52 @@ function SignInInner({ si }) {
                 </button>
               ))}
             </div>
-            <label className="si-field">
-              <span className="si-label">Email</span>
-              <input
-                className="input si-email"
-                type="email"
-                placeholder="optional: fills in the login page"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                spellCheck={false}
-                autoComplete="email"
-              />
-            </label>
+            {method === 'provider' ? (
+              <>
+                {[
+                  ['baseUrl', 'Address', 'https://api.example.com/anthropic', 'url'],
+                  ['token', 'API key', 'the key the provider gave you', 'password'],
+                  ['model', 'Model', 'optional: the provider’s model name', 'text'],
+                ].map(([k, label, placeholder, type]) => (
+                  <label key={k} className="si-field">
+                    <span className="si-label">{label}</span>
+                    <input
+                      className={cx('input', `si-provider-${k}`)}
+                      type={type}
+                      placeholder={placeholder}
+                      value={provider[k]}
+                      onChange={(e) => setProvider((p) => ({ ...p, [k]: e.target.value }))}
+                      spellCheck={false}
+                      autoComplete="off"
+                    />
+                  </label>
+                ))}
+                <p className="si-codex">
+                  The provider’s address for Claude Code is in its docs. Its limits and prices are its own: Usage shows only
+                  the tokens used.
+                </p>
+              </>
+            ) : (
+              <label className="si-field">
+                <span className="si-label">Email</span>
+                <input
+                  className="input si-email"
+                  type="email"
+                  placeholder="optional: fills in the login page"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  spellCheck={false}
+                  autoComplete="email"
+                />
+              </label>
+            )}
             {error && <div className="acct-error">{error}</div>}
             <div className="btn-row right">
               <button type="button" className="btn" onClick={cancel}>
                 Cancel
               </button>
               <button type="button" ref={startRef} className="btn primary si-start" disabled={starting} onClick={start}>
-                {starting && <Spinner size={10} />} Start
+                {starting && <Spinner size={10} />} {method === 'provider' ? 'Add' : 'Start'}
               </button>
             </div>
           </>

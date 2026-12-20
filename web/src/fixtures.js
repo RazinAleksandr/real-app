@@ -416,11 +416,12 @@ export class FixtureHttpError extends Error {
 // ---------------------------------------------------------------- Accounts
 
 const SHARED = ['antigravity', 'qwen', 'kimi', 'opencode']; // one sign-in on the computer for every Space
-const labelOf = (a) => (a.agent === 'codex' ? a.email : a.orgName || a.email) || a.label
+const labelOf = (a) => (a.provider ? [a.provider.model, a.provider.host].filter(Boolean).join(' · ') : null)
+  || (a.agent === 'codex' ? a.email : a.orgName || a.email) || a.label
   || (a.agent === 'antigravity' ? 'Google account' : a.path.split('/').pop().replace(/^\./, ''));
 const accountView = (a) => ({
   id: a.id, agent: a.agent, configDir: a.configDir, path: a.path, label: labelOf(a), loggedIn: a.loggedIn, email: a.email, orgId: a.orgId || null, orgName: a.orgName,
-  plan: a.plan || null, problem: a.problem || null, ...(a.signIn && { signIn: a.signIn }),
+  plan: a.plan || null, problem: a.problem || null, ...(a.signIn && { signIn: a.signIn }), ...(a.provider && { provider: a.provider }),
 });
 function accountOfSpace(spaceId, kind = 'claude') {
   const d = getDb();
@@ -493,13 +494,14 @@ function usageView() {
       week: codex(14.2e6, [{ model: 'gpt-5-codex', tokens: 14.2e6 }]),
     },
   };
-  // Qwen Code and Kimi Code report no limits or usage of their own: Usage has no card for them, as on a server.
+  // Qwen Code, Kimi Code and OpenCode report no limits or usage of their own: Usage has no card for them, as on a server.
   const accounts = accountsView().accounts.filter((a) => !['qwen', 'kimi', 'opencode'].includes(a.agent)).map((a) => ({
-    id: a.id, agent: a.agent, label: a.label, spaces: a.spaces, loggedIn: a.loggedIn,
+    id: a.id, agent: a.agent, label: a.label, spaces: a.spaces, loggedIn: a.loggedIn, ...(a.provider && { provider: a.provider }),
     ...(byId[a.id] || {
       plan: null,
       // an account without usage of its own here: signed out, or a fresh plan with nothing used yet
-      limits: a.agent === 'claude' && a.loggedIn === false ? { source: 'claude', available: false, signedOut: true, fiveHour: null, week: null, more: [] }
+      limits: a.provider ? { source: 'provider', available: false, fiveHour: null, week: null, more: [] }
+        : a.agent === 'claude' && a.loggedIn === false ? { source: 'claude', available: false, signedOut: true, fiveHour: null, week: null, more: [] }
         : a.agent === 'claude' && a.loggedIn ? { source: 'claude', asOf: now, available: true, fiveHour: { pct: 0, resetsAt: null }, week: { pct: 0, resetsAt: null }, more: [] }
           : { available: false, fiveHour: null, week: null, more: [] },
       today: claude(0, 0, []),
@@ -2049,6 +2051,22 @@ export async function fixtureRequest(method, rawPath, body, { keepalive = false 
     }
     setTimeout(() => emit({ type: 'spaces' }), 30);
     return { ok: true, account: accountView(accountOfSpace(s.id)) };
+  }
+  // A Claude account on another provider: a folder named after the provider, signed in with its key.
+  if (method === 'POST' && path === '/api/accounts/provider') {
+    let url;
+    try { url = new URL(String(body?.baseUrl || '')); } catch {}
+    if (!url || !/^https?:$/.test(url.protocol)) throw new FixtureHttpError(400, { error: 'bad_provider', message: 'Enter the provider’s address for Claude Code, such as https://api.example.com/anthropic.' });
+    if (!String(body?.token || '').trim()) throw new FixtureHttpError(400, { error: 'bad_provider', message: 'Enter the API key the provider gave you.' });
+    const parts = url.hostname.split('.').filter((x) => x !== 'api');
+    const base = parts.length > 1 ? parts[parts.length - 2] : parts[0];
+    let id = base;
+    for (let n = 2; d.accounts.some((a) => a.id === id); n++) id = `${base}-${n}`;
+    const acc = { id, agent: 'claude', configDir: `${HOME}/.claude-accounts/${id}`, path: `~/.claude-accounts/${id}`, loggedIn: true, email: null, orgName: null,
+      authMethod: 'oauth_token', provider: { host: url.host, model: String(body.model || '').trim() || null } };
+    d.accounts.push(acc);
+    setTimeout(() => emit({ type: 'spaces' }), 30);
+    return { account: accountView(acc) };
   }
   m = path.match(/^\/api\/accounts\/([^/]+)\/login$/);
   if (m && m[1] === 'new' && body?.agent === 'antigravity') m = [null, 'antigravity'];
