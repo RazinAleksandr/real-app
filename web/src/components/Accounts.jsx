@@ -11,7 +11,7 @@ import {
 } from '../state.js';
 import {
   cx, accountLabel, accountWho, accountDetail, accountTooltip, accountDir, accountKind, accountProblem, isDefaultAccount, isSignedOut, notInstalled, spaceAccount, claudeInstall,
-  AGENT_KINDS, AGENT_NAMES, AGENT_SHORT, agentKindOf, isServerHost, sharedAccount, signsInTerminal, SIGN_IN_COMMAND,
+  AGENT_KINDS, AGENT_NAMES, AGENT_SHORT, isServerHost, agentKindOf, sharedAccount, signsInTerminal, SIGN_IN_COMMAND,
 } from '../lib.js';
 import { Spinner } from './common.jsx';
 import { useFocusReturn } from '../focus.js';
@@ -122,12 +122,13 @@ export function ChatAgentMark({ agent }) {
   );
 }
 
-// No Claude Code on Real's computer: what to run there (a click copies it). Real offers it as soon as it is there.
-export function InstallClaude() {
-  const { where, command } = claudeInstall();
+// No Claude Code on the Space's computer (machine: another one): what to run there (a click copies it). Real offers it
+// as soon as it is there.
+export function InstallClaude({ machine = null }) {
+  const { where, command } = claudeInstall(machine);
   return (
     <p className="install-cli">
-      Claude Code is not installed. Run this in {where}:
+      {machine ? `Claude Code is not installed on ${machine.name}. Run this there, in ${where}:` : `Claude Code is not installed. Run this in ${where}:`}
       <button type="button" title="Copy" onClick={() => copy(command, 'Copied')}>
         <code>{command}</code>
       </button>
@@ -137,11 +138,11 @@ export function InstallClaude() {
 
 // Claude Code has not been told yet that it may run without permission questions (409 permissions_not_accepted): what to
 // run, as above. The user accepts its warning there; Real does not do it for them.
-export function AcceptPermissions({ where, command }) {
+export function AcceptPermissions({ machine = null, where, command }) {
   return (
     <p className="install-cli accept-cli" role="alert">
       <b>Claude Code has a warning for you to accept first.</b> Real starts it without permission questions: it edits files and
-      runs commands on its own. On the computer with Real, run this in {where}, accept if you agree, then press Create again:
+      runs commands on its own. On {machine ? machine.name : 'the computer with Real'}, run this in {where}, accept if you agree, then press Create again:
       <button type="button" title="Copy" onClick={() => copy(command, 'Copied')}>
         <code>{command}</code>
       </button>
@@ -154,7 +155,7 @@ export function AcceptPermissions({ where, command }) {
 export function NewChatAccount({ space, kind = 'claude', value, onChange }) {
   const all = useApp((s) => s.accounts);
   const own = spaceAccount(space, kind);
-  const choices = (all || []).filter((a) => accountKind(a) === kind);
+  const choices = space.machine ? [] : (all || []).filter((a) => accountKind(a) === kind); // another machine's are not listed here
   const acc = choices.find((a) => a.id === value) || own;
   if (!acc || notInstalled(acc)) return null; // the form says how to install it
   const problem = accountProblem(acc);
@@ -641,16 +642,18 @@ function SignInInner({ si }) {
         {phase === 'choose' && kind !== 'claude' && (
           <>
             <p className="si-codex">
-              {google && account?.loggedIn ? `Signed in as ${accountLabel(account)}.` : <>
-                {account?.problem === 'expired' ? 'Codex said this login no longer works. ' : ''}
-                {!google && isServerHost() ? (
-                  <>
-                    Sign in with your ChatGPT account: open OpenAI&apos;s sign-in page and type the one-time code Real shows.
-                    Device code sign-in must be allowed in your ChatGPT security settings.
-                  </>
-                ) : (
-                  <><code>{loginCommand}</code> opens your browser to sign in with {google ? 'Google' : 'ChatGPT'}.</>
-                )}
+              {google ? account?.loggedIn ? `Signed in as ${accountLabel(account)}.` : <><code>{loginCommand}</code> opens your browser to sign in with Google.</> : <>
+              {account?.problem === 'expired' ? 'Codex said this login no longer works. ' : ''}
+              {isServerHost() ? (
+                <>
+                  Sign in with your ChatGPT account: open OpenAI&apos;s sign-in page and type the one-time code Real shows. Device code
+                  sign-in must be allowed in your ChatGPT security settings.
+                </>
+              ) : (
+                <>
+                  Sign in with your ChatGPT account: <code>codex login</code> opens the sign-in page in your browser and finishes on its own.
+                </>
+              )}
               </>}
             </p>
             {error && <div className="acct-error">{error}</div>}

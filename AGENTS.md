@@ -98,7 +98,7 @@ or `git stash pop`.
 | web | build always; smoke: the checks the change touches, the whole smoke when it is broad (below) | `cd web && npm run build`, then `SMOKE_ONLY='<words of the check names>' npm run smoke`, or `npm run smoke` for all (once: `npx playwright install chromium webkit`) |
 | app | always (it bundles the web UI) | `cd app && ./build.sh`, then `build/Real.app/Contents/MacOS/Real --self-test` |
 | Windows app | `windows/`, `server/lib/launch.js`, or a bridge message | the `windows` workflow (Windows units, the installer built, installed silently, its `--self-test`, an update over a running Real, the uninstaller); on a Windows machine `windows\build.ps1` and `Real.exe --self-test` |
-| iPhone | `ios/` changed | `cd ios/RealKit && swift run realkit-check && node scripts/e2e.mjs`, then `cd ios && xcodegen` and `xcodebuild -project Real.xcodeproj -scheme Real -destination 'generic/platform=iOS Simulator' build` |
+| iPhone | `ios/` changed | `cd ios/RealKit && swift run realkit-check && node scripts/e2e.mjs`, then `cd ios && xcodegen` and `xcodebuild -project Real.xcodeproj -scheme Real -destination 'generic/platform=iOS Simulator' build`; a list or navigation change: `xcodebuild test … -only-testing:RealUITests` on a simulator (ios/README.md) |
 
 - **The web smoke locally**: run the checks your change touches with `SMOKE_ONLY` (it also runs the checks they
   depend on), and the whole smoke when the change is broad: `state.js`, `api.js`, paths of `fixtures.js` that many

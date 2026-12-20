@@ -62,7 +62,7 @@ struct NoteCard: View {
       case .space: PlaceName(note: note, inSpace: true)
       default: if note.placing == true { PlaceName(note: note) }
       }
-      if let at = note.remindAt { Label(whenLabel(at, now: now), systemImage: "clock").foregroundStyle(note.isDue(now) ? AnyShapeStyle(Theme.needs) : AnyShapeStyle(.secondary)) }
+      if model.journalActions, let at = note.remindAt { Label(whenLabel(at, now: now), systemImage: "clock").foregroundStyle(note.isDue(now) ? AnyShapeStyle(Theme.needs) : AnyShapeStyle(.secondary)) }
       if let ideas { Label("\(ideas) ideas", systemImage: "waveform").foregroundStyle(.tint) }
       if files > 0 { Label("\(files)", systemImage: "paperclip").accessibilityLabel(plural(files, "file")) }
       Spacer(minLength: 0)
@@ -94,12 +94,14 @@ struct NoteMenu: View {
   var body: some View {
     Button("Open", systemImage: "doc.text", action: open)
     if !waiting {
-      Button("Add to Chat…", systemImage: "text.bubble") { model.addingToChat = note }
-      if note.isDue() {
-        Button("Mark Done", systemImage: "checkmark") { remind(nil) }
-        Menu("Later", systemImage: "clock") { RemindPresets(current: nil) { remind($0) } }
-      } else {
-        Menu("Remind Me", systemImage: "clock") { RemindPresets(current: note.remindAt) { remind($0) } }
+      if model.journalActions {
+        Button("Add to Chat…", systemImage: "text.bubble") { model.addingToChat = note }
+        if note.isDue() {
+          Button("Mark Done", systemImage: "checkmark") { remind(nil) }
+          Menu("Later", systemImage: "clock") { RemindPresets(current: nil) { remind($0) } }
+        } else {
+          Menu("Remind Me", systemImage: "clock") { RemindPresets(current: note.remindAt) { remind($0) } }
+        }
       }
       Button("Copy Text", systemImage: "doc.on.doc") {
         UIPasteboard.general.string = [note.title, note.text].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n\n")

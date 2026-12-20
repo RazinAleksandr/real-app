@@ -2,7 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.jsx';
 import { PalettePage } from './components/Palette.jsx';
-import { boot, getState } from './state.js';
+import { boot, getState, subscribeState } from './state.js';
 import { initBridge, openAgentLink, openNoteLink, openSuggestion } from './app.js';
 import { startPulse } from './pulse.js';
 import { registerServiceWorker } from './push.js';
@@ -16,4 +16,5 @@ createRoot(document.getElementById('root')).render(<StrictMode>{palette ? <Palet
 initBridge({ page: palette ? 'palette' : 'main' });
 // the service worker (push notifications) belongs to the main page against a live server
 boot({ palette }).then(() => !palette && !getState().fixtures && registerServiceWorker(openAgentLink, openNoteLink, openSuggestion));
-startPulse();
+// Status dots blink only for chats working or waiting for input; nothing else needs the clock.
+startPulse({ isNeeded: () => getState().agents.some((a) => a.status === 'working' || a.status === 'needs_input'), subscribe: subscribeState });
