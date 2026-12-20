@@ -24,6 +24,7 @@ under it too.
 | App | [`app/`](app/) | Swift shell around a WKWebView with the bundled Node runtime, server, web UI and `ctx`. Design: [APP.md](APP.md). |
 | Windows app | [`windows/`](windows/) | C# shell (.NET Framework 4.8) around WebView2 with the bundled Node runtime, server and web UI, and its Inno Setup installer. Design: [APP.md, "Real for Windows"](APP.md#real-for-windows-windows). |
 | Website | [`site/`](site/) | Static site for GitHub Pages, see [site/README.md](site/README.md). |
+| Download link | [`dl/`](dl/) | `dl.real-agents.dev`: counts downloads without cookies, then redirects to the GitHub release (Cloudflare Worker + D1), see [dl/README.md](dl/README.md). |
 | Demo | [`demo/`](demo/) | The 40-second video guide (with a voice-over), see [demo/README.md](demo/README.md). |
 | Homebrew | [homebrew-real](https://github.com/RazinAleksandr/homebrew-real) | The cask behind `brew install --cask razinaleksandr/real/real`; `app/release.sh` updates it with every release. |
 

@@ -17,11 +17,11 @@ The orb at the top of the window is Real's proactive layer, off until you turn i
 brew install --cask razinaleksandr/real/real
 ```
 
-Or download [Real.dmg](https://github.com/RazinAleksandr/real-app/releases/latest/download/Real.dmg) and drag Real to Applications. Signed and notarized by
+Or download [Real.dmg](https://dl.real-agents.dev/mac?src=readme) and drag Real to Applications. Signed and notarized by
 Apple; updates itself.
 
 **Windows** (10 version 1903 or later, or 11; x64). Download
-[Real-Setup.exe](https://github.com/RazinAleksandr/real-app/releases/latest/download/Real-Setup.exe) and run it. No administrator rights needed; updates
+[Real-Setup.exe](https://dl.real-agents.dev/windows?src=readme) and run it. No administrator rights needed; updates
 itself. The installer isn't code-signed yet: if Windows says "Windows protected your PC", choose **More info**, then
 **Run anyway**.
 
