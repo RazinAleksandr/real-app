@@ -53,6 +53,11 @@ not build the `.app`; use the [release](https://github.com/RazinAleksandr/real-a
 and `deploy` → `main` by a pull request the owner approves. For a bug, add a check that fails before the fix. Tests
 never stop, resume, attach to or type into anyone's own sessions.
 
+The web smoke test (`cd web && npm run build && npm run smoke`, Playwright with WebKit and Chromium) runs every check
+in the fixture world. `SMOKE_ONLY='<words>'` runs the checks with these words in their name (and the ones they depend
+on); `SMOKE_SHARD=k/N` runs part k of N, as CI does with 4 parts at once ([`web/scripts/smoke-plan.mjs`](web/scripts/smoke-plan.mjs)).
+`SMOKE_TIMES=1` writes the durations it measured to `web/scripts/smoke-times.json`, which the parts are balanced by.
+
 ## Keep personal data out
 
 The repository is public. Screenshots, videos, fixtures and docs use the demo worlds only: Acme, Side project,
