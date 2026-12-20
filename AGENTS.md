@@ -90,10 +90,11 @@ or `git stash pop`.
 | Part | When | Command |
 |---|---|---|
 | server | always | `cd server && node test/smoke.mjs` and `node test/usage.mjs` |
-| server units | the module changed | `node test/<name>.mjs`: `boards`, `brain`, `branch`, `chat`, `codex`, `commands`, `deliver`, `dirs`, `files`, `headless`, `journal`, `registry`, `remote`, `spaces`, `takeover`, `topics`, `term-size`, `trust-prompt`. CI runs most of them on Linux; `codex` and `remote` need a Mac PTY and network listener and run in the macOS web job |
+| server units | the module changed | `node test/<name>.mjs`: `boards`, `brain`, `branch`, `chat`, `codex`, `commands`, `deliver`, `dirs`, `files`, `headless`, `journal`, `machines`, `registry`, `remote`, `spaces`, `ssh`, `takeover`, `topics`, `term-size`, `trust-prompt`. CI runs most of them on Linux; `codex` and `remote` need a Mac PTY and network listener and run in the macOS web job |
 | self-host | `Dockerfile`, `contrib/self-host/`, `server/lib/host.js`, auth in `server/index.js` | `node contrib/self-host/smoke.mjs` (Docker: builds the image, runs it behind Caddy with a stand-in sign-on and Codex, removes it after) |
 | server, live `/branch` | resume, job ids or names of Claude chats changed | `node test/branch-live.mjs` (a signed-in Claude; one haiku prompt in `.sandbox/`, cleaned up after) |
-| relay | `server/lib/relay.js`, `noise*.js`, `relay-wire.js`, `relay/`, `web/src/relay.js` | `node test/noise.mjs`, `node test/relay.mjs`, `cd web && npm run relay-smoke` |
+| relay | `server/lib/relay.js`, `relay-client.js`, `noise*.js`, `relay-wire.js`, `relay/`, `web/src/relay.js` | `node test/noise.mjs`, `node test/relay.mjs`, `cd web && npm run relay-smoke` |
+| machines | `server/lib/machines.js`, `relay-client.js`, the routes of other machines' ids in `server/index.js` | `node test/machines.mjs` (a local relay, two servers, one headless; offline and back) |
 | web | always | `cd web && npm run build && npm run smoke` (once: `npx playwright install chromium webkit`) |
 | app | always (it bundles the web UI) | `cd app && ./build.sh`, then `build/Real.app/Contents/MacOS/Real --self-test` |
 | Windows app | `windows/`, `server/lib/launch.js`, or a bridge message | the `windows` workflow (Windows units, the installer built, installed silently, its `--self-test`, an update over a running Real, the uninstaller); on a Windows machine `windows\build.ps1` and `Real.exe --self-test` |
