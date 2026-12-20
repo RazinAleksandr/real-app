@@ -3,11 +3,13 @@
   "repoUrl": "https://github.com/RazinAleksandr/real-app",
   "downloadUrl": "https://github.com/RazinAleksandr/real-app/releases/latest/download/Real.dmg",
   "downloadUrlWindows": "https://github.com/RazinAleksandr/real-app/releases/latest/download/Real-Setup.exe",
+  "downloadLink": "https://dl.real-agents.dev/",
   "nextVersion": false,
   "guideSeconds": 40,
   "clipSeconds": 15,
   "downloadCounter": false,
   "downloadsMin": 1,
   "googleVerification": "",
-  "gaMeasurementId": "G-8CY338FP12"
+  "gaMeasurementId": "G-8CY338FP12",
+  "cfBeaconToken": "8bee0f678ec946b18c009027efd3f1d6"
 }
