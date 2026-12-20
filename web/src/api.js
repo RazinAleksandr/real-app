@@ -307,6 +307,8 @@ export const api = {
   keepLoginChange: (id) => request('POST', `/api/accounts/login-changes/${encodeURIComponent(id)}/keep`),
   setSpaceAccount: (spaceId, account, agent = 'claude') => request('PUT', `/api/spaces/${encodeURIComponent(spaceId)}/account`, { account, agent }),
   login: (accountId, body) => request('POST', `/api/accounts/${encodeURIComponent(accountId)}/login`, body),
+  // A Claude account on another provider: {baseUrl, token, model?, id?} → {account} (the key is never sent back).
+  saveProvider: (body) => request('POST', '/api/accounts/provider', body),
   loginStatus: (loginId) => request('GET', `/api/logins/${encodeURIComponent(loginId)}`),
   loginCode: (loginId, code) => request('POST', `/api/logins/${encodeURIComponent(loginId)}/code`, { code }),
   cancelLogin: (loginId) => request('DELETE', `/api/logins/${encodeURIComponent(loginId)}`),
