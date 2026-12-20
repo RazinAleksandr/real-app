@@ -258,11 +258,11 @@ export class PtyRuntime extends EventEmitter {
   onProgramStatus(proc, report) {
     const status = programStatus(report);
     if (!status) return;
-    if (status === 'idle' && !proc.idleSeen) {
-      proc.idleSeen = true;
-      proc.armReady();
-    }
     this.setStatus(proc, status);
+    // Its prompt takes input once it reports idle and the screen settles (the report comes a moment before the input
+    // box takes keys). A question first, such as Kimi's folder trust, holds what Real would type until it is answered.
+    if (status === 'idle') proc.armReady();
+    else proc.holdReady();
   }
 
   // The chat's activity changed. A turn starts with work (or a question during it) and ends idle: "done" then, and
@@ -297,6 +297,7 @@ export class PtyRuntime extends EventEmitter {
       clearTimeout(quietTimer);
       quietTimer = setTimeout(() => proc.setReady(true), 700);
     };
+    proc.holdReady = () => clearTimeout(quietTimer);
     let osc = ''; // the start of a status report cut off at the end of the last chunk
     p.onData((d) => {
       proc.buf = (proc.buf + d).slice(-RING);

@@ -90,7 +90,7 @@ export function qwenElsewhere() {
 class QwenRuntime extends PtyRuntime {
   constructor() {
     // Qwen shows its status in the terminal title too; Real reads the OSC 7501 report, which also says why it waits.
-    super({ bin: QWEN_BIN, env: () => ({ ...process.env, PI_PROGRAM_STATUS: '1' }), ready: (text, proc) => !!proc.idleSeen, label: 'Qwen Code', programStatus: true });
+    super({ bin: QWEN_BIN, env: () => ({ ...process.env, PI_PROGRAM_STATUS: '1' }), ready: (text, proc) => proc.status === 'idle', label: 'Qwen Code', programStatus: true });
   }
 
   // A new chat (`id` unset: Real picks it) or one to continue (`id`). Qwen submits the first prompt itself once it is
