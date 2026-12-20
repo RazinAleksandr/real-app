@@ -17,11 +17,13 @@ const NEW_USER = new URLSearchParams(globalThis.location?.search || '').get('dem
 // ids end with ~<short id>, as the server lists them.
 const MACHINES = !DEMO && !NEW_USER && new URLSearchParams(globalThis.location?.search || '').get('machines') === '1';
 const LAB = 'Hm7kQ2xa';
-// Add Computer…: the hosts of the fixture ~/.ssh/config (homelab is the computer above when it is on)
+// New Space → Where and Add Computer…: the hosts of the fixture ~/.ssh/config (homelab is the computer above when it is
+// on): build-box connects, gpu has no Real, nas refuses the key
 const FIXTURE_SSH_HOSTS = [
   { host: 'homelab', hostName: '10.0.0.7', user: 'dev' },
   { host: 'build-box', hostName: 'build.example', user: 'dev' },
   { host: 'gpu', hostName: 'gpu.example', user: null },
+  { host: 'nas', hostName: 'nas.example', user: 'admin' },
 ];
 const MACHINE_DEFS = MACHINES ? [{ id: `${LAB}Vt3pR9sLw0eYc2`, short: LAB, name: 'Homelab', ssh: 'homelab', status: 'online', error: null, lastSeen: Date.now(), version: '0.8.0' }] : [];
 const LAB_SPACE_DEFS = [

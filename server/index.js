@@ -645,9 +645,11 @@ async function machinesApi(req, m, p, auth) {
   if (!mm) throw new HttpError(404, { error: 'not_found', message: `${m} ${p}` });
   if (m === 'GET' && !mm[1]) return machines.info();
   if (!owner(auth)) throw new HttpError(403, { error: 'local_only', message: 'Computers are added and removed in Real on this computer.' });
-  // Connect a Server…: the hosts of ~/.ssh/config, and pairing with one over SSH (lib/ssh.js)
+  // New Space → Where and Add Computer…: the hosts of ~/.ssh/config, and pairing with one over SSH (lib/ssh.js).
+  // `machine`: the computer added from that host, or added by its link under the same name.
   if (m === 'GET' && mm[1] === 'hosts') {
-    return sshHosts().map((h) => ({ ...h, machine: machines.list.find((mc) => mc.rec.ssh === h.host)?.rec.id || null }));
+    const added = (h) => machines.list.find((mc) => mc.rec.ssh === h.host) || machines.list.find((mc) => !mc.rec.ssh && mc.rec.name === h.host);
+    return sshHosts().map((h) => ({ ...h, machine: added(h)?.rec.id || null }));
   }
   if (m === 'POST' && mm[1] === 'connect') {
     const b = await readBody(req);
