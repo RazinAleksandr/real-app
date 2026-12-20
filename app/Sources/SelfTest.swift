@@ -4,6 +4,7 @@
 // attaches (dev mode) and reads; without one it starts the bundled server, checks it and stops it again (run it
 // with ORBIT_HOME=<scratch> and a free --port so the real server and config are untouched).
 import AppKit
+import UserNotifications
 import WebKit
 
 /// Runs one async job with the app's run loop going (WebKit needs it), then exits with its result.
@@ -41,10 +42,12 @@ final class SelfTest {
         testBridgeEncoding()
         testZoom()
         await testPageZoom()
+        await testWindowBar()
         await testBridgeRoundTrip()
         await testBridgeRejectsForeignPages()
         testBridgeDoesNotRetain()
         await testSpaceController()
+        await testReminderActions()
         testDesktopsReadOnly()
         testHotKey()
         testLoginItem()
@@ -52,8 +55,28 @@ final class SelfTest {
         await testUpdater()
         await testLoginShell()
         await testServer()
+        await testQuitFromTask()
         print("\(failed == 0 ? "OK" : "FAILED"): \(passed) passed, \(failed) failed")
         return failed == 0
+    }
+
+    /// Later and Done on a reminder notification change the note on the server; a click opens it.
+    private func testReminderActions() async {
+        section("Reminders")
+        final class FakeReminders: NoteRemindersAPI, @unchecked Sendable {
+            var calls: [(String, Double?)] = []
+            func remind(note id: String, at ms: Double?) async throws { calls.append((id, ms)) }
+        }
+        let api = FakeReminders()
+        let content = JournalReminders.content(NoteReminder(noteId: "n1", title: "Book the A100", text: "", due: 1))
+        let before = Date().timeIntervalSince1970 * 1000
+        let opened = await JournalReminders.respond(action: UNNotificationDefaultActionIdentifier, content: content, api: api)
+        let later = await JournalReminders.respond(action: JournalReminders.later, content: content, api: api)
+        let done = await JournalReminders.respond(action: JournalReminders.done, content: content, api: api)
+        let soon = api.calls.first?.1 ?? 0
+        check("a click opens the note; Later moves it an hour on; Done takes it off (on the server)",
+              opened == "n1" && later == nil && done == nil && api.calls.count == 2 && api.calls.allSatisfy { $0.0 == "n1" }
+              && abs(soon - before - 3_600_000) < 60_000 && api.calls[1].1 == nil, "\(api.calls)")
     }
 
     // MARK: Output
@@ -106,6 +129,22 @@ final class SelfTest {
         check("notify frame decodes", ServerEvent.decode(Data(notifyFrame.utf8))
               == .notify(AgentNotice(agentId: "a1", kind: .done, name: "fix", reply: "All green.")))
         check("unknown frame ignored", ServerEvent.decode(Data(#"{"type":"hello"}"#.utf8)) == nil)
+        let reminderFrame = #"{"type":"reminder","note":{"id":"n1","title":"Book the A100","text":"For the vocoder tests","remindAt":1700000000000,"reminded":1700000000000,"attachments":[]}}"#
+        let reminder = NoteReminder(noteId: "n1", title: "Book the A100", text: "For the vocoder tests", due: 1_700_000_000_000)
+        check("reminder frame decodes; the notification says the note (title, or its first line)",
+              ServerEvent.decode(Data(reminderFrame.utf8)) == .reminder(reminder)
+              && JournalReminders.content(reminder).title == "Book the A100" && JournalReminders.content(reminder).body == "For the vocoder tests"
+              && JournalReminders.content(reminder).categoryIdentifier == JournalReminders.category
+              && NoteReminder(noteId: "n2", title: "", text: "Ask the lab\nabout the node", due: 1).headline == "Ask the lab"
+              && JournalReminders.identifier("n1") == "journal.n1")
+        check("a note frame: a reminder still due keeps its notification, a done or deleted one withdraws it",
+              ServerEvent.decode(Data(#"{"type":"note","note":{"id":"n1","remindAt":5,"reminded":5}}"#.utf8)) == .note(id: "n1", due: true)
+              && ServerEvent.decode(Data(#"{"type":"note","note":{"id":"n1"}}"#.utf8)) == .note(id: "n1", due: false)
+              && ServerEvent.decode(Data(#"{"type":"note","id":"n1","deleted":true}"#.utf8)) == .note(id: "n1", due: false))
+        let suggestionFrame = #"{"type":"suggestion","suggestion":{"id":"s1","title":"Finish the retry","why":"It stopped","kind":"unfinished"}}"#
+        check("proactive: a moment's notification frame decodes; its click calls orbitApp.openSuggestion",
+              ServerEvent.decode(Data(suggestionFrame.utf8)) == .suggestion(SuggestionNotice(id: "s1", title: "Finish the retry", why: "It stopped"))
+              && BridgeCall.openSuggestion("s1").script.hasSuffix(#"openSuggestion("s1")"#))
 
         // "done" notifications only after ≥ 20 s of work (the server's rule).
         let state = AppState()
@@ -135,6 +174,10 @@ final class SelfTest {
         check("zoomChanged call shape", BridgeCall.zoomChanged(1.1, announce: true).script
               == #"window.orbitApp && window.orbitApp.zoomChanged(1.1, {"announce":true})"#,
               BridgeCall.zoomChanged(1.1, announce: true).script)
+        check("layout message parses; one without its fields is rejected; switchLayout call shape",
+              BridgeMessage(body: ["type": "layout", "mobile": true, "narrow": false]) == .layout(PageLayout(mobile: true, narrow: false))
+              && BridgeMessage(body: ["type": "layout", "mobile": true]) == nil
+              && BridgeCall.switchLayout().script.hasSuffix("switchLayout()"))
         check("openSettings call shape", BridgeCall.openSettings().script.hasSuffix("openSettings()"))
         check("steps from any value", InterfaceZoom.step(from: 1, up: true) == 1.1 && InterfaceZoom.step(from: 1, up: false) == 0.9
               && InterfaceZoom.step(from: 1.2, up: true) == 1.25 && InterfaceZoom.step(from: 2, up: true) == 2
@@ -179,8 +222,98 @@ final class SelfTest {
               "minWidth=\(MainWindowController.minWidth)")
     }
 
+    /// The window's one bar (WindowBar.swift), in a window of its own that nobody sees.
+    private func testWindowBar() async {
+        section("The window's one bar")
+        let endpoint = ServerEndpoint(port: 47_899)
+        let bridge = WebBridge(name: "self-test-bar", endpoint: endpoint)
+        guard let webView = WebViews.make(bridge: bridge, acceptsFiles: true) as? MainWebView else { return check("the main window's view", false) }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 600),
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        window.title = "Real"
+        window.contentView = webView
+        let bar = WindowBar(window: window, webView: webView)
+        defer { window.close() }
+        var drags = 0
+        bar.drag = { _ in drags += 1 }
+        bar.isPressed = { true }
+        window.orderBack(nil)
+        func press(x: CGFloat, fromTop y: CGFloat) -> NSEvent? {
+            NSEvent.mouseEvent(with: .leftMouseDown, location: NSPoint(x: x, y: window.frame.height - y), modifierFlags: [], timestamp: 0,
+                               windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+        }
+        func send(_ event: NSEvent?) { if let event { window.sendEvent(event) } }
+        /// The buttons stand in the middle of the bar, and the page has their room in its own pixels.
+        func placed(_ zoom: CGFloat) async -> (Bool, String) {
+            let buttons = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].compactMap(window.standardWindowButton)
+                .map { $0.convert($0.bounds, to: nil) }
+            let room = await Self.evaluate(webView, "document.documentElement.style.getPropertyValue('--lights')") ?? ""
+            let wanted = ((buttons.last?.maxX ?? 0) + WindowBar.gap) / zoom
+            let ok = buttons.count == 3 && buttons[0].minX == WindowBar.edge
+                && buttons.allSatisfy { abs(window.frame.height - $0.midY - WindowBar.height * zoom / 2) <= 0.5 }
+                && abs((Double(room.dropLast(2)) ?? 0) - wanted) < 0.1
+            return (ok, "\(Int(zoom * 100)) %: \(buttons.map { "\(Int($0.minX)),\(window.frame.height - $0.midY)" }) room \(room)")
+        }
+
+        send(press(x: 300, fromTop: 10))
+        send(press(x: 300, fromTop: 200))
+        check("no page yet: a press on the bar moves the window, one below it does not", drags == 1, "\(drags) drags")
+
+        webView.loadHTMLString("<!doctype html><script>const h=webkit.messageHandlers.orbit;addEventListener('mousedown',()=>h.postMessage({type:'windowDrag'}));h.postMessage({type:'ready'})</script>",
+                               baseURL: endpoint.origin)
+        bar.pageIsUp = { bridge.isReady }
+        bridge.onMessage = { if $0 == .windowDrag { bar.pagePressed() } }
+        _ = await Self.waitUntil(seconds: 5) { bridge.isReady }
+        let height = await Self.evaluate(webView, "String(innerHeight)")
+        check("the page is drawn up to the window's edge, and the window keeps its name",
+              height == "\(Int(window.frame.height))" && window.title == "Real" && window.titleVisibility == .hidden,
+              "page \(height ?? "nil") window \(window.frame.height)")
+
+        var places: [(Bool, String)] = []
+        for zoom in [0.5, 1, 2] as [CGFloat] {
+            webView.pageZoom = zoom
+            bar.setZoom(zoom)
+            places.append(await placed(zoom))
+        }
+        webView.pageZoom = 1
+        bar.setZoom(1)
+        window.setFrame(NSRect(x: 0, y: 0, width: 420, height: 500), display: true)
+        bar.update() // the window's delegate calls it
+        places.append(await placed(1))
+        check("the window's buttons are in the middle of the bar at 50, 100 and 200 % and after a resize",
+              places.allSatisfy(\.0), places.map(\.1).joined(separator: "; "))
+
+        drags = 0
+        send(press(x: 300, fromTop: 10))
+        _ = await Self.waitUntil(seconds: 3) { drags > 0 }
+        check("windowDrag from the page moves the window, from the press itself", drags == 1, "\(drags) drags")
+        check("the first press on the bar of a window that is not active counts",
+              webView.acceptsFirstMouse(for: press(x: 300, fromTop: 10)) && !webView.acceptsFirstMouse(for: press(x: 300, fromTop: 200)))
+
+        bar.setFullScreen(true)
+        let full = await Self.evaluate(webView, "String(document.documentElement.hasAttribute('data-lights'))")
+        bar.setFullScreen(false)
+        let back = await placed(1)
+        check("full screen: no room for the buttons, and it is back after", full == "false" && back.0, "\(full ?? "nil"); \(back.1)")
+
+        bar.setTheme(dark: false)
+        let look = window.standardWindowButton(.closeButton)?.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua])
+        check("the buttons are drawn for the page's theme, the window keeps the Mac's",
+              look == .aqua && window.appearance == nil && BridgeMessage(body: ["type": "theme", "dark": false]) == .theme(dark: false))
+        check("a double click does what the Mac is set to",
+              WindowBar.doubleClick("Minimize") == .minimize && WindowBar.doubleClick("None") == .nothing
+              && WindowBar.doubleClick("Maximize") == .zoom && WindowBar.doubleClick("Fill") == .zoom && WindowBar.doubleClick(nil) == .zoom)
+    }
+
     private func testBridgeEncoding() {
         section("bridge messages")
+        check("opening a session from search preserves view-only mode",
+              BridgeMessage(body: ["type": "openAgent", "agentId": "a", "viewOnly": true]) == .openAgent(agentId: "a", draft: nil, viewOnly: true)
+              && BridgeCall.openAgent("a", draft: nil, viewOnly: true).script.contains(#""viewOnly":true"#))
         check("enterSpace parses", BridgeMessage(body: ["type": "enterSpace", "spaceId": "nw"]) == .enterSpace(spaceId: "nw"))
         check("openAgent with draft", BridgeMessage(body: ["type": "openAgent", "agentId": "a", "draft": "x"])
               == .openAgent(agentId: "a", draft: "x"))
@@ -199,6 +332,9 @@ final class SelfTest {
         check("a file link opens only an existing file, not a folder or a relative path",
               FilePreview.existingFile("/etc/hosts") != nil && FilePreview.existingFile("/etc") == nil
               && FilePreview.existingFile("etc/hosts") == nil && FilePreview.existingFile("/no/such/file.txt") == nil)
+        check("a reminder opens its note; the old journalReminder message is gone (reminders live on the server)",
+              BridgeMessage(body: ["type": "journalReminder", "requestId": "r", "noteId": "n", "action": "get"]) == nil
+              && BridgeCall.openNote("n").script.hasSuffix(#"openNote("n")"#))
         check("pickFolder parses (start optional)", BridgeMessage(body: ["type": "pickFolder", "requestId": "folder-1", "start": "~/work"])
               == .pickFolder(requestId: "folder-1", start: "~/work")
               && BridgeMessage(body: ["type": "pickFolder", "requestId": "folder-2", "start": ""]) == .pickFolder(requestId: "folder-2", start: nil)
@@ -351,6 +487,14 @@ final class SelfTest {
             check("spaceEvent payload", event == ["spaceId": "nw", "phase": "entering", "message": "Opening…"],
                   "\(String(describing: event))")
         }
+        let answer = await bridge.saveAll(timeout: 2)
+        check("Quit asks the page to save first: saveAll waits for its Promise and reads {saved, failed}",
+              (answer?["saved"] as? Int) == 2 && (answer?["failed"] as? Int) == 0, "\(String(describing: answer))")
+        _ = await Self.evaluate(webView, "window.orbitApp.saveAll = () => new Promise(() => {}); 'hung'")
+        let hangStarted = Date()
+        let none = await bridge.saveAll(timeout: 0.5)
+        let waited = Date().timeIntervalSince(hangStarted)
+        check("a page that never answers holds Quit only until the timeout", none == nil && waited < 1.5, String(format: "%.2f s", waited))
         bridge.pageWillLoad()
         bridge.call(.openPalette())
         check("navigation re-arms the queue", !bridge.isReady && bridge.queued.count == 1)
@@ -389,7 +533,8 @@ final class SelfTest {
     window.__calls = []; window.__readyPosted = false;
     const rec = (name) => (...args) => { window.__calls.push([name, args, window.__readyPosted]); };
     window.orbitApp = { openAgent: rec('openAgent'), selectSpace: rec('selectSpace'), openMap: rec('openMap'),
-                        openPalette: rec('openPalette'), spaceEvent: rec('spaceEvent') };
+                        openPalette: rec('openPalette'), spaceEvent: rec('spaceEvent'),
+                        saveAll: () => new Promise((r) => setTimeout(() => r({ saved: 2, failed: 0 }), 200)) };
     const h = window.webkit.messageHandlers.orbit;
     h.postMessage({type: 'enterSpace', spaceId: 'nw'});
     h.postMessage({type: 'closeSpace', spaceId: 'nw'});
@@ -756,6 +901,7 @@ final class SelfTest {
             check("GET / serves the web UI", false)
         }
         if let (status, _) = try? await client.text("/?palette=1") { check("GET /?palette=1", status == 200) }
+        await testQuitSavesThePage(endpoint: endpoint)
 
         let stream = EventStream(endpoint: endpoint)
         let agents = Box<Int?>(nil)
@@ -775,6 +921,47 @@ final class SelfTest {
             let answering = await client.health() != nil
             check("stop: SIGTERM, process gone, port free", server.state == .stopped && gone && !answering, "\(ms) ms")
         }
+    }
+
+    /// The web UI as the main window loads it answers Quit's call (orbitApp.saveAll), so Quit can wait for the page's
+    /// unsaved work (a board, a note) before it stops the server.
+    private func testQuitSavesThePage(endpoint: ServerEndpoint) async {
+        let bridge = WebBridge(name: "self-test-quit", endpoint: endpoint)
+        let webView = WebViews.make(bridge: bridge)
+        let window = Self.offscreenWindow(webView)
+        defer { window.close() }
+        webView.load(URLRequest(url: endpoint.origin))
+        let ready = await Self.waitUntil(seconds: 30) { bridge.isReady }
+        let answer = ready ? await bridge.saveAll(timeout: 2) : nil
+        check("the web UI answers Quit's saveAll with {saved, failed}", ready && (answer?["failed"] as? Int) == 0 && answer?["saved"] != nil,
+              ready ? "\(String(describing: answer))" : "the page never posted ready")
+    }
+
+    /// Quit from inside a Task (the alert of a server that did not start, --ui-smoke) hears the app delegate, which
+    /// answers from a Task of its own once the page is saved and the server stopped. The answer here is no.
+    private func testQuitFromTask() async {
+        section("Quit")
+        @MainActor final class Delegate: NSObject, NSApplicationDelegate {
+            var answeredBy: String?
+            func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+                Task { answer("the delegate's Task") }
+                // a Quit that holds the main queue would wait for ever: the run loop lets it go
+                let timer = Timer(timeInterval: 2, repeats: false) { _ in MainActor.assumeIsolated { self.answer("the timeout") } }
+                RunLoop.main.add(timer, forMode: .common)
+                return .terminateLater
+            }
+            private func answer(_ by: String) {
+                guard answeredBy == nil else { return }
+                answeredBy = by
+                NSApp.reply(toApplicationShouldTerminate: false)
+            }
+        }
+        let delegate = Delegate(), before = NSApp.delegate
+        NSApp.delegate = delegate
+        NSApp.quit()
+        _ = await Self.waitUntil(seconds: 5) { delegate.answeredBy != nil }
+        NSApp.delegate = before
+        check("Quit from a Task gets the app's answer", delegate.answeredBy == "the delegate's Task", delegate.answeredBy ?? "no answer")
     }
 
     /// Opening a second build used to kill the first one's server when this legacy file existed.

@@ -7,6 +7,8 @@ import SwiftUI
 
 struct FileViewer: View {
   let link: FileLink
+  /// A note's own file: the note gives it, so it need not be inside a Space's folder.
+  let noteId: String?
   @Environment(AppModel.self) private var model
   @Environment(\.dismiss) private var dismiss
   @AppStorage("fileRaw") private var rawChoice = false
@@ -20,8 +22,9 @@ struct FileViewer: View {
     case failed(String, String)
   }
 
-  init(link: FileLink) {
+  init(link: FileLink, noteId: String? = nil) {
     self.link = link
+    self.noteId = noteId
     // a `:line` link starts at that line, so in the text
     _raw = State(initialValue: link.line != nil || UserDefaults.standard.bool(forKey: "fileRaw"))
   }
@@ -74,12 +77,12 @@ struct FileViewer: View {
   }
 
   private func load() async {
-    guard link.space else {
+    guard link.space || noteId != nil else {
       phase = .failed("Open it on the Mac", "Only files inside a Space’s folders can be opened from the phone.")
       return
     }
     do {
-      let (type, data) = try await model.file(link)
+      let (type, data) = if let noteId { try await model.noteFile(noteId, link) } else { try await model.file(link) }
       if type.hasPrefix("text/") {
         phase = .text(String(decoding: data, as: UTF8.self))
         return

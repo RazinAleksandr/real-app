@@ -71,7 +71,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = MainMenu.build(MainMenu.Actions(
             settings: #selector(openSettings(_:)), checkForUpdates: #selector(checkForUpdates(_:)), reload: #selector(reloadPage),
-            zoomIn: #selector(zoomIn(_:)), zoomOut: #selector(zoomOut(_:)), actualSize: #selector(actualSize(_:))))
+            zoomIn: #selector(zoomIn(_:)), zoomOut: #selector(zoomOut(_:)), actualSize: #selector(actualSize(_:)),
+            switchLayout: #selector(switchLayout(_:))))
         wire()
         statusMenu = makeStatusMenu()
         hotKey = HotKey.optionSpace { [weak self] in self?.palette.toggle() }
@@ -100,9 +101,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         hotKey?.unregister()
         events.stop()
-        guard server.managesProcess else { return .terminateNow }
         Task {
-            await server.stop(grace: 3)
+            // First the page saves what it has not saved yet (a board's last strokes, the note being written): a
+            // WKWebView page gets no pagehide when the app quits, and the server it saves to stops next.
+            let answer = await mainWindow.bridge.saveAll(timeout: 2)
+            Log.bridge.info("quit: saveAll answered \(answer.map { "\($0)" } ?? "nothing", privacy: .public)")
+            if server.managesProcess { await server.stop(grace: 3) }
             NSApp.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater
@@ -134,7 +138,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         updater.onChange = { [weak self] phase, announce in self?.updateChanged(phase, announce: announce) }
 
+        notifications.onOpenNote = { [weak self] id in
+            self?.showMainWindow()
+            self?.mainWindow.bridge.call(.openNote(id))
+        }
         notifications.onOpenAgent = { [weak self] id in self?.openAgent(id) }
+        notifications.reminders = client
+        notifications.onOpenSuggestion = { [weak self] id in
+            self?.showMainWindow()
+            self?.mainWindow.bridge.call(.openSuggestion(id))
+        }
+        notifications.onCloseSuggestion = { [weak self] id in
+            guard let client = self?.client else { return }
+            Task { try? await client.closeSuggestion(id) }
+        }
         notifications.shouldPresentWhileActive = { [weak self] in
             guard let self else { return true }
             return !(NSApp.isActive && self.mainWindow.isKey)
@@ -192,6 +209,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private func serverReachable() {
+        if !hasReachedServer { Task { [client] in await JournalReminders.migrate(client) } }
         hasReachedServer = true
         mainWindow.loadAppIfNeeded()
         palette.preload()
@@ -213,7 +231,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         switch alert.runModal() {
         case .alertFirstButtonReturn: Task { await startServer() }
         case .alertSecondButtonReturn: NSWorkspace.shared.open(paths.serverLog)
-        default: NSApp.terminate(nil)
+        default: NSApp.quit()
         }
     }
 
@@ -247,6 +265,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             notifications.withdraw(agentIds: state.setAgents(agents))
         case .notify(let notice):
             if state.record(notice) { notifications.post(notice) }
+        case .reminder(let reminder):
+            notifications.post(reminder)
+        case .note(let id, let due):
+            if !due { notifications.withdraw(noteId: id) }
+        case .suggestion(let suggestion):
+            notifications.post(suggestion)
         }
     }
 
@@ -258,9 +282,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         switch message {
         case .enterSpace(let id): enterSpace(id)
         case .closeSpace(let id): closeSpace(id)
-        case .openAgent(let id, let draft):
+        case .openAgent(let id, let draft, let viewOnly):
             palette.hide(restoreFocus: false)
-            openAgent(id, draft: draft)
+            openAgent(id, draft: draft, viewOnly: viewOnly)
         case .closePalette:
             palette.hide(restoreFocus: true)
         case .zoom(let action):
@@ -279,6 +303,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             FilePreview.shared.open(path)
         case .openFolder(let path):
             FilePreview.shared.openFolder(path)
+        case .layout(let layout):
+            if page == .main { pageLayout = layout }
+        case .windowDrag:
+            if page == .main { mainWindow.barPressed() }
+        case .theme(let dark):
+            if page == .main { mainWindow.setTheme(dark: dark) }
         case .ready(let name):
             Log.bridge.info("\(page == .main ? "main" : "palette") page ready (page=\(name ?? "-"))")
             if page == .main {
@@ -330,9 +360,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     // MARK: Windows and activation
 
     /// Shows the main window and opens the agent there (palette, menu, notification).
-    private func openAgent(_ agentId: String, draft: String? = nil) {
+    private func openAgent(_ agentId: String, draft: String? = nil, viewOnly: Bool = false) {
         showMainWindow()
-        mainWindow.bridge.call(.openAgent(agentId, draft: draft))
+        mainWindow.bridge.call(.openAgent(agentId, draft: draft, viewOnly: viewOnly))
     }
 
     private func showMainWindow() {
@@ -361,6 +391,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         mainWindow.bridge.call(.openSettings())
     }
 
+    private var pageLayout = PageLayout()
+
+    @objc private func switchLayout(_ sender: Any?) {
+        showMainWindow()
+        mainWindow.bridge.call(.switchLayout())
+    }
+
     @objc private func zoomIn(_ sender: Any?) { zoom.apply(.zoomIn) }
     @objc private func zoomOut(_ sender: Any?) { zoom.apply(.zoomOut) }
     @objc private func actualSize(_ sender: Any?) { zoom.apply(.reset) }
@@ -370,6 +407,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(zoomIn(_:)): return zoom.canZoomIn
         case #selector(zoomOut(_:)): return zoom.canZoomOut
         case #selector(actualSize(_:)): return !zoom.isActualSize
+        case #selector(switchLayout(_:)):
+            menuItem.state = pageLayout.mobile ? .on : .off
+            return !pageLayout.narrow
         default: return true
         }
     }
@@ -406,7 +446,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             ]
             for (key, value) in report { print("ui-smoke \(key) = \(value)") }
             fflush(stdout)
-            NSApp.terminate(nil)
+            NSApp.quit()
         }
     }
 }
@@ -421,6 +461,7 @@ enum MainMenu {
         let zoomIn: Selector
         let zoomOut: Selector
         let actualSize: Selector
+        let switchLayout: Selector
     }
 
     @MainActor
@@ -471,6 +512,8 @@ enum MainMenu {
             item("Zoom In", actions.zoomIn, "+"),
             zoomInEquals,
             item("Zoom Out", actions.zoomOut, "-"),
+            .separator(),
+            item("Mobile Layout", actions.switchLayout),
             .separator(),
             item("Reload", actions.reload, "r"),
             .separator(),

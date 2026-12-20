@@ -1,0 +1,10 @@
+All Claude Code and Codex chats in one window, by Space and project
+The agent's own session in its own terminal, not a copy
+See at a glance who is working and who waits for your answer
+A map of every chat, coloured by status
+Ctrl+K: find a chat by its name or by what was said in it
+Two chats side by side
+A separate Claude or Codex account for each Space
+Notes with pictures, files and voice recordings
+Windows notifications when a chat needs you
+A demo with sample chats, without an account

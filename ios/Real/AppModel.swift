@@ -25,12 +25,38 @@ final class AppModel {
   var newChat: NewChat?
   /// A chat just started here: the Spaces tab opens it.
   var opening: String?
+  /// Add to Chat…: the note whose chat is being picked.
+  var addingToChat: Note?
+  /// Notes waiting to go into a chat's message (Add to Chat): the chat adds them when it opens.
+  var pendingNotes: [String: Note] = [:]
+  private var linkedChats: [String: Agent] = [:]
+  func showJournalChat(_ agent: Agent) {
+    linkedChats[agent.id] = agent
+    tab = .spaces
+    opening = agent.id
+  }
+
+  /// Opens the chat with the note attached to its message (nothing is sent).
+  func attach(_ note: Note, to agent: Agent) {
+    pendingNotes[agent.id] = note
+    showJournalChat(agent)
+  }
 
   struct NewChat: Identifiable {
     let id = UUID()
     var spaceId: String?
     var projectId: String?
+    /// Add to Chat… in a new chat: the note goes into its first message.
+    var note: Note?
+    /// An idea of the proactive layer: its message and name, and the moment its chat answers once it has started.
+    var prompt = ""
+    var name = ""
+    var momentId: String?
   }
+  /// An idea's New chat, until the orb's sheet is gone.
+  var ideaChat: NewChat?
+  /// What Real noticed in the chats, and how much it looks (ProactiveStore.swift).
+  let proactive = ProactiveStore()
   var mapFocus: String?
   /// Chats that finished while the phone watched (working → open): the home says so until they are opened.
   private(set) var done: [String: Date] = [:]
@@ -74,11 +100,31 @@ final class AppModel {
     return try await api.chatFile(link.path)
   }
 
+  /// A file kept in a note, from the Mac or, while it is away, as this iPhone has it: Markdown as text, the rest for
+  /// Quick Look.
+  func noteFile(_ id: String, _ link: FileLink) async throws -> (type: String, data: Data) {
+    let fresh = try? await api?.file(id, link.name)
+    let kept = fresh == nil ? await NoteFiles.shared.data(id, link.name, api: nil) : nil
+    guard let data = fresh ?? kept else { throw RelayError.notReachable(nil) }
+    return (link.isMarkdown ? "text/markdown" : "", data)
+  }
+
   var api: RealAPI? { relay.map { RealAPI(relay: $0) } }
   var macName: String { relay?.mac ?? pairing?.mac ?? "your Mac" }
   var isReady: Bool { isDemo || relay?.state == .ready }
 
-  func agent(_ id: String) -> Agent? { agents.first { $0.id == id } }
+  func agent(_ id: String) -> Agent? { agents.first { $0.id == id } ?? found[id] ?? linkedChats[id] }
+
+  /// Chats the search found that are older than the chat list: kept so they open like the others.
+  private(set) var found: [String: Agent] = [:]
+  func remember(_ a: Agent) { if !agents.contains(where: { $0.id == a.id }) { found[a.id] = a } }
+
+  /// The chat search on the Mac (none in the demo: its names and last messages are searched on the phone). The
+  /// phone lists the chats outside every Space too, so the search has them.
+  func searchChats(_ q: String) async -> [ChatHit] {
+    guard !isDemo, let api else { return [] }
+    return (try? await api.searchChats(q, includeOther: true)) ?? []
+  }
   func space(_ id: String?) -> Space? { id.flatMap { sid in spaces.first { $0.id == sid } } }
   func accent(_ spaceId: String?) -> Color { Theme.accent(spaceId, in: spaces) }
 
@@ -176,6 +222,17 @@ final class AppModel {
   /// Starts a chat on the Mac (as its New chat does) and returns its id. The demo makes one of its own.
   func createChat(_ body: [String: Any]) async throws -> String {
     if isDemo {
+      #if DEBUG
+        // -RealUntrusted YES: the agent hasn't trusted the folder yet, as a new Space's folder on the Mac (Trust and Start)
+        if Fixtures.untrusted, let path = demoFolder(body), !demoTrusted.contains(path) {
+          try? await Task.sleep(for: .milliseconds(400))
+          let codex = body["agentKind"] as? String == "codex"
+          throw APIError(
+            status: 409, code: "untrusted",
+            message: codex ? "Trust this folder before opening it in Codex." : "Claude Code does not trust \(path) yet.",
+            path: path, agent: codex ? "codex" : nil)
+        }
+      #endif
       // a Codex chat without a message has a stand-in id until its first one, as on the Mac
       let codexWaits = body["agentKind"] as? String == "codex" && (body["prompt"] as? String ?? "").isEmpty
       let id = codexWaits ? "codex-new-\(agents.count + 1)" : "new-\(agents.count + 1)"
@@ -197,6 +254,35 @@ final class AppModel {
     if !agents.contains(where: { $0.id == agent.id }) { setAgents(agents + [agent]) }
     Task { await refresh() }
     return agent.id
+  }
+
+  /// Trust and Start: the folder of a 409 `untrusted` (starting or resuming a chat) trusted for its agent, as the
+  /// agent's own "Do you trust this folder?" (`POST /api/trust`), on the machine that refused (that of `id`, the chat
+  /// or Space). `agentKind`: the chat's, when the refusal names none (Claude Code's doesn't); `account`: the chat's.
+  func trustFolder(_ refusal: APIError, agentKind: String, account: String? = nil, for id: String?) async throws {
+    guard let path = refusal.path, !path.isEmpty else { throw refusal }
+    if isDemo {
+      try? await Task.sleep(for: .milliseconds(600))
+      demoTrusted.insert(path)
+      return
+    }
+    guard let api else { throw NotConnected() }
+    try await api.trust(path: path, agentKind: refusal.agent ?? agentKind, account: account)
+  }
+
+  /// The demo's folders trusted with Trust and Start.
+  private var demoTrusted: Set<String> = []
+
+  /// The folder a demo chat would run in: its copy, its project's folder, or the Space's.
+  private func demoFolder(_ body: [String: Any]) -> String? {
+    if let copy = body["checkout"] as? String { return copy }
+    guard let sp = space(body["spaceId"] as? String), let root = sp.root else { return nil }
+    let home = "/Users/dev"
+    let dir = root.hasPrefix("~") ? home + root.dropFirst() : root
+    if body["runIn"] as? String == "project", let p = sp.projects?.first(where: { $0.id == body["projectId"] as? String }) {
+      return p.path ?? dir + "/" + p.id
+    }
+    return dir
   }
 
   /// The demo's stand-in for the agent's own name of a chat started without one: Claude Code a few words of the first
@@ -329,15 +415,20 @@ final class AppModel {
     stop()
     pairError = nil
     (pairing, agents, spaces, done, loaded, isDemo) = (Fixtures.pairing, Fixtures.agents, Fixtures.spaces, [:], true, true)
+    linkedChats = [:]
     journal = JournalStore(demo: true)
     journal.set(Fixtures.notes)
+    proactive.reset()
+    proactive.set(Fixtures.proactive, mac: macName)
     tab = .spaces
   }
 
   func leaveDemo() {
     guard isDemo else { return }
     (isDemo, agents, spaces, done, loaded, tab, mapFocus) = (false, [], [], [:], false, .spaces, nil)
+    linkedChats = [:]
     journal = JournalStore()
+    proactive.reset()
     pairing = Keychain.load()
     if let p = pairing { connect(RelayClient(pairing: p)) }
   }
@@ -368,13 +459,24 @@ final class AppModel {
   /// Forget this Mac (the phone stays listed on the Mac until it is removed there).
   func forget() {
     if isDemo { return leaveDemo() }
+    // The Mac stops sending this phone notifications (it keeps it listed until it is removed there).
+    if let c = relay, c.state == .ready, PushKey.load() != nil {
+      relay = nil
+      Task {
+        try? await RealAPI(relay: c).unregisterPush()
+        c.stop()
+      }
+    }
+    PushKey.delete()
     stop()
     Keychain.delete()
     pairing = nil
+    linkedChats = [:]
     agents = []
     spaces = []
     loaded = false
     journal.set([])
+    proactive.reset()
   }
 
   static func explain(_ error: String?, waiting: Bool = false) -> String {
@@ -403,6 +505,10 @@ final class AppModel {
         Task {
           await self.refresh()
           await self.journal.flush(self.api)
+          await self.journal.flushReminders(self.api)
+          if let api = self.api { await JournalReminders.migrate(MacReminders(api: api)) }
+          await self.setUpPush()
+          await self.sendPushToken()
         }
       case .failed:
         // Removed on the Mac, or the pairing can't sign in any more: back to the pairing screen, with the reason.
@@ -431,6 +537,7 @@ final class AppModel {
       Task {
         await refresh()
         await journal.flush(api)
+        await journal.flushReminders(api)
       }
     }
   }
@@ -452,6 +559,7 @@ final class AppModel {
       got = true
     }
     if got { loaded = true }
+    await loadProactive()
     await journal.load(api)
   }
 
@@ -463,6 +571,7 @@ final class AppModel {
     let deleted: Bool?
     let from: String?
     let to: String?
+    let proactive: Proactive?
   }
 
   private func openEvents() {
@@ -474,6 +583,10 @@ final class AppModel {
       case "agents": if let list = e.agents { withAnimation(.snappy) { self.setAgents(list) } }
       case "agent_renamed": if let from = e.from, let to = e.to { self.rename(from: from, to: to) }
       case "note": self.journal.apply(note: e.note, deletedId: e.deleted == true ? e.id : nil)
+      // a note's reminder came: it is in Needs you (the phone scheduled its own notification for it)
+      case "reminder": if let n = e.note { self.journal.apply(note: n, deletedId: nil) }
+      // a moment came, was answered in another window or left; a level or the quiet hours changed
+      case "proactive": if let p = e.proactive { self.proactive.set(p, mac: self.macName) }
       // a Space or project made on the Mac or on another phone
       case "spaces": Task { if let list = try? await self.api?.spaces() { self.spaces = list } }
       default: break

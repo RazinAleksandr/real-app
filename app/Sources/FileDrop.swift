@@ -14,7 +14,7 @@
 import AppKit
 import WebKit
 
-final class FileDropWebView: WKWebView {
+class FileDropWebView: WKWebView {
     /// The dropped files' paths and the drop point in page (CSS) pixels.
     var onDropFiles: (([String], CGPoint) -> Void)?
     /// Where files that cannot go by their own path are written (ORBIT_HOME/uploads).

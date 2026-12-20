@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { commandFor } from '../lib/launch.js';
 
 const HOME = os.homedir();
 const ORBIT_HOME = process.env.ORBIT_HOME || path.join(HOME, '.config', 'orbit');
@@ -28,15 +29,24 @@ function baseUrl() {
 
 const USAGE = `usage:
   orbit agents [--space S] [--all] [--json]
-  orbit new --space S [--project P] --name N [--prompt T] [--parent NAME|ID] [--agent claude|codex]
+  orbit new --space S [--project P] --name N [--prompt T] [--parent NAME|ID] [--agent claude|codex|antigravity]
   orbit send <name|id> "text"
   orbit tail <name|id>
   orbit spaces [--json]
   orbit notes [--space S] [--project P|general] [--chat NAME|ID] [--all] [--search TEXT] [--json]
       journal notes, newest first; with no place given, those of the current folder's Space and project
       (--chat: those of the chat's project)
-  orbit note "text" [--space S] [--project P] [--chat NAME|ID]
-      add a journal note; without a place Real places it (Space → project; --chat: the chat's project)
+  orbit note "text" [--space S] [--project P] [--chat NAME|ID] [--attach FILE]...
+      add a journal note; without a place Real places it (Space → project; --chat: the chat's project);
+      --attach copies a file into it (repeat for more)
+  orbit note --to ID ["text"] [--attach FILE]...
+      add text (as its last paragraph) or files to a note (its id from orbit notes --json)
+  orbit boards [--space S] [--project P|general] [--all] [--json]
+      whiteboards, newest first; with no place given, those of the current folder's Space and project
+  orbit board <id|title> [--json]
+      a board: the words on it in reading order, its arrows and the path of its picture (PNG)
+  orbit sticky <id|title> "text" ["text"…] [--to LABEL]
+      add sticky notes to a board, right of its drawing; --to joins each with an arrow from the element saying LABEL
   orbit access [--url https://real.example.com]
       sign a browser in to a Real server: a 6-digit code (10 minutes, one use) and a link with the access token
       (--url, or ORBIT_PUBLIC_URL, is the address people open)`;
@@ -53,9 +63,10 @@ function parseArgs(argv) {
     const a = argv[i];
     if (a.startsWith('--')) {
       const [k, v] = a.slice(2).split(/=(.*)/s);
-      if (v !== undefined) flags[k] = v;
-      else if (['json', 'all', 'help'].includes(k)) flags[k] = true;
-      else flags[k] = argv[++i];
+      const value = v !== undefined ? v : ['json', 'all', 'help'].includes(k) ? true : argv[++i];
+      // --attach repeats: every file goes in.
+      if (k === 'attach') (flags.attach ||= []).push(value);
+      else flags[k] = value;
     } else if (a === '-h') flags.help = true;
     else pos.push(a);
   }
@@ -126,7 +137,7 @@ async function main() {
     if (flags.json) return console.log(JSON.stringify(list, null, 2));
     if (!list.length) return console.log('(no agents)');
     for (const a of list) {
-      const flagsTxt = [a.agentKind === 'codex' ? 'codex' : '', a.pinned ? 'pinned' : '', a.archived ? 'archived' : ''].filter(Boolean).join(',');
+      const flagsTxt = [a.agentKind !== 'claude' ? a.agentKind : '', a.pinned ? 'pinned' : '', a.archived ? 'archived' : ''].filter(Boolean).join(',');
       console.log(`${pad(a.status, 14)} ${pad(a.name, 36)} ${pad(`${a.spaceId}/${a.projectId || '-'}`, 30)} ${pad(rel(a.lastActive), 5)} ${a.short} ${flagsTxt}`);
     }
     return;
@@ -163,7 +174,8 @@ async function main() {
   if (cmd === 'tail') {
     if (!pos[0]) die('usage: orbit tail <name|id>');
     const a = await resolveAgent(pos[0]);
-    const child = spawn('claude', ['logs', a.short], { stdio: 'inherit' });
+    const c = commandFor(process.env.ORBIT_CLAUDE_BIN || 'claude', ['logs', a.short]);
+    const child = spawn(c.file, c.args, { stdio: 'inherit' });
     child.on('exit', (code) => process.exit(code ?? 0));
     return;
   }
@@ -201,6 +213,40 @@ async function main() {
     return;
   }
 
+  if (cmd === 'boards') {
+    const qs = new URLSearchParams();
+    if (flags.space) qs.set('space', flags.space);
+    if (flags.project) qs.set('project', flags.project === 'general' ? '' : flags.project);
+    if (!flags.all && !flags.space) qs.set('cwd', process.cwd());
+    const { boards } = await call('GET', `/api/boards?${qs}`);
+    if (flags.json) return console.log(JSON.stringify(boards, null, 2));
+    if (!boards.length) return console.log(flags.all || flags.space ? '(no boards)' : '(no boards here; --all for every board)');
+    for (const b of boards) {
+      const place = b.spaceId ? `${b.spaceId} › ${b.projectId || 'General'}` : 'Unsorted';
+      console.log(`${b.id}  ${b.title}  · ${place} · ${b.count} element${b.count === 1 ? '' : 's'} · ${rel(b.updatedAt)}`);
+    }
+    return;
+  }
+
+  if (cmd === 'board') {
+    if (!pos[0]) die('usage: orbit board <id|title> [--json]');
+    const b = await call('GET', `/api/boards/${encodeURIComponent(pos.join(' '))}`);
+    if (flags.json) return console.log(JSON.stringify(b.scene, null, 2));
+    try {
+      return process.stdout.write(fs.readFileSync(b.mdPath, 'utf8'));
+    } catch {
+      return console.log(`# Board: ${b.title}\n\nDrawing: ${b.scenePath}`);
+    }
+  }
+
+  if (cmd === 'sticky') {
+    const [ref, ...texts] = pos;
+    if (!ref || !texts.length) die('usage: orbit sticky <id|title> "text" ["text"…] [--to LABEL]');
+    const b = await call('POST', `/api/boards/${encodeURIComponent(ref)}/notes`, { texts, to: flags.to });
+    if (flags.json) return console.log(JSON.stringify(b, null, 2));
+    return console.log(`added ${b.added.length} sticky note${b.added.length === 1 ? '' : 's'} to "${b.title}"`);
+  }
+
   if (cmd === 'access') {
     const info = await call('GET', '/api/remote');
     if (!info.enabled || !info.token) die('orbit: remote access is off. A server runs with ORBIT_HEADLESS=1; on a Mac turn it on in Remote.');
@@ -213,11 +259,18 @@ async function main() {
 
   if (cmd === 'note') {
     const text = pos.join(' ').trim();
-    if (!text) die('usage: orbit note "text" [--space S] [--project P] [--chat NAME|ID]');
+    const files = (flags.attach || []).filter((f) => typeof f === 'string').map((f) => path.resolve(f));
+    if (flags.to ? !files.length && !text : !text) die('usage: orbit note "text" [--space S] [--project P] [--chat NAME|ID] [--attach FILE]...\n       orbit note --to ID ["text"] [--attach FILE]...');
+    for (const f of files) if (!fs.existsSync(f) || !fs.statSync(f).isFile()) die(`orbit: no such file: ${f}`);
     const agentId = flags.chat ? (await resolveAgent(flags.chat)).id : undefined;
-    const n = await call('POST', '/api/notes', { text, spaceId: flags.space, projectId: flags.project, agentId });
+    let n = flags.to ? await call('GET', `/api/notes/${encodeURIComponent(flags.to)}`) : await call('POST', '/api/notes', { text, spaceId: flags.space, projectId: flags.project, agentId });
+    if (flags.to && text) n = await call('PATCH', `/api/notes/${encodeURIComponent(n.id)}`, { text: [n.text.trimEnd(), text].filter(Boolean).join('\n\n') });
+    // The files are copied by the server, from this Mac (the note keeps its own copy).
+    for (const f of files) n = await call('POST', `/api/notes/${encodeURIComponent(n.id)}/files/import`, { path: f });
     if (flags.json) return console.log(JSON.stringify(n, null, 2));
-    return console.log(n.placing ? `noted (${n.id}); Real is placing it` : `noted (${n.id}) in ${n.spaceId ? `${n.spaceId}/${n.projectId || 'General'}` : 'Unsorted'}`);
+    const with_ = files.length ? ` with ${files.length} ${files.length === 1 ? 'file' : 'files'}` : '';
+    if (flags.to) return console.log(`added ${[text && 'text', files.length && `${files.length} ${files.length === 1 ? 'file' : 'files'}`].filter(Boolean).join(' and ')} to ${n.id}`);
+    return console.log(n.placing ? `noted (${n.id})${with_}; Real is placing it` : `noted (${n.id})${with_} in ${n.spaceId ? `${n.spaceId}/${n.projectId || 'General'}` : 'Unsorted'}`);
   }
 
   die(`orbit: unknown command ${cmd}\n${USAGE}`);

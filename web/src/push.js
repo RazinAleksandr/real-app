@@ -8,11 +8,14 @@ const swOk = () => window.isSecureContext && 'serviceWorker' in navigator;
 const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
 // Register sw.js (main page only, never in fixtures mode). A tapped notification while Real is open
-// arrives as {type:'open-agent', agentId}; with Real closed sw.js opens ./?agent=<id> instead.
-export function registerServiceWorker(onOpenAgent) {
+// arrives as {type:'open-agent', agentId} (a reminder: {type:'open-note', noteId}; a moment: {type:'open-suggestion',
+// suggestionId}); with Real closed sw.js opens ./?agent=<id> (./?note=<id>, ./?suggestion=<id>) instead.
+export function registerServiceWorker(onOpenAgent, onOpenNote, onOpenSuggestion) {
   if (!swOk()) return;
   navigator.serviceWorker.addEventListener('message', (e) => {
     if (e.data?.type === 'open-agent' && e.data.agentId) onOpenAgent(e.data.agentId);
+    if (e.data?.type === 'open-note' && e.data.noteId) onOpenNote?.(e.data.noteId);
+    if (e.data?.type === 'open-suggestion' && e.data.suggestionId) onOpenSuggestion?.(e.data.suggestionId);
   });
   navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
 }

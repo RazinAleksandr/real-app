@@ -15,7 +15,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-branch-')));
+// Resolved, so it is the path Git records (on Windows also without 8.3 names such as RUNNER~1).
+const tmp = (process.platform === 'win32' ? fs.realpathSync.native : fs.realpathSync)(fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-branch-')));
 const LOG = path.join(tmp, 'log');
 const STATE = path.join(tmp, 'jobs.json'); // the fake service's jobs
 const CWD = path.join(tmp, 'work');
@@ -152,6 +153,7 @@ if (argv[0] === 'agents') {
 );
 fs.chmodSync(fake, 0o755);
 process.env.HOME = tmp;
+process.env.USERPROFILE = tmp; // os.homedir() on Windows
 process.env.ORBIT_CLAUDE_BIN = fake;
 process.env.ORBIT_HOME = path.join(tmp, 'home');
 process.env.ORBIT_CONTEXTS_FILE = path.join(tmp, 'contexts.json');

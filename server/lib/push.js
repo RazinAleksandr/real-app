@@ -91,6 +91,13 @@ export function hasSubscriptions() {
 }
 
 // Notification text for a registry notify event.
+// A note's reminder: tapping it opens the note.
+export function reminderPayload(note) {
+  const title = note.title || String(note.text || '').trim().split('\n')[0].slice(0, 80) || 'Note';
+  const body = (note.title ? note.text : '') || 'Reminder';
+  return { title: `Reminder: ${title}`, body: String(body).replace(/\s+/g, ' ').trim().slice(0, 180), noteId: note.id, kind: 'reminder', url: `./?note=${encodeURIComponent(note.id)}` };
+}
+
 export function notifyPayload(ev) {
   const title = ev.kind === 'needs_input' ? `${ev.name} needs input` : `${ev.name} is done`;
   const text = (ev.kind === 'needs_input' ? ev.reply || ev.prompt : ev.reply) || '';

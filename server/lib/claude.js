@@ -4,10 +4,37 @@
 // account that runs it.
 import fs from 'node:fs';
 import path from 'node:path';
+import { claudeGone } from './accounts.js';
+import { IS_WINDOWS, notFound } from './launch.js';
 import { CLAUDE_BIN, CLAUDE_DIR, HOME, HttpError, claudeEnv, pidAlive, run, sleep } from './util.js';
 
 const claude = (args, { configDir = null, cwd = HOME, timeout = 20000 } = {}) =>
   run(CLAUDE_BIN, args, { cwd, timeout, env: claudeEnv(configDir) });
+
+// A start of a session: the same, or the error that says what the user has to do first: install Claude Code, or accept
+// its warning.
+async function start(args, opts) {
+  const r = await claude(args, { ...opts, timeout: 30000 });
+  if (notFound(r) && fs.existsSync(opts.cwd)) throw claudeGone(opts.configDir);
+  const output = r.stdout + r.stderr;
+  if (!parseBackgrounded(output) && /disclaimer/i.test(output) && output.includes(SKIP_PERMISSIONS)) throw notAccepted(opts.configDir, output);
+  return r;
+}
+
+// Claude Code starts without permission questions (Real's default, `claudeArgs`) only after the user has accepted its
+// warning about it, once per settings file and only in its own window. Real never accepts it for them: the error has the
+// command that shows the warning, for the account the chat runs on.
+const SKIP_PERMISSIONS = '--dangerously-skip-permissions';
+function notAccepted(configDir, output) {
+  const dir = claudeEnv(configDir, {}).CLAUDE_CONFIG_DIR;
+  const command = `${dir ? (IS_WINDOWS ? `$env:CLAUDE_CONFIG_DIR = '${dir.replace(/'/g, "''")}'; ` : `CLAUDE_CONFIG_DIR='${dir.replace(/'/g, "'\\''")}' `) : ''}claude ${SKIP_PERMISSIONS}`;
+  const where = IS_WINDOWS ? 'PowerShell' : 'a terminal';
+  return new HttpError(409, {
+    error: 'permissions_not_accepted', agent: 'claude', where, command,
+    message: `Claude Code has a warning for you to accept first. Real starts it without permission questions: it edits files and runs commands on its own. On the computer with Real, run this in ${where}, accept if you agree, then try again: ${command}`,
+    output: output.trim().slice(0, 500),
+  });
+}
 
 // `claude agents --json --all` (cwd = $HOME) for one account; entries carry `configDir`.
 // Returns null on failure so callers keep the last good list.
@@ -36,6 +63,20 @@ export function readJob(id, configDir = null) {
   try {
     const o = JSON.parse(fs.readFileSync(path.join(configDir || CLAUDE_DIR, 'jobs', id, 'state.json'), 'utf8'));
     return { resumeSessionId: o.resumeSessionId || null, respawnFlags: Array.isArray(o.respawnFlags) ? o.respawnFlags : null };
+  } catch {
+    return null;
+  }
+}
+
+// What a background job is doing now, while it works: the `detail` line of its state file ("Running npm test",
+// "Reading src/app.ts"), or null. Claude Code writes a reply to the transcript only when a block of it is complete, so
+// this line is what a chat can show in between.
+export function jobActivity(id, configDir = null) {
+  if (!/^[0-9a-f]{8}$/.test(id || '')) return null;
+  try {
+    const o = JSON.parse(fs.readFileSync(path.join(configDir || CLAUDE_DIR, 'jobs', id, 'state.json'), 'utf8'));
+    const d = o.state === 'working' && typeof o.detail === 'string' ? o.detail.replace(/\s+/g, ' ').trim() : '';
+    return d ? (d.length > 140 ? d.slice(0, 139) + '…' : d) : null;
   } catch {
     return null;
   }
@@ -117,13 +158,16 @@ export async function createBackground({ cwd, name, args = [], promptFile, promp
   if (promptFile) argv.push('--append-system-prompt-file', promptFile);
   // --add-dir takes any number of folders: the prompt after it needs `--`, or it is read as one more.
   if (prompt) argv.push(...(argv.includes('--add-dir') ? ['--', prompt] : positional(prompt)));
-  const r = await claude(argv, { configDir, cwd, timeout: 30000 });
+  const r = await start(argv, { configDir, cwd });
   const output = r.stdout + r.stderr;
   if (/workspace not trusted/i.test(output)) throw untrustedError(cwd, output);
   if (/added folder not trusted/i.test(output)) throw new HttpError(409, { error: 'added_untrusted', message: output.trim().split('\n')[0].slice(0, 300), output: output.trim().slice(0, 1000) });
   if (/not logged in|please run \/login|log in to/i.test(output) && !parseBackgrounded(output)) throw notSignedIn(output);
   const id8 = parseBackgrounded(output);
-  if (!id8) throw new HttpError(500, { error: 'create_failed', message: 'claude --bg did not report a session id', output: output.trim().slice(0, 1000) });
+  if (!id8) {
+    const said = output.split('\n').map((l) => l.trim()).find(Boolean);
+    throw new HttpError(500, { error: 'create_failed', message: said ? `Claude could not start the chat: ${said.slice(0, 300)}` : 'claude --bg ended without starting a session', output: output.trim().slice(0, 1000) });
+  }
   const entry = await waitForSession((e) => e.id === id8 || (e.sessionId || '').startsWith(id8), configDir);
   if (!entry) throw new HttpError(504, { error: 'create_timeout', message: `session ${id8} did not appear in claude agents`, id8 });
   return entry;
@@ -134,7 +178,7 @@ export async function createBackground({ cwd, name, args = [], promptFile, promp
 // see SPEC). With no name the copy keeps the first chat's name, as Claude does. Returns the new agents-list entry.
 export async function forkBackground({ sessionId, cwd, name, args = [], configDir = null }) {
   const argv = ['--resume', sessionId, '--fork-session', '--bg', ...(name ? ['-n', name] : []), ...args];
-  const r = await claude(argv, { configDir, cwd, timeout: 30000 });
+  const r = await start(argv, { configDir, cwd });
   const output = r.stdout + r.stderr;
   if (/workspace not trusted/i.test(output)) throw untrustedError(cwd, output);
   const id8 = parseBackgrounded(output);
@@ -164,7 +208,7 @@ export async function resumeBackground({ sessionId, cwd, name, args = [], prompt
   let output = '';
   for (let attempt = 0; attempt < 4; attempt++) {
     if (attempt) await sleep(1500 * attempt);
-    const r = await claude(argv, { configDir, cwd, timeout: 30000 });
+    const r = await start(argv, { configDir, cwd });
     output = r.stdout + r.stderr;
     if (/workspace not trusted/i.test(output)) throw untrustedError(cwd, output);
     if (/added folder not trusted/i.test(output)) throw new HttpError(409, { error: 'added_untrusted', message: output.trim().split('\n')[0].slice(0, 300) });

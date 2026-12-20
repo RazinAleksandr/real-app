@@ -5,7 +5,7 @@
 // the phone) gets the file read-only from GET /api/files, and only from inside a Space's folders.
 import fs from 'node:fs';
 import path from 'node:path';
-import { HOME, HttpError, isUnder, run } from './util.js';
+import { HOME, HttpError, isUnder, realPath, run } from './util.js';
 import { OTHER_SPACE, getSpace, loadSpaces, projectPath } from './spaces.js';
 
 const MAX_PATHS = 200;
@@ -42,7 +42,7 @@ function spaceDirs() {
     if (s.id === OTHER_SPACE) continue;
     for (const d of new Set([s.root, ...(s.folders || [])].filter(Boolean))) {
       try {
-        dirs.push(fs.realpathSync(d));
+        dirs.push(realPath(d));
       } catch {}
     }
   }
@@ -65,7 +65,7 @@ function resolve(file, cwd) {
 const MAX_NAMED = 20;
 const exists = (abs) => {
   try {
-    return { st: fs.statSync(abs), real: fs.realpathSync(abs) };
+    return { st: fs.statSync(abs), real: realPath(abs) };
   } catch {
     return null;
   }
@@ -139,7 +139,7 @@ export function spaceFile(p, { anywhere = false } = {}) {
   let st, real;
   try {
     st = fs.statSync(abs);
-    real = fs.realpathSync(abs);
+    real = realPath(abs);
   } catch {
     throw new HttpError(404, { error: 'not_found', message: 'No such file.' });
   }

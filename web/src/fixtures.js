@@ -1,13 +1,20 @@
 // Fixtures mode: realistic in-memory data, a fake HTTP API, fake event stream and a fake terminal,
 // so the UI is fully demoable without the Orbit server (`?fixtures=1`, or when /api/health fails).
 
-import { hostCaps, slugify } from './lib.js';
+import { indexed, mergeElements } from '../../server/lib/board-merge.js';
+import { searchMessages } from '../../server/lib/history-rank.js';
+import { queryTerms } from '../../server/lib/history-text.js';
+import { hostCaps, slugify, IN_DEMO } from './lib.js';
+import { newElement, layoutLabel, fitText, reroute, bindEnd, emptyScene, STICKY } from './board.js';
 
 const HOME = '/Users/dev';
 // `?fixtures=1&demo=simple`: the small made-up world of the video guide (demo/record.mjs). Without it nothing changes.
-const DEMO = new URLSearchParams(globalThis.location?.search || '').get('demo') === 'simple';
+// `?fixtures=1&demo=app`: the same world, opened from Real itself (Try the Demo, lib.js IN_DEMO).
+const DEMO = ['simple', 'app'].includes(new URLSearchParams(globalThis.location?.search || '').get('demo'));
 // `?fixtures=1&demo=new`: a first start: no Space yet, and chats from earlier in folders that are in no Space (Other).
 const NEW_USER = new URLSearchParams(globalThis.location?.search || '').get('demo') === 'new';
+// `?proactive=off`: the proactive layer off everywhere; `?proactive=quiet`: on, with nothing to show.
+const PROACTIVE = new URLSearchParams(globalThis.location?.search || '').get('proactive') || '';
 const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
@@ -261,6 +268,9 @@ function buildState() {
     delete a._branchName;
     delete a._holds;
   });
+  const signedIn = !globalThis.__orbitFixtureGoogleSignedOut;
+  const google = { id: 'antigravity', agent: 'antigravity', configDir: null, path: '~/.gemini/antigravity-cli',
+    loggedIn: signedIn, email: signedIn ? 'dev@personal.example' : null, authMethod: signedIn ? 'google' : null };
   return {
     spaces,
     agents,
@@ -285,6 +295,7 @@ function buildState() {
           { id: 'default', agent: 'claude', configDir: null, path: '~/.claude', loggedIn: true, email: 'you@example.com', orgName: null, authMethod: 'claude.ai' },
           { id: 'acme', agent: 'claude', configDir: `${HOME}/.claude-accounts/acme`, path: '~/.claude-accounts/acme', loggedIn: true, email: 'you@acme.example', orgName: 'Acme', authMethod: 'sso' },
           { id: 'codex', agent: 'codex', configDir: null, path: '~/.codex', loggedIn: true, email: 'you@example.com', orgName: null, plan: 'plus', authMethod: 'chatgpt' },
+          google,
         ]
       : [
           { id: 'default', agent: 'claude', configDir: null, path: '~/.claude', loggedIn: true, email: 'user@fabrikam.example', orgId: 'f0a1b2c3-0001', orgName: 'Fabrikam', authMethod: 'claude.ai' },
@@ -292,6 +303,7 @@ function buildState() {
           { id: 'fabrikam-labs', agent: 'claude', configDir: `${HOME}/.claude-accounts/fabrikam-labs`, path: '~/.claude-accounts/fabrikam-labs', loggedIn: true, email: 'user@fabrikam.example', orgId: 'f0a1b2c3-0006', orgName: 'Fabrikam Labs', authMethod: 'claude.ai' },
           { id: 'contoso', agent: 'claude', configDir: `${HOME}/.claude-accounts/contoso`, path: '~/.claude-accounts/contoso', loggedIn: true, email: 'user@contoso.example', orgId: 'c0n7050-0001', orgName: 'Contoso', authMethod: 'claude.ai' },
           { id: 'codex', agent: 'codex', configDir: null, path: '~/.codex', loggedIn: true, email: 'dev@personal.example', orgName: null, plan: 'plus', authMethod: 'chatgpt' },
+          google,
         ],
     spaceAccount: DEMO ? { ...DEMO_SPACE_ACCOUNT } : { northwind: 'northwind', research: 'default', personal: 'default' },
     spaceCodex: {}, // spaceId -> Codex account id (default: 'codex')
@@ -362,15 +374,17 @@ export class FixtureHttpError extends Error {
   }
 }
 
-// ---------------------------------------------------------------- Accounts (Claude and Codex)
+// ---------------------------------------------------------------- Accounts
 
-const labelOf = (a) => (a.agent === 'codex' ? a.email : a.orgName || a.email) || a.path.split('/').pop().replace(/^\./, '');
+const labelOf = (a) => (a.agent === 'codex' ? a.email : a.orgName || a.email)
+  || (a.agent === 'antigravity' ? 'Google account' : a.path.split('/').pop().replace(/^\./, ''));
 const accountView = (a) => ({
   id: a.id, agent: a.agent, configDir: a.configDir, path: a.path, label: labelOf(a), loggedIn: a.loggedIn, email: a.email, orgId: a.orgId || null, orgName: a.orgName,
   plan: a.plan || null, problem: a.problem || null,
 });
 function accountOfSpace(spaceId, kind = 'claude') {
   const d = getDb();
+  if (kind === 'antigravity') return d.accounts.find((a) => a.agent === kind);
   const id = kind === 'codex' ? d.spaceCodex[spaceId] || 'codex' : d.spaceAccount[spaceId] || 'default';
   return d.accounts.find((a) => a.id === id) || d.accounts.find((a) => a.agent === kind);
 }
@@ -380,7 +394,7 @@ function accountsView() {
     accounts: d.accounts.map((a) => ({
       ...a,
       label: labelOf(a),
-      isDefault: a.id === 'default' || a.id === 'codex',
+      isDefault: a.configDir === null,
       spaces: d.spaces.filter((s) => accountOfSpace(s.id, a.agent).id === a.id).map((s) => s.id),
     })),
     loginChanges: d.loginChanges || [],
@@ -389,8 +403,7 @@ function accountsView() {
 
 function usageView() {
   const now = Date.now();
-  const H = 3600e3;
-  const claude = (cost, tok, models) => ({ cost, tokens: tok, unpricedTokens: 0, models });
+    const claude = (cost, tok, models) => ({ cost, tokens: tok, unpricedTokens: 0, models });
   const codex = (tok, models) => ({ input: tok * 0.8, cached: tok * 0.5, output: tok * 0.2, reasoning: 0, tokens: tok, models });
   const byId = {
     default: {
@@ -427,6 +440,11 @@ function usageView() {
       today: claude(0, 0, []),
       week: claude(12.8, 9.6e6, [{ model: 'claude-opus-5-5', cost: 12.8, tokens: 9.6e6 }]),
     },
+    antigravity: {
+      limits: accountOfSpace(null, 'antigravity').loggedIn
+        ? { source: 'antigravity', asOf: now, available: true, more: [{ label: 'Gemini Models · Weekly', pct: 27, resetsAt: now + 98 * H }] }
+        : { source: 'antigravity', available: false, signedOut: true, more: [] },
+    },
     codex: {
       plan: 'plus',
       limits: { source: 'last turn', asOf: now - 25 * 60e3, plan: 'plus', available: true, fiveHour: { pct: 18, resetsAt: now + 3 * H, minutes: 300 },
@@ -446,6 +464,7 @@ function usageView() {
       today: claude(0, 0, []),
       week: claude(0, 0, []),
     }),
+    ...(a.agent === 'claude' && a.problem === 'not_installed' ? { limits: { source: 'claude', available: false, notInstalled: true, fiveHour: null, week: null, more: [] } } : null),
   }));
   return { accounts, scannedAt: now - 20e3, scanMs: 140, priced: true };
 }
@@ -459,10 +478,10 @@ const LOGIN_DONE_MS = 4500;
 function advanceLogin(l) {
   if (['done', 'failed', 'cancelled'].includes(l.state)) return;
   const t = Date.now() - l.startedAt;
-  if (l.codex) {
+  if (l.google || l.codex) {
     // Real on a server signs Codex in with a device code (codex login --device-auth): a page and a one-time code
-    const device = hostCaps.host === 'server';
-    const head = device
+    const device = l.codex && hostCaps.host === 'server';
+    const head = l.google ? 'Sign in with Google:\n' : device
       ? 'Follow these steps to sign in with ChatGPT using device code authorization:\n\n1. Open this link in your browser and sign in to your account\n   '
       : 'Starting local login server on http://localhost:1455.\nIf your browser did not open, navigate to this URL to authenticate:\n\n';
     if (device) {
@@ -472,7 +491,8 @@ function advanceLogin(l) {
     // a device code waits for the person to type it, like Claude's pasted code
     if (t >= (device ? LOGIN_DONE_MS : LOGIN_CODE_MS + 600)) {
       const acc = getDb().accounts.find((a) => a.id === l.accountId);
-      Object.assign(acc, { loggedIn: true, problem: null, email: acc.email || 'dev@personal.example', plan: acc.plan || 'plus', authMethod: 'chatgpt' });
+      Object.assign(acc, { loggedIn: true, problem: null, email: acc.email || 'dev@personal.example',
+        plan: l.google ? null : acc.plan || 'plus', authMethod: l.google ? 'google' : 'chatgpt' });
       l.state = 'done';
       l.output = `${head}${l.urlValue}\n\nSuccessfully logged in\n`;
     } else if (t >= LOGIN_WAIT_MS) {
@@ -534,7 +554,9 @@ function loginView(l) {
 
 // POST /api/agents and resumes in a Space whose account is signed out.
 function requireSignedIn(spaceId, kind = 'claude', acc = accountOfSpace(spaceId, kind)) {
+  if (kind === 'antigravity') return; // the terminal can sign in interactively
   if (acc.loggedIn === false) {
+    if (acc.problem === 'not_installed') throw new FixtureHttpError(400, { error: 'not_installed', agent: kind, message: `${kind === 'codex' ? 'The Codex CLI' : 'Claude Code'} is not installed.` });
     throw new FixtureHttpError(401, {
       error: 'not_signed_in',
       agent: kind,
@@ -554,7 +576,7 @@ function spacesView() {
     savedAt: s.id === 'other' ? null : new Date(tick - i * 3000).toISOString(),
     autosave: s.id === 'other' ? null : { everySec: 15 },
     account: accountView(accountOfSpace(s.id)),
-    accounts: { claude: accountView(accountOfSpace(s.id)), codex: accountView(accountOfSpace(s.id, 'codex')) },
+    accounts: { claude: accountView(accountOfSpace(s.id)), codex: accountView(accountOfSpace(s.id, 'codex')), antigravity: accountView(accountOfSpace(s.id, 'antigravity')) },
     projects: s.projects.map((p) => {
       const list = d.agents.filter((a) => a.spaceId === s.id && a.projectId === p.id);
       return {
@@ -575,6 +597,7 @@ function graphView(spaceId) {
   const nodes = [];
   const edges = [];
   const spaces = d.spaces.filter((s) => !spaceId || s.id === spaceId);
+  const ids = new Set(d.agents.filter(a => !a.archived && spaces.some(s => s.id === a.spaceId)).map(a => a.id));
   for (const s of spaces) {
     nodes.push({ id: `space:${s.id}`, type: 'space', label: s.title, spaceId: s.id, projectId: null, status: null });
     for (const p of s.projects) {
@@ -584,9 +607,8 @@ function graphView(spaceId) {
     for (const a of d.agents.filter((x) => x.spaceId === s.id && !x.archived)) {
       nodes.push({ id: a.id, type: 'agent', label: a.name, spaceId: s.id, projectId: a.projectId, status: a.status, runsIn: a.runsIn, projectSource: a.projectSource });
       edges.push({ source: a.projectId ? `project:${s.id}/${a.projectId}` : `space:${s.id}`, target: a.id, type: 'contains' });
-      if (a.parent && d.agents.some((x) => x.id === a.parent && !x.archived)) {
-        edges.push({ source: a.parent, target: a.id, type: 'delegates' });
-      }
+      if (ids.has(a.parent)) edges.push({ source: a.parent, target: a.id, type: 'delegates' });
+      if (a.branchOf !== a.id && ids.has(a.branchOf)) edges.push({ source: a.branchOf, target: a.id, type: 'branches' });
     }
   }
   return { nodes, edges };
@@ -658,13 +680,13 @@ function fakeQr(text) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -2 ${n + 4} ${n + 4}" shape-rendering="crispEdges"><rect x="-2" y="-2" width="${n + 4}" height="${n + 4}" fill="#fff"/><g fill="#000">${finder(0, 0)}${finder(n - 7, 0)}${finder(0, n - 7)}${cells.join('')}</g></svg>`;
 }
 
-const TAILSCALE = { installed: true, running: true, dnsName: 'orbit-mac.tail4f2a.ts.net', httpsUrl: 'https://orbit-mac.tail4f2a.ts.net' };
+const TAILSCALE = { installed: true, running: true, dnsName: 'mac.tail0.ts.net', httpsUrl: 'https://mac.tail0.ts.net' };
 
 function remoteView() {
   const r = getDb().remote;
   const urls = r.enabled
     ? [
-        `https://orbit-mac.tail4f2a.ts.net/#token=${r.token}`,
+        `https://mac.tail0.ts.net/#token=${r.token}`,
         `http://100.101.102.103:47800/#token=${r.token}`,
         `http://192.168.1.23:47800/#token=${r.token}`,
       ]
@@ -850,10 +872,20 @@ function changeMsg(msg, patch) {
 // background session → typed into it; VS Code terminal → through the Contexts extension; else resumed first
 const sendViaOf = (a) => (a.attachable ? 'attach' : a.status === 'live_elsewhere' ? 'vscode' : 'resume');
 
+// What a working chat does now (the server reads it from the job's state file): its newest step, as Claude Code says it
+function liveOf(a, list) {
+  if (a.status !== 'working') return null;
+  const step = list.findLast((m) => m.role === 'tool');
+  if (!step) return { detail: 'Thinking' };
+  const verb = { Bash: 'Running', Read: 'Reading', Edit: 'Editing', Update: 'Editing', MultiEdit: 'Editing', Write: 'Writing', Grep: 'Searching for', Glob: 'Finding' }[step.tool.name] || step.tool.name;
+  return { detail: `${verb} ${step.tool.title}` };
+}
+
 function messagesView(a, q) {
   const list = chatOf(a);
   const out = (l) => l.map(({ seq, ...m }) => m);
-  const res = { agentId: a.id, agentKind: 'claude', sendVia: sendViaOf(a), reason: null, cursor: String(getDb().msgSeq) };
+  const res = { agentId: a.id, agentKind: 'claude', sendVia: sendViaOf(a), reason: null, live: liveOf(a, list), cursor: String(getDb().msgSeq) };
+  if (q.has('at')) return { ...res, messages: out(list.filter((m) => m.id === q.get('at'))), cursor: null, hasMore: false };
   if (q.has('after')) {
     const after = Number(q.get('after')) || 0;
     return { ...res, messages: out(list.filter((m) => m.seq > after)), hasMore: false };
@@ -937,9 +969,54 @@ function attachment(name, extra = {}) {
   return { name, kind, mime: extra.mime || `${kind === 'file' ? 'application' : kind}/${ext}`, size: extra.size || 0, addedAt: Date.now(), url: extra.url || null };
 }
 
+// The files a speaker asked for, as lib/voice-requests.js finds them: the newest screenshots on the Desktop (all taken
+// before the recordings here), a name found twice (pick one), a name found nowhere.
+const SHOTS = [4.5, 26, 50].map((h, i) => ({ from: 'screenshots', name: `Screenshot 2026-12-14 at ${['10.05.12', '09.41.03', '08.17.55'][i]}.png`, where: 'Desktop', size: 412000 - i * 9000, mtime: Date.now() - h * HOUR }));
+const ask = {
+  shot: () => ({ id: newNoteId(), kind: 'screenshot', said: 'screenshot', status: 'attached', picked: 0, candidates: SHOTS }),
+  file: (said, where, h = 30) => ({ id: newNoteId(), kind: 'file', said, status: 'attached', picked: 0, candidates: [{ from: 'downloads', name: said, where, size: 2400, mtime: Date.now() - h * HOUR }] }),
+  twice: (said, a, b) => ({ id: newNoteId(), kind: 'file', said, status: 'choose', picked: null, candidates: [{ from: 'project', path: `docs/${a}`, name: a, where: 'docs', size: 81000, mtime: Date.now() - 3 * HOUR }, { from: 'downloads', name: b, where: 'Downloads', size: 79000, mtime: Date.now() - 52 * HOUR }] }),
+  missing: (said) => ({ id: newNoteId(), kind: 'file', said, status: 'missing', picked: null, candidates: [] }),
+};
+// A recording's files asked for, on its note (as lib/journal-voice.js attaches them): the found ones copied in.
+function attachAsked(n, requests) {
+  if (!requests?.length) return;
+  const out = requests.map((r) => {
+    if (r.status !== 'attached' || r.picked == null) return { ...r, attached: null };
+    const c = r.candidates[r.picked];
+    const f = { ...attachment(freeName(n, c.name), { url: /\.(png|jpe?g)$/i.test(c.name) ? DESK : null, size: c.size }), request: r.id };
+    n.attachments.push(f);
+    return { ...r, attached: f.name };
+  });
+  n.fileRequests = [...(n.fileRequests || []), ...out];
+}
+function freeName(n, raw) {
+  let name = raw;
+  for (let i = 2; n.attachments.some((f) => f.name === name); i++) name = raw.replace(/(\.[^.]*)?$/, `-${i}$1`);
+  return name;
+}
+
+// What Real hears in a recording made here: three ideas, a few seconds each; the second asks for files, the last names
+// a project file.
+const HEARD = [
+  { start: 0, end: 4.2, text: 'Rerun the multi-tool evals with the old system prompt before we decide on a rollback.', title: 'Rerun the multi-tool evals', topic: 'Evals' },
+  { start: 4.2, end: 9.1, text: 'Ask the lab whether the A100 node is free next week; attach gpu-schedule.pdf, vocoder-results.csv and the screenshot from my desktop.', title: 'Book the A100 node', topic: 'GPU time',
+    requests: () => [ask.twice('gpu-schedule.pdf', 'gpu-schedule.pdf', 'gpu-schedule.pdf'), ask.missing('vocoder-results.csv'), ask.shot()] },
+  { start: 9.1, end: 13, text: 'And put the latency report in the demo note, the one from Tuesday.', title: 'Latency report for the demo', topic: 'Demo', projectFiles: ['reports/latency-report.pdf'] },
+];
+const blankNote = (n) => !n.title.trim() && !n.text.trim();
+// A recording's transcript and its ideas, as lib/journal-voice.js makes them. A blank note becomes the first idea.
+function heardVoice(n, ideas = HEARD) {
+  const passages = ideas.map(({ start, end, text }) => ({ start, end, text }));
+  const entries = ideas.map((x, i) => ({ id: newNoteId(), title: x.title, topic: x.topic, text: x.text, first: i, last: i, files: [], projectFiles: x.projectFiles || [], requests: x.requests?.() || [] }));
+  if (blankNote(n)) entries[0].id = n.id;
+  return { key: newNoteId(), status: 'ready', provider: 'Codex Voice', title: 'Evals, GPU time and the demo', passages, entries };
+}
+
 function buildNotes(d) {
   if (DEMO) return [];
   const now = Date.now();
+  const agentId = (name) => d.agents.find((a) => a.name === name)?.id || null;
   // text: a title line, then the note (an empty title line: no title).
   const mk = (age, text, place, extra = {}) => ({
     id: `fx${(1000 + noteSeq++).toString(36)}`,
@@ -953,19 +1030,51 @@ function buildNotes(d) {
     placing: false,
     reason: extra.reason || null,
     confidence: extra.by === 'user' ? null : 0.8,
-    attachments: extra.files || [],
+    // a file came with the note: a recording ends when it was saved (lib/journal-voice.js counts when an idea was said back from it)
+    attachments: (extra.files || []).map((f) => ({ ...f, addedAt: now - age })),
+    ...(extra.more || {}),
   });
+  const tomorrow9 = new Date(now + DAY).setHours(9, 0, 0, 0);
+  // a recording with three ideas, not split yet
+  const memo = mk(25 * MIN, '\n', ['research', 'voice-agents'], { reason: 'About the vocoder tests voice-latency waits on', files: [attachment('voice-memo.wav', { url: humUrl(13, 6, 175), size: 208044, mime: 'audio/wav' })] });
+  memo.title = '';
+  memo.text = '';
+  memo.attachments[0].voice = heardVoice(memo);
+  // a recording that became its note; it mentions a file of the project
+  const call = mk(4 * HOUR + 3 * MIN, 'Call with the lab\nThey want the latency numbers by Friday. Streaming vocoder looks like the way; check if the A100 node is free next week.', ['research', 'voice-agents'], {
+    reason: 'The 400 ms latency goal voice-latency works on',
+    files: [attachment('voice-call-notes.wav', { url: humUrl(4), size: 64044, mime: 'audio/wav' })],
+    more: { suggestedFiles: { paths: ['reports/latency-report.pdf'] } },
+  });
+  const callAsked = [ask.file('latency-notes.txt', 'Downloads'), ask.shot(), ask.twice('budget sheet', 'lab-budget-2026.xlsx', 'budget-draft.xlsx'), ask.missing('vocoder-benchmarks.csv')];
+  call.attachments[0].voice = {
+    key: newNoteId(), status: 'ready', provider: 'Codex Voice', kept: true,
+    passages: [{ start: 0, end: 2.1, text: 'They want the latency numbers by Friday.' }, { start: 2.1, end: 4, text: 'Streaming vocoder looks like the way; check if the A100 node is free next week.' },
+      { start: 4, end: 6.5, text: 'Attach latency-notes.txt, the screenshot from my desktop, the budget sheet and vocoder-benchmarks.csv.' }],
+    entries: [{ id: call.id, title: 'Call with the lab', topic: 'Latency', text: call.text, first: 0, last: 2, files: [], projectFiles: ['reports/latency-report.pdf'], requests: callAsked, saved: true }],
+  };
+  attachAsked(call, callAsked);
   return [
-    mk(9 * MIN, 'Eval drop: rerun first\nRerun the evals with the old system prompt before deciding: the drop is all in multi-tool questions. If it holds, roll back the prompt change, not the model.', ['northwind', 'atlas'], { reason: 'About the eval drop atlas-evals is looking at' }),
+    mk(9 * MIN, 'Eval drop: rerun first\nRerun the evals with the old system prompt before deciding: the drop is all in multi-tool questions. If it holds, roll back the prompt change, not the model.', ['northwind', 'atlas'], {
+      reason: 'About the eval drop atlas-evals is looking at',
+      more: { remindAt: tomorrow9, work: { agentId: agentId('atlas-evals'), at: now - 5 * MIN } },
+    }),
+    memo,
     mk(2 * HOUR + 14 * MIN, 'Design review sketch\nSketch from the design review. Router → tools → ranking; doc_search returns the top 5 with snippets, near-duplicates folded.', ['northwind', 'atlas'], { by: 'user', files: [attachment('whiteboard.svg', { url: SKETCH, size: 48210 })] }),
-    mk(4 * HOUR + 3 * MIN, 'Call with the lab\nThey want the latency numbers by Friday. Streaming vocoder looks like the way; check if the A100 node is free next week.', ['research', 'voice-agents'], { reason: 'The 400 ms latency goal voice-latency works on', files: [attachment('voice-call-notes.wav', { url: humUrl(4), size: 64044, mime: 'audio/wav' })] }),
+    // words kept from a chat, back in Needs you since this morning
+    mk(3 * HOUR, 'Vocoder needs 24 GB\nCheck with the lab which node has the memory before approving.', ['research', 'voice-agents'], {
+      by: 'user',
+      more: {
+        source: { agentId: agentId('voice-latency'), role: 'assistant', quote: 'TTS is 180 ms of the 520. Try the streaming vocoder (needs a GPU with 24 GB)?' },
+        remindAt: now - 40 * MIN, reminded: now - 40 * MIN,
+      },
+    }),
+    call,
     mk(DAY + HOUR, 'Voice memos from the lab visit\n- Streaming vocoder: 380 ms end to end on the A100\n- Barge-in still clips the first word\n- Ask for the int8 build before Friday', ['research', 'voice-agents'], {
       reason: 'Lab notes for the voice-agents project',
       files: [
         attachment('lab-intro.wav', { url: humUrl(6, 5, 170), size: 96044, mime: 'audio/wav' }),
         attachment('vocoder-demo.wav', { url: humUrl(3, 9, 210), size: 48044, mime: 'audio/wav' }),
-        attachment('barge-in.wav', { url: humUrl(2, 12, 190), size: 32044, mime: 'audio/wav' }),
-        attachment('next-steps.wav', { url: humUrl(2, 4, 160), size: 32044, mime: 'audio/wav' }),
       ],
     }),
     mk(DAY + 3 * HOUR, 'Buy a second SSD for the NAS; the backup volume is at 91%.', ['personal', 'home-lab'], { reason: 'The NAS backups live in home-lab' }),
@@ -1036,6 +1145,187 @@ function placeLater(d, n, context) {
   }, DEMO ? 300 : 1100);
 }
 
+// The note's reminder comes: the pages hear of it, as from the server's timer.
+// A reminder, as lib/journal.js keeps it: announced once when it comes (at once when its time has passed).
+function remindLater(d, n) {
+  const due = n.remindAt;
+  if (!due || n.reminded === due) return;
+  const wait = Math.max(0, due - Date.now());
+  if (wait > 2 ** 31 - 1) return;
+  setTimeout(() => {
+    if (!d.notes.includes(n) || n.remindAt !== due || n.reminded === due) return;
+    n.reminded = due;
+    emit({ type: 'reminder', note: noteView(d, n) });
+  }, wait + 50);
+}
+// A recording uploaded here: transcribed after a moment (Stop stops it), then as heardVoice says.
+function transcribeLater(d, n, file) {
+  file.voice = { key: newNoteId(), status: 'processing', stage: 'transcribing', provider: 'Codex Voice' };
+  const key = file.voice.key;
+  setTimeout(() => {
+    if (!d.notes.includes(n) || file.voice?.key !== key || file.voice.status !== 'processing') return;
+    file.voice = heardVoice(n);
+    n.updatedAt = Date.now();
+    emitNote(d, n);
+  }, DEMO ? 600 : 1600);
+}
+
+// ------------------------------------------------------------------ boards (server lib/boards.js)
+
+const BOARD_DIR = `${HOME}/.config/orbit/boards`;
+let boardSeq = 0;
+const newBoardId = () => `mf${(Date.now() + boardSeq++).toString(36)}fx`;
+
+// A small sketch: what a researcher draws to find where a voice agent loses its time, and a launch retro. Their ids stay
+// the same on every load, as a server's do, so a reload finds what the page kept for a board.
+function buildBoards(d) {
+  const has = (id) => d.spaces.some((sp) => sp.id === id);
+  const place = (spaceId, projectId) => (has(spaceId) ? { spaceId, projectId } : { spaceId: d.spaces.find((sp) => sp.id !== 'other')?.id || null, projectId: null });
+  const els = [];
+  const box = (x, y, w, h, text, { type = 'rectangle', fontSize = 20, fontFamily = 2, ...over } = {}) => {
+    const c = newElement(type, x, y, { width: w, height: h, ...over });
+    const t = newElement('text', x, y, { text, originalText: text, containerId: c.id, fontSize, fontFamily, strokeColor: '#1e1e1e' });
+    c.boundElements = [{ type: 'text', id: t.id }];
+    const { container, label } = layoutLabel(c, t);
+    els.push(container, label);
+    return container;
+  };
+  const sticky = (x, y, text, color = STICKY) => box(x, y, 200, 120, text, { strokeColor: 'transparent', backgroundColor: color, customData: { real: 'sticky' }, fontSize: 18, fontFamily: 5 });
+  const join = (from, to, over = {}) => {
+    const a = newElement('arrow', 0, 0, over);
+    els.push(a);
+    let list = bindEnd(els, a.id, 'start', from);
+    list = bindEnd(list, a.id, 'end', to);
+    els.splice(0, els.length, ...reroute(list, new Set([a.id])));
+  };
+  const text = (x, y, t, size = 20, color = '#1e1e1e') => els.push(fitText(newElement('text', x, y, { text: t, originalText: t, fontSize: size, strokeColor: color })));
+
+  text(0, -110, 'Voice agent: where do the 900 ms go?', 36);
+  text(0, -56, 'From the lab visit. Goal: first audio under 400 ms.', 18, '#868e96');
+  const mic = box(0, 0, 170, 80, 'Mic + VAD', { backgroundColor: '#e7f5ff' });
+  const asr = box(250, 0, 170, 80, 'Streaming ASR', { backgroundColor: '#e7f5ff' });
+  const llm = box(500, 0, 170, 80, 'LLM first token', { backgroundColor: '#e7f5ff' });
+  const tts = box(750, 0, 170, 80, 'TTS vocoder', { backgroundColor: '#e7f5ff' });
+  join(mic, asr);
+  join(asr, llm);
+  join(llm, tts);
+  const s1 = sticky(-15, 170, 'VAD waits 300 ms of silence before it ends the turn');
+  const s2 = sticky(485, 170, 'First token 420 ms on the 8B model', '#ffc9c9');
+  const s3 = sticky(735, 170, 'Vocoder 380 ms on the A100; int8 build promised', '#a5d8ff');
+  const s4 = sticky(235, 170, 'Barge-in clips the first word', '#b2f2bb');
+  for (const [a, b] of [[mic, s1], [llm, s2], [tts, s3], [asr, s4]]) join(a, b, { strokeStyle: 'dashed', strokeWidth: 1, strokeColor: '#868e96' });
+  const goal = box(1010, -10, 200, 100, 'Under 400 ms?', { type: 'ellipse', strokeColor: '#e03131', backgroundColor: 'transparent', fontFamily: 5 });
+  join(tts, goal, { strokeColor: '#e03131' });
+  // a ring drawn by hand around the slowest step
+  const ring = newElement('freedraw', 0, 0, { strokeColor: '#e03131', strokeWidth: 2 });
+  const pts = [];
+  for (let i = 0; i <= 44; i++) {
+    const t = (i / 40) * Math.PI * 2 - 0.4;
+    pts.push([585 + Math.cos(t) * (118 + Math.sin(i) * 3), 40 + Math.sin(t) * (62 + Math.cos(i * 1.3) * 3)]);
+  }
+  Object.assign(ring, { x: pts[0][0], y: pts[0][1], points: pts.map(([x, y]) => [x - pts[0][0], y - pts[0][1]]) });
+  els.push(ring);
+  text(590, 330, 'Next: try speculative decoding,\nask the lab for the int8 vocoder', 18, '#1971c2');
+
+  const retro = [];
+  const rbox = (x, y, t, color) => {
+    els.length = 0;
+    sticky(x, y, t, color);
+    retro.push(...els);
+  };
+  const now = Date.now();
+  const voice = { id: 'mfvoicefx', title: 'Voice latency', ...place('research', 'voice-agents'), createdAt: now - 3 * DAY, updatedAt: now - 2 * HOUR, rev: 12, imageAt: null, scene: { ...emptyScene(), elements: [...els] } };
+  els.length = 0;
+  text(0, -80, 'Atlas launch retro', 32);
+  const retroTitle = [...els];
+  rbox(0, 0, 'Staged rollout worked', '#b2f2bb');
+  rbox(230, 0, 'Dashboards ready on day one', '#b2f2bb');
+  rbox(0, 150, 'Eval set was stale by launch week', '#ffc9c9');
+  rbox(230, 150, 'Too many flags left on after GA', '#ffc9c9');
+  const atlas = { id: 'mfatlasfx', title: 'Atlas retro', ...place('northwind', 'atlas'), createdAt: now - 40 * DAY, updatedAt: now - 39 * DAY, rev: 4, imageAt: null, scene: { ...emptyScene(), elements: [...retroTitle, ...retro] } };
+  return [voice, atlas];
+}
+function boardsDb(d) {
+  if (!d.boards) {
+    d.boards = buildBoards(d);
+    for (const b of d.boards) b.scene.elements = indexed(b.scene.elements);
+  }
+  return d.boards;
+}
+function boardView(b, withScene = false) {
+  const { scene, ...rest } = b;
+  const dir = `${BOARD_DIR}/${b.id}`;
+  const v = { ...rest, scenePath: `${dir}/board.excalidraw`, imagePath: `${dir}/board.png`, mdPath: `${dir}/board.md`, hasImage: !!b.imageAt, count: scene.elements.filter((e) => !e.isDeleted).length };
+  return withScene ? { ...v, scene: JSON.parse(JSON.stringify(scene)) } : v;
+}
+function requireBoard(d, id) {
+  const b = boardsDb(d).find((x) => x.id === id || x.title.toLowerCase() === String(id).toLowerCase());
+  if (!b) throw new FixtureHttpError(404, { error: 'not_found', message: 'No such board: it may have been deleted on another device.' });
+  return b;
+}
+function boardPlace(d, body) {
+  if (!body.spaceId) return { spaceId: null, projectId: null };
+  if (!d.spaces.some((x) => x.id === body.spaceId && x.id !== 'other')) throw new FixtureHttpError(400, { error: 'bad_place', message: `Unknown Space ${body.spaceId}.` });
+  return { spaceId: body.spaceId, projectId: body.projectId || null };
+}
+function boardsRoute(d, method, path, q, body) {
+  const boards = boardsDb(d);
+  const b0 = body || {};
+  if (path === '/api/boards' && method === 'GET') return { boards: boards.slice().sort((x, y) => y.updatedAt - x.updatedAt).map((b) => boardView(b)) };
+  if (path === '/api/boards' && method === 'POST') {
+    const now = Date.now();
+    const scene = b0.scene && Array.isArray(b0.scene.elements) ? { ...emptyScene(), elements: indexed(b0.scene.elements), files: b0.scene.files || {} } : emptyScene();
+    const b = { id: newBoardId(), title: String(b0.title || '').trim() || 'Untitled board', ...boardPlace(d, b0), createdAt: now, updatedAt: now, rev: 1, imageAt: null, scene };
+    boards.unshift(b);
+    emit({ type: 'board', board: boardView(b) });
+    return boardView(b, true);
+  }
+  let m = path.match(/^\/api\/boards\/([^/]+)$/);
+  if (m) {
+    const b = requireBoard(d, decodeURIComponent(m[1]));
+    if (method === 'GET') return boardView(b, true);
+    if (method === 'DELETE') {
+      d.boards = boards.filter((x) => x !== b);
+      emit({ type: 'board', id: b.id, deleted: true });
+      return { ok: true };
+    }
+    if (method === 'PATCH') {
+      if (typeof b0.title === 'string') b.title = b0.title.trim() || 'Untitled board';
+      if ('spaceId' in b0) Object.assign(b, boardPlace(d, b0));
+      // as lib/boards.js: the changed elements merge into the board's; the pictures come apart (POST …/files), and a
+      // save names the ones it lacks
+      let merged = null;
+      let missing = [];
+      if (b0.elements) {
+        merged = mergeElements(b.scene.elements, b0.elements);
+        b.scene = { ...b.scene, elements: merged.elements };
+        missing = [...new Set(merged.elements.filter((e) => e.type === 'image' && e.fileId && !e.isDeleted).map((e) => e.fileId))].filter((f) => !b.scene.files[f]);
+      }
+      if (!merged || merged.changed.length) {
+        b.updatedAt = Date.now();
+        b.rev += 1;
+        emit({ type: 'board', board: JSON.parse(JSON.stringify({ ...boardView(b), by: b0.by || null, sceneChanged: !!merged, ...(merged ? { elements: merged.changed } : {}) })) });
+      }
+      return { ...boardView(b), ...(merged?.refused.length ? { elements: merged.refused } : {}), ...(missing.length ? { missingFiles: missing } : {}) };
+    }
+  }
+  m = path.match(/^\/api\/boards\/([^/]+)\/files$/);
+  if (m && method === 'POST') {
+    const b = requireBoard(d, decodeURIComponent(m[1]));
+    const fresh = Object.fromEntries(Object.entries(b0.files || {}).filter(([, f]) => typeof f?.dataURL === 'string' && f.dataURL.startsWith('data:')));
+    b.scene.files = { ...b.scene.files, ...fresh };
+    emit({ type: 'board', board: { ...boardView(b), by: b0.by || null, files: Object.keys(fresh) } });
+    return { ok: true, files: Object.keys(fresh) };
+  }
+  m = path.match(/^\/api\/boards\/([^/]+)\/image$/);
+  if (m && method === 'PUT') {
+    const b = requireBoard(d, decodeURIComponent(m[1]));
+    b.imageAt = Date.now();
+    return boardView(b);
+  }
+  return undefined;
+}
+
 function notesRoute(d, method, path, q, body) {
   const notes = notesDb(d);
   if (path === '/api/notes' && method === 'GET') {
@@ -1044,16 +1334,123 @@ function notesRoute(d, method, path, q, body) {
   }
   if (path === '/api/notes' && method === 'POST') {
     const b = body || {};
+    if (b.id && notes.some((n) => n.id === b.id)) return noteView(d, requireNote(d, b.id));
     const placed = !!(b.spaceId || b.agentId);
     const within = !placed && b.within ? d.spaces.find((x) => x.id === b.within && x.id !== 'other') : null;
     if (!placed && b.within && !within) throw new FixtureHttpError(400, { error: 'bad_place', message: `unknown Space ${b.within}` });
     const now = Date.now();
-    const n = { id: newNoteId(), title: String(b.title || '').trim(), text: String(b.text || ''), createdAt: now, updatedAt: now, ...notePlace(d, b), placedBy: placed ? 'user' : null, placing: false, reason: null, confidence: null, attachments: [] };
+    const n = {
+      id: b.id || newNoteId(), title: String(b.title || '').trim(), text: String(b.text || ''), createdAt: now, updatedAt: now, ...notePlace(d, b),
+      placedBy: placed ? 'user' : null, placing: false, reason: null, confidence: null, attachments: [],
+      ...(b.source ? { source: b.source } : {}), ...(b.remindAt ? { remindAt: b.remindAt } : {}),
+    };
     const words = !!(n.title || n.text.trim());
+    // nothing to read yet (files to come): the words that come later place it
+    if (!placed && !words && !b.source) n.placeLater = { spaceId: b.context?.spaceId || null, within: within?.id || null };
     if (within) Object.assign(n, { spaceId: within.id, placedBy: words ? null : 'user' });
     notes.unshift(n);
-    if (!placed && words) placeLater(d, n, { ...b.context, within: within?.id });
+    // writing: saved while it is typed; placed by its whole words when it is done (Place), meanwhile where the user was
+    if (!b.source && !placed && words && !b.writing) placeLater(d, n, { ...b.context, within: within?.id });
     else if (!placed && !within && b.context?.spaceId) Object.assign(n, { spaceId: b.context.spaceId, placedBy: 'auto', reason: 'Where you were when you wrote it' });
+    remindLater(d, n);
+    emitNote(d, n);
+    return noteView(d, n);
+  }
+  // Add to Chat: the chats that fit the note; the chat it went to.
+  const work = path.match(/^\/api\/notes\/([^/]+)\/work$/);
+  if (work) {
+    const n = requireNote(d, work[1]);
+    if (method === 'GET') {
+      const words = `${n.title} ${n.text}`.toLowerCase();
+      const matches = d.agents.filter((a) => !a.archived && a.spaceId === n.spaceId && (a.projectId || null) === (n.projectId || null) &&
+        (a.id === n.source?.agentId || a.name.split(/\W+/).some((w) => w.length > 2 && words.includes(w.toLowerCase()))));
+      return { matches: matches.map((a) => a.id) };
+    }
+    if (method === 'POST') {
+      if (!d.agents.some((a) => a.id === body?.agentId)) throw new FixtureHttpError(400, { error: 'bad_chat', message: 'Choose a chat.' });
+      n.work = { agentId: body.agentId, at: Date.now() };
+      emitNote(d, n);
+      return noteView(d, n);
+    }
+  }
+  const suggested = path.match(/^\/api\/notes\/([^/]+)\/suggested-files$/);
+  if (suggested && method === 'POST') {
+    const n = requireNote(d, suggested[1]);
+    if (n.suggestedFiles?.paths.includes(body.path)) {
+      n.attachments.push({ ...attachment(body.path.split('/').pop()), projectPath: body.path });
+      n.suggestedFiles = { ...n.suggestedFiles, paths: n.suggestedFiles.paths.filter((p) => p !== body.path) };
+      emitNote(d, n);
+    }
+    return noteView(d, n);
+  }
+  // A file asked for in a recording: another one found, one the user added, or none.
+  const asked = path.match(/^\/api\/notes\/([^/]+)\/file-requests\/([^/]+)$/);
+  if (asked && method === 'POST') {
+    const n = requireNote(d, decodeURIComponent(asked[1]));
+    const r = (n.fileRequests || []).find((x) => x.id === decodeURIComponent(asked[2]));
+    if (!r) throw new FixtureHttpError(404, { error: 'not_found', message: 'This file request is gone. Reopen the note.' });
+    let next;
+    let added = null;
+    if (Number.isInteger(body?.pick)) {
+      const c = r.candidates[body.pick];
+      if (!c) throw new FixtureHttpError(400, { error: 'bad_voice_topic', message: 'Choose one of the files found for this request.' });
+      added = { ...attachment(freeName(n, c.name), { url: /\.(png|jpe?g)$/i.test(c.name) ? DESK : null, size: c.size }), request: r.id };
+      next = { ...r, status: 'attached', picked: body.pick, attached: added.name };
+    } else if (typeof body?.attachment === 'string') next = { ...r, status: 'attached', picked: null, attached: body.attachment };
+    else next = { ...r, status: 'dismissed', picked: null, attached: null };
+    const old = r.attached && r.attached !== next.attached ? r.attached : null;
+    n.attachments = [...n.attachments.filter((f) => !(old && f.name === old && f.request === r.id)), ...(added ? [added] : [])];
+    n.fileRequests = n.fileRequests.map((x) => (x.id === r.id ? next : x));
+    n.updatedAt = Date.now();
+    emitNote(d, n);
+    return noteView(d, n);
+  }
+  // A recording: transcribe it (again), make notes of its ideas, keep it one note, or stop transcribing.
+  const voice = path.match(/^\/api\/notes\/([^/]+)\/voice$/);
+  if (voice) {
+    const n = requireNote(d, voice[1]);
+    const name = method === 'DELETE' ? q.get('name') : body?.name;
+    const file = n.attachments.find((f) => f.kind === 'audio' && f.name === name && !f.excerpt);
+    if (!file) throw new FixtureHttpError(400, { error: 'bad_voice_topic', message: 'Choose a recording of this note.' });
+    const v = file.voice;
+    if (method === 'DELETE') {
+      if (['queued', 'processing'].includes(v?.status)) file.voice = { ...v, status: 'stopped' };
+    } else if (body.entries) {
+      for (const edit of body.entries) {
+        const entry = v?.entries?.find((e) => e.id === edit.id);
+        if (!entry || entry.saved) continue;
+        const from = v.passages[entry.first];
+        const to = v.passages[entry.last];
+        const fields = { title: edit.title, topic: edit.topic, text: edit.text, ...(entry.projectFiles?.length ? { suggestedFiles: { paths: entry.projectFiles } } : {}) };
+        if (entry.id === n.id) {
+          Object.assign(n, fields);
+          attachAsked(n, entry.requests);
+        } else {
+          const now = Date.now();
+          // When it was said, as lib/journal-voice.js keeps it: the recording's start plus the passage's place in it.
+          const said = Math.min(now, Math.round((file.addedAt || n.createdAt) - (v.passages.at(-1)?.end || 0) * 1000 + from.start * 1000));
+          const child = {
+            id: entry.id, ...fields, createdAt: said, updatedAt: now, spaceId: n.spaceId, projectId: n.projectId, placedBy: n.placedBy, placing: false, reason: null, confidence: null,
+            recording: { noteId: n.id, name: file.name, start: from.start, end: to.end, quote: v.passages.slice(entry.first, entry.last + 1).map((p) => p.text).join(' ') },
+            attachments: [{ ...attachment('excerpt.wav', { url: humUrl(Math.max(1, Math.round(to.end - from.start))) }), excerpt: true }],
+          };
+          attachAsked(child, entry.requests);
+          notes.unshift(child);
+          emitNote(d, child);
+        }
+        entry.saved = true;
+      }
+      file.voice = { ...file.voice, kept: true };
+    } else if (body.keep) {
+      if (v?.status !== 'ready') throw new FixtureHttpError(400, { error: 'bad_voice_topic', message: 'The recording is not transcribed yet.' });
+      if (blankNote(n)) {
+        const files = [...new Set(v.entries.flatMap((e) => e.projectFiles || []))];
+        Object.assign(n, { title: v.title || v.entries[0].title, text: v.entries.map((e) => e.text).join('\n\n'), ...(files.length ? { suggestedFiles: { paths: files } } : {}) });
+        for (const e of v.entries) attachAsked(n, e.requests);
+      }
+      file.voice = { ...v, kept: true, entries: v.entries.map((e) => (e.id === n.id ? { ...e, saved: true } : e)) };
+    } else if (!v || ['error', 'stopped'].includes(v.status)) transcribeLater(d, n, file);
+    n.updatedAt = Date.now();
     emitNote(d, n);
     return noteView(d, n);
   }
@@ -1070,7 +1467,12 @@ function notesRoute(d, method, path, q, body) {
       const b = body || {};
       if (typeof b.text === 'string') n.text = b.text;
       if (typeof b.title === 'string') n.title = b.title.trim();
-      if ('spaceId' in b || 'agentId' in b) Object.assign(n, notePlace(d, b), { placedBy: 'user', placing: false, reason: null });
+      if ('spaceId' in b || 'agentId' in b) Object.assign(n, notePlace(d, b), { placedBy: 'user', placing: false, reason: null, placeLater: undefined });
+      if ('remindAt' in b) {
+        n.remindAt = b.remindAt || null;
+        delete n.reminded;
+        remindLater(d, n);
+      }
       n.updatedAt = Date.now();
       emitNote(d, n);
       return noteView(d, n);
@@ -1083,22 +1485,43 @@ function notesRoute(d, method, path, q, body) {
     emitNote(d, n);
     return noteView(d, n);
   }
+  // The note (or a part of it) as a file for a chat's message; the words of each part are kept for the smoke test.
+  m = path.match(/^\/api\/notes\/([^/]+)\/for-chat$/);
+  if (m && method === 'POST') {
+    const n = requireNote(d, decodeURIComponent(m[1]));
+    const dir = `${NOTE_DIR}/${n.id}`;
+    if (body?.text == null) return { noteId: n.id, path: `${dir}/note.md`, chatPath: `${dir}/note.md`.replace(HOME, '~'), excerpt: false };
+    const part = String(body.text).trim();
+    if (!part) throw new FixtureHttpError(400, { error: 'empty_excerpt', message: 'Select some text in the note first.' });
+    let h = 5381;
+    for (const ch of part) h = ((h * 33) ^ ch.codePointAt(0)) >>> 0;
+    const file = `${dir}/excerpts/${h.toString(16).padStart(12, '0')}.md`;
+    (d.excerpts ||= {})[file] = part;
+    return { noteId: n.id, path: file, chatPath: file.replace(HOME, '~'), excerpt: true };
+  }
   m = path.match(/^\/api\/notes\/([^/]+)\/files(\/import)?$/);
   if (m && method === 'POST') {
     const n = requireNote(d, decodeURIComponent(m[1]));
+    const key = m[2] ? body?.key : q.get('key');
+    if (key && n.attachments.some((f) => f.key === key)) return noteView(d, n);
     const raw = m[2] ? String(body?.path || '').split('/').pop() : q.get('name') || 'file';
     let name = raw;
     for (let i = 2; n.attachments.some((f) => f.name === name); i++) name = raw.replace(/(\.[^.]*)?$/, `-${i}$1`);
     const url = body?.blob && globalThis.URL?.createObjectURL ? URL.createObjectURL(body.blob) : /\.(png|jpe?g|gif|webp|svg|heic)$/i.test(name) ? DESK : null;
-    n.attachments.push(attachment(name, { url, size: body?.size || 0, mime: body?.type }));
+    const file = { ...attachment(name, { url, size: body?.size || 0, mime: body?.type }), ...(key ? { key } : {}) };
+    n.attachments.push(file);
+    if (file.kind === 'audio') transcribeLater(d, n, file);
     n.updatedAt = Date.now();
+    if (globalThis.__orbitFixtureUpload?.lost) throw new FixtureHttpError(0, { message: 'Network error: Failed to fetch' });
     emitNote(d, n);
     return noteView(d, n);
   }
   m = path.match(/^\/api\/notes\/([^/]+)\/files\/([^/]+)$/);
   if (m && method === 'DELETE') {
     const n = requireNote(d, decodeURIComponent(m[1]));
-    n.attachments = n.attachments.filter((f) => f.name !== decodeURIComponent(m[2]));
+    const name = decodeURIComponent(m[2]);
+    n.attachments = n.attachments.filter((f) => f.name !== name);
+    if (n.fileRequests) n.fileRequests = n.fileRequests.map((r) => (r.attached === name ? { ...r, status: 'dismissed', picked: null, attached: null } : r));
     n.updatedAt = Date.now();
     emitNote(d, n);
     return noteView(d, n);
@@ -1147,8 +1570,8 @@ function spaceTitle(value, exceptId) {
 // with no message yet, the folder-id8 stand-in (Codex: "codex").
 function agentsName(kind, prompt, cwd, short) {
   const p = String(prompt || '').replace(/\s+/g, ' ').trim();
-  if (!p) return kind === 'codex' ? 'codex' : `${String(cwd || '').split('/').pop() || 'session'}-${short}`;
-  if (kind === 'codex') return p.length > 48 ? p.slice(0, 47) + '…' : p;
+  if (!p) return kind !== 'claude' ? kind : `${String(cwd || '').split('/').pop() || 'session'}-${short}`;
+  if (kind !== 'claude') return p.length > 48 ? p.slice(0, 47) + '…' : p;
   return p.toLowerCase().replace(/[^a-z0-9\s-]/g, '').split(' ').filter(Boolean).slice(0, 4).join('-');
 }
 
@@ -1178,7 +1601,147 @@ function fixtureDirs(asked, hidden) {
   return { path: dir, home: HOME, parent: dir === HOME ? null : dir.slice(0, dir.lastIndexOf('/')), dirs, truncated: false };
 }
 
-export async function fixtureRequest(method, rawPath, body) {
+// ---------------------------------------------------------------- the proactive layer
+
+// Northwind on High (every kind, ideas too), Research on Light, Personal off; moments on chats of the fixture world:
+// a check failing on CI left alone, a manual check the user owes, the next step after finished work, an idea for a
+// project, one back later and one answered (for a rating).
+let proactive = null;
+function proactiveDb() {
+  if (proactive) return proactive;
+  const now = Date.now();
+  const d = getDb();
+  const chat = (name) => d.agents.find((a) => a.name === name) || null;
+  const mk = (name, o) => {
+    const a = name ? chat(name) : null;
+    return { id: `mo-${o.kind}-${name || o.projectId}`, spaceId: a?.spaceId || o.spaceId, projectId: a ? a.projectId : o.projectId, agentId: a?.id || null, confidence: 0.6, model: 'claude-haiku-4-5', status: 'shown', ...o, createdAt: now - (o.ago || 30) * MIN, shownAt: now - (o.ago || 30) * MIN };
+  };
+  const moments = PROACTIVE ? [] : [
+    mk('ledger-flaky-tests', { kind: 'unfinished', action: 'send', ago: 50, title: 'Finish the CI-only sort test fix', why: 'The agent stopped on a failing check 5 hours ago and nobody came back to it.', evidence: 'sort.test.ts fails on CI only', draft: 'Pick up the CI-only failure of sort.test.ts: reproduce it with the CI locale and timezone, fix it and run the whole suite. Stop before pushing.', confidence: 0.64 }),
+    mk('atlas-ui-polish', { kind: 'owed', action: 'draft', ago: 35, title: 'Check the sticky scroll in the test build', why: 'The agent finished PR #4821 and asked for a check by hand; no answer since.', evidence: 'Scroll now sticks unless you scrolled up; added a "jump to latest" pill. PR #4821.', draft: 'Checked the sticky scroll in the test build: …', confidence: 0.58 }),
+    mk('atlas-context-window', { kind: 'next_step', action: 'send', ago: 20, title: 'Add a test for summarising old turns', why: 'Summaries work since yesterday, but nothing checks a chat that crosses the limit twice.', evidence: 'Summarise old turns when a chat gets close to the context limit', draft: 'Add a test where a chat crosses the context limit twice and check that both summaries keep the open tasks. Run it and the existing suite.', confidence: 0.47 }),
+    mk(null, { kind: 'idea', action: 'new_chat', spaceId: 'northwind', projectId: 'atlas', ago: 12, title: 'Measure the cold start of atlas', why: 'Two chats this week guessed at the start time; none measured it.', evidence: 'probably the cold start again', draft: 'Measure the cold start of atlas on a clean build and tell me where the time goes. Do not change code yet.', confidence: 0.36 }),
+    { ...mk('atlas-latency-trace', { kind: 'unfinished', action: 'send', ago: 200, title: 'Pick up the latency trace again', why: 'The trace stopped on an error 7 hours ago.', evidence: 'Trace where the first-token latency goes', draft: 'Pick up the latency trace where it stopped and tell me where the first token waits.' }), status: 'snoozed', snoozedUntil: now + 2 * HOUR },
+    { ...mk('atlas-evals', { kind: 'next_step', action: 'send', ago: 26 * 60, title: 'Rerun the evals with the old prompt', why: 'The staging drop was all in multi-tool questions.', evidence: 'the drop is all in multi-tool questions', draft: 'Rerun the eval suite with the old system prompt.' }), status: 'accepted', answer: 'sent', answeredAt: now - 25 * HOUR },
+  ];
+  proactive = {
+    spaces: PROACTIVE === 'off' ? {} : { northwind: 'high', research: 'light' },
+    projects: {},
+    muted: {},
+    quiet: { from: 22, to: 9 },
+    moments,
+    today: { date: '', spaces: PROACTIVE === 'off' ? {} : { northwind: { looks: 6, costUsd: 0.021 }, research: { looks: 2, costUsd: 0.006 } } },
+    looking: [],
+  };
+  return proactive;
+}
+
+function proactiveView() {
+  const p = proactiveDb();
+  return { spaces: p.spaces, projects: p.projects, muted: p.muted, quiet: p.quiet, moments: p.moments.map((m) => ({ ...m })), today: p.today, looking: p.looking, learned: {} };
+}
+// What a change of the level or the quiet hours answers, as the server: no moments in it.
+function proactiveSettings() {
+  const { moments, today, looking, learned, ...settings } = proactiveView();
+  return settings;
+}
+function emitProactive() {
+  emit({ type: 'proactive', proactive: proactiveView() });
+}
+
+// As the server: a shown or snoozed moment its level no longer allows (turned off or down, its kind muted) is dropped.
+const LEVEL_KINDS = { off: [], light: ['owed', 'unfinished'], medium: ['owed', 'unfinished', 'next_step'], high: ['owed', 'unfinished', 'next_step', 'idea'] };
+function dropDisallowed(p) {
+  for (const m of p.moments) {
+    if (!['shown', 'snoozed'].includes(m.status)) continue;
+    const lv = p.projects[`${m.spaceId}/${m.projectId}`] || p.spaces[m.spaceId] || 'off';
+    if (!LEVEL_KINDS[lv].includes(m.kind) || (p.muted[m.spaceId] || []).includes(m.kind)) m.status = 'dropped';
+  }
+}
+
+async function proactiveRequest(method, path, body) {
+  // ?proactive=none: a server without the feature (or with it off), so the UI shows no orb
+  if (PROACTIVE === 'none') throw new FixtureHttpError(404, { error: 'feature_off', message: 'Proactive is off on this server.' });
+  const p = proactiveDb();
+  if (method === 'GET' && path === '/api/proactive') return proactiveView();
+  if (method === 'PUT' && path === '/api/proactive/level') {
+    const ok = ['off', 'light', 'medium', 'high'].includes(body?.level) || (body?.projectId && body.level === null);
+    if (!ok) throw new FixtureHttpError(400, { error: 'bad_level', message: 'Level is one of off, light, medium, high.' });
+    if (body.projectId && body.level === null) delete p.projects[`${body.spaceId}/${body.projectId}`];
+    else if (body.projectId) p.projects[`${body.spaceId}/${body.projectId}`] = body.level;
+    else p.spaces[body.spaceId] = body.level;
+    dropDisallowed(p);
+    emitProactive();
+    return proactiveSettings();
+  }
+  if (method === 'PUT' && path === '/api/proactive/quiet') {
+    p.quiet = body?.quiet ?? null;
+    emitProactive();
+    return proactiveSettings();
+  }
+  if (method === 'POST' && path === '/api/proactive/unmute') {
+    p.muted[body.spaceId] = (p.muted[body.spaceId] || []).filter((k) => k !== body.kind);
+    emitProactive();
+    return proactiveSettings();
+  }
+  if (method === 'POST' && path === '/api/proactive/run') {
+    p.looking = [body.spaceId];
+    emitProactive();
+    await delay(1200);
+    p.looking = [];
+    const t = (p.today.spaces[body.spaceId] ||= { looks: 0, costUsd: 0 });
+    t.looks += 1;
+    t.costUsd = Number((t.costUsd + 0.0034).toFixed(4));
+    emitProactive();
+    return { moments: [], costUsd: 0.0034, model: 'claude-haiku-4-5', silentReason: 'Everything recent is handled or done.' };
+  }
+  const mm = path.match(/^\/api\/proactive\/moments\/([^/]+)\/(yes|later|no|seen|closed|feedback)$/);
+  const mo = mm && p.moments.find((m) => m.id === decodeURIComponent(mm[1]));
+  if (method !== 'POST' || !mo) throw new FixtureHttpError(404, { error: 'not_found', message: 'That moment is gone.' });
+  const now = Date.now();
+  const open = ['shown', 'snoozed'].includes(mo.status);
+  const answered = () => new FixtureHttpError(409, { error: 'answered', message: 'This moment was already answered.' });
+  if (mm[2] === 'yes') {
+    if (!open) throw answered();
+    const a = mo.agentId ? getDb().agents.find((x) => x.id === mo.agentId) : null;
+    let action = mo.action;
+    if (action === 'send' && (body?.edit || a?.status === 'needs_input')) action = 'draft';
+    if (action === 'send' && a?.status === 'working') throw new FixtureHttpError(409, { error: 'chat_working', message: `${a.name} is working now. Answer when it stops, or choose Edit First.` });
+    // an idea's Yes opens the New chat form; it is taken when that chat starts (`started`)
+    if (action === 'new_chat' && typeof body?.started !== 'string') {
+      return { action, agentId: null, spaceId: mo.spaceId, projectId: mo.projectId, draft: mo.draft, name: mo.title, moment: { ...mo } };
+    }
+    if (action === 'new_chat') mo.agentId = body.started;
+    if (action === 'send' && a) {
+      a.status = 'working';
+      a.lastActive = now;
+      a.lastPrompt = mo.draft;
+      emitAgents();
+    }
+    Object.assign(mo, { status: 'accepted', answer: action === 'send' ? 'sent' : action, answeredAt: now });
+    emitProactive();
+    return { action, agentId: mo.agentId, spaceId: mo.spaceId, projectId: mo.projectId, draft: mo.draft, name: mo.kind === 'idea' ? mo.title : null, moment: { ...mo } };
+  }
+  if (mm[2] === 'later') {
+    if (!open) throw answered();
+    Object.assign(mo, { status: 'snoozed', snoozedUntil: body?.until || now + 3 * HOUR });
+  } else if (mm[2] === 'no') {
+    if (!['done', 'not_useful', 'mute'].includes(body?.reason || 'not_useful')) throw new FixtureHttpError(400, { error: 'bad_reason', message: 'No is done, not_useful or mute.' });
+    Object.assign(mo, { status: 'dismissed', answer: body?.reason || 'not_useful', answeredAt: now, ...(body?.comment ? { comment: body.comment } : {}) });
+    if (body?.reason === 'mute') {
+      p.muted[mo.spaceId] = [...new Set([...(p.muted[mo.spaceId] || []), mo.kind])];
+      dropDisallowed(p);
+    }
+  } else if (mm[2] === 'seen') mo.seenAt ||= now;
+  else if (mm[2] === 'feedback') {
+    if (body?.rating !== undefined && body.rating !== null) mo.rating = body.rating;
+    if (body?.comment) mo.comment = body.comment;
+  }
+  emitProactive();
+  return { ...mo };
+}
+
+export async function fixtureRequest(method, rawPath, body, { keepalive = false } = {}) {
   const d = getDb();
   const url = new URL(rawPath, 'http://fixtures.local');
   const path = url.pathname;
@@ -1186,7 +1749,16 @@ export async function fixtureRequest(method, rawPath, body) {
   // test hook: scripts/smoke.mjs checks which actions the UI asked for
   if (method !== 'GET') {
     (globalThis.__orbitFixtureCalls ||= []).push(`${method} ${path}`);
-    (globalThis.__orbitFixtureRequests ||= []).push({ method, path, body: body === undefined ? null : JSON.parse(JSON.stringify(body)) });
+    (globalThis.__orbitFixtureRequests ||= []).push({ method, path, body: body === undefined ? null : JSON.parse(JSON.stringify(body)), keepalive });
+  }
+  // test hook: a server that does not answer what changes notes (scripts/smoke.mjs sets __orbitFixtureSilent)
+  if (globalThis.__orbitFixtureSilent && method !== 'GET' && path.startsWith('/api/notes')) return new Promise(() => {});
+  // test hook: an attachment on its way (__orbitFixtureUpload): { ms } a slow one, { fail: true } the server is away,
+  // { lost: true } attached, but its answer never comes (notesRequest)
+  if (method === 'POST' && globalThis.__orbitFixtureUpload && /^\/api\/notes\/[^/]+\/files/.test(path)) {
+    const way = globalThis.__orbitFixtureUpload;
+    if (way.ms) await delay(way.ms);
+    if (way.fail) throw new FixtureHttpError(0, { message: 'Network error: Failed to fetch' });
   }
   await delay(method === 'GET' ? 40 : 160);
 
@@ -1196,6 +1768,7 @@ export async function fixtureRequest(method, rawPath, body) {
   }
 
   if (method === 'GET' && path === '/api/health') return { ok: true, version: 'fixtures', capabilities: { ...hostCaps } };
+  if (path === '/api/proactive' || path.startsWith('/api/proactive/')) return proactiveRequest(method, path, body);
   // "Star Real on GitHub": the smoke test sets globalThis.__orbitFixtureStar = { starred, ok } to play gh's answers
   if (path === '/api/star') {
     const gh = globalThis.__orbitFixtureStar || {};
@@ -1237,6 +1810,21 @@ export async function fixtureRequest(method, rawPath, body) {
     }
     setTimeout(() => { emit({ type: 'spaces' }); emitAgents(); }, 30);
     return { space: spacesView().find((x) => x.id === id), created: false };
+  }
+  if (method === 'POST' && path === '/api/agents/search') {
+    // The server's ranking over the made-up transcripts (server lib/history-search.js reads the real ones).
+    const text = String(body.q || '');
+    if (text.length > 500) throw new FixtureHttpError(400, { error: 'bad_query', message: 'Search text is up to 500 characters.' });
+    const title = (id) => d.spaces.find((s) => s.id === id)?.title;
+    const docs = d.agents
+      .filter((a) => body.includeOther || a.spaceId !== 'other')
+      .map((a) => ({
+        chat: { id: a.id, name: a.name, label: [a.name, a.projectId, title(a.spaceId)].filter(Boolean).join(' · '), lastActive: a.lastActive },
+        messages: chatOf(a).filter((m) => m.role === 'user' || m.role === 'assistant').map((m) => ({ role: m.role, text: m.text || '', at: m.ts })),
+      }));
+    const limit = Math.max(1, Math.min(50, Number(body.limit) || 20));
+    const hits = searchMessages(queryTerms(text, { prefix: body.prefix === true }), docs, { latest: body.latest === true, limit });
+    return { results: hits.map(({ id, ...hit }) => ({ agent: { ...d.agents.find((a) => a.id === id) }, ...hit })), indexing: null };
   }
   if (method === 'GET' && path === '/api/agents') {
     const space = q.get('space');
@@ -1300,6 +1888,10 @@ export async function fixtureRequest(method, rawPath, body) {
     const r = notesRoute(d, method, path, q, body);
     if (r !== undefined) return r;
   }
+  if (path === '/api/boards' || path.startsWith('/api/boards/')) {
+    const r = boardsRoute(d, method, path, q, body);
+    if (r !== undefined) return r;
+  }
   // Usage tab: limits per account (the default near its weekly limit, Northwind signed out, Codex from its last turn)
   if (method === 'GET' && path === '/api/usage') {
     (globalThis.__orbitFixtureUsage ||= []).push(q.get('refresh') === '1' ? 'refresh' : 'get');
@@ -1307,6 +1899,7 @@ export async function fixtureRequest(method, rawPath, body) {
   }
   let m = path.match(/^\/api\/spaces\/([^/]+)\/account$/);
   if (m && method === 'PUT') {
+    if (body?.agent === 'antigravity') throw new FixtureHttpError(400, { error: 'bad_account', message: 'Antigravity uses one Google account for all Spaces.' });
     const s = d.spaces.find((x) => x.id === m[1]);
     if (!s) throw new FixtureHttpError(404, { error: 'not_found', message: `Unknown space ${m[1]}` });
     const choice = body?.account;
@@ -1342,6 +1935,7 @@ export async function fixtureRequest(method, rawPath, body) {
     return { ok: true, account: accountView(accountOfSpace(s.id)) };
   }
   m = path.match(/^\/api\/accounts\/([^/]+)\/login$/);
+  if (m && m[1] === 'new' && body?.agent === 'antigravity') m = [null, 'antigravity'];
   if (m && method === 'POST' && m[1] === 'new') {
     // Add Account: a new folder (account-1, …) in the agent's accounts dir; removed again if the sign-in does not finish
     const agent = body?.agent === 'codex' ? 'codex' : 'claude';
@@ -1361,7 +1955,8 @@ export async function fixtureRequest(method, rawPath, body) {
     d.logins.set(loginId, {
       id: loginId, accountId: acc.id, email, sso: !!body?.sso, failing: !!email && email.includes('fail'), startedAt: Date.now(),
       state: 'starting', url: null, needsCode: false, output: '', code: null, codex: acc.agent === 'codex',
-      urlValue: acc.agent === 'codex'
+      google: acc.agent === 'antigravity',
+      urlValue: acc.agent === 'antigravity' ? `https://accounts.example/login?state=${loginId}` : acc.agent === 'codex'
         ? `https://auth.example/oauth/authorize?client=codex&state=${loginId}`
         : `https://claude.example/oauth/authorize?code=true&state=${loginId}${body?.sso ? '&sso=1' : ''}`,
     });
@@ -1435,7 +2030,7 @@ export async function fixtureRequest(method, rawPath, body) {
   if (method === 'POST' && path === '/api/agents') {
     const { spaceId, projectId = null, prompt } = body || {};
     const name = String(body?.name || '').trim();
-    const kind = body?.agentKind === 'codex' ? 'codex' : 'claude';
+    const kind = body?.agentKind || 'claude';
     const s = d.spaces.find((x) => x.id === spaceId);
     if (!s) throw new FixtureHttpError(400, { error: 'bad_request', message: `Unknown space ${spaceId}` });
     const project = projectId && s.projects.find((p) => p.id === projectId);
@@ -1453,12 +2048,13 @@ export async function fixtureRequest(method, rawPath, body) {
     requireSignedIn(spaceId, kind, acc);
     const inRoot = !projectId || runIn === 'root';
     const cwd = inRoot ? s.root : copy ? copy.path : `${s.root}/${projectId}`;
+    if (kind === 'claude') requireAccepted();
     // Demo of the trust flow: the "blog" project folder is untrusted until POST /api/trust.
     if (kind === 'claude' && projectId === 'blog' && !inRoot && !d.trusted.has(cwd)) {
       throw new FixtureHttpError(409, { error: 'untrusted', path: cwd, message: `Claude has not trusted ${cwd} yet` });
     }
     // like the server: a Codex chat with no first message runs under a stand-in id until its first message
-    const id = kind === 'codex' && !body.persistEmpty && !String(prompt || '').trim() ? `codex-new-${uuid()}` : uuid();
+    const id = uuid();
     const short = kind === 'codex' ? id.replace(/-/g, '').slice(-8) : id.slice(0, 8);
     const a = {
       id, short, name: name || agentsName(kind, prompt, cwd, short), spaceId, projectId, cwd, parent: null,
@@ -1530,11 +2126,12 @@ export async function fixtureRequest(method, rawPath, body) {
     if (/\.html?$/i.test(name)) return { text: '<!doctype html><html><head><style>h1 { color: teal }</style></head><body><h1>Evaluation report</h1><p>128 checks passed.</p></body></html>' };
     return { text: FIXTURE_MD.replace('{name}', name) };
   }
-  m = path.match(/^\/api\/agents\/([^/]+)(?:\/(resume|stop|send|messages|commands|take-over))?$/);
+  m = path.match(/^\/api\/agents\/([^/]+)(?:\/(resume|stop|send|vscode|messages|commands|take-over))?$/);
   if (m) {
     const a = d.agents.find((x) => x.id === m[1] || x.short === m[1]);
     if (!a) throw new FixtureHttpError(404, { error: 'not_found', message: 'Agent not found' });
     const action = m[2];
+    if (method === 'GET' && !action) return { ...a };
     if (method === 'GET' && action === 'messages') return messagesView(a, q);
     if (method === 'GET' && action === 'commands') return { commands: fixtureCommands(a) };
     if (method === 'PATCH' && !action) {
@@ -1598,6 +2195,7 @@ export async function fixtureRequest(method, rawPath, body) {
       emitAgents();
       return { ...a };
     }
+    if (method === 'POST' && action === 'resume' && a.agentKind !== 'codex') requireAccepted();
     // A chat whose job runs its branch (after /branch): the user confirms, then both run under their own ids.
     if (method === 'POST' && action === 'resume' && heldBy.has(a.id)) {
       const other = d.agents.find((x) => x.id === heldBy.get(a.id));
@@ -1612,7 +2210,7 @@ export async function fixtureRequest(method, rawPath, body) {
       await delay(400);
       a.status = 'idle';
       a.attachable = true;
-      if (a.agentKind !== 'codex') a.account = accountOfSpace(a.spaceId).id;
+      if (a.agentKind === 'claude') a.account = accountOfSpace(a.spaceId).id;
       a.pid = 40000 + Math.floor(rnd() * 20000);
       a.lastActive = Date.now();
       emitAgents();
@@ -1634,27 +2232,20 @@ export async function fixtureRequest(method, rawPath, body) {
     }
     if (method === 'POST' && action === 'send') {
       // like the server: a chat open in a VS Code terminal gets the text through the Contexts extension
-      // the first message of a Codex chat started empty: Codex writes its rollout, the chat takes its real id
-      if (body?.submit && a.id.startsWith('codex-new-')) {
-        const from = a.id;
-        a.id = uuid();
-        a.short = a.id.replace(/-/g, '').slice(-8);
-        emit({ type: 'agent_renamed', from, to: a.id });
-      }
       const via = sendViaOf(a);
       const resumes = via === 'resume' || a.status === 'failed';
       if (resumes) requireSignedIn(a.spaceId, a.agentKind);
       chatOf(a); // the transcript as it was before this message
       if (body?.submit) {
         a.lastPrompt = body?.text || a.lastPrompt;
-        if (resumes && a.agentKind !== 'codex') a.account = accountOfSpace(a.spaceId).id;
+        if (resumes && a.agentKind === 'claude') a.account = accountOfSpace(a.spaceId).id;
         a.userCount = (a.userCount || 0) + 1;
         a.status = 'working';
         if (via !== 'vscode') a.attachable = true;
         a.lastActive = Date.now();
         emitAgents();
         addMsg(a, { role: 'user', text: body.text });
-        replyLater(a, DEMO ? 'On it.' : '(fixtures) Got it. In a live session Claude would now work on this.');
+        replyLater(a, DEMO ? 'On it.' : 'Got it. In a live session Claude would now work on this.');
         finishLater(a);
       } else answerQuestion(a, body?.text);
       return { ok: true, via };
@@ -1668,7 +2259,7 @@ function finishLater(a) {
     if (a.status !== 'working') return;
     a.status = 'idle';
     a.lastActive = Date.now();
-    a.lastReply = DEMO ? 'Done: the change is in place.' : '(fixtures) Done. In a live session this is the last thing Claude said.';
+    a.lastReply = DEMO ? 'Done: the change is in place.' : 'Done. In a live session this is the last thing Claude said.';
     if (getDb().chats.has(a.id)) addMsg(a, { role: 'assistant', text: a.lastReply });
     emitAgents();
     emit({ type: 'notify', agentId: a.id, kind: 'done', name: a.name });
@@ -1750,8 +2341,10 @@ const DEMO_TOOL = {
 };
 function demoTranscript(agent, w, cols) {
   const L = [];
-  wrap(agent.lastPrompt, w).forEach((l, i) => L.push(`${GREY}${i ? '  ' : '> '}${l}${RESET}`));
-  L.push('');
+  if (agent.lastPrompt) { // a new chat without a first message has none
+    wrap(agent.lastPrompt, w).forEach((l, i) => L.push(`${GREY}${i ? '  ' : '> '}${l}${RESET}`));
+    L.push('');
+  }
   if (DEMO_TOOL[agent.name]) L.push(...tool(...DEMO_TOOL[agent.name]), '');
   if (agent.status === 'needs_input') {
     L.push(...said('The toggle is ready. One question first:', w), '');
@@ -1829,7 +2422,7 @@ function inputBox(cols) {
 function codexBanner(agent, cols) {
   const w = Math.max(24, Math.min(cols - 1, 60));
   return [
-    ...box([`${BOLD}>_ OpenAI Codex${RESET} ${GREY}(fixtures)${RESET}`, '', `${GREY}model:${RESET}     gpt-codex`, `${GREY}directory:${RESET} ${agent.cwd.replace(HOME, '~')}`], w, GREY),
+    ...box([`${BOLD}>_ OpenAI Codex${RESET}`, '', `${GREY}model:${RESET}     gpt-codex`, `${GREY}directory:${RESET} ${agent.cwd.replace(HOME, '~')}`], w, GREY),
     '',
     `${GREY} ※ Fixtures mode: this is a static demo transcript, not a live session.${RESET}`,
     '',
@@ -1857,14 +2450,43 @@ function exchange(text, cols, codex) {
   if (codex) {
     let out = '';
     wrap(text, cols - 4).forEach((l, i) => (out += `${BOLD}${i ? '  ' : '\u203a '}${l}${RESET}\r\n`));
-    return `${out}\r\n\u2022 ${GREY}(fixtures)${RESET} Got it. In a live session Codex would now work on this.\r\n\r\n`;
+    return `${out}\r\n\u2022 ${IN_DEMO ? `${GREY}(demo)${RESET} ` : ''}Got it. In a live session Codex would now work on this.\r\n\r\n`;
   }
   let out = '';
   wrap(text, cols - 4).forEach((l, i) => (out += `${GREY}${i ? '  ' : '> '}${l}${RESET}\r\n`));
   out += '\r\n';
-  out += `⏺ ${GREY}(fixtures)${RESET} Got it. In a live session Claude Code would now work on this.\r\n`;
-  out += `  Start the Real server to attach to real background agents.\r\n\r\n`;
+  out += `⏺ ${IN_DEMO ? `${GREY}(demo)${RESET} ` : ''}Got it. In a live session Claude Code would now work on this.\r\n`;
+  out += IN_DEMO ? '\r\n' : `  Start the Real server to attach to real background agents.\r\n\r\n`;
   return out;
+}
+
+// Test hook for the Wall's performance check (scripts/wall-perf.mjs): every open fixture terminal prints like a busy
+// agent, a spinner line redrawn `fps` times a second and `lines` new lines of output a second; null stops it.
+const fakeSockets = new Set();
+let streaming = null;
+const SPIN = ['·', '✢', '✳', '✶', '✻', '✽'];
+const OUTPUT = [
+  'Read src/ledger/table.tsx (412 lines)',
+  'Bash npm test -- --reporter=dot: 128 passing (4s)',
+  'Update src/ledger/table.tsx with 6 additions and 2 removals',
+  'Grep "useVirtualRows" in src: 7 matches in 3 files',
+  'Thinking about the layout thrash in the row renderer',
+];
+globalThis.__orbitFixtureStream = (opts) => {
+  streaming = opts || null;
+  for (const s of fakeSockets) s._stream();
+};
+
+// Test hook for scripts/smoke.mjs: the server goes down under every terminal (no word about the chats, as a crash), and
+// comes up again.
+let fakeDown = false;
+export function fixtureServer(onState) {
+  globalThis.__orbitServer = (up) => {
+    fakeDown = !up;
+    if (!up) for (const s of [...fakeSockets]) s.close(1006, '');
+    onState?.(up ? 'open' : 'closed', { reconnected: up });
+  };
+  globalThis.__orbitDetach = (name) => [...fakeSockets].filter((s) => s.agent.name === name).forEach((s) => s.close(1000, ''));
 }
 
 export class FakeTermSocket {
@@ -1880,11 +2502,32 @@ export class FakeTermSocket {
     this.onmessage = null;
     this.onclose = null;
     this.onerror = null;
+    fakeSockets.add(this);
+    // test hook: which terminals connected, and how many were connecting at that moment
+    (globalThis.__orbitFakeOpens ||= []).push({ agent: agent.name, connecting: [...fakeSockets].filter((s) => !s.readyState).length });
     this._t = setTimeout(() => {
+      if (fakeDown) return this.close(1006, '');
       this.readyState = 1;
       this.onopen && this.onopen({});
       this._redraw();
+      this._stream();
     }, 120);
+  }
+  _stream() {
+    clearInterval(this._st);
+    if (!streaming || this.readyState !== 1) return;
+    const { fps = 10, lines = 4 } = streaming;
+    const every = lines ? Math.max(1, Math.round(fps / lines)) : 0;
+    const t0 = Date.now();
+    let tick = 0;
+    this._st = setInterval(() => {
+      tick++;
+      const w = Math.max(10, this.cols - 2);
+      let out = `\r${ESC}2K`;
+      if (every && tick % every === 0) out += `${GREY}  ⎿ ${OUTPUT[tick % OUTPUT.length]}`.slice(0, w + GREY.length) + `${RESET}\r\n`;
+      const status = `${SPIN[tick % SPIN.length]} Working… (${Math.floor((Date.now() - t0) / 1000)}s · ↓ ${(tick * 0.013).toFixed(1)}k tokens · esc to interrupt)`;
+      this._out(out + ORANGE + status.slice(0, w) + RESET);
+    }, 1000 / fps);
   }
   _out(data) {
     if (this.readyState !== 1) return;
@@ -1893,9 +2536,13 @@ export class FakeTermSocket {
   // Like a real TUI, repaint everything for the current width.
   _redraw() {
     const c = this.cols;
+    if (this.agent.agentKind === 'antigravity') {
+      this._out(`${ESC}?2004h${ESC}H${ESC}2JGoogle Antigravity\r\n${this.history.join('\r\n')}\r\n› ${this.buf}`);
+      return;
+    }
     const codex = this.agent.agentKind === 'codex';
     this._out(
-      (globalThis.__orbitFixtureMouseTracking ? `${ESC}?1000h${ESC}?1006h` : '') +
+      (codex ? `${ESC}?1002h${ESC}?1006h` : globalThis.__orbitFixtureMouseTracking ? `${ESC}?1000h${ESC}?1006h` : '') +
       `${ESC}?2004h${ESC}H${ESC}2J${ESC}3J` + // bracketed paste on, as Claude Code and Codex turn it on
         (codex ? codexBanner(this.agent, c) : banner(this.agent, c)) + '\r\n' +
         (codex ? codexTranscript(this.agent, c) : transcript(this.agent, c)) + '\r\n' +
@@ -1920,8 +2567,8 @@ export class FakeTermSocket {
       return;
     }
     let s = String(data);
-    // A mouse-aware terminal program receives SGR reports for button presses and releases.
-    if (/^\x1b\[<\d+;\d+;\d+[Mm]$/.test(s)) {
+    // SGR mouse reports: a mouse-aware terminal program receives button presses and releases (kept for the smoke test).
+    if (/^\x1b\[<[0-9;]+[Mm]$/.test(s)) {
       (globalThis.__orbitFakeMouse ||= []).push(s);
       return;
     }
@@ -1952,6 +2599,11 @@ export class FakeTermSocket {
   _submit() {
     const text = this.buf;
     this.buf = '';
+    if (this.agent.agentKind === 'antigravity') {
+      if (text.trim()) this.history.push(text);
+      this._redraw();
+      return;
+    }
     let out = `\r${ESC}1A${ESC}J`;
     if (text.trim()) {
       this.history.push(text);
@@ -1960,12 +2612,14 @@ export class FakeTermSocket {
     out += this.agent.agentKind === 'codex' ? codexInput(this.cols) : inputBox(this.cols);
     this._out(out);
   }
-  close() {
+  close(code = 1000, reason = 'closed') {
     clearTimeout(this._t);
     clearTimeout(this._rt);
+    clearInterval(this._st);
+    fakeSockets.delete(this);
     if (this.readyState === 3) return;
     this.readyState = 3;
-    this.onclose && this.onclose({ code: 1000, reason: 'closed' });
+    this.onclose && this.onclose({ code, reason });
   }
 }
 
@@ -1984,6 +2638,54 @@ globalThis.__orbitFixtureFinish = (name) => {
   return true;
 };
 
+// Test hook: where a chat is (its Space and project), so the phone-page checks can walk to it as a person does.
+globalThis.__orbitFixtureWhere = (name) => {
+  const a = getDb().agents.find((x) => x.name === name);
+  return a ? { spaceId: a.spaceId, projectId: a.projectId || null } : null;
+};
+
+// The server sends the new list before the native terminal switch.
+globalThis.__orbitFixtureSwitch = (from, to) => {
+  emitAgents();
+  emit({ type: 'agent_renamed', from, to });
+};
+
+// Test hook: what another window (or an agent) asks of the boards, and the board as it is now (GET).
+globalThis.__orbitFixtureBoards = (method, path, body) => JSON.parse(JSON.stringify(boardsRoute(getDb(), method, path, new URLSearchParams(), body)));
+
+// Test hook: a connection loses its activity source without claiming the answer finished.
+globalThis.__orbitFixtureUnknown = (name) => {
+  const a = getDb().agents.find(x => x.name === name);
+  if (!a) return false;
+  a.status = 'unknown'; a.attachable = false; a.agentKind = 'codex';
+  emitAgents(); return a.id;
+};
+
+// Test hook: an agent's CLI is removed from this computer (nothing is known of its logins then), or installed on it.
+const withCli = new Map(); // account id -> what it was with the CLI
+globalThis.__orbitFixtureInstalled = (kind, installed) => {
+  for (const a of getDb().accounts.filter((x) => x.agent === kind)) {
+    if (installed) Object.assign(a, withCli.get(a.id));
+    else {
+      withCli.set(a.id, { problem: null, ...a });
+      Object.assign(a, { loggedIn: false, email: null, orgId: null, orgName: null, plan: null, problem: 'not_installed' });
+    }
+  }
+  emit({ type: 'spaces' });
+};
+
+// Test hook: Claude Code's warning about running without permission questions was never accepted on this computer.
+let accepted = true;
+globalThis.__orbitFixtureAccepted = (yes) => { accepted = yes; };
+function requireAccepted() {
+  if (accepted) return;
+  const command = 'claude --dangerously-skip-permissions';
+  throw new FixtureHttpError(409, {
+    error: 'permissions_not_accepted', agent: 'claude', where: 'a terminal', command,
+    message: `Claude Code has a warning for you to accept first. Real starts it without permission questions: it edits files and runs commands on its own. On the computer with Real, run this in a terminal, accept if you agree, then try again: ${command}`,
+  });
+}
+
 // Test hook: an account folder is signed in to another login outside Real (as /login in a chat does).
 globalThis.__orbitFixtureLoginChange = (accountId, to) => {
   const d = getDb();
@@ -1994,6 +2696,7 @@ globalThis.__orbitFixtureLoginChange = (accountId, to) => {
   const change = { id: `chg-${accountId}-${Date.now()}`, accountId, label: labelOf(acc), spaces: accountsView().accounts.find((a) => a.id === accountId).spaces, from, to };
   d.loginChanges = [...(d.loginChanges || []).filter((c) => c.accountId !== accountId), change];
   emit({ type: 'account_login_changed', change });
+  emit({ type: 'spaces' }); // as the server does when a sign-in state changes
   return change;
 };
 
