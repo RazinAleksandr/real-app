@@ -82,6 +82,11 @@ final class OrbitClient: SpaceWindowsAPI, NoteRemindersAPI {
         try await request("api/spaces", as: [Lossy<Space>].self).compactMap(\.value)
     }
 
+    /// The other machines this server is connected to, for the names of their Spaces.
+    func machines() async throws -> [Machine] {
+        try await request("api/machines", as: [Lossy<Machine>].self).compactMap(\.value)
+    }
+
     /// Runs `ctx <action> <space>` through the server. ctx may take up to a minute (the server's own limit).
     func windows(_ action: WindowsAction, space spaceId: String) async throws -> WindowsActionResult {
         var allowed = CharacterSet.urlPathAllowed

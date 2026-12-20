@@ -32,8 +32,8 @@ struct NewSpaceSheet: View {
     NavigationStack {
       Form {
         if model.machines.count > 1 {
-          Section("Machine") {
-            Picker("On", selection: Binding(get: { machine?.id ?? "" }, set: { machineId = $0 })) {
+          Section("Where") {
+            Picker("Where", selection: Binding(get: { machine?.id ?? "" }, set: { machineId = $0 })) {
               ForEach(model.machines) { m in
                 Text(m.isReady ? m.name : "\(m.name) · offline").tag(m.id)
               }

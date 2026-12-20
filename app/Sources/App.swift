@@ -252,7 +252,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func refreshSpaces() {
         Task {
             do {
-                state.setSpaces(try await client.spaces())
+                let spaces = try await client.spaces()
+                // Spaces of another machine show its name; an older server without /api/machines shows its id.
+                let machines = spaces.contains(where: \.isRemote) ? (try? await client.machines()) ?? [] : []
+                state.setSpaces(spaces, machines: machines)
             } catch {
                 state.setSpacesError(error.localizedDescription)
             }
@@ -340,11 +343,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         Task { await updater.check(announce: true) }
     }
 
+    /// A Space of another machine has no windows on this Mac: Enter and Close are not offered for it, and a request
+    /// that comes anyway is dropped here (SpaceController checks again against a fresh list).
     private func enterSpace(_ id: String) {
+        guard !state.isRemoteSpace(id) else { return Log.spaces.info("enter \(id) ignored: another machine's Space") }
         spaceController.enter(id)
     }
 
     private func closeSpace(_ id: String) {
+        guard !state.isRemoteSpace(id) else { return Log.spaces.info("close \(id) ignored: another machine's Space") }
         spaceController.close(id)
     }
 
