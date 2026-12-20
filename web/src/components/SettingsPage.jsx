@@ -4,7 +4,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import { useApp, setTheme, updateSettings, resetSettings, toast, openWhatsNew, openAddAccount, openUsage } from '../state.js';
 import { DEFAULTS, LIMITS, FONT_PRESETS, fontLabel, clampSetting, isFontInstalled, termFontFamily } from '../settings.js';
-import { appHost, isApp, zoomApp, updateApp, canTryDemo, tryDemo, leaveDemo } from '../app.js';
+import {
+  appHost, isApp, zoomApp, updateApp, canTryDemo, tryDemo, leaveDemo, setPaletteShortcut, shortcutKeys, clearPaletteShortcutMessage, PALETTE_SHORTCUT,
+} from '../app.js';
 import { setGuideLang, useGuideLang, openGuide, openDemo } from './Guide.jsx';
 import { Kbd } from './common.jsx';
 import { cx, isMac, MOD, IN_DEMO } from '../lib.js';
@@ -155,7 +157,7 @@ function TerminalPreview({ settings }) {
 function shortcuts(app, mac) {
   return [
     ['Command palette', ['Mod', 'K']],
-    mac && ['Palette from any app', ['⌥', 'Space']],
+    mac && ['Palette from any app', null], // PaletteShortcutKeys: the user can change it
     ['New chat', ['Mod', 'N']],
     ['Map', ['Mod', 'G']],
     ['Inbox', ['Mod', 'I']],
@@ -171,6 +173,68 @@ function shortcuts(app, mac) {
     ['Send from the palette without opening the chat', ['Mod', 'Enter']],
     ['Close a dialog or the palette', ['Esc']],
   ].filter(Boolean);
+}
+
+// Real.app on the Mac: the palette's shortcut over any app, as a button. A click records the next key combination (Esc
+// cancels); the app checks it, registers it at once and answers (orbitApp.paletteShortcut), which updates the row.
+const MODIFIER_KEYS = new Set(['Meta', 'Alt', 'Control', 'Shift', 'CapsLock', 'Fn', 'OS']);
+function PaletteShortcutKeys() {
+  const sc = useApp((st) => st.paletteShortcut) || { name: PALETTE_SHORTCUT, state: 'registered', message: '' };
+  const [recording, setRecording] = useState(false);
+  const button = useRef(null);
+  const typed = useRef(false); // the key that was just recorded must not click the button too (Space, Enter)
+  useEffect(() => {
+    if (recording) button.current?.focus(); // WebKit does not focus a clicked button
+  }, [recording]);
+  const record = (on) => {
+    if (on) clearPaletteShortcutMessage();
+    setRecording(on);
+  };
+  const onKeyDown = (e) => {
+    if (!recording) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const mods = e.metaKey || e.altKey || e.ctrlKey || e.shiftKey;
+    if (e.key === 'Escape' && !mods) return record(false);
+    if (e.repeat || MODIFIER_KEYS.has(e.key)) return undefined;
+    typed.current = true;
+    record(false);
+    setPaletteShortcut({ action: 'set', code: e.code, meta: e.metaKey, alt: e.altKey, ctrl: e.ctrlKey, shift: e.shiftKey });
+    return undefined;
+  };
+  const onClick = () => {
+    if (typed.current) typed.current = false;
+    else record(!recording);
+  };
+  const off = sc.state === 'off';
+  return (
+    <div className="sp-shortcut">
+      <span className="sp-shortcut-row">
+        <button
+          ref={button}
+          type="button"
+          className={cx('sp-shortcut-key', recording && 'recording', off && !recording && 'off')}
+          data-records-keys={recording ? '' : undefined}
+          title={recording ? 'Esc cancels.' : 'Click, then type the new shortcut.'}
+          aria-label={recording ? 'Type a shortcut' : `Palette from any app: ${off ? 'off' : sc.name}. Change`}
+          onClick={onClick}
+          onKeyDown={onKeyDown}
+          onKeyUp={(e) => {
+            if (!typed.current) return;
+            e.preventDefault();
+            setTimeout(() => (typed.current = false));
+          }}
+          onBlur={() => record(false)}
+        >
+          {recording ? 'Type a shortcut…' : off ? 'Off' : <Kbd>{shortcutKeys(sc.name)}</Kbd>}
+        </button>
+        {recording ? <span className="sp-shortcut-hint">Esc cancels</span> : !off && (
+          <button type="button" className="btn small" onClick={() => setPaletteShortcut({ action: 'off' })}>Turn Off</button>
+        )}
+      </span>
+      {!recording && sc.message && <span className="sp-warn" role="status">{sc.message}</span>}
+    </div>
+  );
 }
 
 // Star Real with the user's gh; without it, a toast whose button opens the repository (a click may open a window).
@@ -194,6 +258,7 @@ function useRows() {
   const reason = useApp((st) => st.fixturesReason);
   const events = useApp((st) => st.events);
   const lang = useGuideLang();
+  const paletteKeys = useApp((st) => st.paletteShortcut);
   const app = isApp();
   const mac = appHost() === 'mac';
 
@@ -423,7 +488,19 @@ function useRows() {
             control: <Toggle label="Desktop notifications" checked={s.desktopNotify} onChange={askNotify} />,
           }),
       // keyboard
-      ...shortcuts(app, mac).map(([label, keys]) => ({ section: 'keys', id: `key:${label}`, label, keywords: 'shortcut hotkey', control: <Kbd>{keys}</Kbd>, compact: true })),
+      ...shortcuts(app, mac).map(([label, keys]) => ({
+        section: 'keys',
+        id: `key:${label}`,
+        label,
+        keywords: 'shortcut hotkey',
+        control: keys ? <Kbd>{keys}</Kbd> : <PaletteShortcutKeys />,
+        compact: true,
+        ...(!keys && {
+          modified: !!paletteKeys && (paletteKeys.state === 'off' || paletteKeys.name !== PALETTE_SHORTCUT),
+          reset: () => setPaletteShortcut({ action: 'reset' }),
+          resetTitle: `Reset to ${PALETTE_SHORTCUT}`,
+        }),
+      })),
       // about
       {
         section: 'about',
@@ -463,7 +540,7 @@ function useRows() {
         ),
       },
     ];
-  }, [s, theme, zoom, version, fixtures, reason, events, lang, app]);
+  }, [s, theme, zoom, version, fixtures, reason, events, lang, app, paletteKeys]);
 }
 
 // Real.app's own update (Updater.swift): where it is, and the one button that moves it on. The version from the
@@ -553,6 +630,7 @@ export default function SettingsPage() {
     resetSettings();
     setTheme('system');
     if (isApp()) zoomApp('reset');
+    if (appHost() === 'mac') setPaletteShortcut({ action: 'reset' });
     toast({ title: 'Settings restored to defaults' });
     return undefined;
   };
@@ -607,7 +685,7 @@ export default function SettingsPage() {
                       <span className="sp-title">
                         {r.label}
                         {r.modified && r.reset && (
-                          <button type="button" className="sp-reset" title="Reset to default" aria-label={`Reset ${r.label}`} onClick={r.reset}>
+                          <button type="button" className="sp-reset" title={r.resetTitle || 'Reset to default'} aria-label={`Reset ${r.label}`} onClick={r.reset}>
                             <Icon name="reset" size={11} />
                           </button>
                         )}

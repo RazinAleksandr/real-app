@@ -22,7 +22,7 @@ Everything the app does, screen by screen. For a short tour, see the [README](..
 
 - The first time Real opens with no Space, a short tour points at the real controls, one step at a time: pick the
   folder you work in (it becomes a Space), start a chat in a project, give an agent its first task, see who needs you
-  on the Map, and (optional) ⌥Space from any app. Doing the thing moves the tour on; there is no Next button.
+  on the Map, and (optional) ⌥Space from any app (or the shortcut you set; with it off, this step is left out). Doing the thing moves the tour on; there is no Next button.
 - The dim does not block anything. Click outside, press Esc or **Skip Tour**, and the tour turns into a **Get started**
   list at the foot of the sidebar: "N of 5", every step, the next one with its button and **Show Me**. Steps check off
   by themselves when you do them, with or without the list. Once the four main steps are done the list goes (⌥Space
@@ -47,6 +47,10 @@ Everything the app does, screen by screen. For a short tour, see the [README](..
   zoom, the chat font (family, size, weight, line height, letter spacing, cursor, scrollback, Option as Meta, with a
   live preview), the guide, chat lists, notifications and the list of keyboard shortcuts. Changes apply at once; a
   changed row can be reset alone.
+- **The palette's shortcut over any app** (Mac): Settings → Keyboard Shortcuts → *Palette from any app*. Click the keys,
+  then type the new shortcut (Esc cancels). It needs ⌘, ⌥ or ⌃, and works at once. If macOS or another app already uses
+  it, the row says so and the old one stays. **Turn Off** removes it; the reset button next to the name brings ⌥Space
+  back. ⌘K inside Real stays as it is.
 - **Zoom**: ⌘+ / ⌘− / ⌘0 make the whole interface larger or smaller (in a browser: the browser's zoom).
 
 ## Map
@@ -200,7 +204,8 @@ The palette also answers questions in English and Russian.
 Esc (or ⌘K again) closes it, and you go on typing where you were: in a note, in *Filter chats* or in the chat. Other
 windows do the same; while one is open, Tab and ⇧Tab move between its fields and buttons.
 
-On a Mac the same palette opens over any app with ⌥Space.
+On a Mac the same palette opens over any app with ⌥Space. Another app uses ⌥Space? Change the shortcut or turn it
+off in Settings → Keyboard Shortcuts → *Palette from any app*.
 
 ## Spaces: enter and close
 
@@ -661,7 +666,7 @@ window. You can switch at any moment: the chat, what you are typing, a recording
 
 | Keys | Action |
 |---|---|
-| ⌥Space | palette over any app (Mac) |
+| ⌥Space | palette over any app (Mac; change or turn off in Settings) |
 | ⌘K | send a request to the right chat |
 | ⌘N | new chat |
 | ⌘G | map |
