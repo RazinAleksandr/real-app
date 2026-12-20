@@ -7,7 +7,9 @@ import { GuideCard } from './Guide.jsx';
 import {
   useApp, openAgent, selectSpace, openNewSpace, openPalette, newAgentHere, openMapAt, showSidebarView, openContextMenu,
   realSpaces, visibleSpaces, inboxItems, counts, openNote,
+  machineFor, machineLine, openConnectServer,
 } from '../state.js';
+import { RELAY_MODE } from '../api.js';
 import { noteMenuItems, placeParts, summaryOf, whenLabel } from './Journal.jsx';
 import { cx, relTime, initials, spaceAccent, projectTitle } from '../lib.js';
 import { canTryDemo, tryDemo } from '../app.js';
@@ -46,6 +48,7 @@ function StartKeys({ className, noSpaces }) {
   const keys = [
     [['Mod', 'K'], 'Command palette', () => openPalette()],
     noSpaces ? [null, 'New Space…', () => openNewSpace()] : [['Mod', 'N'], 'New chat', () => newAgentHere()],
+    noSpaces && !RELAY_MODE && [null, 'Add Computer…', () => openConnectServer()],
     [['Mod', 'G'], 'Map', () => openMapAt()],
     [['Mod', 'I'], 'Inbox', openInbox],
     noSpaces && canTryDemo() && [null, 'Try the Demo', tryDemo],
@@ -212,9 +215,16 @@ function SpaceCards() {
             now={now}
           />
         ))}
-        <button type="button" className="home-card hs-new" onClick={() => openNewSpace()}>
-          <Icon name="plus" size={14} /> New Space…
-        </button>
+        <div className="home-card hs-new">
+          <button type="button" className="hs-new-btn" onClick={() => openNewSpace()}>
+            <Icon name="plus" size={14} /> New Space…
+          </button>
+          {!RELAY_MODE && (
+            <button type="button" className="hs-new-btn hs-connect" onClick={() => openConnectServer()} title="Real on another computer, over SSH">
+              <Icon name="globe" size={14} /> Add Computer…
+            </button>
+          )}
+        </div>
       </div>
     </section>
   );
@@ -224,6 +234,7 @@ function SpaceCard({ space, chats, accent, selected, now }) {
   const c = counts(chats);
   const latest = chats.reduce((best, a) => (!best || (a.lastActive || 0) > (best.lastActive || 0) ? a : best), null);
   const projects = (space.projects || []).length;
+  const mc = useApp((s) => machineFor(space, s));
   const tally = [
     ['needs_input', c.needs_input, 'need input'],
     ['working', c.working, 'working'],
@@ -238,6 +249,7 @@ function SpaceCard({ space, chats, accent, selected, now }) {
           <span className="hs-sub">
             {plural(chats.length, 'chat')}
             {projects > 0 && ` · ${plural(projects, 'project')}`}
+            {mc && ` · ${machineLine(mc)}`}
           </span>
         </span>
         <span className="hs-tally">
