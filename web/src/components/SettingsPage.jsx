@@ -4,11 +4,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import { useApp, setTheme, updateSettings, resetSettings, toast, openWhatsNew, openAddAccount, openUsage } from '../state.js';
 import { DEFAULTS, LIMITS, FONT_PRESETS, fontLabel, clampSetting, isFontInstalled, termFontFamily } from '../settings.js';
-import { isApp, zoomApp, updateApp } from '../app.js';
+import { appHost, isApp, zoomApp, updateApp, canTryDemo, tryDemo, leaveDemo } from '../app.js';
 import { setGuideLang, useGuideLang, openGuide, openDemo } from './Guide.jsx';
 import { Kbd } from './common.jsx';
-import { cx } from '../lib.js';
-import { starNow, openRepo } from '../star.js';
+import { cx, isMac, MOD, IN_DEMO } from '../lib.js';
+import { starNow, openRepo, openSupport } from '../star.js';
 
 const SECTIONS = [
   ['general', 'General', 'settings'],
@@ -22,6 +22,7 @@ const SECTIONS = [
 
 const pct = (z) => `${Math.round(z * 100)}%`;
 const CUSTOM = '\u0000custom';
+const ZOOM_KEYS = isMac ? '⌘+, ⌘− and ⌘0' : 'Ctrl+Plus, Ctrl+Minus and Ctrl+0';
 
 // ---------------------------------------------------------------- controls
 
@@ -123,7 +124,7 @@ function FontPicker({ value }) {
           onKeyDown={(e) => e.key === 'Enter' && updateSettings({ termFont: text.trim() })}
         />
       )}
-      {missing && <span className="sp-warn">Not found on this Mac: the system font is used instead.</span>}
+      {missing && <span className="sp-warn">Not found on this {isMac ? 'Mac' : 'computer'}: the system font is used instead.</span>}
     </div>
   );
 }
@@ -151,10 +152,10 @@ function TerminalPreview({ settings }) {
 
 // ---------------------------------------------------------------- rows
 
-function shortcuts(app) {
+function shortcuts(app, mac) {
   return [
     ['Command palette', ['Mod', 'K']],
-    app && ['Palette from any app', ['⌥', 'Space']],
+    mac && ['Palette from any app', ['⌥', 'Space']],
     ['New chat', ['Mod', 'N']],
     ['Map', ['Mod', 'G']],
     ['Inbox', ['Mod', 'I']],
@@ -163,7 +164,7 @@ function shortcuts(app) {
     ['Go to tab 1 – 9', ['Mod', '1…9']],
     ['Next / previous tab', ['Mod', '⇧', ']  [']],
     ['Close tab', ['Mod', 'W']],
-    ['Close all tabs', ['⌥', 'Mod', 'W']],
+    ['Close all tabs', isMac ? ['⌥', 'Mod', 'W'] : ['Mod', '⌥', 'W']],
     ['Move tab to the other side', ['Mod', '\\']],
     [app ? 'Zoom in / out / actual size' : 'Browser zoom in / out / reset', ['Mod', '+  −  0']],
     ['New line in a chat', ['⇧', 'Enter']],
@@ -194,6 +195,7 @@ function useRows() {
   const events = useApp((st) => st.events);
   const lang = useGuideLang();
   const app = isApp();
+  const mac = appHost() === 'mac';
 
   return useMemo(() => {
     const setting = (key, extra) => ({
@@ -231,7 +233,7 @@ function useRows() {
         section: 'general',
         id: 'guideLang',
         label: 'Language of the guide',
-        desc: 'The "How Real works" card and the demo video.',
+        desc: 'The "How Real works" card and the video.',
         keywords: 'english russian язык',
         control: <Segmented label="Language" value={lang} options={[['en', 'English'], ['ru', 'Русский']]} onChange={setGuideLang} />,
       },
@@ -247,8 +249,8 @@ function useRows() {
         section: 'general',
         id: 'accounts',
         label: 'Accounts',
-        desc: 'Stay signed in to several Claude and Codex accounts at once, also to several organizations of one login. Usage shows every account.',
-        keywords: 'claude codex sign in login organization team usage limits',
+        desc: 'Choose Claude and Codex accounts per Space. Antigravity shares one Google account across Spaces. Usage shows each account’s limits.',
+        keywords: 'claude codex antigravity google agy sign in login organization team usage limits',
         control: (
           <span className="sp-btns">
             <button type="button" className="btn small sp-add-account" onClick={() => openAddAccount('claude')}>
@@ -265,18 +267,28 @@ function useRows() {
         section: 'appearance',
         id: 'theme',
         label: 'Theme',
-        desc: 'Dark, light (Solarized) or as macOS is set.',
+        desc: `Dark, light (Solarized) or as ${isMac ? 'macOS' : 'your system'} is set.`,
         keywords: 'dark light color colour mode',
         modified: theme !== 'system',
         reset: () => setTheme('system'),
         control: <Segmented label="Theme" value={theme} options={[['system', 'System'], ['dark', 'Dark'], ['light', 'Light']]} onChange={setTheme} />,
+      },
+      {
+        section: 'appearance',
+        id: 'layout',
+        label: 'Layout',
+        desc: 'Automatic: desktop in a wide window, mobile in a narrow one. Mobile: the simpler layout in a wide window too, your chats in one list and the open one beside it, without tabs. The switch at the top left, after Real, does the same.',
+        keywords: 'mobile phone ipad tablet touch desktop mode switch narrow wide',
+        modified: s.layout !== 'auto',
+        reset: () => resetSettings(['layout']),
+        control: <Segmented label="Layout" value={s.layout} options={[['auto', 'Automatic'], ['mobile', 'Mobile']]} onChange={(layout) => updateSettings({ layout })} />,
       },
       app
         ? {
             section: 'appearance',
             id: 'zoom',
             label: 'Zoom',
-            desc: 'Makes the whole interface larger or smaller: ⌘+, ⌘− and ⌘0 work anywhere in Real.',
+            desc: `Makes the whole interface larger or smaller: ${ZOOM_KEYS} work anywhere in Real.`,
             keywords: 'scale size bigger smaller interface ui',
             modified: zoom != null && Math.abs(zoom - 1) > 0.001,
             reset: () => zoomApp('reset'),
@@ -296,7 +308,7 @@ function useRows() {
             section: 'appearance',
             id: 'zoom',
             label: 'Zoom',
-            desc: 'In a browser, use its own zoom: ⌘+, ⌘− and ⌘0. Real.app has these keys too.',
+            desc: `In a browser, use its own zoom: ${ZOOM_KEYS}. The Real app has these keys too.`,
             keywords: 'scale size bigger smaller interface ui',
             control: <span className="muted small">Browser zoom</span>,
           },
@@ -362,14 +374,14 @@ function useRows() {
           </select>
         ),
       }),
-      setting('termOptionMeta', {
+      ...(isMac ? [setting('termOptionMeta', {
         section: 'terminal',
         id: 'termOptionMeta',
         label: 'Option key as Meta',
         desc: '⌥ sends Esc + key (word jumps in shells). Off: ⌥ types special characters.',
         keywords: 'alt option meta keyboard',
         control: <Toggle label="Option key as Meta" checked={s.termOptionMeta} onChange={(v) => updateSettings({ termOptionMeta: v })} />,
-      }),
+      })] : []),
       { section: 'terminal', id: 'preview', label: 'Preview', wide: true, control: <TerminalPreview settings={s} /> },
       // chats
       setting('showAll', {
@@ -393,14 +405,14 @@ function useRows() {
         ? {
             section: 'notifications',
             id: 'notify',
-            label: 'macOS notifications',
-            desc: 'Real tells you when a chat needs input, or when it finishes after at least 20 s of work. Sound, banners and Focus are set in System Settings.',
+            label: mac ? 'macOS notifications' : 'Windows notifications',
+            desc: `Real tells you when a chat needs input, or when it finishes after at least 20 s of work. ${mac ? 'Sound, banners and Focus are set in System Settings.' : 'Sound and banners are set in Windows Settings → System → Notifications.'}`,
             keywords: 'alert banner sound',
-            control: (
+            control: mac ? (
               <a className="btn small" href="x-apple.systempreferences:com.apple.Notifications-Settings.extension">
                 Open System Settings
               </a>
-            ),
+            ) : null,
           }
         : setting('desktopNotify', {
             section: 'notifications',
@@ -411,7 +423,7 @@ function useRows() {
             control: <Toggle label="Desktop notifications" checked={s.desktopNotify} onChange={askNotify} />,
           }),
       // keyboard
-      ...shortcuts(app).map(([label, keys]) => ({ section: 'keys', id: `key:${label}`, label, keywords: 'shortcut hotkey', control: <Kbd>{keys}</Kbd>, compact: true })),
+      ...shortcuts(app, mac).map(([label, keys]) => ({ section: 'keys', id: `key:${label}`, label, keywords: 'shortcut hotkey', control: <Kbd>{keys}</Kbd>, compact: true })),
       // about
       {
         section: 'about',
@@ -439,7 +451,10 @@ function useRows() {
             </div>
             <div className="sp-about-btns">
               <button type="button" className="btn small" onClick={openGuide}>Open the guide</button>
-              <button type="button" className="btn small" onClick={openDemo}>Watch the demo</button>
+              <button type="button" className="btn small" onClick={openDemo}>Watch the video</button>
+              {canTryDemo() && <button type="button" className="btn small" onClick={tryDemo} title="A sample Real to look around in, without an agent signed in">Try the Demo</button>}
+              {IN_DEMO && <button type="button" className="btn small" onClick={() => leaveDemo()}>Leave the Demo</button>}
+              <button type="button" className="btn small" onClick={openSupport}>Report a Problem</button>
               <button type="button" className="btn small sp-star" onClick={starFromSettings}>
                 <Icon name="star" size={12} /> Star on GitHub
               </button>
@@ -451,7 +466,8 @@ function useRows() {
   }, [s, theme, zoom, version, fixtures, reason, events, lang, app]);
 }
 
-// Real.app's own update (Updater.swift): where it is, and the one button that moves it on.
+// Real.app's own update (Updater.swift): where it is, and the one button that moves it on. The version from the
+// Microsoft Store (Windows) is updated by the Store.
 const UPDATE_TEXT = {
   checking: () => 'Checking…',
   upToDate: (u) => `Up to date (${u.current})`,
@@ -463,9 +479,10 @@ const UPDATE_TEXT = {
 function UpdateRow() {
   const u = useApp((st) => st.appUpdate);
   const phase = u?.phase || 'idle';
-  const text = UPDATE_TEXT[phase]?.(u) || 'Checked every 6 hours';
+  const text = u?.store ? 'The Microsoft Store updates Real' : UPDATE_TEXT[phase]?.(u) || 'Checked every 6 hours';
   const button =
-    phase === 'available' && u.canInstall ? ['Update', 'download']
+    u?.store ? ['Open Microsoft Store', 'store']
+      : phase === 'available' && u.canInstall ? ['Update', 'download']
       : phase === 'available' ? ['Release page', 'notes']
       : phase === 'ready' ? ['Restart to update', 'install']
       : phase === 'checking' || phase === 'downloading' ? null

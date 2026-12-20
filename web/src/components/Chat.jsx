@@ -4,13 +4,16 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Markdown } from './Markdown.jsx';
 import Icon from '../icons.jsx';
 import { api, uploadFile } from '../api.js';
-import { deliverText, noteForChat, errorToast, useApp, branchSource, openAgent } from '../state.js';
-import { pastedFiles, quotePath, uploadName } from '../terminals.js';
-import { cx } from '../lib.js';
+import { openContextMenu, deliverText, errorToast, useApp, branchSource, openAgent, captureQuote } from '../state.js';
+import { pastedFiles, uploadName } from '../terminals.js';
+import { noteItems, messageWith, isImagePath, readAttached, saveAttached } from '../attachments.js';
+import { AttachTray, SentText } from './Attachments.jsx';
+import { MOD, cx, hostName } from '../lib.js';
 import { Spinner } from './common.jsx';
 import { ChatNotesSheet, useNotesFor } from './Journal.jsx';
 
 const POLL_MS = 1500;
+const FAST_POLL_MS = 700;
 const POLL_ERROR_MS = 5000;
 const PENDING_MS = 20000;
 const DOWN = '\x1b[B';
@@ -32,15 +35,18 @@ export const viaLabel = (sendVia) => VIA[sendVia] || 'read-only';
 const norm = (s) => String(s || '').trim().replace(/\s+/g, ' ');
 
 function sendError(e) {
-  if (e?.code === 'live_elsewhere' || e?.code === 'not_reachable') return 'This chat is open in a terminal Real can’t reach. Open it on the Mac.';
+  if (e?.code === 'live_elsewhere' || e?.code === 'not_reachable') return `This chat is open in a terminal Real can’t reach. Open it on the ${hostName()}.`;
   return e?.message || 'Could not send.';
 }
 
 // ---------------------------------------------------------------- data
 
-// Messages of one chat. While `live`, polls `after=<cursor>` every 1.5 s (paused while the page is hidden).
-export function useChat(id, live) {
-  const [st, setSt] = useState({ messages: [], hasMore: false, sendVia: undefined, reason: null, loaded: false, error: null });
+// Messages of one chat. While `live`, polls `after=<cursor>` every 1.5 s, or 0.7 s while the chat works (`fast`), so its
+// steps and replies show soon after the transcript has them (paused while the page is hidden).
+export function useChat(id, live, fast = false) {
+  const quick = useRef(fast);
+  quick.current = fast;
+  const [st, setSt] = useState({ messages: [], hasMore: false, sendVia: undefined, reason: null, live: null, loaded: false, error: null });
   const [pending, setPending] = useState([]); // sent, not in the transcript yet
   const cursor = useRef(null);
   const pollNow = useRef(() => {});
@@ -68,8 +74,10 @@ export function useChat(id, live) {
       const sendVia = mode === 'before' || res.sendVia === undefined ? s.sendVia : res.sendVia;
       const reason = mode === 'before' || res.reason === undefined ? s.reason : res.reason;
       const hasMore = mode === 'after' && !res.reset ? s.hasMore : !!res.hasMore;
-      if (messages === s.messages && sendVia === s.sendVia && reason === s.reason && hasMore === s.hasMore && s.loaded && !s.error) return s;
-      return { messages, hasMore, sendVia, reason, loaded: true, error: null };
+      // what a working chat does now, between the blocks of its transcript ("Running npm test")
+      const live = mode === 'before' ? s.live : res.live?.detail || null;
+      if (messages === s.messages && sendVia === s.sendVia && reason === s.reason && hasMore === s.hasMore && live === s.live && s.loaded && !s.error) return s;
+      return { messages, hasMore, sendVia, reason, live, loaded: true, error: null };
     });
   }, []);
 
@@ -82,7 +90,7 @@ export function useChat(id, live) {
       timer = null;
       if (stop || busy || document.hidden) return;
       busy = true;
-      let wait = POLL_MS;
+      let wait = quick.current ? FAST_POLL_MS : POLL_MS;
       try {
         const first = cursor.current == null;
         const res = await api.messages(id, first ? { limit: 150 } : { after: cursor.current });
@@ -232,7 +240,7 @@ function answerIndex(q) {
   return n >= 0 ? n : undefined;
 }
 
-function Question({ q, answered, chosen, disabled, onPick }) {
+function Question({ q, answered, chosen, disabled, keys, onPick }) {
   const off = answered || chosen != null || disabled;
   return (
     <div className={cx('c-question', off && 'answered')}>
@@ -250,21 +258,28 @@ function Question({ q, answered, chosen, disabled, onPick }) {
         ))}
       </div>
       {answered && <div className="c-q-note">{q.answer && chosen == null ? `Answered: ${q.answer}` : 'Answered'}</div>}
-      {q.multiSelect && !off && <div className="c-q-note">Several answers allowed: use the keys or the Terminal to pick more than one.</div>}
+      {q.multiSelect && !off && <div className="c-q-note">Several answers allowed: use {keys ? 'the keys or ' : ''}the Terminal to pick more than one.</div>}
     </div>
   );
 }
 
 // What is typed and not sent yet, per chat: it is still there after leaving the chat (and after a reload).
 const draftKey = (id) => `orbit.chatDraft.${id}`;
-function readDraft(id) {
+export function readDraft(id) {
   try {
     return localStorage.getItem(draftKey(id)) || '';
   } catch {
     return '';
   }
 }
-function saveDraft(id, text) {
+// A draft put into a chat's message field from elsewhere (Yes on a moment that the user finishes); an open Chat view
+// takes it at once.
+export function setChatDraft(id, text) {
+  saveDraft(id, text);
+  window.dispatchEvent(new CustomEvent('orbit-chat-draft', { detail: { id, text } }));
+}
+
+export function saveDraft(id, text) {
   try {
     if (text) localStorage.setItem(draftKey(id), text);
     else localStorage.removeItem(draftKey(id));
@@ -351,11 +366,33 @@ function SlashList({ sections, sel, onPick }) {
 
 const COMPOSER_MAX = 6 * 22 + 14 + 2; // 6 lines of 22 px, padding and border (.c-text)
 
-export function ChatView({ agent, chat }) {
+// Where each chat is scrolled, unless it is at the end: the first message on screen, and how far down it (or how far
+// above it) the screen starts. It survives a new width, where every line wraps anew, and the view being rebuilt.
+const places = new Map(); // chat id -> { id, in, gap }
+function placeIn(el) {
+  const top = el.getBoundingClientRect().top;
+  const all = [...el.querySelectorAll('[data-m]')];
+  const at = all.find((x) => x.getBoundingClientRect().bottom > top) || all[all.length - 1];
+  if (!at) return null;
+  const r = at.getBoundingClientRect();
+  return r.top < top ? { id: at.dataset.m, in: (top - r.top) / r.height, gap: 0 } : { id: at.dataset.m, in: 0, gap: r.top - top };
+}
+function goToPlace(el, place) {
+  const at = [...el.querySelectorAll('[data-m]')].find((x) => x.dataset.m === place.id);
+  if (!at) return false;
+  const r = at.getBoundingClientRect();
+  el.scrollTop += r.top - el.getBoundingClientRect().top + r.height * place.in - place.gap;
+  return true;
+}
+
+// `onTerminal`: on a computer the chat's terminal takes the keys, so it is offered in place of the phone's key row.
+export function ChatView({ agent, chat, onTerminal = null }) {
   const id = agent.id;
   const list = useRef(null);
   const input = useRef(null);
-  const near = useRef(true);
+  const near = useRef(!places.has(id));
+  const returning = useRef(places.has(id)); // go back to its place once the messages are there
+  const width = useRef(0);
   const anchor = useRef(null); // scroll position to keep while older messages are prepended
   const lastCount = useRef(0);
   const [atBottom, setAtBottom] = useState(true);
@@ -363,6 +400,11 @@ export function ChatView({ agent, chat }) {
   const [openSteps, setOpenSteps] = useState(() => new Set());
   const [text, setText] = useState(() => readDraft(id));
   useEffect(() => saveDraft(id, text), [id, text]);
+  useEffect(() => {
+    const take = (e) => e.detail.id === id && setText(e.detail.text);
+    window.addEventListener('orbit-chat-draft', take);
+    return () => window.removeEventListener('orbit-chat-draft', take);
+  }, [id]);
   const [keys, setKeys] = useState(false);
   const [error, setError] = useState(null);
   const [chosen, setChosen] = useState({}); // question id -> option index tapped here
@@ -370,37 +412,56 @@ export function ChatView({ agent, chat }) {
   const [notesOpen, setNotesOpen] = useState(false);
   const notesFor = useNotesFor(agent);
   const root = useRef(null);
-  // Files into the message as their paths, after the text, as the terminal takes them (Claude Code and Codex attach
-  // an image path): dropped from Finder on the chat in Real.app (terminals.js dropPaths → 'orbit-paths'), or an
-  // image pasted with ⌘V, saved on the Mac first.
-  const addPaths = (paths) => {
-    setText((t) => [t.trimEnd(), ...paths.map(quotePath)].filter(Boolean).join(' ') + ' ');
+  // Attachments (attachments.js), shown as cards above the message and sent as paths before its words, as the
+  // terminal takes them: pictures and files dropped from Finder on the chat in Real.app (terminals.js dropPaths →
+  // 'orbit-paths') or pasted with ⌘V (saved on the Mac first), and AJournal notes (the Notes button, or Add to chat in
+  // AJournal → 'orbit-attach').
+  const [attached, setAttached] = useState(() => readAttached(id));
+  useEffect(() => saveAttached(id, attached), [id, attached]);
+  const attach = (items) => {
+    setAttached((cur) => [...cur, ...items.filter((it) => !cur.some((c) => c.key === it.key))]);
     setTimeout(() => input.current?.focus(), 50);
   };
+  const detach = (key) => setAttached((cur) => cur.filter((it) => it.key !== key));
+  const fileItem = (path, file = null) => ({
+    kind: isImagePath(path) ? 'image' : 'file',
+    key: `file:${path}`,
+    path,
+    name: path.split('/').pop(),
+    thumb: file && file.type.startsWith('image/') ? URL.createObjectURL(file) : null,
+  });
+  const addPaths = (paths) => attach(paths.map((p) => fileItem(p)));
   useEffect(() => {
     const el = root.current;
     const onPaths = (e) => addPaths(e.detail);
+    const onAttach = (e) => attach(e.detail);
     el.addEventListener('orbit-paths', onPaths);
-    return () => el.removeEventListener('orbit-paths', onPaths);
+    el.addEventListener('orbit-attach', onAttach);
+    return () => {
+      el.removeEventListener('orbit-paths', onPaths);
+      el.removeEventListener('orbit-attach', onAttach);
+    };
   }, []);
   const onPaste = async (e) => {
     const files = pastedFiles(e.clipboardData);
     if (!files.length) return;
     e.preventDefault();
     try {
-      const paths = [];
-      for (const f of files) paths.push((await uploadFile(f, uploadName(f))).path);
-      addPaths(paths);
+      const items = [];
+      for (const f of files) items.push(fileItem((await uploadFile(f, uploadName(f))).path, f));
+      attach(items);
     } catch (err) {
       errorToast(err, files.length > 1 ? 'Could not attach the files' : 'Could not attach the file');
     }
   };
-  // Notes into the message, after what is typed (the text and the paths of its files, which the agent can open).
-  const addNotes = (list) => {
+  // Notes into the message as attachments: each one's file and its pictures.
+  const addNotes = async (list) => {
     setNotesOpen(false);
-    const block = list.map((n) => noteForChat(n, { withImages: true })).join('\n\n');
-    setText((t) => (t.trim() ? `${t.trimEnd()}\n\n${block}` : block));
-    setTimeout(() => input.current?.focus(), 50);
+    try {
+      attach(await noteItems(list));
+    } catch (err) {
+      errorToast(err, list.length > 1 ? 'Could not attach the notes' : 'Could not attach the note');
+    }
   };
 
   // "/" (or "$" for a Codex skill) while the message is still a bare name: the list of commands and skills
@@ -442,12 +503,24 @@ export function ChatView({ agent, chat }) {
     near.current = n;
     setAtBottom(n);
     if (n) setUnseen(false);
+    if (returning.current || el.clientWidth !== width.current) return; // the new width's own scroll, not the reader's
+    const at = n ? null : placeIn(el);
+    if (at) places.set(id, at);
+    else places.delete(id);
   };
 
   // follow the bottom when new messages arrive while the reader is there; keep the place when older ones load
   useLayoutEffect(() => {
     const el = list.current;
     if (!el) return;
+    if (returning.current && chat.messages.length) {
+      returning.current = false;
+      width.current = el.clientWidth;
+      lastCount.current = chat.messages.length;
+      if (goToPlace(el, places.get(id))) return setAtBottom(false);
+      places.delete(id);
+      near.current = true;
+    }
     if (anchor.current && chat.messages[0]?.id !== anchor.current.first) {
       el.scrollTop = anchor.current.top + (el.scrollHeight - anchor.current.height);
       anchor.current = null;
@@ -460,7 +533,12 @@ export function ChatView({ agent, chat }) {
   useEffect(() => {
     const el = list.current;
     if (!el || typeof ResizeObserver === 'undefined') return undefined;
-    const ro = new ResizeObserver(() => near.current && toBottom(false));
+    const ro = new ResizeObserver(() => {
+      const at = el.clientWidth !== width.current && places.get(id);
+      width.current = el.clientWidth;
+      if (near.current) toBottom(false);
+      else if (at && !returning.current) goToPlace(el, at);
+    });
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
@@ -492,9 +570,12 @@ export function ChatView({ agent, chat }) {
   };
 
   const submit = async () => {
-    const t = canonical(text.replace(/\s+$/, ''), commands);
-    if (!t.trim() || readOnly) return;
+    const words = canonical(text.replace(/\s+$/, ''), commands);
+    if ((!words.trim() && !attached.length) || readOnly) return;
+    const t = messageWith(attached, words, agent.agentKind);
+    const sentWith = attached;
     setText('');
+    setAttached([]);
     setError(null);
     near.current = true;
     const pid = chat.addPending(t);
@@ -504,7 +585,8 @@ export function ChatView({ agent, chat }) {
       chat.pollNow();
     } catch (e) {
       chat.updatePending(pid, null);
-      setText((cur) => cur || t);
+      setText((cur) => cur || words);
+      setAttached((cur) => (cur.length ? cur : sentWith));
       if (!e.cancelled) setError(sendError(e));
     }
   };
@@ -553,6 +635,17 @@ export function ChatView({ agent, chat }) {
       )}
     </div>
   );
+  const remember = (e, m) => {
+    if (e.defaultPrevented) return;
+    e.preventDefault();
+    const selection = window.getSelection();
+    const quote = selection && e.currentTarget.contains(selection.anchorNode) && e.currentTarget.contains(selection.focusNode) && selection.toString() || m.text;
+    openContextMenu(e.clientX, e.clientY, [
+      { label: 'Copy', icon: 'copy', kbd: `${MOD}C`, run: () => navigator.clipboard?.writeText(quote).catch(() => {}) },
+      { separator: true },
+      { label: 'Remember This…', icon: 'journal', run: () => captureQuote({ agentId: id, messageId: m.id, role: m.role, quote }) },
+    ]);
+  };
   let prevTs = 0;
   const rows = [];
   for (const it of items) {
@@ -567,13 +660,15 @@ export function ChatView({ agent, chat }) {
     prevTs = it.ts || prevTs;
     if (it.kind === 'user') {
       rows.push(
-        <div key={it.key} className="c-user">
-          <div className="c-bubble">{it.msg.text}</div>
+        <div key={it.key} data-m={it.msg.id} className="c-user" onContextMenu={(e) => remember(e, it.msg)}>
+          <div className="c-bubble">
+            <SentText text={it.msg.text} />
+          </div>
         </div>,
       );
     } else if (it.kind === 'assistant') {
       rows.push(
-        <div key={it.key} className="c-assistant">
+        <div key={it.key} data-m={it.msg.id} className="c-assistant" onContextMenu={(e) => remember(e, it.msg)}>
           <Markdown text={it.msg.text} agentId={agent.id} />
         </div>,
       );
@@ -585,6 +680,7 @@ export function ChatView({ agent, chat }) {
           answered={it.index < lastUser || !!it.msg.question.answered}
           chosen={chosen[it.key] ?? answerIndex(it.msg.question)}
           disabled={!keysAllowed}
+          keys={!onTerminal}
           onPick={(n) => pick(it.key, n)}
         />,
       );
@@ -596,7 +692,20 @@ export function ChatView({ agent, chat }) {
   }
 
   return (
-    <div className="c-chat" ref={root} data-path-drop>
+    <div
+      className="c-chat"
+      ref={root}
+      data-path-drop
+      data-chat={id}
+      // A note dragged from AJournal goes into this chat's message (Journal.jsx adds it).
+      onDragOver={(e) => e.dataTransfer.types.includes('application/x-real-note') && (e.preventDefault(), (e.dataTransfer.dropEffect = 'copy'))}
+      onDrop={(e) => {
+        const noteId = e.dataTransfer.getData('application/x-real-note');
+        if (!noteId) return;
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent('orbit-note-drop', { detail: { noteId, agentId: id } }));
+      }}
+    >
       <div className="c-list-wrap">
         <div className="c-list" ref={list} onScroll={onScroll}>
           {chat.hasMore && (
@@ -623,15 +732,20 @@ export function ChatView({ agent, chat }) {
           {branchMark && cut === -1 && branchMark}
           {chat.pending.map((p) => (
             <div key={p.id} className="c-user pending">
-              <div className="c-bubble">{p.text}</div>
+              <div className="c-bubble">
+                <SentText text={p.text} />
+              </div>
               {p.sending && <div className="c-sending">Sending…</div>}
             </div>
           ))}
           {working && (
-            <div className="c-typing" aria-label="Working">
-              <span />
-              <span />
-              <span />
+            <div className="c-working">
+              <div className="c-typing" aria-label="Working">
+                <span />
+                <span />
+                <span />
+              </div>
+              {chat.live && <div className="c-live">{chat.live}</div>}
             </div>
           )}
         </div>
@@ -652,11 +766,11 @@ export function ChatView({ agent, chat }) {
           <div className="c-banner" role="status">
             <span className="dot dot-needs_input" />
             <span className="c-banner-text">
-              <b>Needs your input.</b> {openQuestion ? 'Pick an answer above.' : 'It may be asking for permission: answer with the keys.'}
+              <b>Needs your input.</b> {openQuestion ? 'Pick an answer above.' : onTerminal ? 'It may be asking for permission: answer in the terminal.' : 'It may be asking for permission: answer with the keys.'}
             </span>
-            {!openQuestion && keysAllowed && !keys && (
-              <button type="button" className="c-banner-btn" onClick={() => setKeys(true)}>
-                Keys
+            {!openQuestion && (onTerminal || (keysAllowed && !keys)) && (
+              <button type="button" className="c-banner-btn" onClick={() => (onTerminal ? onTerminal() : setKeys(true))}>
+                {onTerminal ? 'Terminal' : 'Keys'}
               </button>
             )}
           </div>
@@ -673,24 +787,27 @@ export function ChatView({ agent, chat }) {
           </div>
         )}
         {slash.length > 0 && !readOnly && <SlashList sections={slash} sel={slashSel} onPick={pickSlash} />}
+        {!readOnly && <AttachTray items={attached} onRemove={detach} />}
         <div className="c-input-row">
-          <button
-            type="button"
-            className={cx('c-kbd', keys && keysAllowed && 'on')}
-            aria-label="Keys"
-            aria-pressed={keys && keysAllowed}
-            title={keysAllowed ? 'Esc, arrows, Enter, Tab, Ctrl+C' : 'Keys work once the chat is running'}
-            disabled={!keysAllowed}
-            onPointerDown={(e) => e.preventDefault()}
-            onClick={() => setKeys(!keys)}
-          >
-            <Icon name="keyboard" size={20} />
-          </button>
+          {!onTerminal && (
+            <button
+              type="button"
+              className={cx('c-kbd', keys && keysAllowed && 'on')}
+              aria-label="Keys"
+              aria-pressed={keys && keysAllowed}
+              title={keysAllowed ? 'Esc, arrows, Enter, Tab, Ctrl+C' : 'Keys work once the chat is running'}
+              disabled={!keysAllowed}
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={() => setKeys(!keys)}
+            >
+              <Icon name="keyboard" size={20} />
+            </button>
+          )}
           <button
             type="button"
             className={cx('c-notes', notesFor > 0 && 'has')}
             aria-label={`Notes${notesFor ? ` (${notesFor})` : ''}`}
-            title="Add notes from your Journal to the message"
+            title="Attach notes from AJournal to the message"
             disabled={readOnly}
             onPointerDown={(e) => e.preventDefault()}
             onClick={() => setNotesOpen(true)}
@@ -729,7 +846,7 @@ export function ChatView({ agent, chat }) {
             autoComplete="off"
             enterKeyHint="enter"
           />
-          <button type="submit" className="c-send" aria-label="Send" disabled={readOnly || !text.trim()} onPointerDown={(e) => e.preventDefault()}>
+          <button type="submit" className="c-send" aria-label="Send" disabled={readOnly || (!text.trim() && !attached.length)} onPointerDown={(e) => e.preventDefault()}>
             <Icon name="arrowUp" size={18} strokeWidth={2} />
           </button>
         </div>

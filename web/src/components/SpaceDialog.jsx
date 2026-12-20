@@ -2,9 +2,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import { useApp, closeNewSpace, createSpace, renameSpace, openNewSpace, updateSettings, selectSpace, inspectFolder } from '../state.js';
-import { isApp, pickFolder } from '../app.js';
+import { isApp, pickFolder, canTryDemo, tryDemo } from '../app.js';
 import { suggestSpaceFolders, folderTitle, shortPath, cx } from '../lib.js';
 import { Spinner } from './common.jsx';
+import { useFocusReturn } from '../focus.js';
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -84,6 +85,8 @@ function SpaceDialogInner({ d }) {
   const [error, setError] = useState('');
   const rootRef = useRef(null);
   const titleRef = useRef(null);
+  const dialogRef = useRef(null);
+  useFocusReturn(dialogRef);
   const app = isApp();
   const note = useFolderNote(renaming ? '' : root);
 
@@ -140,12 +143,12 @@ function SpaceDialogInner({ d }) {
   };
 
   return (
-    <div className="modal-backdrop" onKeyDown={onKey} onMouseDown={(e) => e.target === e.currentTarget && closeNewSpace()}>
-      <div className="modal ns-dialog" role="dialog" aria-labelledby="ns-title">
+    <div className="modal-backdrop" onKeyDown={onKey} onMouseDown={(e) => e.target === e.currentTarget && (e.preventDefault(), closeNewSpace())}>
+      <div ref={dialogRef} className="modal ns-dialog" role="dialog" aria-labelledby="ns-title">
         <h3 id="ns-title">{renaming ? 'Rename Space' : 'New Space'}</h3>
         {!renaming && (
           <>
-            <p className="muted">A Space is a folder you work in. The folders inside it are its projects, and the chats that ran there show up in it. One folder per product: keep its repository and worktrees in it.</p>
+            <p className="muted">A Space is a folder you work in. The folders inside it are its projects, and the chats that ran there show up in it.</p>
             <label className="ns-label" htmlFor="ns-root">
               Folder
             </label>
@@ -170,7 +173,7 @@ function SpaceDialogInner({ d }) {
                 </button>
               )}
             </div>
-            <div className="ns-hint">The folder that holds your projects, not a repository itself.</div>
+            <div className="ns-hint">The folder that holds your projects.</div>
             {note && (
               <p className={cx('ns-note', note.warn && 'warn')} role="status">
                 {note.text}
@@ -225,23 +228,32 @@ function SpaceDialogInner({ d }) {
 export function StartPanel() {
   const suggestions = useSuggestions();
   const loose = useApp((s) => s.agents.filter((a) => a.spaceId === 'other' && !a.archived).length);
+  const alone = useApp((s) => s.narrow); // no start screen beside it, which has Try the Demo (Home.jsx)
   return (
     <div className="start-panel">
       <h2>Start with a Space</h2>
       <p>
         A Space is a folder you work in, such as <code>~/work/acme</code>. The folders inside it are its projects, and every
-        Claude Code or Codex chat that ran there shows up in it. One folder per product: keep its repository and worktrees
-        in it.
+        Claude Code or Codex chat that ran there shows up in it. You can also start Antigravity chats here.
       </p>
-      <button type="button" className="btn primary start-new" onClick={() => openNewSpace()}>
-        <Icon name="plus" size={13} /> New Space…
-      </button>
-      {suggestions.length > 0 && (
-        <>
-          <div className="ns-hint start-from">Or start from a folder your chats ran in</div>
-          <SuggestionList items={suggestions} onPick={(f) => openNewSpace({ root: f.path })} />
-        </>
-      )}
+      <div className="start-actions">
+        <div className="start-btns">
+          <button type="button" className="btn primary start-new" onClick={() => openNewSpace()}>
+            <Icon name="plus" size={13} /> New Space…
+          </button>
+          {alone && canTryDemo() && (
+            <button type="button" className="btn" onClick={tryDemo} title="Sample chats, to look around">
+              Try the Demo
+            </button>
+          )}
+        </div>
+        {suggestions.length > 0 && (
+          <>
+            <div className="ns-hint start-from">Or start from a folder your chats ran in</div>
+            <SuggestionList items={suggestions} onPick={(f) => openNewSpace({ root: f.path })} />
+          </>
+        )}
+      </div>
       {loose > 0 && (
         <button
           type="button"

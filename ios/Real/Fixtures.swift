@@ -19,6 +19,8 @@ enum Fixtures {
     static var chatPhotos: Int { UserDefaults.standard.integer(forKey: "RealChatPhotos") }
     /// `-RealChatFile <name>`: and a file of that name after them.
     static var chatFile: String? { UserDefaults.standard.string(forKey: "RealChatFile") }
+    /// `-RealChatNotes '(id,id)'`: and these Journal notes, as cards.
+    static var chatNotes: [String] { UserDefaults.standard.stringArray(forKey: "RealChatNotes") ?? [] }
     /// `-RealAuto <seconds>`: then the opened chat answers its open question with option `-RealAutoAnswer N`, or
     /// sends its draft (the app preview's taps, ios/AppStore/preview.mjs).
     static var autoAfter: Double? { UserDefaults.standard.object(forKey: "RealAuto") == nil ? nil : UserDefaults.standard.double(forKey: "RealAuto") }
@@ -30,6 +32,8 @@ enum Fixtures {
     static var create: Bool { UserDefaults.standard.bool(forKey: "RealCreate") }
     /// `-RealNewChat <space id>`: the home starts with New chat open in that Space (`-RealCreate YES` taps Start).
     static var newChat: String? { UserDefaults.standard.string(forKey: "RealNewChat") }
+    /// `-RealUntrusted YES`: the demo's agents haven't trusted the folders yet: Start asks Trust and Start first.
+    static var untrusted: Bool { UserDefaults.standard.bool(forKey: "RealUntrusted") }
     /// `-RealBottom YES`: the home and a Space open scrolled to their end (screenshots of what is below).
     static var bottom: Bool { UserDefaults.standard.bool(forKey: "RealBottom") }
     /// `-RealSwitcher YES`: the opened chat starts with its switcher open (`-recentChats '(a3,a2)'` seeds Recent).
@@ -42,6 +46,16 @@ enum Fixtures {
     static var termScroll: Int { UserDefaults.standard.integer(forKey: "RealTermScroll") }
     /// `-RealOpenFile <text>`: the chat opened with -RealOpen shows that link's file (`docs/streaming.md`).
     static var openFile: String? { UserDefaults.standard.string(forKey: "RealOpenFile") }
+    /// `-RealTour tour | map | list`: getting started at the tour's first step, at its Map step, or in the list.
+    static var tour: String? { UserDefaults.standard.string(forKey: "RealTour") }
+    /// `-RealProactive on | off | quiet | paused | looking | away | none`: the proactive layer with moments waiting (as
+    /// without it), off in every Space, with nothing waiting, in its quiet hours, looking now, the Mac away, or a Mac
+    /// without the layer (no orb).
+    static var proactiveState: String? { UserDefaults.standard.string(forKey: "RealProactive") }
+    /// `-RealOrb YES`: the home starts with the orb's sheet open.
+    static var orb: Bool { UserDefaults.standard.bool(forKey: "RealOrb") }
+    /// `-RealPush <chat id> | idea`: a notification about that chat's moment (or about an idea) was tapped.
+    static var push: String? { UserDefaults.standard.string(forKey: "RealPush") }
   #endif
 
   static let pairing = Pairing(
@@ -49,13 +63,27 @@ enum Fixtures {
     mac: "MacBook Pro")
 
   private static func decode<T: Decodable>(_ json: String) -> T { try! JSONDecoder().decode(T.self, from: Data(json.utf8)) }
+  /// `-RealWorld <folder>`: Spaces, chats, notes and their files from JSON there, in place of the fixture world: to see
+  /// a screen with more, less or longer data than the fixtures have.
+  private static var world: URL? {
+    #if DEBUG
+      UserDefaults.standard.string(forKey: "RealWorld").map { URL(filePath: $0, directoryHint: .isDirectory) }
+    #else
+      nil
+    #endif
+  }
+  private static func fromWorld<T: Decodable>(_ name: String) -> T? {
+    guard let w = world, let d = try? Data(contentsOf: w.appending(path: name + ".json")) else { return nil }
+    return try! JSONDecoder().decode(T.self, from: d)
+  }
   private static var now: Double { Date().timeIntervalSince1970 * 1000 }
   private static func ago(_ minutes: Double) -> Int { Int(now - minutes * 60_000) }
 
   static var spaces: [Space] {
-    decode(
+    if let w: [Space] = fromWorld("spaces") { return w }
+    return decode(
       """
-      [{"id":"northwind","title":"Northwind","root":"~/work/northwind","accounts":{"codex":{"id":"codex"}},
+      [{"id":"northwind","title":"Northwind","root":"~/work/northwind","accounts":{"codex":{"id":"codex"},"antigravity":{"id":"antigravity","loggedIn":true,"email":"dev@personal.example"}},
         "projects":[{"id":"atlas","title":"atlas","path":"/Users/dev/work/northwind/atlas","checkouts":[
           {"path":"/Users/dev/work/northwind/atlas/atlas-main","branch":"main","main":true},
           {"path":"/Users/dev/work/northwind/atlas/atlas-passkeys","branch":"feat/passkeys"},
@@ -65,11 +93,56 @@ enum Fixtures {
       """)
   }
 
+  /// The proactive layer, as the web's fixture world: Northwind on High, Research on Light, Personal off; a fix left
+  /// on a failing check, a check by hand the user owes, the next step after finished work, an idea, one for later and
+  /// one answered.
+  static var proactive: Proactive? {
+    let full: Proactive = decode(
+      """
+      {"spaces":{"northwind":"high","research":"light"},"projects":{},"muted":{},"quiet":{"from":22,"to":9},"looking":[],
+       "today":{"spaces":{"northwind":{"looks":6,"costUsd":0.021},"research":{"looks":2,"costUsd":0.006}}},
+       "moments":[
+        {"id":"mo1","kind":"unfinished","spaceId":"northwind","projectId":"billing","agentId":"a12","action":"send","status":"shown","createdAt":\(ago(50)),"shownAt":\(ago(50)),
+         "title":"Finish the CI-only currency test fix","why":"The agent found the cause 5 hours ago and stopped; the test still fails.","evidence":"The currency test still fails on CI; I have not changed the formatter yet.",
+         "draft":"Make the currency formatter use the invoice’s locale, not the machine’s, then run the whole suite. Stop before pushing."},
+        {"id":"mo2","kind":"owed","spaceId":"northwind","projectId":"atlas","agentId":"a8","action":"draft","status":"shown","createdAt":\(ago(35)),"shownAt":\(ago(35)),
+         "title":"Check the stream fix on a slow connection","why":"The agent finished the fix and asked for a check by hand; no answer since.","evidence":"Before and after on a slow connection",
+         "draft":"Checked the stream on a slow connection: …"},
+        {"id":"mo3","kind":"next_step","spaceId":"northwind","projectId":"atlas","agentId":"a3","action":"send","status":"shown","createdAt":\(ago(20)),"shownAt":\(ago(20)),
+         "title":"Run the session-expiry test fifty times","why":"It passes now, but it used to fail once in a dozen runs.","evidence":"The session-expiry test now passes.",
+         "draft":"Run the session-expiry test fifty times with random order and tell me how many runs failed."},
+        {"id":"mo4","kind":"idea","spaceId":"northwind","projectId":"atlas","agentId":null,"action":"new_chat","status":"shown","createdAt":\(ago(12)),"shownAt":\(ago(12)),
+         "title":"Measure the cold start of atlas","why":"Two chats this week guessed at the start time; none measured it.","evidence":"probably the cold start again",
+         "draft":"Measure the cold start of atlas on a clean build and tell me where the time goes. Do not change code yet."},
+        {"id":"mo5","kind":"unfinished","spaceId":"northwind","projectId":"atlas","agentId":"a10","action":"send","status":"snoozed","createdAt":\(ago(200)),"shownAt":\(ago(200)),"snoozedUntil":\(ago(-120)),
+         "title":"Pick up the rate limits again","why":"The limits stopped before the friendly message.","evidence":"with a friendly message","draft":"Pick up the rate limits where they stopped."},
+        {"id":"mo6","kind":"unfinished","spaceId":"research","projectId":"evals","agentId":"a4","action":"send","status":"accepted","answer":"sent","createdAt":\(ago(1560)),"shownAt":\(ago(1560)),"answeredAt":\(ago(1500)),
+         "title":"Rerun the evals with the old prompt","why":"The drop was all in multi-tool questions.","evidence":"the drop is all in multi-tool questions","draft":"Rerun the eval suite with the old system prompt."}]}
+      """)
+    #if DEBUG
+      var p = full
+      switch proactiveState {
+      case "none": return nil
+      case "off": (p.spaces, p.moments) = ([:], [])
+      case "quiet": (p.moments, p.quiet) = ([], nil)
+      case "paused":
+        let h = Calendar.current.component(.hour, from: .now)
+        (p.moments, p.quiet) = ([], .init(from: h, to: (h + 11) % 24))
+      case "looking": p.looking = ["northwind"]
+      default: break
+      }
+      return p
+    #else
+      return full
+    #endif
+  }
+
   /// The first messages of the chats started in the demo, by id.
   nonisolated(unsafe) static var started: [String: String] = [:]
 
   static var agents: [Agent] {
-    decode(
+    if let w: [Agent] = fromWorld("agents") { return w }
+    return decode(
       """
       [{"id":"a1","name":"atlas-passkeys","spaceId":"northwind","projectId":"atlas","status":"needs_input","agentKind":"claude","attachable":true,
         "lastActive":\(ago(2)),"lastPrompt":"Add passkey sign-in to the admin console, keep password login as a fallback"},
@@ -128,7 +201,7 @@ enum Fixtures {
       return decode(
         """
         [{"id":"m1","role":"user","ts":\(ago(60)),"text":"\(agents.first { $0.id == agentId }?.lastPrompt ?? "Hello")"},
-         {"id":"m2","role":"assistant","ts":\(ago(59)),"text":"Done. The change is on its branch, the checks pass."}]
+         {"id":"m2","role":"assistant","ts":\(ago(59)),"text":"\(lastReply(agentId))"}]
         """)
     }
     return decode(
@@ -152,6 +225,14 @@ enum Fixtures {
 
   // MARK: file links (atlas-streaming)
 
+  /// The end of the demo's other chats, in Chat and in Terminal; a moment's words (above) go by it.
+  private static func lastReply(_ agentId: String) -> String {
+    switch agentId {
+    case "a3": "The session-expiry test now passes. It depended on the clock; it has its own now."
+    case "a12": "I can reproduce it: the CI machine formats 1.234,50 where the test expects 1,234.50. The currency test still fails on CI; I have not changed the formatter yet."
+    default: "Done. The change is on its branch, the checks pass."
+    }
+  }
   static let streamingReply = """
     Found it: the reader closed the stream before the last chunk was flushed. The fix is in `src/stream/flush.ts:42`, \
     with a test in test/stream.test.ts.
@@ -344,22 +425,111 @@ enum Fixtures {
 
   private static func day(_ days: Double, _ hour: Double = 9) -> Double { now - days * 86_400_000 + hour * 60_000 }
 
+  /// The demo's transcription of a new recording: three ideas, as the Mac finds them; a blank note is offered to split
+  /// it (its first idea would fill it), one with words keeps them.
+  @MainActor static func transcribe(id: String, name: String, store: JournalStore) {
+    setVoice(id: id, name: name, store: store) { v in
+      v = Note.Voice(
+        stage: nil, provider: "Codex Voice", status: "ready",
+        passages: [
+          Note.Passage(start: 0, end: 4, text: "Rerun the evals with the old system prompt before deciding."),
+          Note.Passage(start: 4, end: 9, text: "Ask the lab which node has 24 GB for the streaming vocoder."),
+          Note.Passage(start: 9, end: 13, text: "Attach the latency report to the weekly notes."),
+        ],
+        title: "Evals, the vocoder node and the weekly notes",
+        entries: [
+          Note.VoiceEntry(id: id, title: "Rerun the evals first", topic: "Evals", text: "Rerun the evals with the old system prompt before deciding.", first: 0, last: 0, files: []),
+          Note.VoiceEntry(id: UUID().uuidString, title: "Which node has 24 GB", topic: "Vocoder", text: "Ask the lab which node has 24 GB for the streaming vocoder.", first: 1, last: 1, files: []),
+          Note.VoiceEntry(id: UUID().uuidString, title: "Latency report for the weekly notes", topic: "Weekly", text: "Attach the latency report to the weekly notes.", first: 2, last: 2, files: [], projectFiles: ["reports/latency-report.pdf"]),
+        ],
+        kept: nil, error: nil)
+    }
+  }
+
+  /// Changes a recording's transcription in the demo.
+  @MainActor static func setVoice(id: String, name: String, store: JournalStore, _ change: (inout Note.Voice) -> Void) {
+    guard var note = store.note(id), var files = note.attachments, let i = files.firstIndex(where: { $0.name == name }) else { return }
+    var v = files[i].voice ?? Note.Voice(status: "queued")
+    change(&v)
+    files[i].voice = v
+    note.attachments = files
+    store.apply(note: note, deletedId: nil)
+  }
+
+  /// Split in the demo: a note for each chosen idea with its part of the recording; the idea with the note's id fills it.
+  @MainActor static func split(_ ideas: [Note.VoiceEntry], file: Note.Attachment, note: Note, store: JournalStore) {
+    guard var parent = store.note(note.id), let passages = file.voice?.passages else { return }
+    for idea in ideas {
+      let part = passages[idea.first...idea.last]
+      if idea.id == note.id {
+        (parent.title, parent.text, parent.topic) = (idea.title, idea.text, idea.topic)
+        continue
+      }
+      var clip = Note.Attachment(name: "excerpt.m4a", kind: "audio")
+      clip.excerpt = true
+      var child = Note(id: idea.id, title: idea.title, text: idea.text, createdAt: Date.now.timeIntervalSince1970 * 1000, spaceId: note.spaceId,
+        projectId: note.projectId, attachments: [clip])
+      child.topic = idea.topic
+      if let paths = idea.projectFiles, !paths.isEmpty { child.suggestedFiles = Note.SuggestedFiles(paths: paths) }
+      child.recording = Note.Recording(noteId: note.id, name: file.name, quote: part.map(\.text).joined(separator: " "), start: passages[idea.first].start, end: passages[idea.last].end)
+      store.apply(note: child, deletedId: nil)
+    }
+    if var files = parent.attachments, let i = files.firstIndex(where: { $0.name == file.name }), var v = files[i].voice {
+      v.kept = true
+      v.entries = v.entries?.map { e in
+        var e = e
+        if ideas.contains(where: { $0.id == e.id }) { e.saved = true }
+        return e
+      }
+      files[i].voice = v
+      parent.attachments = files
+    }
+    store.apply(note: parent, deletedId: nil)
+  }
+
+  /// Keep One Note in the demo: a blank note takes the headline and every idea's words.
+  @MainActor static func keepOne(file: Note.Attachment, note: Note, store: JournalStore) {
+    guard var parent = store.note(note.id), let v = file.voice else { return }
+    if (parent.title ?? "").isEmpty && (parent.text ?? "").isEmpty {
+      parent.title = v.title ?? v.entries?.first?.title
+      parent.text = (v.entries ?? []).map(\.text).joined(separator: "\n\n")
+    }
+    store.apply(note: parent, deletedId: nil)
+    setVoice(id: note.id, name: file.name, store: store) { $0.kept = true }
+  }
+
+  /// Tomorrow at 9 AM, as Remind Me → Tomorrow sets it.
+  private static var tomorrow9: Int {
+    Int((Calendar.current.date(byAdding: DateComponents(day: 1, hour: 9), to: Calendar.current.startOfDay(for: .now)) ?? .now).timeIntervalSince1970 * 1000)
+  }
+
   static var notes: [Note] {
+    if let w: NotesPage = fromWorld("notes") { return w.notes }
     let page: NotesPage = decode(
       """
       {"notes":[
-       {"id":"n1","title":"Passkeys: open questions","text":"- recovery when the only passkey is lost\\n- one passkey per device or synced ones\\n- what the admin sees in the audit log","createdAt":\(day(0.05)),"spaceId":"northwind","projectId":"atlas","placedBy":"auto"},
+       {"id":"n10","title":"","text":"","createdAt":\(ago(20)),"spaceId":"northwind","projectId":"atlas","placedBy":"auto",
+        "attachments":[{"name":"voice-memo.m4a","kind":"audio","voice":{"status":"ready","provider":"Codex Voice","title":"Evals, the vocoder node and the weekly notes",
+         "passages":[{"start":0,"end":4,"text":"Rerun the evals with the old system prompt before deciding."},{"start":4,"end":9,"text":"Ask the lab which node has 24 GB for the streaming vocoder."},{"start":9,"end":13,"text":"Attach the latency report to the weekly notes."}],
+         "entries":[{"id":"n10","first":0,"last":0,"title":"Rerun the evals first","topic":"Evals","text":"Rerun the evals with the old system prompt before deciding.","files":[]},
+          {"id":"memo-vocoder","first":1,"last":1,"title":"Which node has 24 GB","topic":"Vocoder","text":"Ask the lab which node has 24 GB for the streaming vocoder.","files":[]},
+          {"id":"memo-weekly","first":2,"last":2,"title":"Latency report for the weekly notes","topic":"Weekly","text":"Attach the latency report to the weekly notes.","files":[],"projectFiles":["reports/latency-report.pdf"]}]}}]},
+       {"id":"n9","title":"Ask about the burst limit","text":"Check with billing whether 50 requests a second is per key or per account.","createdAt":\(ago(180)),"spaceId":"northwind","projectId":"atlas","placedBy":"user",
+        "source":{"agentId":"a10","role":"assistant","quote":"The limiter allows 50 requests a second per key; bursts above that get 429 with Retry-After."},
+        "remindAt":\(ago(40)),"reminded":\(ago(40))},
+       {"id":"n1","title":"Passkeys: open questions","text":"- recovery when the only passkey is lost\\n- one passkey per device or synced ones\\n- what the admin sees in the audit log","createdAt":\(day(0.05)),"spaceId":"northwind","projectId":"atlas","placedBy":"auto",
+        "remindAt":\(tomorrow9),"work":{"agentId":"a1","at":\(ago(5))}},
        {"id":"n2","title":"Whiteboard after the design review","text":"Router → tools → ranking. Keep the ranking step separate so it can be tested on its own.","createdAt":\(day(1)),"spaceId":"northwind","projectId":"atlas","placedBy":"user",
         "attachments":[{"name":"board-1.jpg","kind":"image"},{"name":"board-2.jpg","kind":"image"},{"name":"board-3.jpg","kind":"image"}]},
        {"id":"n3","title":"","text":"Invoices that fail twice should land in the dead-letter queue with the reason, not only the status code.","createdAt":\(day(2)),"spaceId":"northwind","projectId":"billing","placedBy":"user",
-        "attachments":[{"name":"voice-billing.m4a","kind":"audio"}]},
+        "attachments":[{"name":"voice-billing.m4a","kind":"audio","voice":{"status":"ready","passages":[{"start":0,"end":3,"text":"Check the invoice PDF."},{"start":4,"end":6,"text":"Schedule the team call."}],"entries":[{"id":"topic-invoice","first":0,"last":0,"title":"Check invoice","topic":"Billing","text":"Review the latest invoice.","files":[],"projectFiles":["reports/invoice.pdf"]},{"id":"topic-call","first":1,"last":1,"title":"Arrange a call","topic":"Planning","text":"Schedule the team call.","files":[],"projectFiles":[]}]}}]},
        {"id":"n4","title":"Eval idea","text":"Score answers by whether they cite the passage, not only by the final answer.","createdAt":\(day(3)),"spaceId":"research","projectId":"evals","placedBy":"auto"},
        {"id":"n5","title":"Reading list","text":"1. Long-context evaluation survey\\n2. Retrieval with small models","createdAt":\(day(9)),"spaceId":"research","projectId":null,"placedBy":"user"},
        {"id":"n6","title":"Landing page","text":"Lighter hero, one screenshot, the install command right under it.","createdAt":\(day(16)),"spaceId":"personal","projectId":"site","placedBy":"user",
         "attachments":[{"name":"sketch.jpg","kind":"image"}]},
        {"id":"n7","title":"","text":"Ask about the offsite dates","createdAt":\(day(40)),"spaceId":null,"projectId":null},
        {"id":"n8","title":"Retro notes","text":"What went well: fewer flaky tests. What to change: smaller pull requests.","createdAt":\(day(75)),"spaceId":"northwind","projectId":null,"placedBy":"user"}
-      ],"total":8}
+      ],"total":10}
       """)
     return page.notes
   }
@@ -406,15 +576,17 @@ enum Fixtures {
       out += box(shown, plain: q.map { String($0.prefix(w - 4)) })
       out += ["\(dim)  Enter to select · ↑/↓ to move · Esc to cancel\(off)"]
     } else {
-      out += ["\(bold)⏺\(off) Done. The change is on its branch, the checks pass.", ""]
+      out += ["\(bold)⏺\(off) \(lastReply(agentId))", ""]
       out += box([">"], plain: [">"])
       out += ["\(dim)  ? for shortcuts\(off)"]
     }
-    return "\u{1B}[2J\u{1B}[H" + out.joined(separator: "\r\n")
+    // a cursor that does not blink ([2 q): a UI test waits for every animation to end
+    return "\u{1B}[2 q\u{1B}[2J\u{1B}[H" + out.joined(separator: "\r\n")
   }
 
   /// A fixture photo: a whiteboard sketch (boxes, arrows, a red mark), as a photo of one would look.
   static func image(_ name: String) -> Data? {
+    if let w = world, let d = try? Data(contentsOf: w.appending(path: "files").appending(path: name)) { return d }
     guard name.hasSuffix(".jpg") else { return nil }
     let seed = name.utf8.reduce(0) { $0 + Int($1) }
     let size = CGSize(width: 800, height: 600)

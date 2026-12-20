@@ -1,0 +1,2 @@
+Claude Code or Codex, installed and signed in
+Internet connection (for Claude Code and Codex)

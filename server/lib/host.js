@@ -1,8 +1,9 @@
-// Where this server runs: on a Mac next to Real.app and ctx, or headless on a server (Linux, Docker, a Coder
-// workspace) that is used only from a browser and the phone. Features that need the Mac's desktop are offered only
-// when their tools are here; /api/health tells the page which ones, so it hides the rest.
+// Where this server runs: on a Mac next to Real.app and ctx, on Windows next to Real for Windows, or headless on a
+// server (Linux, Docker, a Coder workspace) that is used only from a browser and the phone. Features that need the
+// Mac's desktop are offered only when their tools are here; /api/health tells the page which ones, so it hides the rest.
 import fs from 'node:fs';
 import { CTX_BIN } from './util.js';
+import { IS_WINDOWS } from './launch.js';
 
 // Set by the Docker image, the systemd unit and the Coder module. Without it Real behaves as on a Mac (127.0.0.1 needs
 // no token), and what needs the Mac's tools is still offered only when they are here.
@@ -27,13 +28,13 @@ export const PUBLIC_URL = (() => {
   }
 })();
 
-// ctx drives the Mac's windows and VS Code; it is never used on a server.
+// ctx drives the Mac's windows and VS Code; it is never used on a server, and there is none on Windows.
 export function hasCtx() {
-  return !HEADLESS && fs.existsSync(CTX_BIN);
+  return !HEADLESS && !IS_WINDOWS && fs.existsSync(CTX_BIN);
 }
 
 // What the page may offer: Space windows (Enter/Close/Save), Open in VS Code, the LAN remote mode of the Mac.
 export function capabilities() {
   const ctx = hasCtx();
-  return { host: HEADLESS ? 'server' : 'mac', windows: ctx, vscode: ctx, lan: !HEADLESS };
+  return { host: HEADLESS ? 'server' : IS_WINDOWS ? 'windows' : 'mac', windows: ctx, vscode: ctx, lan: !HEADLESS };
 }

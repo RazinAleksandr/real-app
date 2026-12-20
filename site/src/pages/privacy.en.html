@@ -1,21 +1,33 @@
-<!-- /privacy/: written from the code. Change it with the code it describes (server/lib/relay.js, relay/, ios/, app/Sources/Updater.swift, site/build.mjs). -->
+<!-- /privacy/: written from the code. Change it with the code it describes (server/lib/relay.js, relay/, ios/, app/Sources/Updater.swift, windows/, site/build.mjs). -->
 <article class="doc">
   <h1>Privacy Policy</h1>
   <p class="doc-date">{{updated}}: {{updatedOn}}</p>
 
   <p class="doc-lede">Real has no accounts, no analytics in its apps, no ads and no tracking. The author does not collect, see or sell your data. This page says what each part of Real does with data, and links to the code that does it.</p>
 
-  <p>It covers Real for Mac, Real for iPhone, the Real relay that connects them, and this website. Real is open source under the MIT license: <a href="{{repo}}" rel="noopener">{{repo}}</a>.</p>
+  <p>It covers Real for Mac, Real for Windows, Real for iPhone, the Real relay that connects them, and this website. Real is open source under the MIT license: <a href="{{repo}}" rel="noopener">{{repo}}</a>.</p>
 
   <h2 id="mac">Real for Mac</h2>
   <ul>
-    <li><b>Runs on your Mac.</b> Real keeps its settings, Spaces, AJournal notes and the list of paired phones in <code>~/.config/orbit</code> on your Mac. They are not sent anywhere.</li>
+    <li><b>Runs on your Mac.</b> Real keeps its settings, Spaces, AJournal notes and the list of paired phones in <code>~/.config/orbit</code> on your Mac. For a new Journal recording, Real sends the recording to Codex Voice using your signed-in account. If voice is unavailable, it tries an audio-capable Codex model or the OpenAI transcription API when its key is configured. If these routes are unavailable, Whisper transcribes locally. Real sends the transcript and the names of files attached to the entry to your signed-in Codex or Claude Code provider to draft topics. Real matches project files on your Mac. When you dictate an explicit attachment request, Real copies a unique filename match to that entry. You choose among ambiguous matches.</li>
     <li><b>Your coding agents.</b> The chats are Claude Code or Codex sessions on your Mac. They talk to their provider (Anthropic, OpenAI) as they do from your terminal, under that provider’s terms and privacy policy. Each Space can use its own Claude or Codex account: the sign-in is the agent’s own, stays on your Mac, and Real sends it nowhere.</li>
     <li><b>Update checks.</b> Every 6 hours, and when you choose Check for Updates, Real asks GitHub (<code>api.github.com</code>) for its latest release. The request carries no identifier of you. GitHub sees your IP address, as with any request (<a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" rel="noopener">GitHub’s privacy statement</a>). An update is downloaded only when you say so. Code: <a href="{{repo}}/blob/main/app/Sources/Updater.swift" rel="noopener">Updater.swift</a>.</li>
     <li><b>Use from anywhere</b> (off until you turn it on) connects the Mac to the Real relay, below.</li>
     <li><b>Local network and Tailscale</b> (off until you turn it on) lets phones on your Wi‑Fi or tailnet open Real in the browser, with a token. Nothing goes through the author’s servers.</li>
     <li><b>Notifications on a phone’s browser</b> (only if you allow them there) are sent through that browser’s push service (Apple, Google or Mozilla). Their content is encrypted for your phone, so the push service cannot read it. Code: <a href="{{repo}}/blob/main/server/lib/push.js" rel="noopener">push.js</a>.</li>
   </ul>
+
+  <h2 id="windows">Real for Windows</h2>
+  <p>Real for Windows is the same program, and everything above is true of it with “PC” in place of “Mac”. What is its own:</p>
+  <ul>
+    <li><b>Where it keeps things.</b> Settings, Spaces, AJournal notes and paired phones are in <code>%USERPROFILE%\.config\orbit</code>, the window’s own settings in <code>%LOCALAPPDATA%\Real</code> (the Microsoft Store version: in its own data folder). Nothing of this is sent to the author.</li>
+    <li><b>Updates.</b> Real from <code>Real-Setup.exe</code> asks GitHub for its latest release, as on the Mac. Real from the Microsoft Store does not: the Store updates it, under <a href="https://privacy.microsoft.com/privacystatement" rel="noopener">Microsoft’s privacy statement</a>.</li>
+    <li><b>The window</b> is drawn by Microsoft Edge WebView2, a part of Windows. Microsoft may collect diagnostic data about it, as your Windows settings allow.</li>
+    <li><b>Microphone:</b> only while you record a voice note.</li>
+    <li><b>The demo</b> shows sample chats. It starts no agent and sends nothing.</li>
+    <li><b>Removing it:</b> Settings → Apps → Real → Uninstall. Your settings, notes and chats stay; to delete Real’s own, delete <code>%USERPROFILE%\.config\orbit</code>.</li>
+  </ul>
+  <p>Code: <a href="{{repo}}/tree/main/windows" rel="noopener">windows/</a>.</p>
 
   <h2 id="iphone">Real for iPhone</h2>
   <ul>

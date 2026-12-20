@@ -5,11 +5,14 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { IS_WINDOWS, commandFor } from './launch.js';
 
 export const HOME = os.homedir();
 export const SERVER_DIR = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 // Orbit.app bundles the UI next to the server and passes its path.
 export const WEB_DIST = process.env.ORBIT_WEB_DIST || path.join(SERVER_DIR, '..', 'web', 'dist');
+// The orbit command as a chat can run it anywhere: the app does not put `orbit` on PATH, so by its full path.
+export const ORBIT_COMMAND = `"${process.execPath}" "${path.join(SERVER_DIR, 'bin', 'orbit.js')}"`;
 export const VERSION = JSON.parse(fs.readFileSync(path.join(SERVER_DIR, 'package.json'), 'utf8')).version;
 
 // ORBIT_HOME / ORBIT_CONTEXTS_FILE let tests run against a throwaway config.
@@ -39,6 +42,7 @@ export function codexEnv(home, base = process.env) {
 export const CTX_BIN = process.env.ORBIT_CTX_BIN || path.join(HOME, '.local', 'bin', 'ctx');
 export const CLAUDE_BIN = process.env.ORBIT_CLAUDE_BIN || 'claude';
 export const CODEX_BIN = process.env.ORBIT_CODEX_BIN || 'codex';
+export const AGY_BIN = process.env.ORBIT_AGY_BIN || 'agy';
 // Separate Claude accounts live here, one config dir each (ctx reads the same CLAUDE_ACCOUNTS_DIR).
 export const CLAUDE_ACCOUNTS_DIR = path.resolve(process.env.ORBIT_CLAUDE_ACCOUNTS_DIR || process.env.CLAUDE_ACCOUNTS_DIR || path.join(HOME, '.claude-accounts'));
 // Separate Codex accounts are created here (one folder per Space), like ctx's ~/.claude-accounts.
@@ -48,10 +52,16 @@ export const CODEX_ACCOUNTS_DIR = process.env.ORBIT_CODEX_ACCOUNTS_DIR
 export const CONFIG_FILE = path.join(ORBIT_HOME, 'config.json');
 export const STATE_FILE = path.join(ORBIT_HOME, 'state.json');
 
-// A daemon started outside a login shell may lack these on PATH.
-for (const dir of [path.join(HOME, '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin']) {
-  const parts = (process.env.PATH || '').split(':');
-  if (!parts.includes(dir)) process.env.PATH = [...parts, dir].filter(Boolean).join(':');
+// A daemon started outside a login shell may lack these on PATH. On Windows: Claude Code's own installer
+// (%USERPROFILE%\.local\bin) and npm's global folder, where `codex` lives. process.env is case-insensitive on Windows,
+// so this sets the Path the system gave.
+const EXTRA_PATH = IS_WINDOWS
+  ? [path.join(HOME, '.local', 'bin'), path.join(HOME, '.gemini', 'bin'), process.env.APPDATA && path.join(process.env.APPDATA, 'npm')]
+  : [path.join(HOME, '.local', 'bin'), path.join(HOME, '.gemini', 'bin'), '/opt/homebrew/bin', '/usr/local/bin'];
+for (const dir of EXTRA_PATH.filter(Boolean)) {
+  const parts = (process.env.PATH || '').split(path.delimiter);
+  const has = IS_WINDOWS ? parts.some((p) => p.toLowerCase() === dir.toLowerCase()) : parts.includes(dir);
+  if (!has) process.env.PATH = [...parts, dir].filter(Boolean).join(path.delimiter);
 }
 
 export class HttpError extends Error {
@@ -65,9 +75,13 @@ export class HttpError extends Error {
 export function expandHome(p) {
   if (!p) return p;
   if (p === '~') return HOME;
-  if (p.startsWith('~/')) return path.join(HOME, p.slice(2));
+  if (p.startsWith('~/') || (IS_WINDOWS && p.startsWith('~\\'))) return path.join(HOME, p.slice(2));
   return path.resolve(p);
 }
+
+// A path with its symlinks resolved. On Windows the native call is used: it also expands 8.3 short names
+// (C:\Users\RUNNER~1) and normalizes the drive letter, so two spellings of one folder compare equal.
+export const realPath = IS_WINDOWS ? (p) => fs.realpathSync.native(p) : (p) => fs.realpathSync(p);
 
 export function isUnder(child, parent) {
   if (!child || !parent) return false;
@@ -83,7 +97,24 @@ export function writeJsonAtomic(file, data) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n');
-  fs.renameSync(tmp, file);
+  renameReplacing(tmp, file);
+}
+
+// fs.renameSync over an existing file. On Windows the rename fails (EPERM, EACCES, EBUSY) while another process has
+// the target open for a moment (an antivirus scan, a reader, the indexer), so it is tried again for up to ~1 s.
+export function renameReplacing(from, to) {
+  for (let i = 0; ; i++) {
+    try {
+      fs.renameSync(from, to);
+      return;
+    } catch (e) {
+      if (!IS_WINDOWS || i >= 20 || !['EPERM', 'EACCES', 'EBUSY'].includes(e.code)) {
+        try { fs.unlinkSync(from); } catch { /* already gone */ }
+        throw e;
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    }
+  }
 }
 
 // ---- config.json -------------------------------------------------------------------------
@@ -126,6 +157,14 @@ export function loadState() {
     settings: s.settings && typeof s.settings === 'object' ? s.settings : {},
     routerExamples: Array.isArray(s.routerExamples) ? s.routerExamples : [],
     links: s.links && typeof s.links === 'object' ? s.links : {},
+    // the proactive layer: its level per Space and project, the kinds muted per Space ("No more like this") and quiet
+    // hours ({from, to}, null for none; absent means the default)
+    proactive: {
+      spaces: s.proactive?.spaces && typeof s.proactive.spaces === 'object' ? s.proactive.spaces : {},
+      projects: s.proactive?.projects && typeof s.proactive.projects === 'object' ? s.proactive.projects : {},
+      muted: s.proactive?.muted && typeof s.proactive.muted === 'object' ? s.proactive.muted : {},
+      ...(s.proactive?.quiet === null || (s.proactive?.quiet && typeof s.proactive.quiet === 'object') ? { quiet: s.proactive.quiet } : {}),
+    },
   };
 }
 
@@ -135,18 +174,22 @@ export function saveState(state) {
 
 // ---- processes ---------------------------------------------------------------------------
 
-// Run a command without a shell; stdin is /dev/null unless `input` is given.
-export function run(cmd, args, { cwd = HOME, timeout = 15000, input, env } = {}) {
+// Run a command without a shell; stdin is /dev/null unless `input` is given. On Windows the program is found by
+// launch.js (claude.exe, the script behind codex.cmd) and runs without a console window of its own.
+export function run(cmd, args, { cwd = HOME, timeout = 15000, input, env, signal } = {}) {
   return new Promise((resolve) => {
     let stdout = '';
     let stderr = '';
     let done = false;
     let child;
     try {
-      child = spawn(cmd, args, {
+      const c = commandFor(cmd, args);
+      child = spawn(c.file, c.args, {
+        signal,
         cwd,
         env: env || process.env,
         stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
+        windowsHide: true,
       });
     } catch (e) {
       resolve({ code: -1, stdout: '', stderr: String(e), timedOut: false });
