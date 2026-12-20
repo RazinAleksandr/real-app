@@ -1,6 +1,6 @@
 # Every pull request into deploy or main, and every push to deploy: the checks that run without a signed-in Claude
 # or the private ctx (AGENTS.md lists the rest, which run on the developer's Mac). Portable server and relay checks
-# run on Linux; the full web smoke remains on macOS because its UI/keyboard/terminal integration is Mac-sensitive.
+# run on Linux, and so do the web smoke's Chromium checks; its WebKit checks (Real.app's engine) run on macOS.
 # "checks" at the end is the one required status, so the jobs can change without touching the rulesets.
 name: checks
 on:
@@ -51,19 +51,24 @@ jobs:
           done
           if [ -n "$failed" ]; then echo "::error::failed:$failed"; exit 1; fi
 
-  web:
-    name: web (build, smoke)
+  # The web smoke (web/scripts/smoke-plan.mjs; together these jobs run every check once). Its checks that use WebKit,
+  # the engine of Real.app, run here on macOS, with the Mac-only server units; the Chromium ones run on Linux below.
+  web-webkit:
+    name: web (smoke, WebKit on macOS)
     runs-on: macos-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     env:
       SMOKE_VERBOSE: '1'
+      SMOKE_GROUP: webkit
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: web/package-lock.json
+          cache-dependency-path: |
+            server/package-lock.json
+            web/package-lock.json
       - run: npm ci --no-audit --no-fund
         working-directory: web
       - run: npx playwright install chromium webkit
@@ -87,6 +92,53 @@ jobs:
         working-directory: server
         # codex.mjs twice: over Unix sockets, and over loopback TCP with tokens as on Windows.
         run: node test/codex.mjs && ORBIT_CODEX_TCP=1 node test/codex.mjs && node test/remote.mjs
+
+  # The Chromium checks in 3 parts at once on Linux; smoke.mjs tells their pages they are on a Mac. Each part builds the
+  # page itself (a few seconds, less than passing it along).
+  web-chromium:
+    name: web (smoke, Chromium ${{ matrix.part }}/3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    env:
+      SMOKE_VERBOSE: '1'
+      SMOKE_GROUP: chromium
+      SMOKE_SHARD: ${{ matrix.part }}/3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: web
+      - name: Verify Linux runner
+        run: test "$(uname -s)" = Linux
+      - run: npx playwright install --with-deps chromium
+        working-directory: web
+      # A monospace font of the terminal's list (Settings → Font), as Menlo is on a Mac.
+      - run: sudo apt-get install -y --no-install-recommends fonts-jetbrains-mono
+      - run: npm run build
+        working-directory: web
+      - run: npm run smoke
+        working-directory: web
+
+  # The web job's name as before, passed only when every part passed.
+  web:
+    name: web (build, smoke)
+    if: always()
+    needs: [web-webkit, web-chromium]
+    runs-on: ubuntu-latest
+    steps:
+      - name: every part passed
+        run: |
+          echo "WebKit: ${{ needs.web-webkit.result }}, Chromium: ${{ needs.web-chromium.result }}"
+          test "${{ needs.web-webkit.result }}" = success
+          test "${{ needs.web-chromium.result }}" = success
 
   relay:
     name: relay (phone through the relay)
@@ -135,7 +187,7 @@ jobs:
 
   checks:
     if: always()
-    needs: [server, web, relay, ios]
+    needs: [server, web-webkit, web-chromium, web, relay, ios]
     runs-on: ubuntu-latest
     steps:
       # A failed, timed-out or skipped job fails the pull request. Every portable job must run on Linux; Mac-only
