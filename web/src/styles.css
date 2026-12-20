@@ -12131,7 +12131,6 @@ body.mod-held .wall-index {
 .hs-new-btn:hover { color: var(--fg-strong); background: var(--bg-hover); }
 .hs-connect { font-size: 12px; }
 
-/* New Space's Where (SpaceDialog.jsx): this computer or another one; an offline one is greyed and cannot be picked */
 /* New Space → Where: this computer, the added ones, the hosts of ~/.ssh/config, Add Computer… (a scroll past ~8) */
 .ns-where { display: flex; flex-direction: column; gap: 2px; max-height: 250px; overflow-y: auto; }
 .ns-where-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
