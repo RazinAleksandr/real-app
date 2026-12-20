@@ -66,7 +66,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         button.toolTip = waiting > 0 ? "Real: \(waiting) waiting for input" : "Real"
     }
 
-    /// The app's mark for the menu bar: the icon's orb as a disc with its R cut out (app/Resources/AppIcon.svg), drawn
+    /// The app's mark for the menu bar: a disc with the icon's R cut out (app/Resources/AppIcon.svg), drawn
     /// as a template image so it follows the menu bar's light/dark appearance.
     static let markImage: NSImage = {
         let image = NSImage(size: NSSize(width: 16, height: 16), flipped: true) { _ in
