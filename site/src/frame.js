@@ -1,5 +1,5 @@
-
-// The frame of every page (src/bar.html, src/foot.html): the bar's line, the menu, and Google Analytics with consent.
+// The frame of every page (src/bar.html, src/foot.html): the bar's line, the menu, the owner's uncounted download links,
+// and Google Analytics with consent.
 // build.mjs adds this file to js/home.js and js/site.js.
 (() => {
   const d = document;
@@ -18,6 +18,10 @@
     shut();
     menu.querySelector('summary').focus();
   });
+
+  // The owner's browser (?me, build.mjs): the download links say me=1, so the download counter skips them too.
+  const DL = /^https:\/\/dl\.[^/]+\/(mac|windows|Real\.dmg|Real-Setup\.exe)\b/i;
+  if (window.realMe) d.querySelectorAll('a[href^="https://dl."]').forEach((a) => DL.test(a.href) && (a.href += (a.href.includes('?') ? '&' : '?') + 'me=1'));
 
   // Google Analytics, only when the build put it in (site.config.json gaMeasurementId). Nothing loads before Allow;
   // No thanks also removes the _ga cookies of an earlier Allow. The footer link reopens the choice.
@@ -75,7 +79,7 @@
     const el = e.target.closest('a[href], [data-demo]');
     if (!el) return;
     if (el.matches('[data-demo]')) gtag('event', 'demo_open', { location: where(el) });
-    else if (el.href.includes('/releases/latest/download/')) gtag('event', 'download_click', { location: where(el), file: el.href.split('/').pop() });
+    else if (el.href.includes('/releases/latest/download/') || DL.test(el.href)) gtag('event', 'download_click', { location: where(el), file: /windows|\.exe/i.test(new URL(el.href).pathname) ? 'Real-Setup.exe' : 'Real.dmg' });
     else if (el.href.replace(/\/$/, '') === repo) gtag('event', 'source_click', { location: where(el) });
     else if (/apps\.apple\.com|testflight\.apple\.com/.test(el.href)) gtag('event', 'iphone_store_click', { location: where(el) });
   });

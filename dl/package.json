@@ -1,0 +1,17 @@
+{
+  "name": "real-dl",
+  "private": true,
+  "license": "MIT",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Real's download link dl.real-agents.dev: counts downloads without cookies, then redirects to the GitHub release (Cloudflare Worker + D1)",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "db:init": "wrangler d1 execute real-dl --remote --file schema.sql",
+    "stats": "node stats.mjs",
+    "dev": "wrangler dev --port 47831"
+  },
+  "devDependencies": {
+    "wrangler": "^4"
+  }
+}
