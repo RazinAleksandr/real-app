@@ -157,7 +157,7 @@ function cardContent(step, st) {
       title: out ? 'Sign in, then give it a task' : 'Give an agent its first task',
       body: (
         <>
-          <p>Pick a coding agent (Claude Code, Codex, Antigravity, Qwen Code) and write what to do. The chat opens the agent’s own session in that folder.</p>
+          <p>Pick a coding agent (Claude Code, Codex, Antigravity, Qwen Code, Kimi Code, OpenCode) and write what to do. The chat opens the agent’s own session in that folder.</p>
           {out && <p>Claude Code is not signed in for {space?.title || 'this Space'} yet.</p>}
         </>
       ),

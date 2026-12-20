@@ -46,6 +46,16 @@ export const AGY_BIN = process.env.ORBIT_AGY_BIN || 'agy';
 export const QWEN_BIN = process.env.ORBIT_QWEN_BIN || 'qwen';
 // Qwen Code's own folder: settings, sign-in and chat history (QWEN_HOME moves it, as it does for qwen).
 export const QWEN_DIR = process.env.QWEN_HOME ? path.resolve(process.env.QWEN_HOME) : path.join(HOME, '.qwen');
+export const KIMI_BIN = process.env.ORBIT_KIMI_BIN || 'kimi';
+// Kimi Code's own folder: config.toml, sign-in, sessions and their locks (KIMI_CODE_HOME moves it, as it does for kimi).
+export const KIMI_DIR = process.env.KIMI_CODE_HOME ? path.resolve(process.env.KIMI_CODE_HOME) : path.join(HOME, '.kimi-code');
+export const OPENCODE_BIN = process.env.ORBIT_OPENCODE_BIN || 'opencode';
+// OpenCode's folders, which follow the XDG variables as opencode does: its database (chats, sign-ins) under data, the
+// shared OpenCode service's registration under state, its settings under config.
+const xdg = (name, fallback) => (process.env[name] ? path.resolve(process.env[name]) : path.join(HOME, fallback));
+export const OPENCODE_DATA_DIR = path.join(xdg('XDG_DATA_HOME', '.local/share'), 'opencode');
+export const OPENCODE_STATE_DIR = path.join(xdg('XDG_STATE_HOME', '.local/state'), 'opencode');
+export const OPENCODE_CONFIG_DIR = process.env.OPENCODE_CONFIG_DIR ? path.resolve(process.env.OPENCODE_CONFIG_DIR) : path.join(xdg('XDG_CONFIG_HOME', '.config'), 'opencode');
 // Separate Claude accounts live here, one config dir each (ctx reads the same CLAUDE_ACCOUNTS_DIR).
 export const CLAUDE_ACCOUNTS_DIR = path.resolve(process.env.ORBIT_CLAUDE_ACCOUNTS_DIR || process.env.CLAUDE_ACCOUNTS_DIR || path.join(HOME, '.claude-accounts'));
 // Separate Codex accounts are created here (one folder per Space), like ctx's ~/.claude-accounts.
