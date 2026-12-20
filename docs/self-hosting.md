@@ -42,6 +42,7 @@ cp example.env .env                         # fill in what your way in needs (be
 docker compose up -d --build                # Real on 127.0.0.1:47800 of this server
 docker compose exec -it real claude --dangerously-skip-permissions   # once: sign in to Claude, accept full access, /exit
 docker compose exec real orbit access       # a code and a link to sign a browser in
+docker compose logs real                    # the first start printed the QR code for Real for iPhone
 ```
 
 The image (`Dockerfile` at the repository root) is Node 22 on Debian bookworm with the Claude Code and Codex CLIs,
@@ -74,8 +75,8 @@ docker compose -f compose.yaml -f compose.caddy.yaml up -d --build
 Cloudflare Access with a Cloudflare Tunnel works the same way: the tunnel points at `http://real:47800`, and the Access
 policy is the sign-on.
 
-**An SSH tunnel, nothing else.** With only `compose.yaml`, run `ssh -L 47800:127.0.0.1:47800 server` on your laptop
-and open `http://localhost:47800`.
+**An SSH tunnel, nothing else.** With only `compose.yaml`, run `ssh -L 47801:127.0.0.1:47800 server` on your laptop
+and open `http://localhost:47801` (47800 on your Mac is Real's own).
 
 Any other reverse proxy works if it passes WebSockets (`/ws/…`) and keeps the `Host` header, or if
 `ORBIT_PUBLIC_URL` is the address people open.
@@ -91,10 +92,21 @@ Any other reverse proxy works if it passes WebSockets (`/ws/…`) and keeps the 
 - **Codex:** from Real's account dialog (Sign in → it shows OpenAI's page and a one-time code), or
   `docker compose exec -it real codex login --device-auth`. Device code sign-in must be allowed in your ChatGPT
   security settings. An API key works too: `printenv OPENAI_API_KEY | codex login --with-api-key`.
-- **The phone:** `orbit pair` on the server (`docker compose exec real orbit pair`) turns the relay on and prints a
-  QR code; scan it in the iPhone app (Machines… → Add Machine…, next to your Mac) or with the phone's camera. Remote
-  in Real's page shows the same code. The phone talks to the server through the relay, end-to-end encrypted; the way
-  in above is not involved.
+- **The phone, no Mac needed:** the server's first start (nothing paired yet) turns the relay on and prints a QR
+  code to its log, with the link under it and "Scan with Real on your iPhone: Add Computer → Scan"
+  (`docker compose logs real`, `journalctl --user -u real`, or the terminal of `orbit serve`). Later, or when that
+  code ran out (10 minutes, one use), `orbit pair` on the server (`docker compose exec real orbit pair`) prints a new
+  one. In Real for iPhone: **Scan QR Code** on its first screen, or the computer menu → **Add Computer…** next to
+  your Mac. In an SSH app on the iPhone itself you cannot scan your own screen: copy the link and tap **Paste Link**.
+  Real's own page shows the same code under **+ → Connect iPhone…** (and Settings → Computers). The phone talks to
+  the server through the relay, end-to-end encrypted; the way in above is not involved.
+- **Real on your Mac:** **+** → **Add Computer…** in Real on the Mac, then pick this server from your SSH hosts:
+  the Mac signs in with your SSH key, runs `orbit pair --json` here and connects, with nothing to copy. It needs
+  `orbit` on this server (`~/.local/bin/orbit` of the account that runs Real; as root, Real uses that account). In
+  Docker, paste the link of `docker compose exec real orbit pair` there instead. The server's Spaces and chats show
+  on the Mac next to the Mac's, and New Space → **Where** makes new Spaces on it. The Mac connects as a device through
+the relay, like the phone
+  (the server lists it as "Real on <Mac>"; Remove there takes it off).
 
 ### Update
 
@@ -123,7 +135,11 @@ cd ~/real-app/server && npm ci --omit=dev && cd ../web && npm ci && npm run buil
 cp ~/real-app/contrib/self-host/real.service ~/.config/systemd/user/
 systemctl --user daemon-reload && systemctl --user enable --now real && loginctl enable-linger "$USER"
 ln -s ~/real-app/server/bin/orbit.js ~/.local/bin/orbit && orbit access
+journalctl --user -u real | tail -40   # the QR code for Real for iPhone (or: orbit pair)
 ```
+
+To try it without a service, `orbit serve` runs Real in that terminal (`ORBIT_HEADLESS=1`, Ctrl-C stops it); its
+first start prints the pairing QR there.
 
 The unit sets `ORBIT_HEADLESS=1` and listens on `127.0.0.1:47800`. Put Caddy (the `Caddyfile` here, with
 `reverse_proxy 127.0.0.1:47800`) or `tailscale serve --bg 47800` in front.
