@@ -118,6 +118,33 @@ final class SelfTest {
         let menuText = StatusMenuController.windowState(of: spaces[0], phase: nil, now: saved?.addingTimeInterval(12) ?? now)
         check("menu window state", menuText == "open · saved 12s ago", menuText)
 
+        // A connected server's Spaces are in the same list; two Spaces may share a title.
+        let mixedJSON = """
+        [{"id":"pe","title":"Personal","root":"/Users/dev/work/projects","windows":{"chromeWindows":0,"vscodeOpen":false}},
+         {"id":"pe-2","title":"Personal","root":"/Users/dev/work/personal","windows":null},
+         {"id":"re","title":"Research","root":"/Users/dev/research","windows":null},
+         {"id":"wk~LAB1","title":"Work","root":"/home/dev/work","windows":null,"machine":"LAB1"},
+         {"id":"pe~LAB1","title":"Personal","root":"/home/dev/personal","windows":null,"machine":"LAB1"}]
+        """
+        let mixed = (try? JSONDecoder().decode([Lossy<Space>].self, from: Data(mixedJSON.utf8)))?.compactMap(\.value) ?? []
+        check("remote Space decodes with its machine and root", mixed.count == 5 && mixed[3].isRemote && mixed[3].machine == "LAB1"
+              && !mixed[0].isRemote && mixed[1].root == "/Users/dev/work/personal")
+        let lab = [Machine(short: "LAB1", name: "lab", status: "online")]
+        func row(_ i: Int, _ machines: [Machine] = lab) -> String {
+            let l = StatusMenuController.label(of: mixed[i], among: mixed, machines: machines, phase: nil, now: now, home: "/Users/dev")
+            return "\(l.title) | \(l.detail)"
+        }
+        check("menu: remote Space shows its machine and status, not windows", row(3) == "Work · lab | online", row(3))
+        check("menu: remote Space of an unknown machine shows its id", row(3, []) == "Work · LAB1 | connecting…", row(3, []))
+        check("menu: two local Spaces with one title show their folders",
+              row(0) == "Personal | ~/work/projects · closed" && row(1) == "Personal | ~/work/personal · closed", "\(row(0)); \(row(1))")
+        check("menu: a unique title shows no folder; a remote twin title is told apart by its machine",
+              row(2) == "Research | closed" && row(4) == "Personal · lab | online", "\(row(2)); \(row(4))")
+        let mixedState = AppState()
+        mixedState.setSpaces(mixed, machines: lab)
+        check("app state: remote Space is another machine's, its title names it",
+              mixedState.isRemoteSpace("wk~LAB1") && !mixedState.isRemoteSpace("pe") && mixedState.spaceTitle("wk~LAB1") == "Work · lab")
+
         let agentsFrame = #"{"type":"agents","agents":[{"id":"a1","name":"fix","status":"needs_input","spaceId":"nw"},{"id":"a2","status":"warp"},{"nope":1}]}"#
         if case .agents(let agents) = ServerEvent.decode(Data(agentsFrame.utf8)) {
             check("agents frame decodes leniently", agents.map(\.id) == ["a1", "a2"] && agents[0].status == .needsInput
@@ -555,6 +582,7 @@ final class SelfTest {
         let spaces = [
             Space(id: "nw", title: "Northwind", windows: .init(chromeWindows: 0, vscodeOpen: false, savedAt: nil), savedAt: nil),
             Space(id: "pe", title: "Personal", windows: .init(chromeWindows: 1, vscodeOpen: true, savedAt: nil), savedAt: nil),
+            Space(id: "wk~LAB1", title: "Work", windows: nil, savedAt: nil, root: "/home/dev/work", machine: "LAB1"),
         ]
 
         func harness(axGranted: Bool = true) -> (SpaceController, FakeSpacesAPI, FakeDesktops, DesktopStore, Box<[SpaceController.Event]>, Box<[String]>) {
@@ -673,6 +701,18 @@ final class SelfTest {
             controller.enter("nope")
             await controller.idle()
             check("unknown Space fails cleanly", events.value.last?.phase == .failed)
+        }
+        do { // another machine's Space: no ctx, no desktop
+            let (controller, api, desktops, _, events, _) = harness()
+            controller.enter("wk~LAB1")
+            await controller.idle()
+            let afterEnter = events.value.last
+            controller.close("wk~LAB1")
+            await controller.idle()
+            let calls = await api.calls
+            check("another machine's Space: Enter and Close fail without ctx or desktops",
+                  calls.isEmpty && desktops.calls.isEmpty && afterEnter?.phase == .failed && events.value.last?.phase == .failed
+                  && (events.value.last?.message.contains("another computer") ?? false), "\(calls) \(desktops.calls)")
         }
         UserDefaults().removePersistentDomain(forName: "local.orbit.app.self-test")
     }

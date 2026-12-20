@@ -47,7 +47,7 @@ struct AboutView: View {
           .frame(maxWidth: .infinity)
           .listRowBackground(Color.clear)
         }
-        if model.pairing != nil {  // the steps are about a paired Mac (or the demo)
+        if model.hasMachines {  // the steps are about a paired Mac (or the demo)
           Section("Getting Started") {
             Button("Take the Tour", systemImage: "scope") {
               model.tab = .spaces
