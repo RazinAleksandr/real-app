@@ -321,6 +321,12 @@ computer running Real, Qwen Code, Kimi Code and OpenCode the setup made in their
 - New chats start on the Space's account. With more than one account, the New chat form has an **Account** list:
   pick another one to run just this chat on it. Chats already running keep the account they started with; Real
   lists every account's sessions together.
+- **Claude Code on another provider**: many model services (DeepSeek, Kimi, GLM, Qwen, a company gateway) accept
+  Claude Code with an Anthropic-compatible address and a key. **Add Account… → Claude → Another provider** asks for
+  the address from the provider's docs, the key and, optionally, the model, and adds an account in a folder of its own
+  (`~/.claude-accounts/<provider>`), with its own copy of your settings. Choose it for a Space in **Accounts…**, or for
+  one chat in the New chat form. It shows as "model · address"; Usage counts its tokens but shows no Anthropic limits
+  or prices. An account you set up this way by hand (`env` in its `settings.json`) shows the same.
 - Two accounts of one organization are shown by their email, so you can tell them apart. One email in two
   organizations of the same name adds the start of the organization id.
 - Every account Real knows is in the list, also one no Space uses yet (added with **Add Account…** on the Usage page).
