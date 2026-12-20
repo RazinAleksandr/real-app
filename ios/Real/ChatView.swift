@@ -79,6 +79,11 @@ struct ChatView: View {
   }
 
   private var showsTerminal: Bool { mode == .terminal && termState == .live }
+  /// A file a message names, read from this chat's machine.
+  private func fileViewer(_ link: FileLink) -> FileViewer { FileViewer(link: link, chat: agentId) }
+  /// The calls to this chat's machine, and whether it answers now.
+  private var chatAPI: RealAPI? { model.api(for: agentId) }
+  private var machineReady: Bool { model.isReady(for: agentId) }
 
   /// The terminal or the messages, between the bar with the views and the composer's.
   private var screen: some View {
@@ -138,7 +143,6 @@ struct ChatView: View {
       ChatSwitcher(current: agentId)
         .presentationDetents([.medium, .large])
     }
-    .sheet(item: $viewing) { FileViewer(link: $0) }
     // Remember This: a new note in the chat's project keeping the message's words
     .sheet(item: $remember) { m in
       NoteEditor(compose: Compose(
@@ -154,6 +158,7 @@ struct ChatView: View {
         focused = true
       }
     }
+    .sheet(item: $viewing, content: fileViewer)
     .sheet(isPresented: $showNotes) {
       if let agent {
         NotesForChat(agent: agent) { notes in
@@ -172,7 +177,7 @@ struct ChatView: View {
       model.open(agentId)
       // a moment's message typed in here and not sent yet
       if draft.isEmpty, let typed = model.proactive.typed[agentId] { draft = typed }
-      if showsTerminal { term.start(model.api, fixture: model.isDemo) }
+      if showsTerminal { term.start(chatAPI, fixture: model.isDemo) }
     }
     .onDisappear { tour.chats -= 1 }
     #if DEBUG
@@ -203,17 +208,17 @@ struct ChatView: View {
           if case .question(let m, false) = i { return m } else { return nil }
         }).first {
           sent += 1
-          withAnimation(.snappy) { Task { await chat.pick(m, option: Fixtures.autoAnswer - 1, api: model.api) } }
+          withAnimation(.snappy) { Task { await chat.pick(m, option: Fixtures.autoAnswer - 1, api: chatAPI) } }
         } else if !draft.isEmpty || !attached.isEmpty {
           send()
         }
       }
     #endif
     .onChange(of: showsTerminal) { _, on in
-      if on { term.start(model.api, fixture: model.isDemo) }
+      if on { term.start(chatAPI, fixture: model.isDemo) }
     }
     .onChange(of: mode, initial: true) { _, m in chat.watching = m == .chat }
-    .onChange(of: model.isReady) { _, ready in if ready { term.reconnect(model.api) } }
+    .onChange(of: machineReady) { _, ready in if ready { term.reconnect(chatAPI) } }
     .onChange(of: draft) { _, d in draftChanged(d) }
     .onDisappear {
       term.stop()
@@ -243,9 +248,9 @@ struct ChatView: View {
                 Text(code == 1000 ? "The session detached" : "Disconnected")
                   .font(.footnote.weight(.medium))
                 // 4409: the Mac could not start it (a folder to trust, …): Resume says why
-                Button("Reconnect") { if code == 4409 { Task { await resume() } } else { term.reconnect(model.api) } }
+                Button("Reconnect") { if code == 4409 { Task { await resume() } } else { term.reconnect(chatAPI) } }
                   .font(.footnote.weight(.semibold))
-                  .disabled(!model.isReady || resuming || trusting)
+                  .disabled(!machineReady || resuming || trusting)
               }
               .padding(.horizontal, 16)
               .padding(.vertical, 10)
@@ -262,7 +267,7 @@ struct ChatView: View {
       ContentUnavailableView {
         Label("Not running", systemImage: "moon.zzz")
       } description: {
-        Text("Its terminal shows while it runs. Resume it to wake it on \(model.macName).")
+        Text("Its terminal shows while it runs. Resume it to wake it on \(model.machineName(for: agentId)).")
       } actions: {
         Button {
           Task { await resume() }
@@ -270,13 +275,13 @@ struct ChatView: View {
           if resuming || trusting { ProgressView() } else { Text("Resume") }
         }
         .buttonStyle(.glassProminent)
-        .disabled(!model.isReady || resuming || trusting)
+        .disabled(!machineReady || resuming || trusting)
       }
     case .elsewhere:
       ContentUnavailableView {
         Label("In another terminal", systemImage: "macwindow")
       } description: {
-        Text("This chat runs in a terminal on \(model.macName) that Real can’t show here.")
+        Text("This chat runs in a terminal on \(model.machineName(for: agentId)) that Real can’t show here.")
       } actions: {
         Button("Show Chat") { withAnimation(.snappy) { mode = .chat } }
           .buttonStyle(.glass)
@@ -344,7 +349,7 @@ struct ChatView: View {
       // long chat scrolled past its end, the whole screen empty. A page is 60 messages, so drawing them all is cheap.
       VStack(alignment: .leading, spacing: 18) {
         if chat.hasMore {
-          Button("Earlier messages") { Task { await chat.loadOlder(model.api) } }
+          Button("Earlier messages") { Task { await chat.loadOlder(chatAPI) } }
             .buttonStyle(.glass)
             .frame(maxWidth: .infinity)
         }
@@ -360,7 +365,7 @@ struct ChatView: View {
               message: m, answered: answered, chosen: chat.chosen[m.id], enabled: chat.keysAllowed
             ) { n in
               sent += 1
-              Task { await chat.pick(m, option: n, api: model.api) }
+              Task { await chat.pick(m, option: n, api: chatAPI) }
             }
           }
         }
@@ -468,7 +473,7 @@ struct ChatView: View {
         KeyRow(keys: keysAllowed, hides: focused) { seq in
           sent += 1
           if termOpen, term.key(seq) { return }
-          Task { await chat.key(seq, api: model.api) }
+          Task { await chat.key(seq, api: chatAPI) }
         } hide: {
           focused = false
         }
@@ -533,7 +538,7 @@ struct ChatView: View {
   /// Through the Mac's /send (which wakes a chat that isn't running). Refused: the message goes back in the composer,
   /// and a folder to trust is asked first.
   private func deliver(_ text: String, _ files: [ChatAttachment], trusted: Bool = false) async {
-    if await chat.send(text, files: files, codex: agent?.isCodex == true || agent?.isAntigravity == true, trusted: trusted, api: model.api) { return }
+    if await chat.send(text, files: files, codex: agent?.isCodex == true || agent?.isAntigravity == true, trusted: trusted, api: chatAPI) { return }
     draft = text
     attached = files
     if let e = chat.untrusted {
@@ -545,7 +550,7 @@ struct ChatView: View {
   /// Resume: the Mac starts the chat (`POST /resume`, as the Mac's own Resume), then its terminal shows. In the demo
   /// the terminal shows at once.
   private func resume(trusted: Bool = false) async {
-    guard !model.isDemo, let api = model.api else {
+    guard !model.isDemo, let api = chatAPI else {
       resumed = true
       return
     }
@@ -561,7 +566,7 @@ struct ChatView: View {
       return
     }
     resumed = true
-    term.reconnect(model.api)
+    term.reconnect(chatAPI)
   }
 
   private func ask(_ refusal: APIError, then: AfterTrust) {
@@ -658,7 +663,7 @@ struct ChatView: View {
     var item = item
     if model.isDemo { item.path = item.name }
     withAnimation(.snappy) { attached.append(item) }
-    guard !model.isDemo, let api = model.api else { return }
+    guard !model.isDemo, let api = chatAPI else { return }
     let id = item.id
     Task {
       do {
@@ -677,7 +682,7 @@ struct ChatView: View {
       commands = Fixtures.commands
       return
     }
-    guard let api = model.api, !loadingCommands else { return }
+    guard let api = chatAPI, !loadingCommands else { return }
     loadingCommands = true
     Task {
       commands = try? await api.commands(agentId)  // nil: asked again at the next key

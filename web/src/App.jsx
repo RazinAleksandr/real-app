@@ -19,6 +19,8 @@ import { ContextMenu, Toasts, Dialog, QuickPick } from './components/Overlays.js
 import { FileViewer } from './components/FileViewer.jsx';
 import { AccountDialog, SignInDialog } from './components/Accounts.jsx';
 import { SpaceDialog } from './components/SpaceDialog.jsx';
+import { ServerDialog } from './components/ServerDialog.jsx';
+import { PhoneDialog } from './components/PhoneDialog.jsx';
 import { HelpLayer } from './components/Guide.jsx';
 import Tour from './components/Tour.jsx';
 import { WhatsNew } from './components/WhatsNew.jsx';
@@ -157,6 +159,8 @@ export default function App() {
       <Dialog />
       <AccountDialog />
       <SpaceDialog />
+      <ServerDialog />
+      <PhoneDialog />
       <SignInDialog />
       <HelpLayer />
       <Tour />

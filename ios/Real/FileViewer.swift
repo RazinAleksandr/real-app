@@ -7,6 +7,8 @@ import SwiftUI
 
 struct FileViewer: View {
   let link: FileLink
+  /// The chat whose message names it: the file is read from that chat's machine.
+  let chat: String?
   /// A note's own file: the note gives it, so it need not be inside a Space's folder.
   let noteId: String?
   @Environment(AppModel.self) private var model
@@ -22,8 +24,9 @@ struct FileViewer: View {
     case failed(String, String)
   }
 
-  init(link: FileLink, noteId: String? = nil) {
+  init(link: FileLink, chat: String? = nil, noteId: String? = nil) {
     self.link = link
+    self.chat = chat
     self.noteId = noteId
     // a `:line` link starts at that line, so in the text
     _raw = State(initialValue: link.line != nil || UserDefaults.standard.bool(forKey: "fileRaw"))
@@ -82,7 +85,7 @@ struct FileViewer: View {
       return
     }
     do {
-      let (type, data) = if let noteId { try await model.noteFile(noteId, link) } else { try await model.file(link) }
+      let (type, data) = if let noteId { try await model.noteFile(noteId, link) } else { try await model.file(link, chat: chat) }
       if type.hasPrefix("text/") {
         phase = .text(String(decoding: data, as: UTF8.self))
         return

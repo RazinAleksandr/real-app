@@ -151,18 +151,24 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         }
         for space in spaces {
             let phase = state.spacePhases[space.id]
-            let item = NSMenuItem(title: space.title, action: nil, keyEquivalent: "")
-            item.attributedTitle = twoPart(space.title, Self.windowState(of: space, phase: phase, now: now))
-            item.image = symbol(space.hasOpenWindows ? "circle.inset.filled" : "circle")
+            let label = Self.label(of: space, among: spaces, machines: state.machines, phase: phase, now: now)
+            let item = NSMenuItem(title: label.title, action: nil, keyEquivalent: "")
+            item.attributedTitle = twoPart(label.title, label.detail)
             let submenu = NSMenu()
             submenu.autoenablesItems = false
-            let enter = action("Enter", #selector(enterSpace(_:)), value: space.id)
-            enter.isEnabled = phase == nil
-            let close = action("Close", #selector(closeSpace(_:)), value: space.id)
-            close.isEnabled = phase == nil && space.hasOpenWindows
-            submenu.addItem(enter)
-            submenu.addItem(close)
-            submenu.addItem(.separator())
+            if space.isRemote {
+                // its windows are on that machine, not this Mac's desktops: nothing to enter or close here
+                item.image = symbol("server.rack")
+            } else {
+                item.image = symbol(space.hasOpenWindows ? "circle.inset.filled" : "circle")
+                let enter = action("Enter", #selector(enterSpace(_:)), value: space.id)
+                enter.isEnabled = phase == nil
+                let close = action("Close", #selector(closeSpace(_:)), value: space.id)
+                close.isEnabled = phase == nil && space.hasOpenWindows
+                submenu.addItem(enter)
+                submenu.addItem(close)
+                submenu.addItem(.separator())
+            }
             submenu.addItem(action("Show in Real", #selector(showSpace(_:)), value: space.id))
             item.submenu = submenu
             menu.addItem(item)
@@ -193,6 +199,35 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
             }
         }
         menu.addItem(.separator())
+    }
+
+    /// A Space's row: "Work · grace  online" for a Space of another machine; "Personal  ~/work/personal · closed"
+    /// when another Space (on the same machine) has the same title; else "Research  open · saved 12s ago".
+    static func label(of space: Space, among spaces: [Space], machines: [Machine], phase: SpacePhase?, now: Date,
+                      home: String = NSHomeDirectory()) -> (title: String, detail: String) {
+        let twin = spaces.contains {
+            $0.id != space.id && $0.machine == space.machine
+                && $0.title.localizedCaseInsensitiveCompare(space.title) == .orderedSame
+        }
+        let folder = twin ? space.root.map { space.isRemote ? $0 : shortPath($0, home: home) } : nil
+        guard let short = space.machine else {
+            return (space.title, [folder, windowState(of: space, phase: phase, now: now)].compactMap { $0 }.joined(separator: " · "))
+        }
+        let machine = machines.first { $0.short == short }
+        let status: String = switch machine?.status {
+        case "online": "online"
+        case "offline": "offline"
+        case "failed": "removed there"
+        default: "connecting…"
+        }
+        return ("\(space.title) · \(machine?.name ?? short)", [folder, status].compactMap { $0 }.joined(separator: " · "))
+    }
+
+    /// "/Users/dev/work/personal" → "~/work/personal".
+    static func shortPath(_ path: String, home: String) -> String {
+        let home = home.hasSuffix("/") ? String(home.dropLast()) : home
+        if path == home { return "~" }
+        return path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
     }
 
     /// "open · saved 12s ago", "closed · saved 3h ago", "entering…".

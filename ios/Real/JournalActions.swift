@@ -91,7 +91,7 @@ final class JournalNotificationDelegate: NSObject, UIApplicationDelegate, UNUser
     // A chat from the Mac (Notifications.swift), else a note's reminder.
     let info = response.notification.request.content.userInfo, key = PushKey.load()
     let (chat, kind) = (PushBox.chat(info, key: key), PushBox.kind(info, key: key))
-    if await MainActor.run(body: { PushInbox.shared.tapped(chat: chat, kind: kind) }) { return }
+    if await MainActor.run(body: { PushInbox.shared.tapped(chat: chat.map { .init(id: $0.id, host: $0.host) }, kind: kind) }) { return }
     let content = response.notification.request.content
     guard content.categoryIdentifier == JournalReminders.category else { return }
     let id = await JournalReminders.respond(action: response.actionIdentifier, content: content, api: ReminderQueue.shared)
