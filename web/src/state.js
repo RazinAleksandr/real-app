@@ -178,6 +178,7 @@ let state = {
   windowForm: null, // the field in a Space's Windows list (openWindowForm)
   projectForm: null, // New Project, the name field at the top of a Space's Projects: { spaceId, nonce }
   quickPick: null, // { title, placeholder, items: [{ id, label, detail, current }], onPick }
+  paletteShortcut: null, // Real.app on the Mac: the palette's shortcut over any app, { name, state: registered | off | taken, message } (app.js)
   appUpdate: null, // Real.app's own update: { phase, current, version, notesUrl, notes, message, canInstall, store } (app.js)
   whatsNew: false, // What's New: the notes of the update on offer (WhatsNew.jsx)
   dialog: null, // { kind: 'trust', path, message, resolve } | { kind: 'confirm', title, body, ok, resolve }

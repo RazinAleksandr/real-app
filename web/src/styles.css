@@ -12336,3 +12336,24 @@ body.mod-held .wall-index {
   color: var(--fg-muted);
   background: var(--bg-editor);
 }
+
+/* Settings → Keyboard Shortcuts: the palette's shortcut over any app (Real.app on the Mac), a button that records keys */
+.sp-shortcut { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.sp-shortcut-row { display: inline-flex; align-items: center; gap: 8px; }
+.sp-shortcut-key {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 4px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.sp-shortcut-key:hover { background: var(--bg-hover); }
+.sp-shortcut-key.off { color: var(--fg-muted); padding: 0 8px; border-color: var(--border-strong); }
+.sp-shortcut-key.recording { padding: 0 8px; border-color: var(--focus); color: var(--fg-muted); outline: none; }
+.sp-shortcut-hint { color: var(--fg-faint); font-size: 11px; }

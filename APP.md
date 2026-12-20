@@ -70,6 +70,7 @@ messages; see [Real for Windows](#real-for-windows-windows)).
 | `{type:'update', action}` | Updates (`Updater.swift`): `check`, `download` (only after the user chose Update), `install` (Restart to update) or `notes` (the release page). Real from the Microsoft Store handles only `store`: its page in the Store. |
 | `{type:'ready', page?}` | Page finished booting (lets native flush queued calls). The palette panel sends `page:'palette'`; the main window sends no `page`. |
 | `{type:'theme', dark}` | The page's theme, sent before `ready` and on each change. Windows: the title bar follows it. Mac: the window's buttons are drawn for it. |
+| `{type:'paletteShortcut', action, code?, meta?, alt?, ctrl?, shift?}` | Mac only, main window: Settings changes the palette's shortcut over any app ([Palette shortcut](#palette-shortcut-hotkeyswift)). `action`: `set` (a KeyboardEvent's `code` and its modifier keys), `off` or `reset` (⌥Space). The answer is `orbitApp.paletteShortcut`. |
 | `{type:'windowDrag'}` | Mac only: an empty place in the page's top bar was pressed (also over a dialog's shade or an open picture). The window moves with the mouse; on a double click it does what System Settings says (zoom, minimise or nothing). |
 
 **Native → web**: `webView.evaluateJavaScript("window.orbitApp && window.orbitApp.X(...)")`. The web registers
@@ -89,6 +90,7 @@ messages; see [Real for Windows](#real-for-windows-windows)).
 | `folderPicked({requestId, path})` | Echoes the exact `requestId` string from `pickFolder` (such as `folder-1`). The path is the chosen folder or `null` when cancelled. |
 | `updateState({phase, current, version, notesUrl, notes, message, canInstall, announce})` | Where Real's own update is: `phase` is `idle` \| `checking` \| `upToDate` \| `available` \| `downloading` \| `ready` \| `failed`. Sent on each change and when the main page is ready. `notes`: the release text (markdown, its CHANGELOG.md section); the page shows its New / Improved / Fixed lists in What's New. `announce`: the user asked (a "Check for Updates…" says "up to date" or why not). The page shows toasts and the Settings → About row. |
 | `dropFiles(paths, {x, y})` | Files dragged onto the main window (`FileDrop.swift`), by their own paths, with the drop point in page pixels; the page pastes them into the chat there. A file that lives only for the drag (the screenshot thumbnail's `…/T/TemporaryItems/NSIRD_screencaptureui_*/Screenshot ….png`, which macOS removes when the drop ends) is copied to a new folder under `ORBIT_HOME/uploads` during the drop; a drag that only promises its files (Photos, Mail) has them written there, one call per file as each is written; bare image data (PNG or TIFF from another app) is saved there as a PNG. Each drop's pasteboard types are logged (`log stream --predicate 'subsystem == "local.orbit.app" AND category == "drop"'`). |
+| `paletteShortcut({name?, state, message?})` | The palette's shortcut over any app: `name` as the Mac writes it (`⌥Space`, `⌥⌘P`; none when off), `state` `registered` \| `off` \| `taken`, `message` why a change was refused or that another app holds it ("Another app uses ⌥⌘P. Pick another."). Sent when the main page is ready and after each `paletteShortcut` message. Settings, the tour and the menu-bar item show it. |
 | `spaceWindowAdded({spaceId, wid, title, app})` | The user moved a window (Chrome, VS Code, Cursor, Finder) onto a desktop of the Space; not sent during Enter or Close. The page shows "X is now in Space" with Undo (→ `removeSpaceWindow`). |
 | `spaceEvent({spaceId, phase, message, action?})` | `action` (only with `entered`): `accessibility` or `ownDesktops`, the button the message shows; the main window comes forward with it. `phase`: `entering` \| `entered` \| `closing` \| `closed` \| `failed`; the UI shows a toast or status. Sent to both pages, on every path (including "already open, just focus"). The page re-fetches `/api/spaces` after a final phase. |
 | `saveAll()` → `Promise<{saved, failed}>` | Real is quitting: the page saves what it has not saved yet (a board's last change, the note being written with its files still on their way, and a recording being made in it; each part registers with `onBeforeQuit(fn)` in `web/src/app.js`, its `fn` settling once the data is on the server). What is not saved after 1.8 s counts as `failed`, so the answer comes before the app stops waiting. A WKWebView page gets no `pagehide` when the app quits, so `applicationShouldTerminate` calls this through `callAsyncJavaScript`, waits for the answer at most 2 s (`WebBridge.saveAll`), and only then stops the server. The only method with a value. |
@@ -196,6 +198,24 @@ the Window menu and Mission Control.
   too. While the page is loading, or no server answers, the app does it without the page.
 - A narrow window drops the name "Real"; at 150 % and more also the layout switch, which is off there anyway.
 
+## Palette shortcut (`HotKey.swift`)
+
+The palette panel opens over any app on a global shortcut, ⌥Space unless the user changes it in Settings → Keyboard
+Shortcuts. It is a Carbon hot key (`RegisterEventHotKey`), so it needs no Accessibility permission. It is registered
+with `kEventHotKeyExclusive`: Carbon reports a combination another app holds (`eventHotKeyExistsErr`) only between
+exclusive registrations. An app that registers without the flag, or a shortcut of System Settings → Keyboard, goes
+unnoticed, and both fire; so the shortcuts of macOS itself (Spotlight, input sources, screenshots) are refused by name.
+
+- `PaletteShortcut` keeps the choice in the app's defaults (`paletteShortcut`: `"keyCode,modifiers"` in Carbon's terms,
+  or `"off"`; none means ⌥Space) and registers it at launch.
+- A change (`paletteShortcut` bridge message) is checked first (`KeyCombo.refusal`: ⌘, ⌥ or ⌃ needed; macOS's own
+  combinations; ⌘ and a key alone), then the new combination is registered before the old one is let go, so one another
+  app holds leaves the old shortcut working. The page gets `orbitApp.paletteShortcut` with the result.
+- Keys are taken by their place (`KeyboardEvent.code` → Carbon key code), as Carbon does, and named as on a US
+  keyboard: letters, digits, punctuation, Space, F1–F12.
+- The menu-bar item's *Palette* shows the same keys (no keys when off); a tooltip says when another app holds them.
+- Real for Windows has no palette panel and no such message.
+
 ## Interface zoom (`Zoom.swift`)
 
 View → Actual Size ⌘0, Zoom In ⌘+ (⌘= works too) and Zoom Out ⌘− set WebKit's `pageZoom`, as in Safari. The levels
@@ -218,7 +238,7 @@ dark look; while agents need input their count stands next to it. It lists:
   Spaces with the same title also show their folders ("~/work/personal").
 - Agents that need input or just finished; clicking one opens it.
 - Open Orbit (⌘O in menu)
-- Palette ⌥Space
+- Palette, with its shortcut (⌥Space unless changed in Settings)
 - Launch at Login (toggle, off by default)
 - Quit
 

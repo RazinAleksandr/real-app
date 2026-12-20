@@ -46,6 +46,8 @@ enum BridgeMessage: Equatable, Sendable {
     case windowDrag
     /// The page's theme: the window's buttons are drawn for it.
     case theme(dark: Bool)
+    /// Settings → Keyboard Shortcuts: change the palette's shortcut over any app, turn it off or back to ⌥Space.
+    case paletteShortcut(ShortcutChange)
     /// The page booted. The palette panel sends page = "palette", the main window none.
     case ready(page: String?)
     /// A window in the Space's Windows list: show it (switch to its desktop, raise it) or go to desktop n.
@@ -105,6 +107,17 @@ enum BridgeMessage: Equatable, Sendable {
         case "theme":
             guard let dark = fields["dark"] as? Bool else { return nil }
             self = .theme(dark: dark)
+        case "paletteShortcut":
+            switch text("action") {
+            case "set":
+                guard let code = text("code") else { return nil }
+                func flag(_ key: String) -> Bool { fields[key] as? Bool ?? false }
+                let combo = KeyCombo(code: code, command: flag("meta"), option: flag("alt"), control: flag("ctrl"), shift: flag("shift"))
+                self = .paletteShortcut(combo.map(ShortcutChange.set) ?? .unsupported)
+            case "off": self = .paletteShortcut(.off)
+            case "reset": self = .paletteShortcut(.reset)
+            default: return nil
+            }
         case "ready":
             self = .ready(page: text("page"))
         case "showSpaceWindow":
@@ -208,6 +221,13 @@ struct BridgeCall: Equatable, Sendable {
     /// The update state (Updater.swift) for Settings → About and the update toasts.
     static func updateState(_ state: UpdateState) -> BridgeCall {
         BridgeCall("updateState", [json(state)])
+    }
+
+    /// The palette's shortcut for Settings and the tour: its name ("⌥Space"; none when off), its state
+    /// (`registered`, `off` or `taken`) and, after a change that was refused or while another app holds it, why.
+    static func paletteShortcut(name: String?, state: PaletteShortcut.State, message: String?) -> BridgeCall {
+        struct Shortcut: Encodable { let name: String?; let state: String; let message: String? }
+        return BridgeCall("paletteShortcut", [json(Shortcut(name: name, state: state.rawValue, message: message))])
     }
 
     /// The user moved a window onto a Space's desktop: the page offers Undo.

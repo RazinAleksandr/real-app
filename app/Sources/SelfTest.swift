@@ -4,6 +4,7 @@
 // attaches (dev mode) and reads; without one it starts the bundled server, checks it and stops it again (run it
 // with ORBIT_HOME=<scratch> and a free --port so the real server and config are untouched).
 import AppKit
+import Carbon.HIToolbox
 import UserNotifications
 import WebKit
 
@@ -933,6 +934,93 @@ final class SelfTest {
         }
         hotKey.unregister()
         check("⌥Space unregisters", !hotKey.isRegistered)
+        testPaletteShortcut()
+    }
+
+    /// Settings changes the palette's shortcut (`paletteShortcut` message): the rules, a change registered at once and
+    /// kept, Off, a combination another app holds (here: this process, which Carbon answers the same way), Reset.
+    private func testPaletteShortcut() {
+        section("palette shortcut (Settings)")
+        func set(_ code: String, meta: Bool = false, alt: Bool = false, ctrl: Bool = false, shift: Bool = false) -> BridgeMessage? {
+            BridgeMessage(body: ["type": "paletteShortcut", "action": "set", "code": code, "meta": meta, "alt": alt, "ctrl": ctrl, "shift": shift])
+        }
+        let optCmdP = KeyCombo(code: "KeyP", command: true, option: true, control: false, shift: false)
+        check("messages parse: set (code and modifiers), off, reset; a key Real does not take; bad ones rejected",
+              set("KeyP", meta: true, alt: true) == .paletteShortcut(.set(KeyCombo(keyCode: kVK_ANSI_P, modifiers: cmdKey | optionKey)))
+              && BridgeMessage(body: ["type": "paletteShortcut", "action": "off"]) == .paletteShortcut(.off)
+              && BridgeMessage(body: ["type": "paletteShortcut", "action": "reset"]) == .paletteShortcut(.reset)
+              && set("Tab", alt: true) == .paletteShortcut(.unsupported)
+              && BridgeMessage(body: ["type": "paletteShortcut", "action": "set"]) == nil
+              && BridgeMessage(body: ["type": "paletteShortcut", "action": "rm"]) == nil)
+        let names = [optCmdP, KeyCombo(code: "Space", command: false, option: true, control: false, shift: false),
+                     KeyCombo(code: "F5", command: true, option: false, control: true, shift: true),
+                     KeyCombo(code: "Backquote", command: false, option: false, control: true, shift: false)].map { $0?.name ?? "nil" }
+        check("names in the Mac's order", names == ["⌥⌘P", "⌥Space", "⌃⇧⌘F5", "⌃`"], names.joined(separator: " "))
+        check("the menu shows the same keys", optCmdP?.menuKey == "p" && optCmdP?.menuModifiers == [.option, .command]
+              && KeyCombo.optionSpace.menuKey == " " && KeyCombo.optionSpace.menuModifiers == [.option])
+        let refusals = [
+            KeyCombo(code: "KeyP", command: false, option: false, control: false, shift: true), // ⇧ alone
+            KeyCombo(code: "KeyP", command: false, option: false, control: false, shift: false),
+            KeyCombo(code: "Space", command: true, option: false, control: false, shift: false),
+            KeyCombo(code: "Space", command: false, option: false, control: true, shift: false),
+            KeyCombo(code: "KeyQ", command: true, option: false, control: false, shift: false),
+            KeyCombo(code: "Digit4", command: true, option: false, control: false, shift: true),
+        ].map { $0?.refusal ?? "nil" }
+        check("refused: no ⌘ ⌥ ⌃, Spotlight and input source, ⌘ and a key alone, screenshots",
+              refusals == ["Add ⌘, ⌥ or ⌃ to the key.", "Add ⌘, ⌥ or ⌃ to the key.", "macOS uses ⌘Space. Pick another.",
+                           "macOS uses ⌃Space. Pick another.", "Every app uses ⌘Q. Pick another.", "macOS uses ⇧⌘4. Pick another."],
+              refusals.joined(separator: " | "))
+        check("allowed: ⌥⌘P, ⌥Space, ⌘F5", optCmdP?.refusal == nil && KeyCombo.optionSpace.refusal == nil
+              && KeyCombo(code: "F5", command: true, option: false, control: false, shift: false)?.refusal == nil)
+        let call = BridgeCall.paletteShortcut(name: "⌥⌘P", state: .registered, message: nil).script
+        check("paletteShortcut call shape", call.hasSuffix(#"paletteShortcut({"name":"⌥⌘P","state":"registered"})"#)
+              && BridgeCall.paletteShortcut(name: nil, state: .off, message: nil).script.hasSuffix(#"paletteShortcut({"state":"off"})"#), call)
+
+        let suite = "local.orbit.selftest.shortcut.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suite) else { return check("scratch defaults", false) }
+        defer { defaults.removePersistentDomain(forName: suite) }
+        // Unusual combinations, so no app on this Mac holds them.
+        let first = KeyCombo(keyCode: kVK_F11, modifiers: controlKey | optionKey | shiftKey | cmdKey)
+        let second = KeyCombo(keyCode: kVK_F12, modifiers: controlKey | optionKey | shiftKey | cmdKey)
+        let shortcut = PaletteShortcut(defaults: defaults) {}
+        check("⌥Space until the user picks another", shortcut.combo == .optionSpace && defaults.string(forKey: PaletteShortcut.defaultsKey) == nil)
+        let changed = shortcut.apply(.set(first))
+        check("change: registered at once and kept", changed == nil && shortcut.combo == first && shortcut.state == .registered
+              && defaults.string(forKey: PaletteShortcut.defaultsKey) == first.stored, "\(changed ?? "") \(shortcut.state)")
+        check("a refused combination changes nothing", shortcut.apply(.set(KeyCombo(keyCode: kVK_Space, modifiers: cmdKey))) == "macOS uses ⌘Space. Pick another."
+              && shortcut.apply(.unsupported) == "That key cannot be used. Pick another." && shortcut.combo == first && shortcut.state == .registered)
+
+        let other = HotKey(second) {} // "another app" holds the second combination
+        let held = other.register()
+        let taken = shortcut.apply(.set(second))
+        check("taken: the old one stays registered and the page is told why", held && taken == "Another app uses ⌃⌥⇧⌘F12. Pick another."
+              && shortcut.combo == first && shortcut.state == .registered && defaults.string(forKey: PaletteShortcut.defaultsKey) == first.stored,
+              "\(taken ?? "nil") \(shortcut.state)")
+        shortcut.stop()
+        defaults.set(second.stored, forKey: PaletteShortcut.defaultsKey)
+        let atLaunch = PaletteShortcut(defaults: defaults) {}
+        atLaunch.start()
+        check("taken at launch: state taken, with its sentence", atLaunch.state == .taken && atLaunch.combo == second
+              && atLaunch.takenMessage == "Another app uses ⌃⌥⇧⌘F12. Pick another.", "\(atLaunch.state)")
+        other.unregister()
+        check("the same combination again once it is free", atLaunch.apply(.set(second)) == nil && atLaunch.state == .registered)
+
+        check("off: unregistered and kept", atLaunch.apply(.off) == nil && atLaunch.state == .off && atLaunch.combo == nil
+              && defaults.string(forKey: PaletteShortcut.defaultsKey) == "off")
+        let probe = HotKey(second) {}
+        check("off frees the combination", probe.register())
+        probe.unregister()
+        let offAtLaunch = PaletteShortcut(defaults: defaults) {}
+        offAtLaunch.start()
+        check("off is remembered", offAtLaunch.state == .off && offAtLaunch.combo == nil)
+        let reset = offAtLaunch.apply(.reset)
+        if reset == nil {
+            check("reset: ⌥Space again, nothing stored", offAtLaunch.combo == .optionSpace && offAtLaunch.state == .registered
+                  && defaults.string(forKey: PaletteShortcut.defaultsKey) == nil)
+        } else {
+            check("reset while ⌥Space is taken: stays off, says why", reset == "Another app uses ⌥Space. Pick another." && offAtLaunch.state == .off, reset ?? "")
+        }
+        offAtLaunch.stop()
     }
 
     private func testLoginItem() {
