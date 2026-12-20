@@ -14,7 +14,11 @@ process.env.ORBIT_CONTEXTS_FILE = path.join(tmp, 'contexts.json');
 fs.writeFileSync(process.env.ORBIT_CONTEXTS_FILE, '{}');
 // A stand-in `claude` that counts its `agents` runs and prints the list in FAKE_LIST (the idle polling check below).
 const fakeClaude = path.join(tmp, 'claude');
-fs.writeFileSync(fakeClaude, '#!/bin/sh\n[ "$1" = agents ] && echo run >> "$FAKE_CALLS"\ncat "$FAKE_LIST"\n', { mode: 0o755 });
+fs.writeFileSync(fakeClaude, `#!/usr/bin/env node
+const fs = require('fs');
+if (process.argv[2] === 'agents') fs.appendFileSync(process.env.FAKE_CALLS, 'run\\n');
+process.stdout.write(fs.readFileSync(process.env.FAKE_LIST, 'utf8'));
+`, { mode: 0o755 });
 process.env.ORBIT_CLAUDE_BIN = fakeClaude;
 process.env.FAKE_CALLS = path.join(tmp, 'calls');
 process.env.FAKE_LIST = path.join(tmp, 'list.json');
@@ -201,7 +205,7 @@ console.log('PASS rename updates open clients, preserves session identity and hi
   fs.mkdirSync(path.join(base, 'sessions'), { recursive: true });
   fs.mkdirSync(path.join(base, 'jobs', 'aaaabbbb'), { recursive: true });
   fs.writeFileSync(path.join(base, 'jobs', 'aaaabbbb', 'state.json'), '{}');
-  const child = (await import('node:child_process')).spawn('sleep', ['30']);
+  const child = (await import('node:child_process')).spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)']);
   fs.writeFileSync(process.env.FAKE_LIST, JSON.stringify([
     { id: 'aaaabbbb', kind: 'background', pid: LIVE1, sessionId: SID, cwd: '/Users/dev/acme' },
     { id: 'ccccdddd', kind: 'background', pid: child.pid, sessionId: '4444dddd-0000-4000-8000-000000000004', cwd: '/Users/dev/acme' },
