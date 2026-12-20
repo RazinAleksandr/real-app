@@ -144,6 +144,18 @@ struct ChatRow: View {
     }
     .padding(.vertical, 3)
     .contentShape(.rect)
+    .overlay {
+      // Proactive sent it a message: a thin ring in the orb's violet until the chat is looked at after that turn
+      if agent.proactiveAt != nil {
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
+          .strokeBorder(Theme.orb[2], lineWidth: 1)
+          .shadow(color: Theme.orb[2].opacity(0.35), radius: 3)
+          .padding(.horizontal, -8)
+          .padding(.vertical, -4)
+          .allowsHitTesting(false)
+          .accessibilityHidden(true)
+      }
+    }
   }
 }
 

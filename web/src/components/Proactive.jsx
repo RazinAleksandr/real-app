@@ -21,7 +21,7 @@ export const LEVEL_TEXT = {
 const LEVEL_NAME = { off: 'Off', light: 'Light', medium: 'Medium', high: 'High' };
 const YES_LABEL = { send: 'Yes, send', draft: 'Yes, type it', new_chat: 'Yes, new chat…' };
 const YES_HINT = {
-  send: 'Sends the message below to the chat as yours.',
+  send: 'Sends the message below to the chat as yours, and the agent starts on it.',
   draft: 'Types the message into the chat for you to finish; nothing is sent.',
   new_chat: 'Opens the New chat form in the project with this message; you start it.',
 };
@@ -336,7 +336,7 @@ export function MomentCard({ mo, variant = 'list', onCollapse }) {
         </p>
       )}
       <div className="moment-actions">
-        <button type="button" className="btn primary moment-yes" disabled={!!busy || (action === 'send' && working)} title={action === 'send' && working ? 'The chat is working; answer when it stops' : YES_HINT[action]} onClick={() => act('yes')}>
+        <button type="button" className="btn primary moment-yes" disabled={!!busy} title={action === 'send' && working ? 'The chat is working: it gets the message the way it gets one you send while it works.' : YES_HINT[action]} onClick={() => act('yes')}>
           {busy === 'yes' ? <Spinner size={10} /> : null}
           {YES_LABEL[action]}
         </button>
