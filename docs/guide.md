@@ -141,7 +141,7 @@ In a narrow window the Wall shows as many columns as fit, at least one. On the p
   Real starts Claude Code without permission questions (`--dangerously-skip-permissions`): it edits files and runs
   commands on its own. Claude Code asks you to accept that once on each computer. Until you do, the form shows the
   command to run in a terminal: read its warning, accept it if you agree, leave Claude Code and press Create again.
-  Codex and Antigravity open their regular terminals in a new Real tab, ready for your first message. A signed-out Claude account keeps a draft until you send. On a phone, Create asks you to sign in first and then opens the chat. The choice is remembered per Space. With no Space yet, ⌘N
+  Codex, Antigravity and Qwen Code open their regular terminals in a new Real tab, ready for your first message. A signed-out Claude account keeps a draft until you send. On a phone, Create asks you to sign in first and then opens the chat. The choice is remembered per Space. With no Space yet, ⌘N
   opens New Space.
 - **Google Antigravity** uses the [Antigravity CLI](https://antigravity.google/docs/cli/) on the computer running Real.
   Install `agy`, press **⌘N**, select **Antigravity**, choose a project and press **Create**. You can leave both
@@ -152,6 +152,14 @@ In a narrow window the Wall shows as many columns as fit, at least one. On the p
   The dot stays blue while a command, background task or subagent runs. After your first message you can stop and
   resume the conversation, or use **Copy Resume Command** to open it from a terminal. Real lists the Antigravity
   conversations you started here. Closing a tab leaves the terminal running. Stopping an empty session discards it.
+- **Qwen Code** uses the [Qwen Code CLI](https://github.com/QwenLM/qwen-code) on the computer running Real. Install it
+  (`npm i -g @qwen-code/qwen-code`), press **⌘N**, select **Qwen Code**, choose a project and press **Create**. Qwen
+  Code signs in inside its own chat: on the first run it asks how to sign in, and `/auth` changes it later (an API key
+  of Alibaba Cloud Model Studio, OpenRouter or any OpenAI-compatible service). All Spaces use that one setup; the Space
+  header shows the model it runs. Real lists every Qwen Code chat on the computer, shows it in Chat view and finds it in
+  search. The dot is blue while it works and amber when it asks for an approval. A chat open in another terminal shows
+  as running there: **Move here** closes it there and continues it in Real. **Copy Resume Command** gives
+  `qwen --resume <id>`. Branch is not available for Qwen Code chats.
 - **A screen per Space**: each Space keeps its own tabs and split. Switching Spaces switches the screen, framed in
   the Space's colour with its name at the start of the tabs; a chat of another Space (from the Inbox, the Map, ⌥Space
   or a notification) opens on its Space's screen. A mark under a Space in the left bar means its screen has tabs.
@@ -291,7 +299,7 @@ Its repository and all its copies (the clone, worktrees) live in that folder, or
 
 Click the agent’s name in the Space header or choose **… → Accounts…**. Each installed agent has a tab.
 Claude Code and Codex support separate accounts for each Space. Antigravity uses the Google account on the
-computer running Real. **Sign in** opens the selected agent’s browser sign-in.
+computer running Real, and Qwen Code the setup made with `/auth` in its chat. **Sign in** opens the selected agent’s browser sign-in.
 
 - Every Space can use its own Claude account: a separate `CLAUDE_CONFIG_DIR` made by `ctx account <space> --new`.
   Signing in or out in one Space does not touch the others.
@@ -533,7 +541,7 @@ Every Space starts at **Off**: nothing is looked at until you pick a level. `"fe
   title folds it, × closes it. **About Real** (in the computer menu) has **Take the Tour** and **Show Checklist**. An
   iPhone paired before this version never starts it on its own.
 - Tap the pencil at the top of Spaces, a Space or a project to open **New Chat**. The first message and name
-  are optional. Pick Claude Code, Codex or Antigravity when available. The agent picker shows the sign-in
+  are optional. Pick Claude Code, Codex, Antigravity or Qwen Code when available. The agent picker shows the sign-in
   status on your computer. Choose the Space, the project and where the chat runs (a copy of the
   project's repository, the main one first; the project's folder; or the Space folder). **Start** starts it on the Mac and opens it. **Branch…** in a chat's **…** menu starts a new chat
   with its conversation so far, as on the Mac.

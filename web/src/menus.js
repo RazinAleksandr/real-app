@@ -7,7 +7,7 @@ import {
   openNewProject, openRenameSpace, removeSpace, openAccountDialog, refresh, errorToast,
 } from './state.js';
 import { enterSpace, closeSpace, saveSpace, isBusyOp } from './app.js';
-import { MOD, hasWindows, windowsOpen, hostCaps, runsInOf, rootLabel, projectFolderLabel, projectTitle, shortPath, agentKindOf, resumeCommand } from './lib.js';
+import { MOD, hasWindows, windowsOpen, hostCaps, runsInOf, rootLabel, projectFolderLabel, projectTitle, shortPath, agentKindOf, resumeCommand, canBranch } from './lib.js';
 
 export function copy(text, label = 'Copied') {
   const done = () => toast({ kind: 'info', title: label, body: text, timeout: 2500, mono: true });
@@ -114,7 +114,7 @@ export function agentMenuItems(a, extra = []) {
     { separator: true },
     {
       label: 'Branch…',
-      hidden: a.agentKind === 'antigravity',
+      hidden: !canBranch(a),
       run: () => openBranchChat(a),
       // Nothing to copy before its first message (a Codex branch's history is its source's).
       disabled: !a.userCount && !a.lastPrompt && !a.branchOf,

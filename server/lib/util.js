@@ -43,6 +43,9 @@ export const CTX_BIN = process.env.ORBIT_CTX_BIN || path.join(HOME, '.local', 'b
 export const CLAUDE_BIN = process.env.ORBIT_CLAUDE_BIN || 'claude';
 export const CODEX_BIN = process.env.ORBIT_CODEX_BIN || 'codex';
 export const AGY_BIN = process.env.ORBIT_AGY_BIN || 'agy';
+export const QWEN_BIN = process.env.ORBIT_QWEN_BIN || 'qwen';
+// Qwen Code's own folder: settings, sign-in and chat history (QWEN_HOME moves it, as it does for qwen).
+export const QWEN_DIR = process.env.QWEN_HOME ? path.resolve(process.env.QWEN_HOME) : path.join(HOME, '.qwen');
 // Separate Claude accounts live here, one config dir each (ctx reads the same CLAUDE_ACCOUNTS_DIR).
 export const CLAUDE_ACCOUNTS_DIR = path.resolve(process.env.ORBIT_CLAUDE_ACCOUNTS_DIR || process.env.CLAUDE_ACCOUNTS_DIR || path.join(HOME, '.claude-accounts'));
 // Separate Codex accounts are created here (one folder per Space), like ctx's ~/.claude-accounts.

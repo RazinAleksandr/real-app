@@ -29,7 +29,7 @@ function baseUrl() {
 
 const USAGE = `usage:
   orbit agents [--space S] [--all] [--json]
-  orbit new --space S [--project P] --name N [--prompt T] [--parent NAME|ID] [--agent claude|codex|antigravity]
+  orbit new --space S [--project P] --name N [--prompt T] [--parent NAME|ID] [--agent claude|codex|antigravity|qwen]
   orbit send <name|id> "text"
   orbit tail <name|id>
   orbit spaces [--json]
