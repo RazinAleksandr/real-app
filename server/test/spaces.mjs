@@ -175,6 +175,9 @@ if (process.argv[2] === 'agents' && fs.existsSync(${JSON.stringify(slow)})) {
     }
     await test('external folder appears in both idle clients while the agent scan is delayed', async () => {
       fs.writeFileSync(slow, '');
+      // The registry asks `claude agents` again only when a session file changes: a session that changes makes it.
+      fs.mkdirSync(path.join(tmp, 'home', '.claude', 'sessions'), { recursive: true });
+      fs.writeFileSync(path.join(tmp, 'home', '.claude', 'sessions', '1.json'), '{}');
       await until(() => fs.existsSync(entered), 'stand-in agent was not polled');
       await changed(() => fs.mkdirSync(path.join(root, 'api')), ['api']);
       assert.equal((await projects())[0].title, 'API');

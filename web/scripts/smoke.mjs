@@ -427,6 +427,24 @@ try {
     expect(seen.size === 2 && body.size === 2, `no blinking: map ${[...seen]}, body ${[...body]}`);
   });
 
+  await check('the blink clock rests while no chat works or waits: an idle window does no work', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    try {
+      const p = await ctx.newPage();
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&demo=new`);
+      await p.waitForSelector('.tour-card');
+      const flips = await p.evaluate(() => new Promise((resolve) => {
+        let n = 0;
+        const mo = new MutationObserver(() => n++);
+        mo.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+        setTimeout(() => { mo.disconnect(); resolve(n); }, 1500);
+      }));
+      expect(flips === 0, `the body's blink classes changed ${flips} times with nothing working`);
+    } finally {
+      await ctx.close();
+    }
+  });
+
   await check('Map: the newest chats are labelled chips in reading order, older ones are dots', async () => {
     await mapIdle();
     const b = await page.evaluate(() => window.__orbitMap.block('P:northwind/atlas'));
