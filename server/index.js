@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import {
   CLAUDE_BIN, CLAUDE_DIR, CODEX_DIR, HttpError, ORBIT_HOME, VERSION, WEB_DIST, claudeEnv, isUnder, loadConfig, loadState, newToken, requireFeature,
-  run, saveRemoteConfig, saveState,
+  run, saveRemoteConfig, saveState, writeCliCommand,
 } from './lib/util.js';
 import { Registry } from './lib/registry.js';
 import { Agents, branchFlags, terminalRuntime, trustFolder } from './lib/agents.js';
@@ -461,8 +461,13 @@ async function api(req, res, url, auth = {}) {
   if (m === 'POST' && (mm = p.match(/^\/api\/agents\/([^/]+)\/branch$/))) {
     return agents.branch(decodeURIComponent(mm[1]), await readBody(req));
   }
-  if (m === 'POST' && (mm = p.match(/^\/api\/agents\/([^/]+)\/(resume|stop|send|vscode|take-over)$/))) {
+  if (m === 'POST' && (mm = p.match(/^\/api\/agents\/([^/]+)\/(resume|stop|send|vscode|take-over|seen)$/))) {
     const id = decodeURIComponent(mm[1]);
+    // The user has the chat on screen: a Proactive mark goes once its turn is over.
+    if (mm[2] === 'seen') {
+      const a = registry.seenProactive(agents.require(id).id);
+      return { ok: true, proactiveAt: a?.proactiveAt ?? null };
+    }
     if (mm[2] === 'take-over') return agents.takeOver(id);
     if (mm[2] === 'vscode') return agents.openInVscode(id);
     if (mm[2] === 'resume') return agents.resume(id, { free: !!(await readBody(req)).free });
@@ -522,15 +527,11 @@ async function api(req, res, url, auth = {}) {
     if ((mm = p.match(/^\/api\/proactive\/moments\/([^/]+)\/(yes|later|no|seen|closed|feedback)$/)) && m === 'POST') {
       const id = decodeURIComponent(mm[1]);
       const b = await readBody(req);
-      // Yes is the user's word: only now does a moment's draft reach its chat (sent, or typed in for the user to finish).
-      // An idea's Yes only opens the New chat form; it is taken when its chat starts (`started`: the new chat's id), so
+      // Yes is the user's word: only now does a moment's draft reach its chat, sent the way the composer sends (it wakes
+      // a sleeping chat; a working one takes it as it takes any message then), or typed in for the user to finish. An
+      // idea's Yes only opens the New chat form; it is taken when its chat starts (`started`: the new chat's id), so
       // Cancel leaves it waiting.
-      if (mm[2] === 'yes') {
-        const plan = brain.plan(id, { edit: b.edit === true });
-        if (plan.action === 'new_chat' && typeof b.started !== 'string') return plan;
-        if (plan.action === 'send') await brain.sendOnce(id, () => agents.send(plan.agentId, plan.draft, true));
-        return { ...plan, moment: brain.accept(id, { via: plan.action === 'send' ? 'sent' : plan.action, agentId: plan.action === 'new_chat' ? b.started : null }) };
-      }
+      if (mm[2] === 'yes') return brain.yes(id, { edit: b.edit === true, started: b.started }, (agentId, text) => agents.send(agentId, text, true));
       if (mm[2] === 'later') return brain.later(id, { until: b.until });
       if (mm[2] === 'no') return brain.dismiss(id, { reason: b.reason, comment: b.comment });
       if (mm[2] === 'seen') return brain.seen(id);
@@ -1125,6 +1126,7 @@ local.on('error', (e) => {
 });
 local.listen(config.port, listenHost, () => {
   console.log(`[orbit] ${VERSION} listening on http://${listenHost.includes(':') ? `[${listenHost}]` : listenHost}:${config.port}${HEADLESS ? ' (headless; sign in with `orbit access`)' : ''}`);
+  writeCliCommand(config.port, ['0.0.0.0', '::'].includes(listenHost) ? '127.0.0.1' : listenHost);
   startRelay(config.port);
   machines.start();
   if (HEADLESS) firstStartPairing().catch((e) => console.error('[orbit] pairing code:', e.message));

@@ -30,7 +30,8 @@ function baseUrl() {
 const USAGE = `usage:
   orbit agents [--space S] [--all] [--json]
   orbit new --space S [--project P] --name N [--prompt T] [--parent NAME|ID] [--agent claude|codex|antigravity|qwen]
-  orbit send <name|id> "text"
+  orbit send <name|id> "text" [--space S] [--json]
+      send a chat in any Space a message (submitted); a stopped chat is started, a working one queues it
   orbit tail <name|id>
   orbit spaces [--json]
   orbit notes [--space S] [--project P|general] [--chat NAME|ID] [--all] [--search TEXT] [--json]
@@ -106,9 +107,29 @@ function rel(ms) {
   return `${Math.round(s / 86400)}d`;
 }
 
-// exact name, then id/id8 prefix, then case-insensitive substring; ambiguity is an error.
-async function resolveAgent(q) {
-  const list = await call('GET', '/api/agents?all=1');
+// The Spaces, for their titles and for --space given by id or title.
+let spacesList;
+async function spaces() {
+  return (spacesList ||= await call('GET', '/api/spaces'));
+}
+async function spaceOf(q) {
+  const list = (await spaces()).filter((s) => !s.virtual);
+  const s = list.find((x) => x.id === q) || list.find((x) => x.title.toLowerCase() === String(q).toLowerCase());
+  if (!s) die(`orbit: no Space "${q}"; the Spaces: ${list.map((x) => x.title).join(', ') || '(none)'}`);
+  return s;
+}
+// Where a chat is, as the user sees it: "Personal · site".
+async function placeOf(a) {
+  const s = (await spaces()).find((x) => x.id === a.spaceId);
+  const p = a.projectId && s?.projects?.find((x) => x.id === a.projectId);
+  return [s?.title || a.spaceId || 'Other', p ? p.title : a.projectId].filter(Boolean).join(' · ');
+}
+
+// A chat by name or id in every Space (or in --space): exact name, then id/id8 prefix, then case-insensitive
+// substring; ambiguity is an error that lists the matches and where they are.
+async function resolveAgent(q, space) {
+  const sp = space ? await spaceOf(space) : null;
+  const list = (await call('GET', '/api/agents?all=1')).filter((a) => !sp || a.spaceId === sp.id);
   const tiers = [
     list.filter((a) => a.name === q),
     /^[0-9a-f-]{4,}$/i.test(q) ? list.filter((a) => a.id.startsWith(q.toLowerCase())) : [],
@@ -119,10 +140,11 @@ async function resolveAgent(q) {
     if (t.length > 1) {
       const live = t.filter((a) => !a.archived);
       if (live.length === 1) return live[0];
-      die(`orbit: "${q}" is ambiguous:\n${t.slice(0, 15).map((a) => `  ${a.short}  ${a.name}  (${a.spaceId}/${a.projectId || '-'}, ${a.status})`).join('\n')}`);
+      const rows = await Promise.all(t.slice(0, 15).map(async (a) => `  ${a.short}  ${a.name}  (${await placeOf(a)}, ${a.status}${a.archived ? ', archived' : ''})`));
+      die(`orbit: "${q}" matches ${t.length} chats${sp ? ` in ${sp.title}` : ''}; give its id, or --space:\n${rows.join('\n')}`);
     }
   }
-  die(`orbit: no agent matches "${q}"`);
+  die(`orbit: no chat matches "${q}"${sp ? ` in ${sp.title}` : ''} (orbit agents --all lists them)`);
 }
 
 function pad(s, n) {
@@ -170,16 +192,23 @@ async function main() {
   if (cmd === 'send') {
     const [who, ...words] = pos;
     const text = words.join(' ');
-    if (!who || !text) die('usage: orbit send <name|id> "text"');
-    const a = await resolveAgent(who);
+    if (!who || !text) die('usage: orbit send <name|id> "text" [--space S]');
+    const a = await resolveAgent(who, flags.space);
     const from = process.env.ORBIT_AGENT_ID || process.env.CLAUDE_CODE_SESSION_ID || undefined;
-    await call('POST', `/api/agents/${a.id}/send`, { text, submit: true, from });
-    return console.log(`sent to ${a.name} (${a.short})`);
+    // The composer's path: a stopped chat is started (via "resume"), a working one queues it as typed input does.
+    const r = await call('POST', `/api/agents/${a.id}/send`, { text, submit: true, from });
+    if (flags.json) return console.log(JSON.stringify({ ...r, agent: { id: a.id, name: a.name, spaceId: a.spaceId, projectId: a.projectId, status: a.status } }, null, 2));
+    const how = r.via === 'resume' ? 'it was stopped, now running'
+      : r.via === 'vscode' ? 'typed into its terminal in VS Code'
+        : a.status === 'working' ? 'it is working, so the message waits in its queue until it can take it'
+          : a.status === 'needs_input' ? 'it was waiting for input (a question or a permission), and the text went there'
+            : '';
+    return console.log(`Sent to «${a.name}» (${await placeOf(a)})${how ? `; ${how}` : ''}.`);
   }
 
   if (cmd === 'tail') {
     if (!pos[0]) die('usage: orbit tail <name|id>');
-    const a = await resolveAgent(pos[0]);
+    const a = await resolveAgent(pos[0], flags.space);
     const c = commandFor(process.env.ORBIT_CLAUDE_BIN || 'claude', ['logs', a.short]);
     const child = spawn(c.file, c.args, { stdio: 'inherit' });
     child.on('exit', (code) => process.exit(code ?? 0));
