@@ -4818,12 +4818,13 @@ try {
     }
   });
 
-  await check('star ask: after real use, when a chat finishes and you are not typing; Later, gh, the browser, never, already starred', async () => {
+  await check('star ask: 5 replies and an hour in, when a chat finishes and you are not typing; Later: 2 days and 15 more; at most 5 times; old counters move over; gh, the browser, never, already starred', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
     const p = await ctx.newPage();
     watch(p);
     const KEY = 'orbit.starAsk.fixtures';
-    const DAY = 24 * 3600 * 1000;
+    const HOUR = 3600 * 1000;
+    const DAY = 24 * HOUR;
     await ctx.addInitScript(() => {
       window.__opened = [];
       window.open = (url) => (window.__opened.push(url), null);
@@ -4832,7 +4833,12 @@ try {
     const saved = () => p.evaluate((k) => JSON.parse(localStorage.getItem(k) || '{}'), KEY);
     const finish = () => p.evaluate(() => globalThis.__orbitFixtureFinish('atlas-main'));
     const card = '.toasts .star-ask';
-    const due = { turns: 40, firstAt: Date.now() - 2 * DAY, step: 20, next: 0, until: 0, done: false };
+    const due = { v: 2, turns: 40, firstAt: Date.now() - 2 * DAY, next: 0, until: 0, asks: 0, done: false };
+    const quiet = async () => {
+      await finish();
+      await wait(2200);
+      expect((await p.locator(card).count()) === 0, `asked: ${JSON.stringify(await saved())}`);
+    };
     try {
       await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
       await p.waitForSelector('.home');
@@ -4844,8 +4850,12 @@ try {
       const first = await saved();
       expect(first.turns === 1 && first.firstAt > Date.now() - 60000, `fresh count: ${JSON.stringify(first)}`);
 
-      // 19 replies over two days: the 20th asks — but not while you type.
-      await seed({ turns: 19, firstAt: Date.now() - 2 * DAY });
+      // Five replies within the first hour: not yet.
+      await seed({ v: 2, turns: 4, firstAt: Date.now() - 50 * 60000, next: 5, until: 0, asks: 0 });
+      await quiet();
+
+      // Four replies over an hour: the 5th asks — but not while you type.
+      await seed({ v: 2, turns: 4, firstAt: Date.now() - 61 * 60000, next: 5, until: 0, asks: 0 });
       await finish();
       for (let i = 0; i < 6; i++) {
         await p.keyboard.press('Shift');
@@ -4856,14 +4866,58 @@ try {
       await p.waitForSelector(`${card} .star-ask-star:has-text("Star on GitHub")`);
       expect(!(await p.evaluate(() => document.activeElement?.closest('.star-ask'))), 'the card took the focus');
 
-      // Later: three days and twice as many replies.
+      // Later: two days and 15 more replies, the same every time (no doubling).
       await p.click(`${card} .star-ask-later`);
       await p.waitForSelector(card, { state: 'detached' });
       let v = await saved();
-      expect(v.step === 40 && v.next === 60 && v.until > Date.now() + 2.9 * DAY && !v.done, `after Later: ${JSON.stringify(v)}`);
+      const days = (v.until - Date.now()) / DAY;
+      expect(v.asks === 1 && v.next === 20 && days > 1.9 && days < 2.01 && !v.done && !('step' in v), `after Later: ${JSON.stringify(v)}`);
+      await quiet(); // right after Later
+      await seed({ ...v, turns: 15, until: Date.now() - 1000 }); // two days on, but only 11 more replies
+      await quiet();
+      await seed({ ...(await saved()), turns: 19 }); // and the 15th
       await finish();
+      await p.waitForSelector(card, { timeout: 5000 });
+      await p.click(`${card} .toast-close`); // × is Later too
+      await p.waitForSelector(card, { state: 'detached' });
+      v = await saved();
+      expect(v.asks === 2 && v.next === 35 && (v.until - Date.now()) / DAY > 1.9, `after the second Later: ${JSON.stringify(v)}`);
+
+      // At most five asks: the fifth is the last, like Don't ask again.
+      await seed({ ...due, asks: 4 });
+      await finish();
+      await p.waitForSelector(card, { timeout: 5000 });
+      await p.click(`${card} .star-ask-later`);
+      await p.waitForSelector(card, { state: 'detached' });
+      await seed({ ...(await saved()), next: 0, until: 0 });
+      await quiet();
+      expect((await saved()).asks === 5, `asks: ${JSON.stringify(await saved())}`);
+
+      // Counters from before (step doubled from 20, Later waited 3 days) move to the new rhythm.
+      await seed({ turns: 4, firstAt: Date.now() - 2 * HOUR, step: 20, next: 20, until: 0, done: false }); // never pressed Later
+      await finish();
+      await p.waitForSelector(card, { timeout: 5000 });
+      await p.click(`${card} .star-ask-later`);
+      await p.waitForSelector(card, { state: 'detached' });
+      v = await saved();
+      expect(v.v === 2 && v.asks === 1 && v.next === 20 && !('step' in v), `old, never Later: ${JSON.stringify(v)}`);
+      // Later pressed at 20 replies, 2.5 days ago: due again from 15 more replies, two days after it.
+      await seed({ turns: 33, firstAt: Date.now() - 9 * DAY, step: 40, next: 60, until: Date.now() + 0.5 * DAY, done: false });
+      await finish();
+      v = await saved();
+      expect(v.v === 2 && v.turns === 34 && v.next === 35 && v.asks === 1 && v.until < Date.now() - 0.49 * DAY && !('step' in v), `old Later: ${JSON.stringify(v)}`);
       await wait(2200);
-      expect((await p.locator(card).count()) === 0, 'asked again right after Later');
+      expect((await p.locator(card).count()) === 0, 'asked before 15 more replies');
+      await finish();
+      await p.waitForSelector(card, { timeout: 5000 });
+      await p.click(`${card} .star-ask-later`);
+      await p.waitForSelector(card, { state: 'detached' });
+      expect((await saved()).asks === 2, `old Later, asks: ${JSON.stringify(await saved())}`);
+      // done and never stay final.
+      await seed({ turns: 90, firstAt: Date.now() - 9 * DAY, step: 40, next: 0, until: 0, done: true, never: true });
+      await quiet();
+      v = await saved();
+      expect(v.done === true && v.never === true, `old never: ${JSON.stringify(v)}`);
 
       // gh stars it: a thank-you, then the card goes and never comes back.
       await seed(due);
@@ -4924,6 +4978,105 @@ try {
       await p.waitForSelector('.toast:has-text("Real is starred on GitHub")');
     } finally {
       await ctx.close();
+    }
+  });
+
+  await check("What's New ends with a star line until you star or choose Don't ask again: gh, the browser, already starred, keyboard", async () => {
+    for (const engine of [chromium, webkit]) {
+      const b = engine === chromium ? browser : await webkit.launch();
+      const ctx = await b.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+      const p = await ctx.newPage();
+      watch(p);
+      const KEY = 'orbit.starAsk.fixtures';
+      await ctx.addInitScript(() => {
+        window.__opened = [];
+        window.open = (url) => (window.__opened.push(url), null);
+      });
+      const seed = (v) => p.evaluate(([k, v]) => (v ? localStorage.setItem(k, JSON.stringify(v)) : localStorage.removeItem(k)), [KEY, v]);
+      const saved = () => p.evaluate((k) => JSON.parse(localStorage.getItem(k) || '{}'), KEY);
+      const gets = () => p.evaluate(() => globalThis.__orbitFixtureStarGets || 0);
+      const gh = (x) => p.evaluate((x) => { globalThis.__orbitFixtureStar = x; }, x);
+      const line = '.whats-new .wn-star';
+      const notes = ['### New', '- **Home.** What needs you.', '', '### Fixed', '- A finished chat no longer shows as working.'].join('\n');
+      // What's New opens from Settings → About (Esc closes it alone); it asks GET /api/star once per opening, unless
+      // Real is starred or the user said Don't ask again (then it does not ask at all).
+      const open = async (asks = 1) => {
+        const n = await gets();
+        await p.click('.sp-update .btn:has-text("What\'s new")');
+        await p.waitForSelector('.whats-new h3');
+        await wait(300);
+        const got = (await gets()) - n;
+        expect(got === asks, `GET /api/star ${got} times, not ${asks}`);
+      };
+      const close = async () => {
+        await p.keyboard.press('Escape');
+        await p.waitForSelector('.whats-new', { state: 'detached' });
+      };
+      try {
+        await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+        await p.waitForSelector('.home');
+        await p.evaluate((notes) => {
+          window.webkit = { messageHandlers: { orbit: { postMessage: () => {} } } };
+          window.orbitApp.updateState({ current: '0.3.0', canInstall: true, announce: false, phase: 'available', version: '9.9.0', notes });
+        }, notes);
+        await p.keyboard.press('Meta+Comma');
+        await p.click('.sp-nav button:has-text("About")');
+        const calls = await gets();
+        expect(calls === 0, `GET /api/star before What's New: ${calls}`);
+
+        // Not starred, gh signed in: the line, reached with the keyboard; Enter stars it and says thanks.
+        await open();
+        await p.waitForSelector(`${line}:has-text("Enjoying Real? A star on GitHub helps the project grow.") .wn-star-btn:has-text("Star on GitHub")`);
+        for (let i = 0; i < 8 && !(await p.evaluate(() => document.activeElement?.matches('.wn-star-btn'))); i++) await p.keyboard.press('Shift+Tab');
+        expect(await p.evaluate(() => document.activeElement?.matches('.wn-star-btn')), 'Tab does not reach Star on GitHub');
+        await p.keyboard.press('Enter');
+        await p.waitForSelector(`${line} .wn-star-thanks:has-text("Thanks!")`);
+        expect((await p.locator(`${line} .wn-star-btn`).count()) === 0, 'the button stayed');
+        expect((await p.evaluate(() => globalThis.__orbitFixtureCalls)).includes('POST /api/star'), 'no POST /api/star');
+        expect(await p.evaluate(() => !!document.activeElement?.closest('.whats-new')), 'the keyboard left What\'s New');
+        expect((await saved()).done === true, 'starred but not done');
+        await close();
+        await open(0); // starred: no line, nothing asked
+        expect((await p.locator(line).count()) === 0, 'the line after starring');
+        await close();
+
+        // Already starred (gh says so): no line, and the card never asks.
+        await seed(null);
+        await gh({ starred: true });
+        await open();
+        expect((await p.locator(line).count()) === 0, 'the line although starred');
+        expect((await saved()).done === true, 'already starred but not done');
+        await close();
+
+        // Don't ask again: no line (not even asked).
+        await seed({ v: 2, turns: 9, firstAt: 1, next: 0, until: 0, asks: 1, done: true, never: true });
+        await gh({ starred: false });
+        await open(0);
+        expect((await p.locator(line).count()) === 0, 'the line after Don\'t ask again');
+        await close();
+
+        // gh cannot star: the button turns into Open GitHub, which opens the repository.
+        await seed(null);
+        await gh({ starred: false, ok: false });
+        await open();
+        await p.click(`${line} .wn-star-btn:has-text("Star on GitHub")`);
+        await p.waitForSelector(`${line} .wn-star-btn:has-text("Open GitHub")`);
+        await p.click(`${line} .wn-star-btn`);
+        await p.waitForSelector(`${line} .wn-star-thanks`);
+        // gh missing or signed out: Open GitHub at once.
+        await close();
+        await seed(null);
+        await gh({ starred: null });
+        await open();
+        await p.click(`${line} .wn-star-btn:has-text("Open GitHub")`);
+        await p.waitForSelector(`${line} .wn-star-thanks`);
+        const opened = await p.evaluate(() => window.__opened);
+        expect(opened.length === 2 && opened.every((u) => u === 'https://github.com/RazinAleksandr/real-app'), `opened: ${JSON.stringify(opened)}`);
+        await close();
+      } finally {
+        await ctx.close();
+        if (b !== browser) await b.close();
+      }
     }
   });
 
