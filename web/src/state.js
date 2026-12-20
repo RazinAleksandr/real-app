@@ -6,7 +6,7 @@ import { loadPairing, savePairing, forgetPairing, readOffer, moveOfferToQuery, c
 import { deviceLabel } from './push.js';
 import { noteFinishedTurn } from './star.js';
 import { dropTake, eachLeftTake, fileKey } from './takes.js';
-import { ALT_CLICK, setHostCaps, MOD, store as ls, PROJECT_SORTS, runsInOf, projectTitle, stateOf, isOpenState, STATUS_ORDER, accountLabel, accountWho, isSignedOut, notInstalled, spaceAccount, AGENT_KINDS, AGENT_SHORT, shortPath, IN_DEMO } from './lib.js';
+import { ALT_CLICK, setHostCaps, hostCaps, MOD, store as ls, PROJECT_SORTS, runsInOf, projectTitle, stateOf, isOpenState, STATUS_ORDER, accountLabel, accountWho, isSignedOut, notInstalled, spaceAccount, AGENT_KINDS, AGENT_SHORT, shortPath, IN_DEMO } from './lib.js';
 import { DEFAULTS as SETTING_DEFAULTS } from './settings.js';
 import { markStep } from './tour.js';
 
@@ -343,6 +343,7 @@ export function syncTheme() {
 // ------------------------------------------------------------------ boot
 
 let stopEvents = null;
+const SERVER_CAPS = { host: 'server', windows: false, vscode: false, lan: false };
 const WINDOWS_CAPS = { host: 'windows', windows: false, vscode: false, lan: true };
 
 // palette: the palette panel page loads only Spaces and chats (no events socket, no remote, never mobile);
@@ -370,6 +371,8 @@ export async function boot({ palette = false } = {}) {
       setHostCaps(probe.capabilities);
     }
   }
+  // ?fixtures=1&host=server: the fixture world as a browser sees Real on a server
+  if (fixtures && params.get('host') === 'server') setHostCaps(SERVER_CAPS);
   // ?fixtures=1&host=windows: the fixture world as Real for Windows shows it
   if (fixtures && params.get('host') === 'windows') setHostCaps(WINDOWS_CAPS);
   setFixtures(fixtures);
@@ -2588,7 +2591,8 @@ export async function windowAction(spaceId, action) {
 // server has said. In the relay web app `relay` is its own connection, without `devices`.
 export function remoteAccess(s = state) {
   const relayOn = !!s.relay?.enabled && Array.isArray(s.relay.devices);
-  if (s.remote?.enabled || relayOn) return 'on';
+  // On a server remote access is always on (it is the only way in): only the phone relay counts there.
+  if ((hostCaps.lan && s.remote?.enabled) || relayOn) return 'on';
   return s.remote ? 'off' : '?';
 }
 export async function loadRemote() {

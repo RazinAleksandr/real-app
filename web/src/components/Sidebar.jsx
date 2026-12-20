@@ -12,7 +12,7 @@ import { api, RELAY_MODE } from '../api.js';
 import {
   store, relTime, fuzzyScore, cx, STATUS_LABEL, shortPath, MOD, runsInOf, projectSourceOf, rootLabel, runsInLabel,
   projectTitle, spaceAccent, hasWindows, windowsOpen, windowsSummary, savedAgoText, agentOtherAccount, stateOf, isOpenState,
-  AGENT_DND, AGENT_SHORT, agentKindOf, sortChats, splitOlder, sortProjects,
+  AGENT_DND, AGENT_SHORT, agentKindOf, sortChats, splitOlder, sortProjects, hostCaps,
 } from '../lib.js';
 import { enterSpace, closeSpace, saveSpace, isBusyOp, isApp } from '../app.js';
 import { agentMenuItems, projectMenuItems, spaceMenuItems, copy } from '../menus.js';
@@ -869,7 +869,7 @@ export function RemoteView() {
       </div>
       <div className="pane-body">
         {!RELAY_MODE && <RelaySection />}
-        {remote ? <LocalAccess remote={remote} relayOn={relayOn} /> : <p className="muted">Remote status unavailable.</p>}
+        {!hostCaps.lan ? null : remote ? <LocalAccess remote={remote} relayOn={relayOn} /> : <p className="muted">Remote status unavailable.</p>}
         <PushTest />
       </div>
     </div>

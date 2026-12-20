@@ -4,7 +4,7 @@
 import { indexed, mergeElements } from '../../server/lib/board-merge.js';
 import { searchMessages } from '../../server/lib/history-rank.js';
 import { queryTerms } from '../../server/lib/history-text.js';
-import { slugify, IN_DEMO } from './lib.js';
+import { hostCaps, slugify, IN_DEMO } from './lib.js';
 import { newElement, layoutLabel, fitText, reroute, bindEnd, emptyScene, STICKY } from './board.js';
 
 const HOME = '/Users/dev';
@@ -479,8 +479,17 @@ function advanceLogin(l) {
   if (['done', 'failed', 'cancelled'].includes(l.state)) return;
   const t = Date.now() - l.startedAt;
   if (l.google || l.codex) {
-    const head = l.google ? 'Sign in with Google:\n' : 'Starting local login server on http://localhost:1455.\nIf your browser did not open, navigate to this URL to authenticate:\n\n';
-    if (t >= LOGIN_CODE_MS + 600) {
+    // Real on a server signs Codex in with a device code (codex login --device-auth): a page and a one-time code
+    const device = l.codex && hostCaps.host === 'server';
+    const head = l.google ? 'Sign in with Google:\n' : device
+      ? 'Follow these steps to sign in with ChatGPT using device code authorization:\n\n1. Open this link in your browser and sign in to your account\n   '
+      : 'Starting local login server on http://localhost:1455.\nIf your browser did not open, navigate to this URL to authenticate:\n\n';
+    if (device) {
+      l.urlValue = 'https://auth.openai.com/codex/device';
+      l.deviceCode = 'FXTR-C0DE5';
+    }
+    // a device code waits for the person to type it, like Claude's pasted code
+    if (t >= (device ? LOGIN_DONE_MS : LOGIN_CODE_MS + 600)) {
       const acc = getDb().accounts.find((a) => a.id === l.accountId);
       Object.assign(acc, { loggedIn: true, problem: null, email: acc.email || 'dev@personal.example',
         plan: l.google ? null : acc.plan || 'plus', authMethod: l.google ? 'google' : 'chatgpt' });
@@ -539,7 +548,8 @@ function loginView(l) {
   advanceLogin(l);
   dropUnfinished(l);
   const acc = getDb().accounts.find((a) => a.id === l.accountId);
-  return { state: l.state, url: l.url, needsCode: l.needsCode, output: l.output, account: acc ? accountView(acc) : null };
+  const deviceCode = l.state === 'waiting' ? l.deviceCode || null : null;
+  return { state: l.state, url: l.url, needsCode: l.needsCode, deviceCode, output: l.output, account: acc ? accountView(acc) : null };
 }
 
 // POST /api/agents and resumes in a Space whose account is signed out.
@@ -1731,7 +1741,7 @@ export async function fixtureRequest(method, rawPath, body, { keepalive = false 
     return { path: `${HOME}/.config/orbit/uploads/2026-12-07-fixture/${name}`, name, size: body?.size || 0 };
   }
 
-  if (method === 'GET' && path === '/api/health') return { ok: true, version: 'fixtures' };
+  if (method === 'GET' && path === '/api/health') return { ok: true, version: 'fixtures', capabilities: { ...hostCaps } };
   if (path === '/api/proactive' || path.startsWith('/api/proactive/')) return proactiveRequest(method, path, body);
   // "Star Real on GitHub": the smoke test sets globalThis.__orbitFixtureStar = { starred, ok } to play gh's answers,
   // and counts the GETs in __orbitFixtureStarGets (What's New asks once per opening)
