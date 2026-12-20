@@ -68,13 +68,40 @@ export const STATE_FILE = path.join(ORBIT_HOME, 'state.json');
 // A daemon started outside a login shell may lack these on PATH. On Windows: Claude Code's own installer
 // (%USERPROFILE%\.local\bin) and npm's global folder, where `codex` lives. process.env is case-insensitive on Windows,
 // so this sets the Path the system gave.
+// Last: Real's own `orbit` (writeCliCommand), for the chats and terminals Real starts.
 const EXTRA_PATH = IS_WINDOWS
-  ? [path.join(HOME, '.local', 'bin'), path.join(HOME, '.gemini', 'bin'), process.env.APPDATA && path.join(process.env.APPDATA, 'npm')]
-  : [path.join(HOME, '.local', 'bin'), path.join(HOME, '.gemini', 'bin'), '/opt/homebrew/bin', '/usr/local/bin'];
+  ? [path.join(HOME, '.local', 'bin'), path.join(HOME, '.gemini', 'bin'), process.env.APPDATA && path.join(process.env.APPDATA, 'npm'), path.join(ORBIT_HOME, 'bin')]
+  : [path.join(HOME, '.local', 'bin'), path.join(HOME, '.gemini', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', path.join(ORBIT_HOME, 'bin')];
 for (const dir of EXTRA_PATH.filter(Boolean)) {
   const parts = (process.env.PATH || '').split(path.delimiter);
   const has = IS_WINDOWS ? parts.some((p) => p.toLowerCase() === dir.toLowerCase()) : parts.includes(dir);
   if (!has) process.env.PATH = [...parts, dir].filter(Boolean).join(path.delimiter);
+}
+
+// `orbit` as a command of its own in ORBIT_HOME/bin, so a chat can run it without Node on PATH (Real.app bundles
+// Node) and without a link in ~/.local/bin. It runs this server's orbit.js with this Node and reaches this server's
+// address and its ORBIT_HOME (where a headless server's token is). Written at every start (index.js), so it follows
+// the app when it moves or updates. Chats find it on PATH (above) or by its path in their brief (agents.js chatBrief):
+// a chat Claude's background service starts gets the environment of whoever started that service, not Real's.
+export const CLI_COMMAND = path.join(ORBIT_HOME, 'bin', IS_WINDOWS ? 'orbit.cmd' : 'orbit');
+export function writeCliCommand(port, host = '127.0.0.1') {
+  const url = `http://${host.includes(':') ? `[${host}]` : host}:${port}`;
+  const script = path.join(SERVER_DIR, 'bin', 'orbit.js');
+  const sq = (s) => `'${s.replace(/'/g, `'\\''`)}'`;
+  const text = IS_WINDOWS
+    ? `@echo off\r\nrem Real's command line for chats (orbit help), written by the Real server at start.\r\nsetlocal\r\nif not defined ORBIT_URL set "ORBIT_URL=${url}"\r\nif not defined ORBIT_HOME set "ORBIT_HOME=${ORBIT_HOME}"\r\n"${process.execPath}" "${script}" %*\r\n`
+    : `#!/bin/sh\n# Real's command line for chats (orbit help), written by the Real server at start.\n[ -n "$ORBIT_URL" ] || ORBIT_URL=${sq(url)}\n[ -n "$ORBIT_HOME" ] || ORBIT_HOME=${sq(ORBIT_HOME)}\nexport ORBIT_URL ORBIT_HOME\nexec ${sq(process.execPath)} ${sq(script)} "$@"\n`;
+  try {
+    if (fs.readFileSync(CLI_COMMAND, 'utf8') === text) return;
+  } catch {}
+  try {
+    fs.mkdirSync(path.dirname(CLI_COMMAND), { recursive: true });
+    const tmp = `${CLI_COMMAND}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, text, { mode: 0o755 });
+    renameReplacing(tmp, CLI_COMMAND);
+  } catch (e) {
+    console.error(`[orbit] could not write ${CLI_COMMAND}: ${e.message}`);
+  }
 }
 
 export class HttpError extends Error {
