@@ -207,9 +207,10 @@ On a Mac the same palette opens over any app with ⌥Space.
 A Space has a root folder, a browser profile and a VS Code window. Projects are the folders under the root.
 
 - **New Space**: **+** under the Spaces in the left bar (also ⌘K → *Spaces: New Space…*, and at first launch the
-  sidebar's *Start with a Space*). On Mac and Windows, *Choose…* opens the folder picker. You can also type a path
-  or pick a folder your chats ran in. Real suggests a name from the folder you pick. Choose a unique name
-  (case and surrounding spaces do not make a name different, and Other is reserved).
+  sidebar's *Start with a Space*). On Mac and Windows, *Choose…* opens the folder picker. In a browser, and on Real on a
+  server, it lists the folders of the machine Real runs on: a click opens a folder, `..` goes up, *Use This Folder* picks
+  it. You can also type a path or pick a folder your chats ran in. Real suggests a name from the folder you pick. Choose
+  a unique name (case and surrounding spaces do not make a name different, and Other is reserved).
   The folder is created if it does not exist; the home folder itself is
   refused. Its folders become projects, and the chats that ran in it leave Other for it. Pick the folder that holds
   your projects, not a repository: the dialog warns when the folder is a Git repository (its `src` and `docs` would
@@ -502,11 +503,18 @@ Every Space starts at **Off**: nothing is looked at until you pick a level. `"fe
   wakes it), then the Spaces with their newest chats. Each row: the status dot, the name, Space › project, the last
   thing that happened and when. A group shows eight chats, then **Show N more**. The chips on top (**All**,
   Northwind, Research…) narrow the lists to one Space, with how many of its chats need you (then a row names only the
-  project); the iPhone remembers the chip. The Mac menu at the top right has Pair with Another Mac, Forget, and About Real.
+  project); the iPhone remembers the chip. The machine menu at the top right lists the machines, with **Machines…**,
+  **Add Machine…** and About Real.
+- **Several machines**: the iPhone can be paired with more than one: a Mac, and Real on a server (`orbit pair` there
+  prints the QR code) or in a Coder workspace. **Add Machine…** scans its code. Their Spaces show in one list; with
+  more than one machine each Space and chat names its machine in grey, and the Spaces of a machine that is offline
+  are dimmed (open them to see what was there). **Machines…** shows each one's state; swipe to rename or remove it.
+  Notifications come from every machine, and a tap opens the chat on the one that sent it. New Space asks which
+  machine the folder is on. AJournal is the first machine's.
 - **Getting started**: after the first pairing (or the demo), a short tour: the chat that needs you (or the first
   one) in a spotlight, then the Map tab. Opening the chat and the Map check the steps off. A tap outside the spotlight
   or **Skip** leaves a **Get started** list over the tab bar ("N of 3", the next step's button, **Show Me**); its
-  title folds it, × closes it. **About Real** (in the Mac menu) has **Take the Tour** and **Show Checklist**. An
+  title folds it, × closes it. **About Real** (in the machine menu) has **Take the Tour** and **Show Checklist**. An
   iPhone paired before this version never starts it on its own.
 - Tap the pencil at the top of Spaces, a Space or a project to open **New Chat**. The first message and name
   are optional. Pick Claude Code, Codex or Antigravity when available. The agent picker shows the sign-in
@@ -562,7 +570,7 @@ Every Space starts at **Off**: nothing is looked at until you pick a level. `"fe
 - Without a Mac, **Try the Demo** on the iPhone app's pairing screen opens sample Spaces, chats and notes. Everything
   can be tried there and nothing is sent; leave it with *Leave* in the banner or the menu at the top right of Spaces.
   The same menu has **About Real**: the version, the privacy policy, support and the source code.
-- When the iPhone can't reach the Mac, the banner under the title says why: *No connection* (the iPhone's network or
+- When the iPhone can't reach the Mac (any of its machines), the banner under the title says why: *No connection* (the iPhone's network or
   the relay) or *offline* (the Mac is asleep, off, or Real isn't running there). It reconnects by itself. If the Mac
   removed the iPhone, the app goes back to pairing and says so. With the camera off for Real, Paste takes the pairing
   link copied on the Mac; with the microphone off, notes still take text and photos.
@@ -790,3 +798,11 @@ Stopping one chat leaves the others running. A shared backend outside Real canno
 close that chat in its original terminal before opening it in Real.
 
 A new Codex folder may ask for trust before the chat opens. Confirm only folders you trust; cancelling leaves its settings unchanged.
+
+## Real on a server
+
+Real can run on a Linux machine without a screen (Docker, a homelab, a Coder workspace) and be used from a browser and
+the phone: [self-hosting.md](self-hosting.md). The page then looks the same, without what needs the Mac: Space
+windows, Open in VS Code and the local network mode are gone, and Remote has only the phone relay. A new browser shows
+**Sign in to Real**: run `orbit access` on the server and type the code. Signing Codex in shows OpenAI's page and a
+one-time code to type there.

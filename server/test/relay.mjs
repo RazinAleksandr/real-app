@@ -170,8 +170,9 @@ try {
       d.setAuthTag(buf.subarray(buf.length - 16));
       opened = JSON.parse(Buffer.concat([d.update(buf.subarray(12, buf.length - 16)), d.final()]));
     } catch {}
-    check('Apple gets a generic alert for the extension to replace; the phone’s key opens the real text',
-      sent.aps?.alert?.body === 'A chat is waiting for you' && sent.aps['mutable-content'] === 1 && opened?.t === 'Real' && /Notifications work/.test(opened?.b) && opened?.k === 'test',
+    check('Apple gets a generic alert for the extension to replace; the phone’s key opens the real text and which machine sent it',
+      sent.aps?.alert?.body === 'A chat is waiting for you' && sent.aps['mutable-content'] === 1 && opened?.t === 'Real' && /Notifications work/.test(opened?.b) && opened?.k === 'test'
+        && /^[A-Za-z0-9_-]{22}$/.test(opened?.h || ''),
       `${sent.aps?.alert?.body} → ${opened?.b?.slice(0, 20)}`);
     const seen = [relay.stats.pushes.at(-1) || '', got?.body || ''];
     check('neither the relay nor Apple sees the text or the key', seen.every((x) => x && !/Notifications work|"t"|"b"/.test(x) && !x.includes(key)), `${seen[0].length} B, ${seen[1].length} B`);

@@ -13,6 +13,7 @@ final class NotificationService: UNNotificationServiceExtension {
       if let kind = m.k { content.userInfo["kind"] = kind }
       if let chat = m.a {
         content.userInfo["agentId"] = chat
+        if let host = m.h { content.userInfo["hostId"] = host }
         content.threadIdentifier = chat
       }
     }

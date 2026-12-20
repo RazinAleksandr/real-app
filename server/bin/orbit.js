@@ -9,11 +9,20 @@ import { commandFor } from '../lib/launch.js';
 const HOME = os.homedir();
 const ORBIT_HOME = process.env.ORBIT_HOME || path.join(HOME, '.config', 'orbit');
 
+function readConfig() {
+  try { return JSON.parse(fs.readFileSync(path.join(ORBIT_HOME, 'config.json'), 'utf8')); } catch { return {}; }
+}
+
+// The access token, for a headless server, which wants it from loopback too (the Mac ignores it there).
+function token() {
+  return process.env.ORBIT_TOKEN || readConfig().remote?.token || null;
+}
+
 function baseUrl() {
   if (process.env.ORBIT_URL) return process.env.ORBIT_URL.replace(/\/+$/, '');
   let port = Number(process.env.ORBIT_PORT) || 0;
   if (!port) {
-    try { port = JSON.parse(fs.readFileSync(path.join(ORBIT_HOME, 'config.json'), 'utf8')).port || 0; } catch {}
+    port = readConfig().port || 0;
   }
   return `http://127.0.0.1:${port || 47800}`;
 }
@@ -37,7 +46,13 @@ const USAGE = `usage:
   orbit board <id|title> [--json]
       a board: the words on it in reading order, its arrows and the path of its picture (PNG)
   orbit sticky <id|title> "text" ["text"…] [--to LABEL]
-      add sticky notes to a board, right of its drawing; --to joins each with an arrow from the element saying LABEL`;
+      add sticky notes to a board, right of its drawing; --to joins each with an arrow from the element saying LABEL
+  orbit access [--url https://real.example.com]
+      sign a browser in to a Real server: a 6-digit code (10 minutes, one use) and a link with the access token
+      (--url, or ORBIT_PUBLIC_URL, is the address people open)
+  orbit pair
+      pair a phone (Add Machine… in Real for iPhone) or a Mac with this Real through the relay: turns the relay on and
+      prints a QR code and its link (10 minutes, one use)`;
 
 function die(msg, code = 1) {
   console.error(msg);
@@ -66,7 +81,7 @@ async function call(method, p, body) {
   try {
     res = await fetch(baseUrl() + p, {
       method,
-      headers: body ? { 'content-type': 'application/json' } : {},
+      headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(token() ? { 'x-orbit-token': token() } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     });
   } catch (e) {
@@ -233,6 +248,30 @@ async function main() {
     const b = await call('POST', `/api/boards/${encodeURIComponent(ref)}/notes`, { texts, to: flags.to });
     if (flags.json) return console.log(JSON.stringify(b, null, 2));
     return console.log(`added ${b.added.length} sticky note${b.added.length === 1 ? '' : 's'} to "${b.title}"`);
+  }
+
+  if (cmd === 'access') {
+    const info = await call('GET', '/api/remote');
+    if (!info.enabled || !info.token) die('orbit: remote access is off. A server runs with ORBIT_HEADLESS=1; on a Mac turn it on in Remote.');
+    const base = (flags.url || process.env.ORBIT_PUBLIC_URL || baseUrl()).replace(/\/+$/, '');
+    console.log(`Code: ${info.pair.code}  (type it on the sign-in page; valid 10 minutes, once)`);
+    console.log(`Link: ${base}/#token=${info.token}`);
+    console.log('The link holds the access token: open it only in your own browser, never share it.');
+    return;
+  }
+
+  if (cmd === 'pair') {
+    let info = await call('GET', '/api/relay');
+    if (!info.enabled) info = await call('POST', '/api/relay', { enabled: true });
+    if (!info.url) die('orbit: no relay is set for this Real (ORBIT_RELAY_URL).');
+    info = await call('POST', '/api/relay/pair');
+    if (!info.pair?.link) die('orbit: no pairing code: run this on the machine Real runs on (a Mac makes it in Remote).');
+    const { default: QRCode } = await import('qrcode');
+    console.log(await QRCode.toString(info.pair.link, { type: 'terminal', small: true, errorCorrectionLevel: 'M' }));
+    console.log(`Link: ${info.pair.link}`);
+    console.log('Scan the code in Real for iPhone (Machines… → Add Machine…), or paste the link. Valid 10 minutes, once.');
+    if (info.status !== 'online') console.log(`The relay is ${info.status}${info.error ? ` (${info.error})` : ''}; the code works once it is online.`);
+    return;
   }
 
   if (cmd === 'note') {

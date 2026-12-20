@@ -427,11 +427,13 @@ export function spaceAccent(spaces, spaceId, theme = 'dark') {
 
 // ---------------------------------------------------------------- Space windows (ctx list → Space.windows)
 // What the server's machine offers (GET /api/health → capabilities), set once at boot. Real for Windows has no Space
-// windows (Chrome and VS Code desktops, a Mac feature) and no VS Code integration.
+// windows (Chrome and VS Code desktops, a Mac feature) and no VS Code integration; Real on a server (Linux, Docker,
+// Coder) has neither, nor a LAN mode of its own. A server too old to say is a Mac.
 export const hostCaps = { host: 'mac', windows: true, vscode: true, lan: true };
 export function setHostCaps(caps) {
   if (caps && typeof caps === 'object') Object.assign(hostCaps, caps);
 }
+export const isServerHost = () => hostCaps.host === 'server';
 // A Space can be entered when it is a real context (not the virtual "Other") on a Mac.
 export const hasWindows = (space) => !!space && !space.virtual && space.id !== 'other' && hostCaps.windows;
 // true / false, or null when the server does not know (no ctx state).

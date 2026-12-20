@@ -10,7 +10,7 @@ import {
 } from '../state.js';
 import {
   cx, accountLabel, accountWho, accountDetail, accountTooltip, accountDir, accountKind, accountProblem, isDefaultAccount, isSignedOut, notInstalled, spaceAccount, claudeInstall,
-  AGENT_KINDS, AGENT_NAMES, AGENT_SHORT, agentKindOf,
+  AGENT_KINDS, AGENT_NAMES, AGENT_SHORT, agentKindOf, isServerHost,
 } from '../lib.js';
 import { Spinner } from './common.jsx';
 import { useFocusReturn } from '../focus.js';
@@ -596,7 +596,14 @@ function SignInInner({ si }) {
             <p className="si-codex">
               {google && account?.loggedIn ? `Signed in as ${accountLabel(account)}.` : <>
                 {account?.problem === 'expired' ? 'Codex said this login no longer works. ' : ''}
-                <code>{loginCommand}</code> opens your browser to sign in with {google ? 'Google' : 'ChatGPT'}.
+                {!google && isServerHost() ? (
+                  <>
+                    Sign in with your ChatGPT account: open OpenAI&apos;s sign-in page and type the one-time code Real shows.
+                    Device code sign-in must be allowed in your ChatGPT security settings.
+                  </>
+                ) : (
+                  <><code>{loginCommand}</code> opens your browser to sign in with {google ? 'Google' : 'ChatGPT'}.</>
+                )}
               </>}
             </p>
             {error && <div className="acct-error">{error}</div>}
@@ -678,6 +685,13 @@ function SignInInner({ si }) {
                   Open sign-in page
                 </button>
                 <span className="si-hint">if the browser did not open</span>
+              </div>
+            )}
+            {status?.deviceCode && (
+              <div className="si-device">
+                <span className="si-label">One-time code</span>
+                <code className="si-device-code">{status.deviceCode}</code>
+                <span className="si-hint">type it on the sign-in page; it expires in 15 minutes</span>
               </div>
             )}
             {needsCode && (
