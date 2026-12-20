@@ -5635,16 +5635,19 @@ try {
     const m = await ctx.newPage();
     watch(m);
     const creates = () => m.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'POST' && r.path === '/api/agents').length);
+    let at = 'open the page'; // the step a failure names, with a picture of the page when SMOKE_SHOTS is set
     try {
       await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
       await m.evaluate(() => {
         window.__opened = [];
         window.open = (u) => (window.__opened.push(u), null);
       });
+      at = 'open New chat in ledger';
       await m.click('.m-space-row:has-text("Northwind")');
       await m.click('.m-project-row:has(.m-group-title:text-is("ledger"))');
       await m.click('.m-project .m-new-chat-row');
       await m.waitForSelector('.m-new-chat .nf-account.signed-out');
+      at = 'Start: the sign-in over the sheet';
       await m.click('.m-new-chat .btn.primary');
       await m.waitForSelector('.sign-in h3:has-text("Sign in to Claude for Northwind")', { timeout: 3000 });
       const onTop = await m.locator('.sign-in .si-email').evaluate((el) => {
@@ -5653,19 +5656,29 @@ try {
       });
       expect(onTop, 'the sign-in is under the New chat sheet');
       expect((await creates()) === 1, `POST /api/agents before the sign-in: ${await creates()}`);
+      at = 'start the sign-in';
       await m.fill('.si-email', 'me@northwind.example');
       await m.click('.si-start');
       await m.waitForSelector('.si-wait', { timeout: 3000 });
+      at = 'Open sign-in page';
       await m.click('.si-open');
+      at = 'the code field (.si-code input)';
       await m.waitForSelector('.si-code input', { timeout: 4000 });
+      at = 'send the code';
       await m.fill('.si-code input', 'fixture-code-123');
       await m.click('.si-code button[type="submit"]');
+      at = 'the sign-in closes';
       await m.waitForSelector('.sign-in', { state: 'detached', timeout: 6000 });
       // the create was retried after the sign-in, and the new chat is open
+      at = 'the new chat opens (.m-agent)';
       await m.waitForSelector('.m-agent', { timeout: 4000 });
       expect((await creates()) === 2, `POST /api/agents after the sign-in: ${await creates()}`);
       expect((await m.locator('.m-new-chat').count()) === 0, 'the New chat sheet is still open');
       expect((await m.locator('.m-agent .m-top').innerText()).includes('ledger'), 'the chat is not in ledger');
+    } catch (e) {
+      if (process.env.SMOKE_SHOTS) await m.screenshot({ path: path.join(process.env.SMOKE_SHOTS, 'narrow-sign-in.png') }).catch(() => {});
+      const seen = await m.evaluate(() => document.querySelector('.sign-in')?.innerText.replace(/\s+/g, ' ').slice(0, 200) || 'no sign-in').catch(() => '?');
+      throw new Error(`${at}: ${e.message.split('\n')[0]} (sign-in: ${seen}; POST /api/agents: ${await creates().catch(() => '?')})`);
     } finally {
       await ctx.close();
     }
