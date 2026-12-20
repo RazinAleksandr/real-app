@@ -456,16 +456,21 @@ export function saveProviderAccount({ id, name, baseUrl, token, model } = {}) {
   if (/\s/.test(apiKey)) throw bad('The API key cannot contain spaces.');
   let dir;
   if (id) {
-    dir = path.join(CLAUDE_ACCOUNTS_DIR, String(id));
-    if (path.dirname(dir) !== CLAUDE_ACCOUNTS_DIR || !claudeProvider(dir)) throw new HttpError(404, { error: 'not_found', message: 'No such provider account.' });
+    // The id the account list gives it, which is not always its folder's name (listAccounts).
+    const acc = getAccount(String(id));
+    dir = acc?.agent === 'claude' ? acc.configDir : null;
+    if (!dir || path.dirname(dir) !== CLAUDE_ACCOUNTS_DIR || !claudeProvider(dir)) throw new HttpError(404, { error: 'not_found', message: 'No such provider account.' });
   } else {
     if (!apiKey) throw bad('Enter the API key the provider gave you.');
     const parts = url.hostname.split('.').filter((x) => x && x !== 'api' && x !== 'www');
     const base = String(name || '').trim().toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '')
       || (parts.length > 1 ? parts[parts.length - 2] : parts[0]) || 'provider';
     fs.mkdirSync(CLAUDE_ACCOUNTS_DIR, { recursive: true, mode: 0o700 });
+    // A folder named like an agent (api.kimi.com → kimi) or another account would be listed under another id: skip it.
+    const taken = new Set([...AGENT_KINDS, ...listAccounts().map((a) => a.id)]);
     for (let i = 1; ; i++) {
       dir = path.join(CLAUDE_ACCOUNTS_DIR, i === 1 ? base : `${base}-${i}`);
+      if (taken.has(KINDS.claude.idOf(dir))) continue;
       try {
         fs.mkdirSync(dir, { mode: 0o700 }); // fails if it exists: never reuses someone's folder
         break;
@@ -491,7 +496,7 @@ export function saveProviderAccount({ id, name, baseUrl, token, model } = {}) {
   status.delete(key(dir));
   accountEvents.emit('changed');
   refreshStatus(dir, 'claude');
-  return describe('claude', path.basename(dir), dir, []);
+  return listAccounts('claude').find((a) => a.configDir === dir) || describe('claude', KINDS.claude.idOf(dir), dir, []);
 }
 
 // A new, empty account folder in the agent's accounts dir (account-1, account-2, …), for "Add Account".
