@@ -1,6 +1,7 @@
 // Which checks of the web smoke (smoke.mjs) run in this process. SMOKE_SHARD=k/N runs part k of N (CI runs the parts
-// in parallel; together they run every check once), SMOKE_ONLY=<words> the checks whose name, as written in smoke.mjs,
-// has these words (case ignored), with the checks they depend on.
+// in parallel; together they run every check once), SMOKE_GROUP=webkit|chromium the checks that use WebKit too or the
+// others, SMOKE_ONLY=<words> the checks whose name, as written in smoke.mjs, has these words (case ignored), with the
+// checks they depend on.
 //
 // The parts are made of units: the top-level statements of smoke.mjs's main block that call check(). A unit runs whole
 // in one part, so the checks of a block or a loop that share its page or context stay together. The units that use the
@@ -44,24 +45,29 @@ export function smokePlan(file, env = process.env) {
   const main = program.body.find((s) => s.type === 'TryStatement');
   if (!main) throw new Error(`${file}: no main try block`);
 
-  // What a name declared at the top leads to: the shared page, state other units may change (a top-level `let`), or a
-  // helper that uses either.
+  // What a name declared at the top leads to, directly or through the helpers it uses: the shared page or state other
+  // units may change (a top-level `let`); WebKit, launched here or by the keyboard walks of windows.mjs.
   const top = new Map();
   for (const s of [...program.body, ...main.block.body]) {
     if (s.type === 'VariableDeclaration') for (const d of s.declarations) if (d.id.type === 'Identifier') top.set(d.id.name, { kind: s.kind, node: d });
     if (s.type === 'FunctionDeclaration') top.set(s.id.name, { kind: 'function', node: s });
   }
-  const memo = new Map();
-  const shares = (name, seen = new Set()) => {
-    if (name === 'page') return true;
-    if (name === 'check' || !top.has(name) || seen.has(name)) return false; // check() uses the page only for a failure's screenshot
-    if (memo.has(name)) return memo.get(name);
-    seen.add(name);
-    const { kind, node } = top.get(name);
-    const r = kind === 'let' || kind === 'var' || [...refs(node)].some((n) => n !== name && shares(n, seen));
-    memo.set(name, r);
-    return r;
+  const leadsTo = (goal) => {
+    const memo = new Map();
+    const reach = (name, seen = new Set()) => {
+      if (goal.names.includes(name)) return true;
+      if (name === 'check' || !top.has(name) || seen.has(name)) return false; // check() uses the page only for a failure's screenshot
+      if (memo.has(name)) return memo.get(name);
+      seen.add(name);
+      const { kind, node } = top.get(name);
+      const r = (goal.lets && (kind === 'let' || kind === 'var')) || [...refs(node)].some((n) => n !== name && reach(n, seen));
+      memo.set(name, r);
+      return r;
+    };
+    return (node) => [...refs(node)].some((n) => reach(n));
   };
+  const sharesPage = leadsTo({ names: ['page'], lets: true });
+  const usesWebKit = leadsTo({ names: ['webkit', 'keepsKeyboard', 'picksOverNote', 'typesAfterTabKeys'] });
 
   const units = [];
   const keys = new Map();
@@ -84,7 +90,8 @@ export function smokePlan(file, env = process.env) {
       to: lineAt[s.end],
       key: n > 1 ? `${base}-${n}` : base,
       names: names.map((t) => t.toLowerCase()),
-      shared: [...refs(s)].some((n) => shares(n)),
+      shared: sharesPage(s),
+      webkit: usesWebKit(s),
     });
   }
 
@@ -100,12 +107,18 @@ export function smokePlan(file, env = process.env) {
   const m = shard.match(/^(\d+)\/(\d+)$/);
   if (shard && !(m && +m[1] >= 1 && +m[1] <= +m[2])) throw new Error(`SMOKE_SHARD=${shard}: expected k/N, 1 ≤ k ≤ N`);
   const [part, parts] = m ? [+m[1], +m[2]] : [1, 1];
+  // SMOKE_GROUP=webkit: the units that use WebKit too (they need the Mac's WebKit, so CI runs them on macOS);
+  // SMOKE_GROUP=chromium: the rest, Chromium only (CI runs them on Linux, the page told it is on a Mac).
+  const group = env.SMOKE_GROUP || '';
+  if (group && !['webkit', 'chromium'].includes(group)) throw new Error(`SMOKE_GROUP=${group}: expected webkit or chromium`);
+  const inGroup = (u) => !group || u.webkit === (group === 'webkit');
   const load = Array(parts).fill(0);
-  for (const u of units.filter((u) => u.shared)) {
+  for (const u of units) u.part = 0;
+  for (const u of units.filter((u) => u.shared && inGroup(u))) {
     u.part = 1;
     load[0] += u.seconds;
   }
-  for (const u of units.filter((u) => !u.shared).sort((a, b) => b.seconds - a.seconds || a.from - b.from)) {
+  for (const u of units.filter((u) => !u.shared && inGroup(u)).sort((a, b) => b.seconds - a.seconds || a.from - b.from)) {
     const k = load.indexOf(Math.min(...load));
     u.part = k + 1;
     load[k] += u.seconds;
@@ -127,7 +140,7 @@ export function smokePlan(file, env = process.env) {
   }
 
   return {
-    label: [m && `part ${part}/${parts}`, only && `SMOKE_ONLY="${env.SMOKE_ONLY.trim()}"`].filter(Boolean).join(', '),
+    label: [group, m && `part ${part}/${parts}`, only && `SMOKE_ONLY="${env.SMOKE_ONLY.trim()}"`].filter(Boolean).join(', '),
     estimate: load[part - 1],
     units,
     source,

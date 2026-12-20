@@ -55,8 +55,10 @@ never stop, resume, attach to or type into anyone's own sessions.
 
 The web smoke test (`cd web && npm run build && npm run smoke`, Playwright with WebKit and Chromium) runs every check
 in the fixture world. `SMOKE_ONLY='<words>'` runs the checks with these words in their name (and the ones they depend
-on); `SMOKE_SHARD=k/N` runs part k of N, as CI does with 4 parts at once ([`web/scripts/smoke-plan.mjs`](web/scripts/smoke-plan.mjs)).
-`SMOKE_TIMES=1` writes the durations it measured to `web/scripts/smoke-times.json`, which the parts are balanced by.
+on); `SMOKE_GROUP=webkit` the checks that use WebKit too, `SMOKE_GROUP=chromium` the others; `SMOKE_SHARD=k/N` runs
+part k of N ([`web/scripts/smoke-plan.mjs`](web/scripts/smoke-plan.mjs)). CI runs the WebKit group on macOS and the
+Chromium group on Linux in 3 parts. `SMOKE_TIMES=1` writes the durations it measured to `web/scripts/smoke-times.json`,
+which the parts are balanced by.
 
 ## Keep personal data out
 

@@ -90,7 +90,7 @@ or `git stash pop`.
 | Part | When | Command |
 |---|---|---|
 | server | always | `cd server && node test/smoke.mjs` and `node test/usage.mjs` |
-| server units | the module changed | `node test/<name>.mjs`: `boards`, `brain`, `branch`, `chat`, `codex`, `commands`, `deliver`, `dirs`, `files`, `headless`, `journal`, `registry`, `remote`, `spaces`, `takeover`, `topics`, `term-size`, `trust-prompt`. CI runs most of them on Linux; `codex` and `remote` need a Mac PTY and network listener and run in the macOS web job (part 1) |
+| server units | the module changed | `node test/<name>.mjs`: `boards`, `brain`, `branch`, `chat`, `codex`, `commands`, `deliver`, `dirs`, `files`, `headless`, `journal`, `registry`, `remote`, `spaces`, `takeover`, `topics`, `term-size`, `trust-prompt`. CI runs most of them on Linux; `codex` and `remote` need a Mac PTY and network listener and run in the macOS web job |
 | self-host | `Dockerfile`, `contrib/self-host/`, `server/lib/host.js`, auth in `server/index.js` | `node contrib/self-host/smoke.mjs` (Docker: builds the image, runs it behind Caddy with a stand-in sign-on and Codex, removes it after) |
 | server, live `/branch` | resume, job ids or names of Claude chats changed | `node test/branch-live.mjs` (a signed-in Claude; one haiku prompt in `.sandbox/`, cleaned up after) |
 | relay | `server/lib/relay.js`, `noise*.js`, `relay-wire.js`, `relay/`, `web/src/relay.js` | `node test/noise.mjs`, `node test/relay.mjs`, `cd web && npm run relay-smoke` |
@@ -103,16 +103,18 @@ or `git stash pop`.
   depend on), and the whole smoke when the change is broad: `state.js`, `api.js`, paths of `fixtures.js` that many
   checks share, styles across the app. CI runs the whole smoke on every pull request into `deploy` or `main` and every
   push to `deploy`, and a pull request is merged only when CI is green.
-- **CI** (`.github/workflows/checks.yml`) runs the portable server units and relay smoke on `ubuntu-latest`; the
-  full web build/smoke stays on `macos-latest` because its UI, keyboard and terminal integration is Mac-sensitive.
-  The web smoke runs there in 4 parts at once (`web (smoke k/4)`, `SMOKE_SHARD=k/4`; `web/scripts/smoke-plan.mjs`
-  splits it so that every check runs once). These jobs run for every pull request into `deploy` or `main` and every
-  push to `deploy`, with Node 22 and Playwright installed. The job names `server (units)`, `web (build, smoke)` (passed
-  when every part passed), `relay (phone through the relay)`, and the final required `checks` status stay stable for
-  the rulesets. Every listed test is invoked explicitly and a failure fails its job; the Linux runner assertion
-  prevents a silent move back to another platform. Mac-only work remains local: the signed-in live-agent server smoke
-  test, `deliver.mjs`, the private `ctx`, the Swift/app build and its self-test, iPhone checks, and the Mac-only
-  `codex`/`remote` unit integrations.
+- **CI** (`.github/workflows/checks.yml`) runs the portable server units and relay smoke on `ubuntu-latest`. The web
+  smoke is split by `web/scripts/smoke-plan.mjs` so that every check runs once: the checks that use WebKit (Real.app's
+  engine: the keyboard walks of `windows.mjs`, AJournal's files and recordings) run on `macos-latest` in one job,
+  `web (smoke, WebKit on macOS)` (`SMOKE_GROUP=webkit`); the Chromium ones run on `ubuntu-latest` in 3 parts at once,
+  `web (smoke, Chromium k/3)` (`SMOKE_GROUP=chromium SMOKE_SHARD=k/3`), where `smoke.mjs` tells Chromium it is on a
+  Mac (`navigator.platform`, and a Mac user agent, so Playwright sends the Mac's editing keys). These jobs run for every
+  pull request into `deploy` or `main` and every push to `deploy`, with Node 22 and Playwright installed. The job names
+  `server (units)`, `web (build, smoke)` (passed when every web job passed), `relay (phone through the relay)`, and
+  the final required `checks` status stay stable for the rulesets. Every listed test is invoked explicitly and a
+  failure fails its job; the Linux runner assertion prevents a silent move back to another platform. Mac-only work
+  remains local: the signed-in live-agent server smoke test, `deliver.mjs`, the private `ctx`, the Swift/app build and
+  its self-test, iPhone checks, and the Mac-only `codex`/`remote` unit integrations.
 - **A bug gets a check that fails before the fix** and passes after it.
 - **The server smoke test passes live on Claude or on Codex**: `SMOKE_AGENT=claude|codex|auto` (default `auto`:
   Claude when it is signed in and answers, else Codex; a Claude that refuses during the run hands over to Codex).
