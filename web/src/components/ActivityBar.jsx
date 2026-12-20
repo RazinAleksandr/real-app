@@ -1,20 +1,23 @@
 import Icon from '../icons.jsx';
 import {
-  useApp, getState, setState, listShown, selectSpace, showSidebarView, openMapAt, openSettings, openUsage, visibleSpaces, inboxItems, activeTabKey, screenTabs,
+  useApp, getState, setState, listShown, selectSpace, showSidebarView, openMapAt, openSettings, openUsage, visibleSpaces, inboxItems, reminderNotes, activeTabKey, screenTabs,
   openSpaceBeside, spacesSideBySide, openContextMenu, setSpaceDrag, assignSpace, openNewSpace, openRenameSpace, removeSpace, toggleJournal, openBoard, remoteAccess,
+  machineFor, machineLine, openConnectServer,
   openWall, addToWall,
 } from '../state.js';
+import { RELAY_MODE } from '../api.js';
 import { useChatNoteCount } from './Journal.jsx';
-import { proactiveMenuItems } from '../menus.js';
+import { proactiveMenuItems, openNewSpaceMenu } from '../menus.js';
 import { useState } from 'react';
 import { initials, cx, ALT_CLICK, MOD, isMac, spaceAccent, SPACE_DND, AGENT_DND, WALL_KBD } from '../lib.js';
 
 export default function ActivityBar() {
   const spaces = useApp((s) => s.spaces);
   const showOther = useApp((s) => s.settings.showOther);
+  useApp((s) => s.machines); // a Space of another machine shows its name and whether it is online
   const agents = useApp((s) => s.agents);
   const done = useApp((s) => s.done);
-  const notes = useApp((s) => s.notes); // a note whose reminder has come counts too
+  const notes = useApp(reminderNotes); // a note whose reminder has come counts too
   const selected = useApp((s) => s.selectedSpaceId);
   const view = useApp((s) => s.sidebarView);
   const remote = useApp(remoteAccess);
@@ -55,6 +58,7 @@ export default function ActivityBar() {
         : { label: 'Open Beside', kbd: ALT_CLICK, run: () => openSpaceBeside(sp.id), disabled: shown },
       { separator: true },
       { label: 'New Space…', run: () => openNewSpace() },
+      !RELAY_MODE && { label: 'Add Computer…', run: () => openConnectServer() },
       !sp.virtual && { label: 'Rename Space…', run: () => openRenameSpace(sp.id) },
       !sp.virtual && { label: 'Remove Space…', run: () => removeSpace(sp.id) },
       ...(!sp.virtual ? proactiveMenuItems(sp.id) : []),
@@ -93,14 +97,15 @@ export default function ActivityBar() {
           const tabs = screenTabs(sp.id, { selectedSpaceId: selected, groups, screens }).length;
           const notes = [needs && `${needs} need input`, tabs && `${tabs} tab${tabs === 1 ? '' : 's'} open on its screen`].filter(Boolean);
           const paired = beside.includes(sp.id) && !mine;
+          const mc = machineFor(sp);
           return (
             <button
               key={sp.id}
               type="button"
               data-space={sp.id}
-              className={cx('ab-item ab-space', active && 'active', mine && 'selected', paired && 'paired', dropOn === sp.id && 'chat-drop')}
+              className={cx('ab-item ab-space', active && 'active', mine && 'selected', paired && 'paired', dropOn === sp.id && 'chat-drop', mc && mc.status !== 'online' && 'offline')}
               style={{ '--space': spaceAccent(spaces, sp.id, theme) }}
-              title={`${sp.title}${notes.length ? ` — ${notes.join(', ')}` : ''}\n${ALT_CLICK}: ${beside.includes(sp.id) ? 'close its side' : 'show beside the current Space'}\nDrag onto the left or right half of the window to open it there`}
+              title={`${sp.title}${mc ? ` · ${machineLine(mc)}` : ''}${notes.length ? ` — ${notes.join(', ')}` : ''}\n${ALT_CLICK}: ${beside.includes(sp.id) ? 'close its side' : 'show beside the current Space'}\nDrag onto the left or right half of the window to open it there`}
               draggable
               onDragStart={(e) => {
                 e.dataTransfer.setData(SPACE_DND, sp.id);
@@ -129,15 +134,16 @@ export default function ActivityBar() {
               {tabs > 0 && <span className="ab-screen" />}
               {needs > 0 && <span className="ab-badge warn">{needs}</span>}
               {!needs && working && <span className="ab-working" />}
+              {mc && <span className={cx('ab-machine', mc.status)} aria-hidden="true"><Icon name="globe" size={9} strokeWidth={1.6} /></span>}
             </button>
           );
         })}
         <button
           type="button"
           className="ab-item ab-add"
-          title="New Space: a folder you work in; its folders are its projects"
+          title={RELAY_MODE ? 'New Space: a folder you work in; its folders are its projects' : 'New Space, Add Computer (Real on another computer) or Connect iPhone'}
           onMouseDown={(e) => e.preventDefault()} // the keyboard stays where it was: the window gives it back there
-          onClick={() => openNewSpace()}
+          onClick={openNewSpaceMenu}
         >
           <span className="ab-add-box">
             <Icon name="plus" size={16} strokeWidth={1.4} />

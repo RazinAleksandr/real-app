@@ -44,7 +44,7 @@ jobs:
         working-directory: server
         run: |
           failed=""
-          for t in launch brain chat commands codex-events antigravity qwen kimi history-search history-memory registry topics usage journal boards voice-providers dirs files term-size trust-prompt branch noise relay spaces headless no-claude; do
+          for t in launch brain chat commands codex-events antigravity qwen kimi history-search history-memory registry topics usage journal boards voice-providers dirs files term-size trust-prompt branch noise relay spaces headless machines ssh shares no-claude; do
             echo "::group::$t"
             node test/$t.mjs || failed="$failed $t"
             echo "::endgroup::"
@@ -75,6 +75,14 @@ jobs:
       # The Codex runtime and the remote listener need a Mac PTY and network binding, so they run here, not on Linux.
       - run: npm ci --no-audit --no-fund
         working-directory: server
+      - name: Install the Codex CLI used by the native history test
+        run: npm install --prefix "$RUNNER_TEMP/real-codex" @openai/codex@0.175.0 --no-audit --no-fund
+      - name: Restore shared Codex history on two scratch profiles
+        working-directory: server
+        # Twice, as codex.mjs below: over Unix sockets, and over loopback TCP with tokens as on Windows.
+        run: |
+          export ORBIT_CODEX_BIN="$RUNNER_TEMP/real-codex/node_modules/.bin/codex"
+          node test/share-codex.mjs && ORBIT_CODEX_TCP=1 node test/share-codex.mjs
       - name: node test/codex.mjs, test/remote.mjs (macOS)
         working-directory: server
         # codex.mjs twice: over Unix sockets, and over loopback TCP with tokens as on Windows.

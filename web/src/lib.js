@@ -435,19 +435,50 @@ export function setHostCaps(caps) {
 }
 export const isServerHost = () => hostCaps.host === 'server';
 // A Space can be entered when it is a real context (not the virtual "Other") on a Mac.
-export const hasWindows = (space) => !!space && !space.virtual && space.id !== 'other' && hostCaps.windows;
+export const hasWindows = (space) => !!space && !space.virtual && space.id !== 'other' && !space.machine && hostCaps.windows;
+// The machine of a chat or Space of another machine (server lib/machines.js: `<id>~<m>`), or null for this one's.
+export const machineOf = (id) => {
+  const s = String(id || '');
+  const i = s.lastIndexOf('~');
+  return i > 0 ? s.slice(i + 1) : null;
+};
 // true / false, or null when the server does not know (no ctx state).
 export function windowsOpen(space) {
   const w = space?.windows;
   if (!w) return null;
-  return (w.chromeWindows || 0) > 0 || !!w.vscodeOpen;
+  return (w.windowCount || 0) > 0 || (w.chromeWindows || 0) > 0 || !!w.vscodeOpen;
 }
-// "Open · Chrome 2 · VS Code", "Closed", or "Window state unknown".
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+// The Space's windows by desktop, as saved (Real.app saves them per desktop): [{ n, items }], desktop 1 first.
+export function windowsByDesktop(space) {
+  const list = space?.windows?.list || [];
+  const by = new Map(list.length ? (space.windows.desktops || []).map((n) => [n, []]) : []); // one may be empty
+  for (const w of list) {
+    const n = w.desktop || 1;
+    if (!by.has(n)) by.set(n, []);
+    by.get(n).push(w);
+  }
+  return [...by.entries()].sort((a, b) => a[0] - b[0]).map(([n, items]) => ({ n, items }));
+}
+// The list can be changed while the Space is not open on its own desktops (there the windows themselves are the list).
+export const windowsEditable = (space) => hasWindows(space) && !!space.windows && !(space.windows.mode === 'desktops' && windowsOpen(space));
+// Windows a Close left open because of unsaved changes.
+export const windowsNeed = (space) => space?.windows?.need || [];
+// "3 desktops · 7 windows", "Closed · 2 desktops · 5 windows", "Open · Chrome 2 · VS Code", "Closed", or
+// "Window state unknown".
 export function windowsSummary(space) {
   const open = windowsOpen(space);
   if (open === null) return 'Window state unknown';
-  if (!open) return 'Closed';
   const w = space.windows;
+  const desks = windowsByDesktop(space).length;
+  if (desks) {
+    const all = w.list.length;
+    const some = open && w.list.filter((x) => x.open).length;
+    const count = some && some < all ? `${some} of ${all} windows` : plural(open ? w.windowCount ?? all : all, 'window');
+    const parts = [desks > 1 ? plural(desks, 'desktop') : null, count].filter(Boolean);
+    return open ? (desks > 1 ? parts.join(' · ') : `Open · ${parts.join(' · ')}`) : ['Closed', ...parts].join(' · ');
+  }
+  if (!open) return 'Closed';
   const parts = ['Open'];
   if (w.chromeWindows) parts.push(w.chromeWindows > 1 ? `Chrome ${w.chromeWindows}` : 'Chrome');
   if (w.vscodeOpen) parts.push('VS Code');
@@ -496,8 +527,9 @@ export const accountLabel = (acc) => acc?.label || acc?.email || (isDefaultAccou
 export const notInstalled = (acc) => acc?.problem === 'not_installed';
 // A sign-in would help (one Real can start: not an agent that signs in inside its own chat).
 export const isSignedOut = (acc) => !!acc && acc.loggedIn === false && !notInstalled(acc) && !signsInTerminal(acc);
-// Claude Code's own installer, for the computer Real runs on (a phone shows that computer's command too).
-export const claudeInstall = () => (hostCaps.host === 'windows'
+// Claude Code's own installer, for the computer the Space is on: another machine (machineFor), or the one Real runs on
+// (a phone shows that computer's command too).
+export const claudeInstall = (machine = null) => ((machine ? machine.host : hostCaps.host) === 'windows'
   ? { where: 'PowerShell', command: 'irm https://claude.ai/install.ps1 | iex' }
   : { where: 'a terminal', command: 'curl -fsSL https://claude.ai/install.sh | bash' });
 const planName = (p) => (p ? `ChatGPT ${p.charAt(0).toUpperCase()}${p.slice(1)}` : null);

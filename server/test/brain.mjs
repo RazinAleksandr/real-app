@@ -392,10 +392,10 @@ async function serverChecks() {
   await startServer({ features: { proactive: false } });
   const offGet = await api('GET', '/api/proactive');
   const offPut = await api('PUT', '/api/proactive/level', { spaceId: 'bdemo', level: 'light' });
-  check('a server that turns it off: every /api/proactive route answers 404 feature_off', offGet.status === 404 && offGet.data.error === 'feature_off' && offPut.status === 404, JSON.stringify([offGet.status, offPut.status]));
+  check('a server that has it off: every /api/proactive route answers 404 feature_off', offGet.status === 404 && offGet.data.error === 'feature_off' && offPut.status === 404, JSON.stringify([offGet.status, offPut.status]));
   await stopServer();
 
-  await startServer();
+  await startServer({ features: { proactive: true } });
   const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws/events`);
   const frames = [];
   ws.on('message', (d) => { try { frames.push(JSON.parse(String(d))); } catch {} });
