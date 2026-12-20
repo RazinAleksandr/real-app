@@ -95,7 +95,8 @@ class AntigravityRuntime extends PtyRuntime {
       : 'cat > "$REAL_AGY_STATUS" && printf Antigravity';
     const args = ['--settings', JSON.stringify({ title: { type: 'command', command } })];
     if (id) args.push('--conversation', id);
-    if (prompt?.trim()) args.push('--prompt-interactive', prompt);
+    // One argument with '=', so a prompt that starts with a dash stays the prompt, not one of agy's flags.
+    if (prompt?.trim()) args.push(`--prompt-interactive=${prompt}`);
     let watch, proc;
     const cleanup = () => {
       watch?.close();
