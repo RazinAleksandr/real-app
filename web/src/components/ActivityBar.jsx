@@ -1,13 +1,13 @@
 import Icon from '../icons.jsx';
 import {
-  useApp, getState, setState, listShown, selectSpace, showSidebarView, openMapAt, openSettings, openUsage, visibleSpaces, inboxItems, activeTabKey, screenTabs,
+  useApp, getState, setState, listShown, selectSpace, showSidebarView, openMapAt, openSettings, openUsage, visibleSpaces, inboxItems, reminderNotes, activeTabKey, screenTabs,
   openSpaceBeside, spacesSideBySide, openContextMenu, setSpaceDrag, assignSpace, openNewSpace, openRenameSpace, removeSpace, toggleJournal, openBoard, remoteAccess,
+  machineFor, machineLine, openConnectServer,
   openWall, addToWall,
-  machineFor, machineLine, openConnectServer, openConnectPhone,
 } from '../state.js';
 import { RELAY_MODE } from '../api.js';
 import { useChatNoteCount } from './Journal.jsx';
-import { proactiveMenuItems } from '../menus.js';
+import { proactiveMenuItems, openNewSpaceMenu } from '../menus.js';
 import { useState } from 'react';
 import { initials, cx, ALT_CLICK, MOD, isMac, spaceAccent, SPACE_DND, AGENT_DND, WALL_KBD } from '../lib.js';
 
@@ -17,7 +17,7 @@ export default function ActivityBar() {
   useApp((s) => s.machines); // a Space of another machine shows its name and whether it is online
   const agents = useApp((s) => s.agents);
   const done = useApp((s) => s.done);
-  const notes = useApp((s) => s.notes); // a note whose reminder has come counts too
+  const notes = useApp(reminderNotes); // a note whose reminder has come counts too
   const selected = useApp((s) => s.selectedSpaceId);
   const view = useApp((s) => s.sidebarView);
   const remote = useApp(remoteAccess);
@@ -143,15 +143,7 @@ export default function ActivityBar() {
           className="ab-item ab-add"
           title={RELAY_MODE ? 'New Space: a folder you work in; its folders are its projects' : 'New Space, Add Computer (Real on another computer) or Connect iPhone'}
           onMouseDown={(e) => e.preventDefault()} // the keyboard stays where it was: the window gives it back there
-          onClick={(e) => {
-            if (RELAY_MODE) return openNewSpace();
-            const r = e.currentTarget.getBoundingClientRect();
-            openContextMenu(r.right + 4, r.top, [
-              { label: 'New Space…', run: () => openNewSpace() },
-              { label: 'Add Computer…', run: () => openConnectServer() },
-              { label: 'Connect iPhone…', run: () => openConnectPhone() },
-            ]);
-          }}
+          onClick={openNewSpaceMenu}
         >
           <span className="ab-add-box">
             <Icon name="plus" size={16} strokeWidth={1.4} />

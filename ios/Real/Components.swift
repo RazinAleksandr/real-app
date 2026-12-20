@@ -4,6 +4,8 @@ import SwiftUI
 /// Where a tap goes inside a tab's navigation stack.
 enum Route: Hashable {
   case space(String)
+  /// A project's chats: the Space and the project (nil: General).
+  case project(String, String?)
   case chat(String)
 }
 
@@ -50,6 +52,7 @@ extension View {
     navigationDestination(for: Route.self) { route in
       switch route {
       case .space(let id): SpaceView(spaceId: id)
+      case .project(let space, let project): ProjectView(spaceId: space, projectId: project)
       case .chat(let id): ChatView(agentId: id)
       }
     }
@@ -59,10 +62,13 @@ extension View {
 /// A chat in a list: status, name, when, the last prompt; where it lives when the list mixes Spaces.
 struct ChatRow: View {
   @Environment(AppModel.self) private var model
+  @Environment(\.dynamicTypeSize) private var typeSize
   let agent: Agent
   var showPlace = false
   /// One line of prompt (the switcher), not two.
   var compact = false
+  /// With `showPlace`: the list is one Space's, so only the project is named, after the chat's name.
+  var inSpace = false
   /// The passage a search matched (its words in bold), in place of the last prompt.
   var passage: AttributedString? = nil
 
@@ -84,6 +90,13 @@ struct ChatRow: View {
           Text(agent.title)
             .font(.body.weight(.semibold))
             .lineLimit(1)
+          if showPlace, inSpace, !typeSize.isAccessibilitySize {
+            Text(model.projectTitle(model.space(agent.spaceId), agent.projectId))
+              .font(.subheadline)
+              .foregroundStyle(.secondary)
+              .lineLimit(1)
+              .layoutPriority(-1)
+          }
           if agent.isCodex || agent.isAntigravity {
             Text(agent.isCodex ? "Codex" : "Antigravity")
               .font(.caption2.weight(.semibold))
@@ -112,7 +125,13 @@ struct ChatRow: View {
             .foregroundStyle(.secondary)
             .lineLimit(compact ? 1 : 2)
         }
-        if showPlace, let space = model.space(agent.spaceId) {
+        if showPlace, inSpace, typeSize.isAccessibilitySize {
+          // the largest text sizes: the project on its own line, so the chat's name keeps the first
+          Text(model.projectTitle(model.space(agent.spaceId), agent.projectId))
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+        } else if showPlace, !inSpace, let space = model.space(agent.spaceId) {
           HStack(spacing: 5) {
             Circle().fill(model.accent(space.id)).frame(width: 6, height: 6)
             Text(agent.projectId == nil ? space.title : "\(space.title) › \(model.projectTitle(space, agent.projectId))")

@@ -162,6 +162,9 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* align-items: Safari 18's own style for buttons (macOS 15's WKWebView, so Real.app there) is flex-start, newer
+   WebKit and Chromium say normal. With flex-start a column-flex button card (Home's Needs you) does not stretch its
+   lines, so a long name runs past the card instead of ending in "…". */
 button {
   font: inherit;
   color: inherit;
@@ -169,6 +172,7 @@ button {
   border: 0;
   padding: 0;
   cursor: pointer;
+  align-items: normal;
 }
 button:disabled {
   cursor: default;
@@ -3988,7 +3992,48 @@ button.sb-item:hover {
   box-shadow: inset 0 0 0 1px var(--focus);
 }
 .s-list .space-windows {
-  margin: 0 8px;
+  margin: 0 8px 6px;
+}
+.s-desk {
+  display: flex;
+  gap: 8px;
+  padding: 8px 8px 2px;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+.s-desk-here {
+  color: var(--fg);
+}
+.s-win {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 13px;
+  text-align: left;
+  color: var(--fg);
+}
+.s-win:hover {
+  background: var(--bg-hover);
+}
+.s-win.dim {
+  color: var(--fg-muted);
+}
+.s-win .icon {
+  flex: none;
+}
+.s-win :is(.s-win-name, .s-win-detail) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.s-win-detail {
+  flex: 0 10 auto;
+  color: var(--fg-faint);
 }
 .s-list .m-chip {
   max-width: 138px;
@@ -6393,10 +6438,122 @@ button.crumb:hover {
 .ml-win.failed .ml-win-dot {
   background: var(--status-failed);
 }
+.sw-dot.needs {
+  background: var(--status-needs);
+}
+.sw-need {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: var(--status-needs);
+  cursor: pointer;
+  text-align: left;
+}
+.sw-need:hover {
+  text-decoration: underline;
+}
 .sw-actions {
   display: flex;
   align-items: center;
   gap: 6px;
+}
+
+/* The Space's Windows list in the sidebar: Desktop n, then its windows (as saved). */
+.row-desk .row-label {
+  flex: none;
+  color: var(--fg-muted);
+}
+.desk-here {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 6px;
+  font-size: 11px;
+  color: var(--fg-muted);
+  flex: 1;
+}
+.row-desk .count {
+  margin-left: auto;
+}
+.desk-here-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+.row-win .win-icon {
+  flex: none;
+  color: var(--fg-muted);
+  margin-right: 2px;
+}
+.row-win .row-label {
+  flex: 0 1 auto;
+  max-width: 55%;
+}
+.row-win {
+  position: relative;
+}
+.win-chev {
+  position: absolute;
+  margin-left: -14px;
+  padding: 4px 0;
+  display: flex;
+  color: var(--fg-muted);
+}
+.row-tab .row-label {
+  color: var(--fg-muted);
+}
+.win-detail {
+  flex: 1;
+  min-width: 0;
+  margin-left: 6px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  color: var(--fg-faint);
+}
+
+/* After Close: the windows with unsaved changes it left open. */
+.need-dialog {
+  width: min(520px, calc(100vw - 32px));
+}
+.need-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 0;
+  border-top: 1px solid var(--border);
+}
+.need-icon {
+  flex: none;
+  color: var(--fg-muted);
+}
+.need-text {
+  flex: 1;
+  min-width: 0;
+}
+.need-title {
+  color: var(--fg-strong);
+}
+.need-files {
+  font-size: 12px;
+  color: var(--fg-muted);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.need-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 0 12px;
+  border-top: 1px solid var(--border);
+}
+.need-hint {
+  font-size: 12px;
+  color: var(--fg-faint);
 }
 .sw-actions .btn {
   height: 26px;
@@ -10292,9 +10449,132 @@ a.jn-asked-name:hover {
   .gs-chev,
   .gs-bar i { transition: none; animation: none; }
 }
+/* Other machines in this Real (Settings → Machines; a Space of another machine) */
+.pane-title-machine {
+  margin-left: 8px;
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--fg-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ab-space.offline .ab-initials { opacity: 0.45; }
+.mc-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--status-off);
+  vertical-align: 0;
+}
+.mc-dot.online { background: var(--status-open); }
+.mc-dot.connecting { background: var(--status-working); }
+.mc-dot.failed { background: var(--status-failed); }
+.input.mc-link { width: 300px; }
+.input.mc-name { width: 180px; }
+.acct-chip:disabled { cursor: default; opacity: 1; }
+
+/* Add Computer… (ServerDialog.jsx), and a Space of another computer in the left bar */
+.cs-host:disabled { cursor: default; opacity: 1; }
+.cs-host:disabled:not(.on) .ns-sugg-path { color: var(--fg-muted); }
+.cs-host .ns-sugg-meta { display: inline-flex; align-items: center; gap: 6px; }
+.cs-paste { display: block; margin: 10px 0 0; font-size: 12px; }
+.cs-dialog .ns-error .cs-docs { display: block; margin-top: 2px; font-size: inherit; }
+.ab-machine {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  display: flex;
+  width: 13px;
+  height: 13px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--bg-activity);
+  color: var(--fg-faint);
+}
+.ab-machine.online { color: var(--status-open); }
+.ab-machine.connecting { color: var(--status-working); }
+.ab-machine.failed { color: var(--status-failed); }
+.ab-space.offline .ab-machine { opacity: 1; }
 .start-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.start-connect { display: inline-flex; align-items: center; gap: 6px; }
+.hs-new { flex-direction: column; gap: 4px; padding: 0; }
+.hs-new-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--fg-muted);
+  font: inherit;
+  cursor: pointer;
+}
+.hs-new-btn:hover { color: var(--fg-strong); background: var(--bg-hover); }
+.hs-connect { font-size: 12px; }
 /* A missing activity source is neutral, never a successful completion. */
 .dot-unknown { background: var(--fg-faint); }
+
+/* New Space → Where: this computer, the added ones, the hosts of ~/.ssh/config, Add Computer… (a scroll past ~8) */
+.ns-where { display: flex; flex-direction: column; gap: 2px; max-height: 250px; overflow-y: auto; }
+.ns-where-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ns-where-opt .ns-sugg-meta { display: inline-flex; align-items: center; gap: 6px; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ns-where-opt.off, .ns-where button:disabled { color: var(--fg-faint); cursor: default; }
+.ns-where button:disabled:hover { background: none; color: var(--fg-faint); }
+.ns-where-opt.on:disabled { color: var(--fg); }
+.ns-where-add { color: var(--fg-muted); }
+.ns-where-err { margin: 2px 8px 4px 30px; font-size: 11.5px; color: var(--status-failed); }
+.ns-where-err .link { margin-left: 6px; font-size: 11.5px; }
+/* Keep the action row visible while a long file list scrolls. */
+.share-backdrop { align-items: center; padding: 14px; }
+.share-chat { width: min(460px, 100%); max-height: min(82vh, 660px); padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+.share-chat .share-header, .share-footer { flex: none; display: flex; align-items: center; padding: 14px 18px; gap: 8px; }
+.share-header { justify-content: space-between; border-bottom: 1px solid var(--border-strong); }
+.share-header > div, .share-summary > div, .share-cutoff > div { min-width: 0; }
+.share-chat .share-header h3 { margin: 0; font-size: 16px; }
+.share-chat .share-chat-name { margin: 3px 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.share-close { display: grid; place-items: center; height: 26px; width: 26px; border: 0; background: transparent; color: var(--fg); border-radius: 3px; flex: none; }
+.share-close:hover { background: var(--bg-hover); }
+.share-body { min-height: 0; overflow: auto; padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; }
+.share-chat p, .share-chat code, .share-chat pre { overflow-wrap: anywhere; }
+.share-chat .share-body p { margin: 3px 0 0; line-height: 1.45; }
+.share-field { display: grid; gap: 6px; min-width: 0; }
+.share-placement { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 12px; }
+.share-field > label, .share-toggle, .share-summary strong, .share-new-files legend { font-weight: 600; color: var(--fg-strong); font-size: 13px; }
+.share-select, .share-folder { position: relative; display: flex; gap: 6px; }
+.share-select .icon { position: absolute; right: 9px; top: 50%; transform: translateY(-50%); pointer-events: none; }
+.share-select select, .share-url, .share-folder input, .share-field input[type=file] { min-width: 0; width: 100%; padding: 6px 9px; font: inherit; border: 1px solid var(--input-border); color: var(--fg-strong); background: var(--bg-input); border-radius: 4px; }
+.share-select select { appearance: none; padding-right: 28px; text-overflow: ellipsis; }
+.share-chat :focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.share-cutoff, .share-summary { display: flex; align-items: flex-start; gap: 10px; }
+.share-cutoff { padding: 9px 10px; border-left: 2px solid var(--border-widget); background: var(--bg-editor); }
+.share-cutoff .icon, .share-summary .icon { flex: none; margin-top: 2px; color: var(--fg-muted); }
+.share-cutoff span, .share-chat-name { color: var(--fg); font-size: 12px; }
+.share-cutoff p { color: var(--fg-strong); }
+.share-project { border-top: 1px solid var(--border-strong); padding-top: 12px; }
+.share-toggle, .share-new-files label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.share-chat input[type=checkbox] { margin: 0; accent-color: var(--accent); flex: none; }
+.share-project > p { padding-left: 21px; }
+.share-project .share-field { margin-top: 10px; }
+.share-summary + .share-summary { border-top: 1px solid var(--border-strong); padding-top: 12px; }
+.share-chat details { margin-top: 6px; font-size: 12px; }
+.share-chat summary { cursor: pointer; }
+.share-chat pre { white-space: pre-wrap; user-select: text; }
+.share-chat .share-new-files { border: 1px solid var(--border-strong); border-radius: 4px; padding: 6px 10px; margin: 0; min-width: 0; }
+.share-new-files > div { max-height: 144px; overflow: auto; }
+.share-new-files label { min-height: 26px; font-size: 12px; overflow-wrap: anywhere; }
+.share-new-files small { margin-left: auto; white-space: nowrap; }
+.share-link { border: 0; background: transparent; padding: 2px 0; color: var(--fg-strong); text-decoration: underline; font: inherit; font-size: 12px; }
+.share-chat .share-error { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border-left: 2px solid var(--status-failed); background: var(--bg-editor); color: var(--fg-strong); }
+.share-error .icon { color: var(--status-failed); flex: none; }
+.share-footer { justify-content: flex-end; border-top: 1px solid var(--border-strong); background: var(--bg-widget); }
+.share-footer .btn, .share-folder .btn { height: 29px; }
+.share-turn { color: var(--fg-muted); background: transparent; border: 0; cursor: pointer; font-size: 11px; }
+.share-turn:hover, .share-turn:focus-visible { color: var(--fg); text-decoration: underline; }
 
 
 /* ---------------------------------------------------------------- AJournal in the IDE: the list by project */
@@ -12077,81 +12357,23 @@ body.mod-held .wall-index {
   background: var(--bg-editor);
 }
 
-/* Other machines in this Real (Settings → Machines; a Space of another machine) */
-.pane-title-machine {
-  margin-left: 8px;
-  font-weight: 400;
-  text-transform: none;
-  letter-spacing: 0;
-  color: var(--fg-faint);
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.ab-space.offline .ab-initials { opacity: 0.45; }
-.mc-dot {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin-right: 6px;
-  border-radius: 50%;
-  background: var(--status-off);
-  vertical-align: 0;
-}
-.mc-dot.online { background: var(--status-open); }
-.mc-dot.connecting { background: var(--status-working); }
-.mc-dot.failed { background: var(--status-failed); }
-.input.mc-link { width: 300px; }
-.input.mc-name { width: 180px; }
-.acct-chip:disabled { cursor: default; opacity: 1; }
-
-/* Add Computer… (ServerDialog.jsx), and a Space of another computer in the left bar */
-.cs-host:disabled { cursor: default; opacity: 1; }
-.cs-host:disabled:not(.on) .ns-sugg-path { color: var(--fg-muted); }
-.cs-host .ns-sugg-meta { display: inline-flex; align-items: center; gap: 6px; }
-.cs-paste { display: block; margin: 10px 0 0; font-size: 12px; }
-.cs-dialog .ns-error .cs-docs { display: block; margin-top: 2px; font-size: inherit; }
-.ab-machine {
-  position: absolute;
-  left: 8px;
-  bottom: 8px;
-  display: flex;
-  width: 13px;
-  height: 13px;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  background: var(--bg-activity);
-  color: var(--fg-faint);
-}
-.ab-machine.online { color: var(--status-open); }
-.ab-machine.connecting { color: var(--status-working); }
-.ab-machine.failed { color: var(--status-failed); }
-.ab-space.offline .ab-machine { opacity: 1; }
-.start-btns { display: flex; flex-wrap: wrap; gap: 8px; }
-.start-connect { display: inline-flex; align-items: center; gap: 6px; }
-.hs-new { flex-direction: column; gap: 4px; padding: 0; }
-.hs-new-btn {
+/* Settings → Keyboard Shortcuts: the palette's shortcut over any app (Real.app on the Mac), a button that records keys */
+.sp-shortcut { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.sp-shortcut-row { display: inline-flex; align-items: center; gap: 8px; }
+.sp-shortcut-key {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
-  border: 0;
+  height: 22px;
+  padding: 0 4px;
+  border: 1px solid transparent;
   border-radius: 4px;
   background: transparent;
-  color: var(--fg-muted);
+  color: var(--fg);
   font: inherit;
+  font-size: 12px;
   cursor: pointer;
 }
-.hs-new-btn:hover { color: var(--fg-strong); background: var(--bg-hover); }
-.hs-connect { font-size: 12px; }
-
-/* New Space → Where: this computer, the added ones, the hosts of ~/.ssh/config, Add Computer… (a scroll past ~8) */
-.ns-where { display: flex; flex-direction: column; gap: 2px; max-height: 250px; overflow-y: auto; }
-.ns-where-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ns-where-opt .ns-sugg-meta { display: inline-flex; align-items: center; gap: 6px; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ns-where-opt.off, .ns-where button:disabled { color: var(--fg-faint); cursor: default; }
-.ns-where button:disabled:hover { background: none; color: var(--fg-faint); }
-.ns-where-opt.on:disabled { color: var(--fg); }
-.ns-where-add { color: var(--fg-muted); }
-.ns-where-err { margin: 2px 8px 4px 30px; font-size: 11.5px; color: var(--status-failed); }
-.ns-where-err .link { margin-left: 6px; font-size: 11.5px; }
+.sp-shortcut-key:hover { background: var(--bg-hover); }
+.sp-shortcut-key.off { color: var(--fg-muted); padding: 0 8px; border-color: var(--border-strong); }
+.sp-shortcut-key.recording { padding: 0 8px; border-color: var(--focus); color: var(--fg-muted); outline: none; }
+.sp-shortcut-hint { color: var(--fg-faint); font-size: 11px; }

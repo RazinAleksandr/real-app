@@ -3,8 +3,8 @@
 #                                 Alt+Tab, shortcuts, Apps & features, Real-Setup.exe and the uninstaller
 #   wizard-<w>x<h>.bmp            the installer's large picture (Welcome and Finished pages), 100 % to 200 %
 #   wizard-small-<n>.bmp          its small picture (top right of the other pages), 100 %, 150 %, 200 %
-# 40 px and up are app/Resources/AppIcon.png scaled down. 16 to 32 px are drawn again from the R. in
-# web/public/icon.svg, flat and a little larger, with the letter on whole pixels, so it stays readable.
+# 40 px and up are app/Resources/AppIcon.png scaled down. 16 to 32 px are app/Resources/small/tile-<n>.png, drawn for
+# their size by app/tools/make-icon.mjs (a larger orb, the R on whole pixels), so the letter stays readable.
 #
 #   .\windows\icon.ps1 -Out windows\obj [-Preview <folder>]     -Preview also writes every frame and picture as PNG
 #   .\windows\icon.ps1 -Out windows\obj -Tiles <folder>         and the PNGs the Microsoft Store package needs (msix.ps1)
@@ -21,9 +21,6 @@ if ($Preview) { New-Item -ItemType Directory -Force -Path $Preview | Out-Null }
 if ($Tiles) { New-Item -ItemType Directory -Force -Path $Tiles | Out-Null }
 
 $Sizes = 16, 20, 24, 32, 40, 48, 64, 96, 128, 256
-$Background = [System.Drawing.Color]::FromArgb(255, 0x1B, 0x1E, 0x25)
-$Letter = [System.Drawing.Color]::FromArgb(255, 0xF5, 0xF7, 0xFC)
-$Dot = [System.Drawing.Color]::FromArgb(255, 0x3B, 0x9B, 0xFF)
 
 function New-Canvas($w, $h, $format = [System.Drawing.Imaging.PixelFormat]::Format32bppArgb) {
   $bmp = New-Object System.Drawing.Bitmap $w, $h, $format
@@ -58,72 +55,15 @@ function Draw-Mac($size) {
   return $bmp
 }
 
-# ---- the R. for small sizes -----------------------------------------------------------------------------------------
-
-# icon.svg is 64 units square: the R is the path filled with url(#r) (x 13.30 to 42.46, y 14.21 to 50.72, its leg ends
-# at x 42.25) and the dot is a circle at (48.06, 47.15), radius 3.57.
-$svg = Get-Content (Join-Path $Root 'web\public\icon.svg') -Raw
-$rPath = [regex]::Match($svg, '<path d="([^"]+)" fill="url\(#r\)"').Groups[1].Value
-if (-not $rPath) { throw 'web/public/icon.svg has no path filled with url(#r) (the R)' }
-$rCommands = foreach ($m in [regex]::Matches($rPath, '([MLQZ])([^MLQZ]*)')) {
-  , @($m.Groups[1].Value, @($m.Groups[2].Value.Trim() -split '[ ,]+' | Where-Object { $_ } | ForEach-Object { [double]$_ }))
-}
+# ---- the small sizes, drawn for their size ----------------------------------------------------------------------------
 
 function Draw-Small($size) {
-  # The letter a little larger as the icon gets smaller, and thinner at 16 and 20 px so its counter stays open.
-  $grow = if ($size -le 24) { 1.12 } else { 1.08 }
-  $thin = if ($size -le 16) { 0.12 } elseif ($size -le 20) { 0.18 } else { 0 }
-  $dotRadius = $(if ($size -le 20) { 5.0 } else { 4.4 }) * $size / 64
-  $px = $size / 64
-  $round = { param($v) [Math]::Floor($v + 0.5) }
-  # The R's height a whole number of pixels; its top and its stem's left edge on pixel edges.
-  $k = (& $round ((50.72 - 14.21) * $px * $grow)) / ((50.72 - 14.21) * $px)
-  $tx = { param($x) (32.4 + ($x - 32.4) * $k) * $px }
-  $ty = { param($y) (32.5 + ($y - 32.5) * $k) * $px }
-  $dx = (& $round (& $tx 13.30)) - (& $tx 13.30)
-  $dy = (& $round (& $ty 14.21)) - (& $ty 14.21)
-  $pt = { param($x, $y) New-Object System.Drawing.PointF ([single]((& $tx $x) + $dx)), ([single]((& $ty $y) + $dy)) }
-
+  $file = Join-Path $Root "app\Resources\small\tile-$size.png"
+  if (-not (Test-Path $file)) { throw "$file is missing (node app/tools/make-icon.mjs makes it)" }
+  $png = [System.Drawing.Bitmap]::FromFile($file)
   $bmp, $g = New-Canvas $size $size
-  $square = New-Object System.Drawing.Drawing2D.GraphicsPath
-  $d = [single](0.44 * $size)
-  $s = [single]$size
-  $square.AddArc(0, 0, $d, $d, 180, 90); $square.AddArc($s - $d, 0, $d, $d, 270, 90)
-  $square.AddArc($s - $d, $s - $d, $d, $d, 0, 90); $square.AddArc(0, $s - $d, $d, $d, 90, 90); $square.CloseFigure()
-  $bg = New-Object System.Drawing.SolidBrush $Background
-  $g.FillPath($bg, $square)
-
-  $r = New-Object System.Drawing.Drawing2D.GraphicsPath ([System.Drawing.Drawing2D.FillMode]::Alternate)
-  $cur = $null
-  foreach ($c in $rCommands) {
-    $n = $c[1]
-    switch ($c[0]) {
-      'M' { $r.StartFigure(); $cur = & $pt $n[0] $n[1] }
-      'L' { $p = & $pt $n[0] $n[1]; $r.AddLine($cur, $p); $cur = $p }
-      'Q' {
-        # A quadratic curve as the cubic GDI+ draws: its controls two thirds of the way to the SVG's one.
-        $q = & $pt $n[0] $n[1]; $p = & $pt $n[2] $n[3]
-        $c1 = New-Object System.Drawing.PointF ($cur.X + 2 / 3 * ($q.X - $cur.X)), ($cur.Y + 2 / 3 * ($q.Y - $cur.Y))
-        $c2 = New-Object System.Drawing.PointF ($p.X + 2 / 3 * ($q.X - $p.X)), ($p.Y + 2 / 3 * ($q.Y - $p.Y))
-        $r.AddBezier($cur, $c1, $c2, $p); $cur = $p
-      }
-      'Z' { $r.CloseFigure() }
-    }
-  }
-  $g.FillPath((New-Object System.Drawing.SolidBrush $Letter), $r)
-  if ($thin -gt 0) {
-    $pen = New-Object System.Drawing.Pen $Background, ([single](2 * $thin))
-    $pen.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Round
-    $g.DrawPath($pen, $r)
-  }
-
-  # The dot: at least a pixel clear of the R's leg, its centre on a pixel centre.
-  $dotX = [Math]::Max((& $tx 48.06) + $dx, (& $tx 42.25) + $dx + 1 + $dotRadius)
-  $dotX = (& $round ($dotX - 0.5)) + 0.5
-  $dotY = (& $round ((& $ty 47.15) + $dy - 0.5)) + 0.5
-  $g.FillEllipse((New-Object System.Drawing.SolidBrush $Dot), [single]($dotX - $dotRadius), [single]($dotY - $dotRadius),
-    [single](2 * $dotRadius), [single](2 * $dotRadius))
-  $g.Dispose()
+  $g.DrawImage($png, 0, 0, $size, $size)
+  $g.Dispose(); $png.Dispose()
   return $bmp
 }
 
@@ -181,7 +121,7 @@ try {
   foreach ($wh in @(164, 314), @(192, 386), @(246, 459), @(273, 556), @(328, 628)) {
     $bmp, $g = New-Canvas $wh[0] $wh[1] ([System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
     $fill = New-Object System.Drawing.Drawing2D.LinearGradientBrush (New-Object System.Drawing.Rectangle 0, 0, $wh[0], $wh[1]),
-      ([System.Drawing.Color]::FromArgb(255, 0x23, 0x26, 0x2E)), ([System.Drawing.Color]::FromArgb(255, 0x10, 0x12, 0x16)), ([single]90)
+      ([System.Drawing.Color]::FromArgb(255, 0x2B, 0x2F, 0x38)), ([System.Drawing.Color]::FromArgb(255, 0x0F, 0x11, 0x15)), ([single]90)
     $g.FillRectangle($fill, 0, 0, $wh[0], $wh[1])
     $iconSide = [int]($wh[0] * 0.56)
     $g.DrawImage($src, (New-Object System.Drawing.Rectangle ([int](($wh[0] - $iconSide) / 2)), ([int]($wh[1] * 0.36 - $iconSide / 2)), $iconSide, $iconSide),

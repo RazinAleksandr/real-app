@@ -1,5 +1,5 @@
-// The proactive layer's state on the phone: the Mac's picture of it (RealKit Proactive.swift), the answers on their way
-// and what became of them. The Mac decides and remembers; nothing is answered here while it is away, so an answer is
+// The proactive layer's state on the phone: one picture of it from every paired machine that has it (RealKit
+// Proactive.swift, MachineMerge), the answers on their way and what became of them. The Mac decides and remembers; nothing is answered here while it is away, so an answer is
 // either on the Mac or the card says it is not.
 import RealKit
 import SwiftUI
@@ -7,7 +7,7 @@ import SwiftUI
 @MainActor
 @Observable
 final class ProactiveStore {
-  /// nil: this Mac has no proactive layer (an older Real, or turned off there), or has not answered yet: no orb.
+  /// nil: no paired machine has a proactive layer (an older Real, or turned off there), or none answered yet: no orb.
   private(set) var picture: Proactive?
   /// The orb's sheet.
   var showing = false
@@ -15,8 +15,8 @@ final class ProactiveStore {
   fileprivate(set) var busy: Set<String> = []
   /// Why an answer did not go through, on its card, by moment.
   fileprivate(set) var problems: [String: String] = [:]
-  /// Answers the Mac did not confirm: its next picture tells whether they went through.
-  fileprivate var unsure: Set<String> = []
+  /// Answers a machine did not confirm (moment → machine): its next picture tells whether they went through.
+  fileprivate var unsure: [String: String] = [:]
   /// A line in a chat in place of its card: what the answer did.
   fileprivate(set) var said: [String: String] = [:]
   /// Cards folded to one line, and rating lines put away, on this phone.
@@ -26,19 +26,27 @@ final class ProactiveStore {
   var typed: [String: String] = [:]
   /// The chat of a tapped notification about a moment, and when: if the moment is gone by then, the chat says so.
   fileprivate var asked: (chat: String, at: Date)?
-  private var loadedAt: Date?
+  /// When each machine last sent its picture, by the machine part of its ids ("" for the first).
+  private var loadedAt: [String: Date] = [:]
 
-  func set(_ new: Proactive?, mac: String) {
-    loadedAt = .now
-    for id in unsure {
-      problems[id] = new?.waiting.contains { $0.id == id } == true ? "\(mac) did not confirm that answer. Look at the chat, then try again." : nil
-    }
-    unsure = []
+  private static func machine(_ id: String) -> String { MachineId.machine(of: id) ?? "" }
+
+  func show(_ new: Proactive?) {
     if new != picture { withAnimation(.snappy) { picture = new } }
   }
 
+  /// A machine sent its picture: what it did not confirm is settled.
+  func heard(_ new: Proactive?, from suffix: String?, mac: String) {
+    let machine = Self.machine(suffix ?? "")
+    loadedAt[machine] = .now
+    for (id, m) in unsure where m == machine {
+      problems[id] = new?.waiting.contains { $0.id == id } == true ? "\(mac) did not confirm that answer. Look at the chat, then try again." : nil
+      unsure[id] = nil
+    }
+  }
+
   func reset() {
-    (picture, busy, problems, unsure, said, typed, asked, loadedAt, showing) = (nil, [], [:], [], [:], [:], nil, nil, false)
+    (picture, busy, problems, unsure, said, typed, asked, loadedAt, showing) = (nil, [], [:], [:], [:], [:], nil, [:], false)
   }
 
   func moment(in chat: String) -> Moment? { picture?.moment(in: chat) }
@@ -51,7 +59,7 @@ final class ProactiveStore {
 
   /// The notification's moment was answered meanwhile, or its chat moved on.
   func isGone(in chat: String) -> Bool {
-    guard let asked, asked.chat == chat, let loadedAt, loadedAt > asked.at else { return false }
+    guard let asked, asked.chat == chat, let at = loadedAt[Self.machine(chat)], at > asked.at else { return false }
     return moment(in: chat) == nil
   }
   func forgetAsked() { asked = nil }
@@ -100,18 +108,60 @@ final class ProactiveStore {
 // MARK: with the Mac
 
 extension AppModel {
-  /// The Mac does not answer now: the orb is dimmed, the sheet says so, and nothing can be answered.
-  var proactiveAway: Bool {
+  /// The machine of a Space or chat does not answer now: nothing can be answered there. nil: none of the machines with
+  /// the layer does; the orb is dimmed and the sheet says so.
+  func proactiveAway(_ id: String?) -> Bool {
     #if DEBUG
-      if isDemo { return Fixtures.proactiveState == "away" }
+      if isDemo, Fixtures.proactiveState == "away" { return true }
     #endif
-    return !isReady
+    if isDemo { return id != nil && machineInfo(for: id)?.online == false }
+    guard let id else { return !machines.contains { $0.proactive != nil && $0.isReady } }
+    return !isReady(for: id)
   }
-  var proactiveAwayText: String { "\(macName) is offline. Answer when it is back." }
+  /// The machine's name, for a Space or chat on it.
+  func proactiveMac(_ id: String?) -> String {
+    isDemo ? machineInfo(for: id)?.name ?? Fixtures.pairing.mac ?? "Your Mac" : machineName(for: id)
+  }
+  var proactiveAwayTitle: String {
+    let names = machines.filter { $0.proactive != nil }.map(\.name)
+    return names.count > 1 ? "Your computers are offline" : "\(names.first ?? proactiveMac(nil)) is offline"
+  }
+  func proactiveAwayText(_ id: String) -> String { "\(proactiveMac(id)) is offline. Answer when it is back." }
 
-  func loadProactive() async {
-    guard !isDemo, let api else { return }
-    do { proactive.set(try await api.proactive(), mac: macName) } catch {}  // no connection: what was known stays
+  /// Whether a Space's machine has the layer: only those Spaces are in the sheet.
+  func hasProactive(_ spaceId: String) -> Bool { isDemo || machine(for: spaceId)?.proactive != nil }
+
+  /// The quiet hours, each machine's own; its name when there are several. `id` goes to `setProactiveQuiet`.
+  struct MachineQuiet: Identifiable {
+    let id: String
+    let name: String?
+    let quiet: Proactive.Quiet?
+  }
+  var proactiveQuiets: [MachineQuiet] {
+    if isDemo { return [MachineQuiet(id: "", name: nil, quiet: proactive.picture?.quiet)] }
+    let with = machines.filter { $0.proactive != nil }
+    return with.map { MachineQuiet(id: $0.suffix ?? "", name: with.count > 1 ? $0.name : nil, quiet: $0.proactive?.quiet) }
+  }
+  func proactiveQuiet(_ spaceId: String) -> Proactive.Quiet? {
+    isDemo ? proactive.picture?.quiet : machine(for: spaceId)?.proactive?.quiet
+  }
+
+  func loadProactive(_ m: Machine?) async {
+    guard !isDemo, let m, let api = m.rawAPI else { return }
+    do { take(try await api.proactive(), from: m) } catch {}  // no connection: what was known stays
+  }
+
+  /// A machine's picture, as it gives it.
+  func take(_ new: Proactive?, from m: Machine) {
+    m.proactive = new
+    proactive.heard(new, from: m.suffix, mac: m.name)
+    rebuildProactive()
+  }
+
+  /// The one picture from every machine's.
+  func rebuildProactive() {
+    guard !isDemo else { return }
+    proactive.show(MachineMerge.proactive(machines.map { ($0.suffix, $0.proactive) }))
   }
 
   /// An answer to a moment. A Yes comes back with its plan; nil when it did not go through (the card says why).
@@ -120,31 +170,32 @@ extension AppModel {
     let store = proactive
     guard !store.busy.contains(mo.id) else { return nil }
     store.problems[mo.id] = nil
-    if proactiveAway {
-      if answer != .seen { store.problems[mo.id] = proactiveAwayText }
+    let mac = proactiveMac(mo.spaceId)
+    if proactiveAway(mo.spaceId) {
+      if answer != .seen { store.problems[mo.id] = proactiveAwayText(mo.spaceId) }
       return nil
     }
     if answer != .seen { store.busy.insert(mo.id) }
     defer { store.busy.remove(mo.id) }
     do {
-      let out = isDemo ? (plan: try await demoPlan(mo, answer), moment: nil) : try await api?.answerMoment(mo.id, answer)
+      let out = isDemo ? (plan: try await demoPlan(mo, answer), moment: nil) : try await api(for: mo.spaceId)?.answerMoment(mo.id, answer)
       store.apply(answer, to: mo.id, plan: out?.plan, moment: out?.moment)
       if isDemo, case .no("mute") = answer { demoDropDisallowed() }
       confirm(mo, answer)
       return out?.plan
     } catch let e as APIError {
       guard answer != .seen else { return nil }
-      store.problems[mo.id] = e.message ?? "\(macName) refused that answer (\(e.status))."
+      store.problems[mo.id] = e.message ?? "\(mac) refused that answer (\(e.status))."
       if e.status == 409 || e.status == 404 {
-        await loadProactive()
+        await loadProactive(machine(for: mo.spaceId))
         // answered elsewhere, or its chat is gone: the card goes, so the line in its place says it
         if store.picture?.waiting.contains(where: { $0.id == mo.id }) != true { store.say(e.message ?? "That moment is gone.", in: mo.agentId) }
       }
     } catch {
       guard answer != .seen else { return nil }
-      store.unsure.insert(mo.id)
-      store.problems[mo.id] = "\(macName) did not answer. This card shows whether it went through when the connection is back."
-      Task { await loadProactive() }
+      store.unsure[mo.id] = MachineId.machine(of: mo.spaceId) ?? ""
+      store.problems[mo.id] = "\(mac) did not answer. This card shows whether it went through when the connection is back."
+      Task { await loadProactive(machine(for: mo.spaceId)) }
     }
     return nil
   }
@@ -171,37 +222,43 @@ extension AppModel {
 
   /// nil: done; else why not. The change shows at once and goes back if the Mac refuses it.
   func setProactiveLevel(_ spaceId: String, _ level: ProactiveLevel) async -> String? {
-    await changeProactive { $0.spaces[spaceId] = level.rawValue } send: { try await $0.setProactiveLevel(spaceId, level) }
+    await changeProactive(spaceId) { $0.spaces[spaceId] = level.rawValue } send: { try await $0.setProactiveLevel(spaceId, level) }
   }
 
-  func setProactiveQuiet(_ quiet: Proactive.Quiet?) async -> String? {
-    await changeProactive { $0.quiet = quiet } send: { try await $0.setProactiveQuiet(quiet) }
+  /// `id`: the machine's (MachineQuiet).
+  func setProactiveQuiet(_ quiet: Proactive.Quiet?, on id: String) async -> String? {
+    if !isDemo, !proactiveAway(id) {
+      machine(for: id)?.proactive?.quiet = quiet
+      rebuildProactive()
+    }
+    return await changeProactive(id) { if self.isDemo { $0.quiet = quiet } } send: { try await $0.setProactiveQuiet(quiet) }
   }
 
   func unmuteProactive(_ spaceId: String, kind: String) async -> String? {
-    await changeProactive { $0.muted?[spaceId]?.removeAll { $0 == kind } } send: { try await $0.unmuteProactive(spaceId, kind: kind) }
+    await changeProactive(spaceId) { $0.muted?[spaceId]?.removeAll { $0 == kind } } send: { try await $0.unmuteProactive(spaceId, kind: kind) }
   }
 
-  private func changeProactive(_ edit: (inout Proactive) -> Void, send: (RealAPI) async throws -> Void) async -> String? {
-    if proactiveAway { return "\(macName) is offline. Nothing was changed." }
+  private func changeProactive(_ id: String, _ edit: (inout Proactive) -> Void, send: (RealAPI) async throws -> Void) async -> String? {
+    if proactiveAway(id) { return "\(proactiveMac(id)) is offline. Nothing was changed." }
     proactive.change(edit)
     if isDemo {
       demoDropDisallowed()
       return nil
     }
-    guard let api else { return nil }
+    guard let api = api(for: id) else { return nil }
     do {
       try await send(api)
       return nil
     } catch {
-      await loadProactive()
-      return (error as? APIError)?.message ?? "\(macName) did not answer. Nothing was changed."
+      await loadProactive(machine(for: id))
+      return (error as? APIError)?.message ?? "\(proactiveMac(id)) did not answer. Nothing was changed."
     }
   }
 
   /// Look Now: what the look found, or why there was none.
   func proactiveLook(_ spaceId: String) async -> String {
-    if proactiveAway { return "\(macName) is offline." }
+    let mac = proactiveMac(spaceId)
+    if proactiveAway(spaceId) { return "\(mac) is offline." }
     if isDemo {
       proactive.change { $0.looking = [spaceId] }
       try? await Task.sleep(for: .seconds(2))
@@ -212,11 +269,11 @@ extension AppModel {
       }
       return "Nothing new: everything recent is handled."
     }
-    guard let api else { return "\(macName) is offline." }
+    guard let api = api(for: spaceId) else { return "\(mac) is offline." }
     // the picture after it too: an older Mac says that a look began, but not that one without a find is over
-    defer { Task { await loadProactive() } }
+    defer { Task { await loadProactive(machine(for: spaceId)) } }
     do { return try await api.proactiveLook(spaceId).text } catch {
-      return (error as? APIError)?.message ?? "\(macName) did not answer. If it looks now, what it finds comes by itself."
+      return (error as? APIError)?.message ?? "\(mac) did not answer. If it looks now, what it finds comes by itself."
     }
   }
 

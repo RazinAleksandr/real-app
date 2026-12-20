@@ -19,6 +19,8 @@ final class Machine: Identifiable {
   var relay: RelayClient?
   var agents: [Agent] = []
   var spaces: [Space] = []
+  /// Its proactive layer (ProactiveStore.swift); nil: an older Real there, or the layer is off.
+  var proactive: Proactive?
   var loaded = false
   /// When it last answered: an offline machine says how long ago.
   var lastSeen: Date?

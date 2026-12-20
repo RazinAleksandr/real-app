@@ -15,6 +15,7 @@ import Mobile from './components/Mobile.jsx';
 import { SimpleList } from './components/Simple.jsx';
 import { NewChatScreen } from './components/MobileCreate.jsx';
 import { TitleBar, StatusBar, DemoBar } from './components/Chrome.jsx';
+import { ShareDialog } from './components/ShareChat.jsx';
 import { ContextMenu, Toasts, Dialog, QuickPick } from './components/Overlays.jsx';
 import { FileViewer } from './components/FileViewer.jsx';
 import { AccountDialog, SignInDialog } from './components/Accounts.jsx';
@@ -36,6 +37,7 @@ import { RELAY_MODE } from './api.js';
 function onGlobalKey(e) {
   const st = getState();
   if (st.isMobile || windowOpen()) return;
+  if (e.target?.closest?.('[data-records-keys]')) return; // Settings is recording a shortcut: every key is its
   const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
   if (mod && e.altKey && !e.shiftKey && e.code === 'KeyW') {
     closeAllTabs(); // ⌥⌘W: close all tabs, both groups
@@ -156,6 +158,7 @@ export default function App() {
       <QuickPick />
       <Toasts />
       <Dialog />
+      <ShareDialog />
       <AccountDialog />
       <SpaceDialog />
       <ServerDialog />
