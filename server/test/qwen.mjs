@@ -72,7 +72,7 @@ async function request(url, body, method = body ? 'POST' : 'GET') {
 async function start() {
   const { ORBIT_PARENT_PID, ORBIT_LIFELINE, ORBIT_WEB_DIST, ORBIT_APP, QWEN_HOME, QWEN_RUNTIME_DIR, ...env } = process.env;
   server = spawn(process.execPath, [path.join(import.meta.dirname, '..', 'index.js')], {
-    env: { ...env, HOME: home, ORBIT_HOME: orbit, ORBIT_PORT: String(port), ORBIT_CONTEXTS_FILE: contexts, ORBIT_QWEN_BIN: bin,
+    env: { ...env, HOME: home, ORBIT_HOME: orbit, ORBIT_PORT: String(port), ORBIT_CONTEXTS_FILE: contexts, ORBIT_QWEN_BIN: bin, ORBIT_KIMI_BIN: path.join(home, 'no-kimi'),
       ORBIT_AGY_BIN: '/usr/bin/false', ORBIT_CLAUDE_BIN: '/usr/bin/false', ORBIT_CODEX_BIN: '/usr/bin/false', ORBIT_NO_AUTOSAVE: '1', ORBIT_NO_OSNOTIFY: '1' },
     stdio: ['ignore', 'ignore', 'inherit'],
   });

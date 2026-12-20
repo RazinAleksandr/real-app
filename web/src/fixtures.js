@@ -297,6 +297,8 @@ function buildState() {
   // Qwen Code is set up in its own terminal (/auth): the model it runs names the account.
   const qwen = { id: 'qwen', agent: 'qwen', configDir: null, path: '~/.qwen', loggedIn: true, email: null, label: 'qwen3-coder-plus',
     authMethod: 'openai', signIn: 'terminal' };
+  // Kimi Code installed, not set up yet: it signs in inside its chat (/login).
+  const kimi = { id: 'kimi', agent: 'kimi', configDir: null, path: '~/.kimi-code', loggedIn: false, email: null, authMethod: null, signIn: 'terminal' };
   return {
     spaces,
     agents,
@@ -324,6 +326,7 @@ function buildState() {
           { id: 'codex', agent: 'codex', configDir: null, path: '~/.codex', loggedIn: true, email: 'you@example.com', orgName: null, plan: 'plus', authMethod: 'chatgpt' },
           google,
           qwen,
+          kimi,
         ]
       : [
           { id: 'default', agent: 'claude', configDir: null, path: '~/.claude', loggedIn: true, email: 'user@fabrikam.example', orgId: 'f0a1b2c3-0001', orgName: 'Fabrikam', authMethod: 'claude.ai' },
@@ -333,6 +336,7 @@ function buildState() {
           { id: 'codex', agent: 'codex', configDir: null, path: '~/.codex', loggedIn: true, email: 'dev@personal.example', orgName: null, plan: 'plus', authMethod: 'chatgpt' },
           google,
           qwen,
+          kimi,
         ],
     spaceAccount: DEMO ? { ...DEMO_SPACE_ACCOUNT } : { northwind: 'northwind', research: 'default', personal: 'default' },
     spaceCodex: {}, // spaceId -> Codex account id (default: 'codex')
@@ -406,7 +410,7 @@ export class FixtureHttpError extends Error {
 
 // ---------------------------------------------------------------- Accounts
 
-const SHARED = ['antigravity', 'qwen']; // one sign-in on the computer for every Space
+const SHARED = ['antigravity', 'qwen', 'kimi']; // one sign-in on the computer for every Space
 const labelOf = (a) => (a.agent === 'codex' ? a.email : a.orgName || a.email) || a.label
   || (a.agent === 'antigravity' ? 'Google account' : a.path.split('/').pop().replace(/^\./, ''));
 const accountView = (a) => ({
@@ -484,8 +488,8 @@ function usageView() {
       week: codex(14.2e6, [{ model: 'gpt-5-codex', tokens: 14.2e6 }]),
     },
   };
-  // Qwen Code reports no limits or usage of its own: Usage has no card for it, as on a server.
-  const accounts = accountsView().accounts.filter((a) => a.agent !== 'qwen').map((a) => ({
+  // Qwen Code and Kimi Code report no limits or usage of their own: Usage has no card for them, as on a server.
+  const accounts = accountsView().accounts.filter((a) => a.agent !== 'qwen' && a.agent !== 'kimi').map((a) => ({
     id: a.id, agent: a.agent, label: a.label, spaces: a.spaces, loggedIn: a.loggedIn,
     ...(byId[a.id] || {
       plan: null,
@@ -2003,7 +2007,7 @@ export async function fixtureRequest(method, rawPath, body, { keepalive = false 
   let m = path.match(/^\/api\/spaces\/([^/]+)\/account$/);
   if (m && method === 'PUT') {
     if (body?.agent === 'antigravity') throw new FixtureHttpError(400, { error: 'bad_account', message: 'Antigravity uses one Google account for all Spaces.' });
-    if (body?.agent === 'qwen') throw new FixtureHttpError(400, { error: 'bad_account', message: 'Qwen Code uses the same sign-in in every Space.' });
+    if (body?.agent === 'qwen' || body?.agent === 'kimi') throw new FixtureHttpError(400, { error: 'bad_account', message: 'This agent uses the same sign-in in every Space.' });
     const s = d.spaces.find((x) => x.id === m[1]);
     if (!s) throw new FixtureHttpError(404, { error: 'not_found', message: `Unknown space ${m[1]}` });
     const choice = body?.account;
@@ -2040,8 +2044,10 @@ export async function fixtureRequest(method, rawPath, body, { keepalive = false 
   }
   m = path.match(/^\/api\/accounts\/([^/]+)\/login$/);
   if (m && m[1] === 'new' && body?.agent === 'antigravity') m = [null, 'antigravity'];
-  if (m && method === 'POST' && (m[1] === 'qwen' || (m[1] === 'new' && body?.agent === 'qwen'))) {
-    throw new FixtureHttpError(400, { error: 'sign_in_in_terminal', agent: 'qwen', message: 'Qwen Code signs in inside its chat: start a Qwen Code chat and type /auth.' });
+  const inTerminal = m && method === 'POST' && (['qwen', 'kimi'].includes(m[1]) ? m[1] : m[1] === 'new' && ['qwen', 'kimi'].includes(body?.agent) ? body.agent : null);
+  if (inTerminal) {
+    const [title, command] = inTerminal === 'qwen' ? ['Qwen Code', '/auth'] : ['Kimi Code', '/login'];
+    throw new FixtureHttpError(400, { error: 'sign_in_in_terminal', agent: inTerminal, message: `${title} signs in inside its chat: start a ${title} chat and type ${command}.` });
   }
   if (m && method === 'POST' && m[1] === 'new') {
     // Add Account: a new folder (account-1, …) in the agent's accounts dir; removed again if the sign-in does not finish
@@ -2646,8 +2652,8 @@ export class FakeTermSocket {
   // Like a real TUI, repaint everything for the current width.
   _redraw() {
     const c = this.cols;
-    if (this.agent.agentKind === 'antigravity' || this.agent.agentKind === 'qwen') {
-      const title = this.agent.agentKind === 'qwen' ? '>_ Qwen Code' : 'Google Antigravity';
+    if (['antigravity', 'qwen', 'kimi'].includes(this.agent.agentKind)) {
+      const title = { qwen: '>_ Qwen Code', kimi: 'Kimi Code' }[this.agent.agentKind] || 'Google Antigravity';
       this._out(`${ESC}?2004h${ESC}H${ESC}2J${title}\r\n${this.history.join('\r\n')}\r\n› ${this.buf}`);
       return;
     }
@@ -2710,7 +2716,7 @@ export class FakeTermSocket {
   _submit() {
     const text = this.buf;
     this.buf = '';
-    if (this.agent.agentKind === 'antigravity' || this.agent.agentKind === 'qwen') {
+    if (['antigravity', 'qwen', 'kimi'].includes(this.agent.agentKind)) {
       if (text.trim()) this.history.push(text);
       this._redraw();
       return;

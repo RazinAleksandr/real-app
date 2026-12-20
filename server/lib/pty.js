@@ -348,12 +348,13 @@ export class PtyRuntime extends EventEmitter {
     return { ok: true, output: 'stopped' };
   }
 
-  // Type into the session: text as a bracketed paste (fast typing reads as a paste anyway), then Enter.
-  send(id, text, submit) {
+  // Type into the session: text as a bracketed paste (fast typing reads as a paste anyway), then Enter. `patient`: wait
+  // for the prompt as long as the CLI runs (a new chat's first message, held while the user answers a question first).
+  send(id, text, submit, { patient = false } = {}) {
     const proc = this.get(id);
     if (!proc) return Promise.reject(new HttpError(409, { error: 'not_running', message: `the ${this.label} session is not running` }));
     const job = proc.chain.then(async () => {
-      const ok = await Promise.race([proc.ready, sleep(30000).then(() => false)]);
+      const ok = await (patient ? proc.ready : Promise.race([proc.ready, sleep(30000).then(() => false)]));
       if (!ok || !proc.alive) throw new HttpError(504, { error: 'not_ready', message: `${this.label} did not show its prompt` });
       if (text) proc.p.write(`\x1b[200~${text}\x1b[201~`);
       if (submit) {

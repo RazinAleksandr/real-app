@@ -1,6 +1,6 @@
 // The Space header, Accounts, browser sign-in, and New Chat use the same account data.
-// Claude and Codex allow separate accounts per Space. Antigravity shares the computer's Google sign-in, and Qwen Code its
-// own setup, made in its terminal (/auth).
+// Claude and Codex allow separate accounts per Space. Antigravity shares the computer's Google sign-in; Qwen Code and
+// Kimi Code their own setup, made in their terminal (/auth, /login).
 
 import { useEffect, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
@@ -11,7 +11,7 @@ import {
 } from '../state.js';
 import {
   cx, accountLabel, accountWho, accountDetail, accountTooltip, accountDir, accountKind, accountProblem, isDefaultAccount, isSignedOut, notInstalled, spaceAccount, claudeInstall,
-  AGENT_KINDS, AGENT_NAMES, AGENT_SHORT, agentKindOf, isServerHost, sharedAccount, signsInTerminal,
+  AGENT_KINDS, AGENT_NAMES, AGENT_SHORT, agentKindOf, isServerHost, sharedAccount, signsInTerminal, SIGN_IN_COMMAND,
 } from '../lib.js';
 import { Spinner } from './common.jsx';
 import { useFocusReturn } from '../focus.js';
@@ -83,6 +83,13 @@ export function AgentMark({ kind, size = 12, className }) {
       <svg className={cx('agent-mark', kind, className)} width={size} height={size} viewBox="0 0 16 16" aria-hidden="true">
         <path d="M8 1.5 13.6 4.75v6.5L8 14.5 2.4 11.25v-6.5Z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
         <path d="M8 8v6.5M8 8l5.6-3.25M8 8 2.4 4.75" fill="none" stroke="currentColor" strokeWidth="1.2" />
+      </svg>
+    );
+  }
+  if (kind === 'kimi') {
+    return (
+      <svg className={cx('agent-mark', kind, className)} width={size} height={size} viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M3.5 2v12M12.5 2.5 3.5 9.5M7 7l5.5 6.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
       </svg>
     );
   }
@@ -379,7 +386,7 @@ function AccountDialogInner({ spaceId, kind, setKind }) {
         {missing && kind === 'claude' && <InstallClaude />}
         <p className="acct-note">
           {kind === 'antigravity' ? 'All Spaces use the Google account signed in through the Antigravity CLI on this computer.'
-            : google ? `All Spaces use ${AGENT_NAMES[kind]}'s own setup on this computer (${accountDir(spaceAcc)}). Change it with /auth in a ${AGENT_NAMES[kind]} chat.`
+            : google ? `All Spaces use ${AGENT_NAMES[kind]}'s own setup on this computer (${accountDir(spaceAcc)}). Change it with ${SIGN_IN_COMMAND[kind]} in a ${AGENT_NAMES[kind]} chat.`
             : kind === 'codex'
             ? 'New Codex chats in this Space use this account. A Codex chat keeps the account it started with: its history lives there.'
             : 'New Claude chats in this Space use this account. Chats already running in the background keep the account they started with. VS Code windows of the Space switch within a few seconds (new terminals and new Claude sessions).'}
