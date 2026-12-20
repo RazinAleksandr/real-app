@@ -1733,9 +1733,11 @@ export async function fixtureRequest(method, rawPath, body, { keepalive = false 
 
   if (method === 'GET' && path === '/api/health') return { ok: true, version: 'fixtures' };
   if (path === '/api/proactive' || path.startsWith('/api/proactive/')) return proactiveRequest(method, path, body);
-  // "Star Real on GitHub": the smoke test sets globalThis.__orbitFixtureStar = { starred, ok } to play gh's answers
+  // "Star Real on GitHub": the smoke test sets globalThis.__orbitFixtureStar = { starred, ok } to play gh's answers,
+  // and counts the GETs in __orbitFixtureStarGets (What's New asks once per opening)
   if (path === '/api/star') {
     const gh = globalThis.__orbitFixtureStar || {};
+    if (method === 'GET') globalThis.__orbitFixtureStarGets = (globalThis.__orbitFixtureStarGets || 0) + 1;
     const url = 'https://github.com/RazinAleksandr/real-app';
     return method === 'GET' ? { starred: gh.starred === undefined ? false : gh.starred, url } : { ok: gh.ok !== false, url };
   }
