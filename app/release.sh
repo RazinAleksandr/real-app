@@ -2,6 +2,10 @@
 # Publishes a release: builds Real.dmg from `main` and attaches it, with the Windows installer the `windows` workflow
 # built from the same commit (Real-Setup.exe), to a GitHub release v<version>, where
 # https://github.com/<owner>/<repo>/releases/latest/download/Real.dmg (the website's download link) finds it.
+# Each file goes up twice: Real.dmg and Real-Setup.exe for new installs (the website and the READMEs link to them, through
+# dl.real-agents.dev, dl/), and the same bytes as Real-update.dmg and Real-update.exe, which the apps' updaters download,
+# so GitHub's download count of the first two is new installs only. Same bytes, so the same signature, notarization
+# ticket and SHA-256 digest the updaters check.
 #
 #   ./release.sh              from the real-main worktree, with main pushed and clean
 #
@@ -112,7 +116,11 @@ ${PREV:+
 **Every change:** $(gh repo view --json url -q .url)/compare/$PREV...$TAG}
 NOTES
 step "Publishing $TAG"
-gh release create "$TAG" "$DMG" "$SETUP" --target "$(git rev-parse HEAD)" --title "Real $VERSION" --notes-file "$notes"
+UPDATE_DMG=$APP_DIR/build/Real-update.dmg
+UPDATE_SETUP=$WIN_DIR/Real-update.exe
+cp -f "$DMG" "$UPDATE_DMG" && cp -f "$SETUP" "$UPDATE_SETUP"
+cmp -s "$DMG" "$UPDATE_DMG" && cmp -s "$SETUP" "$UPDATE_SETUP" || die "the update copies differ from Real.dmg and Real-Setup.exe"
+gh release create "$TAG" "$DMG" "$SETUP" "$UPDATE_DMG" "$UPDATE_SETUP" --target "$(git rev-parse HEAD)" --title "Real $VERSION" --notes-file "$notes"
 rm -f "$notes"
 step "Released: $(gh release view "$TAG" --json url -q .url)"
 # Homebrew: brew install --cask razinaleksandr/real/real installs the release the cask names. The release is out

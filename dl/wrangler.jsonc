@@ -1,0 +1,11 @@
+// Real's download link on Cloudflare Workers, at dl.real-agents.dev (the zone is on the same account).
+// Deploy: npm run deploy. Once: npm run db:init, and the visitor secret with `wrangler secret put VISITOR_SECRET`.
+{
+  "name": "real-dl",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "routes": [{ "pattern": "dl.real-agents.dev", "custom_domain": true }],
+  "d1_databases": [{ "binding": "DB", "database_name": "real-dl", "database_id": "7d1f06b0-13f1-41d2-87ca-ae88381d598f" }],
+  "observability": { "enabled": false }
+}
