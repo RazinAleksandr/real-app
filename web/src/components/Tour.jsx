@@ -6,7 +6,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import { useApp, getState, realSpaces, openSignIn, openNewSpace, openNewForm, newAgentHere, openMapAt, openPalette, activeTabKey, listShown } from '../state.js';
-import { appHost } from '../app.js';
+import { appHost, paletteShortcutName, shortcutKeys } from '../app.js';
 import { MOD, cx, spaceAccount, isSignedOut, projectTitle, AGENT_KINDS } from '../lib.js';
 import {
   useTour, getTour, initTour, markStep, nextStep, leaveTour, finished, showTour, closeChecklist, foldChecklist, PALETTE_STORAGE_KEY,
@@ -109,7 +109,7 @@ function listItem(step, st) {
     };
   }
   if (step === 'map') return { title: 'See who needs you', line: 'Blue works, amber waits for you, green is open.', button: ['Open Map', () => openMapAt()] };
-  return { title: appHost() === 'mac' ? '⌥Space from any app' : `${MOD}K anywhere in Real`, line: 'Type a task: Real opens the right chat with it.', button: ['Try It', () => openPalette()] };
+  return { title: appHost() === 'mac' ? `${paletteShortcutName(st)} from any app` : `${MOD}K anywhere in Real`, line: 'Type a task: Real opens the right chat with it.', button: ['Try It', () => openPalette()] };
 }
 
 // The tour card per step.
@@ -178,12 +178,13 @@ function cardContent(step, st) {
       hint: mobile ? 'Tap Map.' : <>Open the Map: <Keys keys={[MOD, 'G']} /></>,
     };
   }
-  const app = appHost() === 'mac'; // its ⌥Space panel
+  const app = appHost() === 'mac'; // its panel over any app, on the shortcut the user set (⌥Space unless changed)
+  const name = paletteShortcutName(st);
   return {
     kicker: 'Anywhere',
-    title: app ? '⌥Space from any app' : `${MOD}K anywhere in Real`,
+    title: app ? `${name} from any app` : `${MOD}K anywhere in Real`,
     body: <p>Type a task: Real opens the right chat with your text in it. Or ask “who needs me?”</p>,
-    hint: <>Try it now: <Keys keys={app ? ['⌥', 'Space'] : [MOD, 'K']} /></>,
+    hint: <>Try it now: <Keys keys={app ? shortcutKeys(name) : [MOD, 'K']} /></>,
   };
 }
 
@@ -269,7 +270,9 @@ export default function Tour() {
     initTour({ fixtures, hasSpaces: spaceCount > 0 });
   }, [boot, fixtures, spaceCount]);
 
-  const steps = isMobile ? MOBILE_STEPS : DESKTOP_STEPS;
+  // With the palette's shortcut turned off (Real.app, Settings) its optional step is left out.
+  const paletteOff = useApp((s) => s.paletteShortcut)?.state === 'off';
+  const steps = isMobile ? MOBILE_STEPS : paletteOff ? DESKTOP_STEPS.filter((x) => x !== 'palette') : DESKTOP_STEPS;
   // Steps known from the state itself; the rest are marked where they happen (state.js).
   // The tour ends once its steps are done. The list goes when its last step gets done while it is on screen, not
   // when Show Checklist opens it with the steps done already: then it stays until ×.

@@ -72,7 +72,7 @@ if (!existsSync(path.join(dist, 'index.html'))) throw new Error('web/dist is mis
   const html = await readFile(path.join(dist, 'index.html'), 'utf8');
   const icon = await readFile(path.join(dist, 'icon.svg'), 'utf8').catch(() => '');
   const brandOk = /<title>[^<]*\bReal\b/.test(html);
-  const iconOk = /3B9BFF/i.test(icon);
+  const iconOk = /2FD3C0/i.test(icon); // the orb's teal: the current icon
   if (!brandOk || !iconOk) log(`WARNING: web/dist does not look rebranded (title Real: ${brandOk}, R icon: ${iconOk}). Rebuild web/ first.`);
 }
 
