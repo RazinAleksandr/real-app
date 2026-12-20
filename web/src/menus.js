@@ -9,7 +9,7 @@ import {
 } from './state.js';
 import { enterSpace, closeSpace, saveSpace, isBusyOp } from './app.js';
 import { RELAY_MODE } from './api.js';
-import { MOD, hasWindows, windowsOpen, hostCaps, runsInOf, rootLabel, projectFolderLabel, projectTitle, shortPath, agentKindOf, resumeCommand } from './lib.js';
+import { MOD, hasWindows, windowsOpen, hostCaps, runsInOf, rootLabel, projectFolderLabel, projectTitle, shortPath, agentKindOf, resumeCommand, canBranch } from './lib.js';
 
 export function copy(text, label = 'Copied') {
   const done = () => toast({ kind: 'info', title: label, body: text, timeout: 2500, mono: true });
@@ -127,7 +127,7 @@ export function agentMenuItems(a, extra = []) {
     { separator: true },
     {
       label: 'Branch…',
-      hidden: a.agentKind === 'antigravity',
+      hidden: !canBranch(a),
       run: () => openBranchChat(a),
       // Nothing to copy before its first message (a Codex branch's history is its source's).
       disabled: !a.userCount && !a.lastPrompt && !a.branchOf,
@@ -148,7 +148,7 @@ export function agentMenuItems(a, extra = []) {
     { label: 'Resume', run: () => resumeAgent(a.id), disabled: !canResume },
     { label: 'Stop', run: () => stopAgent(a.id), disabled: !running },
     { separator: true },
-    { label: 'Share from Here…', run: () => showShare(a.id), hidden: a.agentKind === 'antigravity' || !canShareHere() },
+    { label: 'Share from Here…', run: () => showShare(a.id), hidden: !['claude', 'codex'].includes(a.agentKind || 'claude') || !canShareHere() },
     { label: 'Copy Session ID', run: () => copy(a.id, 'Session ID copied'), disabled: !!a.pending },
     {
       label: running && claude ? 'Copy Attach Command' : 'Copy Resume Command',

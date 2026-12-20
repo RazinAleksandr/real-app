@@ -3,8 +3,8 @@
 #                                 Alt+Tab, shortcuts, Apps & features, Real-Setup.exe and the uninstaller
 #   wizard-<w>x<h>.bmp            the installer's large picture (Welcome and Finished pages), 100 % to 200 %
 #   wizard-small-<n>.bmp          its small picture (top right of the other pages), 100 %, 150 %, 200 %
-# 40 px and up are app/Resources/AppIcon.png scaled down. 16 to 32 px are app/Resources/small/tile-<n>.png, drawn for
-# their size by app/tools/make-icon.mjs (a larger orb, the R on whole pixels), so the letter stays readable.
+# 40 px and up are app/Resources/AppIcon.png scaled down. 16 to 32 px are app/Resources/small/icon-<n>.png, drawn for
+# their size by app/tools/make-icon.mjs (no highlight, the R on whole pixels), so the letter stays readable.
 #
 #   .\windows\icon.ps1 -Out windows\obj [-Preview <folder>]     -Preview also writes every frame and picture as PNG
 #   .\windows\icon.ps1 -Out windows\obj -Tiles <folder>         and the PNGs the Microsoft Store package needs (msix.ps1)
@@ -58,7 +58,7 @@ function Draw-Mac($size) {
 # ---- the small sizes, drawn for their size ----------------------------------------------------------------------------
 
 function Draw-Small($size) {
-  $file = Join-Path $Root "app\Resources\small\tile-$size.png"
+  $file = Join-Path $Root "app\Resources\small\icon-$size.png"
   if (-not (Test-Path $file)) { throw "$file is missing (node app/tools/make-icon.mjs makes it)" }
   $png = [System.Drawing.Bitmap]::FromFile($file)
   $bmp, $g = New-Canvas $size $size
@@ -117,7 +117,7 @@ try {
 
   # ---- the installer's pictures -----------------------------------------------------------------------------------
 
-  # Large: Real's icon on the dark of its own square, a little above the middle (Inno Setup's sizes for 100 % to 200 %).
+  # Large: Real's icon on a dark background, a little above the middle (Inno Setup's sizes for 100 % to 200 %).
   foreach ($wh in @(164, 314), @(192, 386), @(246, 459), @(273, 556), @(328, 628)) {
     $bmp, $g = New-Canvas $wh[0] $wh[1] ([System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
     $fill = New-Object System.Drawing.Drawing2D.LinearGradientBrush (New-Object System.Drawing.Rectangle 0, 0, $wh[0], $wh[1]),

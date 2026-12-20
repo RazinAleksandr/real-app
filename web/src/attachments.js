@@ -60,11 +60,12 @@ export async function excerptItem(note, text) {
 
 export const excerptText = (path) => excerptWords.get(path) || null;
 
-// How a note's file is named in a message for this agent: "@~/…/note.md" in Claude Code (it reads the file as the
-// message is sent), the path in Codex. A path with spaces goes in whole, in quotes.
+// How a note's file is named in a message for this agent: "@~/…/note.md" in Claude Code and Qwen Code (they read the
+// file as the message is sent), the path in Codex. A path with spaces goes in whole, in quotes (Qwen: without the @).
 export function noteRef(item, agentKind) {
   const plain = /^[\w@%+=:,./~-]+$/.test(item.chatPath) ? item.chatPath : null;
-  if (agentKind === 'codex' || agentKind === 'antigravity') return plain || quotePath(item.path);
+  if (agentKind === 'codex' || agentKind === 'antigravity' || agentKind === 'kimi' || agentKind === 'opencode') return plain || quotePath(item.path);
+  if (agentKind === 'qwen') return plain ? `@${plain}` : quotePath(item.path);
   return plain ? `@${plain}` : `@"${item.path}"`;
 }
 

@@ -20,7 +20,7 @@ the PATH of what it starts; from source you can also link it as `~/.local/bin/or
 
 ```sh
 orbit agents [--space S] [--all] [--json]
-orbit new --space S [--project P] --name N [--prompt T] [--parent NAME|ID] [--agent claude|codex|antigravity]
+orbit new --space S [--project P] --name N [--prompt T] [--parent NAME|ID] [--agent claude|codex|antigravity|qwen|kimi|opencode]
 orbit send <name|id> "text" [--space S]   # types and submits, in any Space; starts a stopped chat first
 orbit tail <name|id>               # claude logs
 orbit spaces [--json]
@@ -78,7 +78,7 @@ or same-origin). Other requests need the token: header `x-orbit-token`, `?token=
 | GET | `/api/agents` | `?space=&all=1` | `Agent[]`, most recent first; archived ones included with `archived:true` |
 | GET | `/api/agents/:id` | | `Agent` (id = sessionId or unique prefix) |
 | GET | `/api/graph` | `?space=` | `{nodes, edges}`; Space `other` only with `?space=other` |
-| POST | `/api/agents` | `{spaceId, projectId\|null, agentKind?: "claude"\|"codex"\|"antigravity", runIn?: "root"\|"project", name, prompt?, parent?}` | `Agent`; `runIn:"root"` runs in the Space root but belongs to the project |
+| POST | `/api/agents` | `{spaceId, projectId\|null, agentKind?: "claude"\|"codex"\|"antigravity"\|"qwen"\|"kimi", runIn?: "root"\|"project", name, prompt?, parent?}` | `Agent`; `runIn:"root"` runs in the Space root but belongs to the project |
 | POST | `/api/agents/:id/resume` | | `Agent` |
 | POST | `/api/agents/:id/stop` | | `{ok, output}` |
 | POST | `/api/agents/:id/send` | `{text, submit, from?}` | `{ok}`; `from` (sender sessionId) adds a `delegates` edge |
