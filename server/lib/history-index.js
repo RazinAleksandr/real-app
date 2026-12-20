@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { codexAgentText, codexUserText } from './codex.js';
-import { antigravityMessage, qwenMessage } from './chat.js';
+import { antigravityMessage, kimiMessage, qwenMessage } from './chat.js';
 import { promptText } from './transcripts.js';
 import { PREFIX_MIN, indexColumns, snippet } from './history-text.js';
 import { rankChats } from './history-rank.js';
@@ -214,6 +214,8 @@ export class HistoryIndex {
       if (!line.includes('"USER_INPUT"') && !line.includes('"PLANNER_RESPONSE"')) return null;
     } else if (row.kind === 'qwen') {
       if (!line.includes('"type":"user"') && !line.includes('"type":"assistant"')) return null;
+    } else if (row.kind === 'kimi') {
+      if (!line.includes('"context.append_message"') && !line.includes('"content.part"')) return null;
     } else {
       const user = line.includes('"type":"user"');
       if (user ? line.includes('"tool_result"') : !(line.includes('"type":"assistant"') && line.includes('"type":"text"'))) return null;
@@ -227,8 +229,8 @@ export class HistoryIndex {
     if (row.kind === 'codex') {
       text = codexUserText(o);
       if (!text) { text = codexAgentText(o); role = 1; }
-    } else if (row.kind === 'antigravity' || row.kind === 'qwen') {
-      const msg = row.kind === 'qwen' ? qwenMessage(o) : antigravityMessage(o);
+    } else if (row.kind === 'antigravity' || row.kind === 'qwen' || row.kind === 'kimi') {
+      const msg = { antigravity: antigravityMessage, qwen: qwenMessage, kimi: kimiMessage }[row.kind](o);
       if (!msg) return null;
       return { role: msg.role === 'user' ? 0 : 1, at: msg.ts, text: msg.text.slice(0, MAX_TEXT) };
     } else if (o.type === 'user') {

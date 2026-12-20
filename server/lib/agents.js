@@ -10,6 +10,7 @@ import { claudeProcess, codexHolder, endProcess } from './takeover.js';
 import { codexRuntime } from './codex.js';
 import { antigravityRuntime } from './antigravity.js';
 import { qwenElsewhere, qwenRuntime } from './qwen.js';
+import { kimiElsewhere, kimiRuntime } from './kimi.js';
 import { ownsCodexBackend, acquireBackend } from './codex-protocol.js';
 import { isSharedCodexBackend } from './takeover.js';
 import { closeSenderFor, sendText, spawnPty, waitQuiet } from './pty.js';
@@ -21,7 +22,7 @@ import { hasCtx } from './host.js';
 import { CLAUDE_BIN, CLAUDE_DIR, CLI_COMMAND, CODEX_DIR, CTX_BIN, HOME, HttpError, claudeEnv, isUnder, readJson, run, sleep, stripAnsi } from './util.js';
 
 export function terminalRuntime(kind) {
-  return { codex: codexRuntime, antigravity: antigravityRuntime, qwen: qwenRuntime }[kind] || null;
+  return { codex: codexRuntime, antigravity: antigravityRuntime, qwen: qwenRuntime, kimi: kimiRuntime }[kind] || null;
 }
 
 // Claude stores transcripts under the account's projects folder.
@@ -107,8 +108,8 @@ export class Agents {
       let r;
       if (agentKind === 'antigravity') {
         r = await antigravityRuntime.start({ cwd, prompt: String(prompt ?? '') });
-      } else if (agentKind === 'qwen') {
-        r = await qwenRuntime.start({ cwd, prompt: String(prompt ?? '') });
+      } else if (agentKind === 'qwen' || agentKind === 'kimi') {
+        r = await terminalRuntime(agentKind).start({ cwd, prompt: String(prompt ?? '') });
       } else {
         const home = acc ? acc.configDir : space.codexHome;
         await requireSignedIn(home, 'codex');
@@ -191,8 +192,8 @@ export class Agents {
         await this.registry.refresh(true);
         return this.require(a.id);
       }
-      if (a.agentKind === 'qwen') {
-        await qwenRuntime.start({ id: a.id, cwd: a.cwd });
+      if (a.agentKind === 'qwen' || a.agentKind === 'kimi') {
+        await terminalRuntime(a.agentKind).start({ id: a.id, cwd: a.cwd });
         await this.registry.refresh(true);
         return this.require(a.id);
       }
@@ -280,6 +281,7 @@ export class Agents {
   async externalProcess(a) {
     if (a.agentKind === 'antigravity') return null;
     if (a.agentKind === 'qwen') return qwenRuntime.get(a.id) ? null : qwenElsewhere().get(a.id) || null;
+    if (a.agentKind === 'kimi') return kimiRuntime.get(a.id) ? null : kimiElsewhere().get(a.id) || null;
     if (a.agentKind === 'codex') {
       if (codexRuntime.get(a.id)?.alive) return null;
       return codexHolder(this.registry.meta.get(a.id)?.transcript, ownsCodexBackend);
