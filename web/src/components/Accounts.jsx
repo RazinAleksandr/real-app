@@ -37,7 +37,8 @@ function OneChip({ kind, acc, space }) {
         type="button"
         className="acct-chip signed-out"
         data-agent={kind}
-        title={`${accountTooltip(acc)}\nSign in to use ${name} in ${space.title}`}
+        title={`${accountTooltip(acc)}\n${space.machine ? `Sign in on that machine (${space.title} is there)` : `Sign in to use ${name} in ${space.title}`}`}
+        disabled={!!space.machine}
         onClick={() => openSignIn(space.id, acc.id)}
       >
         <AgentMark kind={kind} />
@@ -55,7 +56,8 @@ function OneChip({ kind, acc, space }) {
       type="button"
       className={cx('acct-chip', acc.loggedIn == null && 'unchecked')}
       data-agent={kind}
-      title={`${accountTooltip(acc)}\n${sharedAccount(kind) ? `View the ${kind === 'antigravity' ? 'Google' : name} account` : `Click to change the ${name} account of ${space.title}`}`}
+      title={`${accountTooltip(acc)}\n${space.machine ? `The ${name} account on that machine; change it there` : sharedAccount(kind) ? `View the ${kind === 'antigravity' ? 'Google' : name} account` : `Click to change the ${name} account of ${space.title}`}`}
+      disabled={!!space.machine}
       onClick={() => openAccountDialog(space.id, kind)}
     >
       <AgentMark kind={kind} />

@@ -1,7 +1,7 @@
 import RealKit
 import SwiftUI
 
-/// Machines…: the machines this iPhone is paired with, how each is now, and Rename, Remove, Add Machine….
+/// Computers…: the computers this iPhone is paired with, how each is now, and Rename, Remove, Add Computer….
 struct MachinesView: View {
   @Environment(AppModel.self) private var model
   @Environment(\.dismiss) private var dismiss
@@ -57,19 +57,19 @@ struct MachinesView: View {
             }
           }
         } footer: {
-          Text("Swipe a machine to rename or remove it. Each one is reached through the relay, end-to-end encrypted.")
+          Text("Swipe a computer to rename or remove it. Each one is reached through the relay, end-to-end encrypted.")
         }
         Section {
-          Button("Add Machine…", systemImage: "plus") { adding = true }
+          Button("Add Computer…", systemImage: "plus") { adding = true }
             .disabled(model.isDemo)
         }
       }
-      .navigationTitle("Machines")
+      .navigationTitle("Computers")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
       }
-      .alert("Rename Machine", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+      .alert("Rename Computer", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
         TextField("Name", text: $newName)
         Button("Cancel", role: .cancel) {}
         Button("Rename") { if let m = renaming { model.rename(m, to: newName) } }
@@ -87,7 +87,7 @@ struct MachinesView: View {
           }
         }
       } message: {
-        Text("This iPhone stops reaching \(removing?.name ?? "it"). Remove the iPhone there too, in Real → Remote.")
+        Text("This iPhone stops reaching \(removing?.name ?? "it"). Remove the iPhone there too: on that computer, + → Connect iPhone… lists the paired phones.")
       }
       .sheet(isPresented: $adding) { AddMachineView() }
     }
@@ -99,7 +99,7 @@ struct MachinesView: View {
   }
 }
 
-/// Add Machine…: the pairing screen for one more machine; it closes once that machine is paired.
+/// Add Computer…: the pairing screen for one more computer (Scan QR Code or Paste Link); it closes once it is paired.
 struct AddMachineView: View {
   @Environment(AppModel.self) private var model
   @Environment(\.dismiss) private var dismiss

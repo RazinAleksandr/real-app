@@ -7,7 +7,7 @@ import SwiftUI
 @Observable
 final class AppModel {
   private(set) var machines: [Machine] = []
-  /// Counts the pairings that worked (Add Machine… closes on the next one).
+  /// Counts the pairings that worked (Add Computer… closes on the next one).
   private(set) var paired = 0
   private(set) var agents: [Agent] = []
   private(set) var spaces: [Space] = []
@@ -451,7 +451,7 @@ final class AppModel {
   }
 
   struct NotConnected: LocalizedError {
-    var errorDescription: String? { "That machine isn’t connected." }
+    var errorDescription: String? { "That computer isn’t connected." }
   }
 
   /// Pin, archive: the Mac answers with the new list over /ws/events; the local copy changes at once.
@@ -613,8 +613,8 @@ final class AppModel {
     case "offer_expired": "This code was already used or is more than 10 minutes old. Show a new one on your Mac."
     case "bad_secret": "This code is no longer valid. Show a new one on your Mac."
     case "unknown_device": "This iPhone was removed on your Mac. Scan the code again to pair."
-    case "too_many_devices": "Your Mac already has 20 paired devices. Remove one in its Remote panel."
-    case "auth_required": "Your Mac asked this iPhone to pair again. Scan the code in Real → Remote."
+    case "too_many_devices": "Your Mac already has 20 paired devices. Remove one in + → Connect iPhone… there."
+    case "auth_required": "Your Mac asked this iPhone to pair again. On your Mac: + → Connect iPhone…, then scan the code."
     default:
       waiting
         ? "Your Mac is offline. Open Real on it, then scan again."

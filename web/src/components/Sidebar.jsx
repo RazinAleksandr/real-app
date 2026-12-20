@@ -6,7 +6,7 @@ import {
   useApp, getState, setState, openAgent, openNewForm, toggleCollapsed, openContextMenu,
   activeTabKey, setSidebarWidth, inboxItems, setRemote, loadRemote, refresh,
   errorToast, toast, openMapAt, openAccountDialog, accountNameOf, realSpaces, openNewSpace, openNewProject, closeNewProject,
-  createProject, openRenameSpace, removeSpace, loadRelay, setRelayOn, branchedFrom, assignProject, projectSortMenu, openNote,
+  createProject, openRenameSpace, removeSpace, loadRelay, setRelayOn, branchedFrom, assignProject, projectSortMenu, openNote, machineFor, machineLine,
 } from '../state.js';
 import { api, RELAY_MODE } from '../api.js';
 import {
@@ -122,6 +122,7 @@ function SpaceView() {
   const agents = useApp((s) => s.agents);
   const collapsed = useApp((s) => s.collapsed);
   const projectSort = useApp((s) => s.projectSort.sidebar);
+  const mc = useApp((s) => machineFor(space, s));
   // While the pointer is over the list (and a second after), projects keep their places: a project does not move
   // away from under the mouse when another one gets a new chat.
   const [held, setHeld] = useState(false);
@@ -396,6 +397,7 @@ function SpaceView() {
         <span className="pane-title" title={space.root}>
           <span className="space-accent" style={{ background: accent }} />
           <span className="pane-title-text">{space.title}</span>
+          {mc && <span className={cx('pane-title-machine', mc.status !== 'online' && 'offline')} title={`On ${mc.name}, another computer in this Real`}>{machineLine(mc)}</span>}
           {busy && (
             <span className="pane-title-busy" title={op.phase === 'entering' ? 'Entering…' : 'Closing…'}>
               <Spinner size={10} />
@@ -883,7 +885,7 @@ const RELAY_STATUS = {
 };
 
 // Use from anywhere: the phone reaches this Mac through the Real relay (server/lib/relay.js), end-to-end encrypted.
-function RelaySection() {
+export function RelaySection() {
   const relay = useApp((s) => s.relay);
   const fixtures = useApp((s) => s.fixtures);
   const [busy, setBusy] = useState(false);
