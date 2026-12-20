@@ -4539,6 +4539,7 @@ try {
       await p.keyboard.press('Escape');
       await p.keyboard.press('Meta+n');
       await p.click('.nf-agent [data-agent="qwen"]');
+      await p.click('.new-form .nf-prompt');
       await p.keyboard.type('Check the build');
       await p.click('.new-form .btn.primary');
       await p.waitForSelector('.row-agent .chat-agent.qwen');
