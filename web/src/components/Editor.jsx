@@ -617,7 +617,7 @@ function LiveElsewherePanel({ agent }) {
         <button type="button" className="btn primary" onClick={move} disabled={busy}>
           {busy ? <Spinner size={10} /> : null} Move here
         </button>
-        {codex ? null : (
+        {!claude ? null : (
           <button type="button" className="btn" onClick={() => copy('/bg', 'Copied /bg')}>
             Copy /bg
           </button>
