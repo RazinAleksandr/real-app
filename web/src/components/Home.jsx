@@ -6,10 +6,12 @@ import Icon from '../icons.jsx';
 import { GuideCard } from './Guide.jsx';
 import {
   useApp, openAgent, selectSpace, openNewSpace, openPalette, newAgentHere, openMapAt, showSidebarView, openContextMenu,
-  realSpaces, visibleSpaces, inboxItems, counts,
+  realSpaces, visibleSpaces, inboxItems, counts, openNote,
   machineFor, machineLine,
 } from '../state.js';
+import { noteMenuItems, placeParts, summaryOf, whenLabel } from './Journal.jsx';
 import { cx, relTime, initials, spaceAccent, projectTitle } from '../lib.js';
+import { canTryDemo, tryDemo } from '../app.js';
 import { agentMenuItems } from '../menus.js';
 import { StatusDot, Kbd, useNow } from './common.jsx';
 
@@ -47,7 +49,8 @@ function StartKeys({ className, noSpaces }) {
     noSpaces ? [null, 'New Space…', () => openNewSpace()] : [['Mod', 'N'], 'New chat', () => newAgentHere()],
     [['Mod', 'G'], 'Map', () => openMapAt()],
     [['Mod', 'I'], 'Inbox', openInbox],
-  ];
+    noSpaces && canTryDemo() && [null, 'Try the Demo', tryDemo],
+  ].filter(Boolean);
   return (
     <div className={className}>
       {keys.map(([k, label, run]) => (
@@ -84,8 +87,9 @@ function NeedsYou() {
   const done = useApp((s) => s.done);
   const spaces = useApp((s) => s.spaces);
   const theme = useApp((s) => s.resolvedTheme);
+  const notes = useApp((s) => s.notes);
   const now = useNow();
-  const items = inboxItems({ agents, done });
+  const items = inboxItems({ agents, done, notes }, now);
   return (
     <section className="home-section" aria-label="Needs you">
       <div className="home-head">
@@ -97,9 +101,13 @@ function NeedsYou() {
       </div>
       {items.length ? (
         <div className="home-grid">
-          {items.slice(0, NEEDS_SHOWN).map((it) => (
-            <InboxCard key={it.agent.id} item={it} space={spaces.find((sp) => sp.id === it.agent.spaceId)} accent={spaceAccent(spaces, it.agent.spaceId, theme)} now={now} />
-          ))}
+          {items.slice(0, NEEDS_SHOWN).map((it) =>
+            it.note ? (
+              <ReminderCard key={it.note.id} note={it.note} spaces={spaces} accent={spaceAccent(spaces, it.note.spaceId, theme)} now={now} />
+            ) : (
+              <InboxCard key={it.agent.id} item={it} space={spaces.find((sp) => sp.id === it.agent.spaceId)} accent={spaceAccent(spaces, it.agent.spaceId, theme)} now={now} />
+            ),
+          )}
         </div>
       ) : (
         <div className="home-quiet">
@@ -108,7 +116,7 @@ function NeedsYou() {
       )}
       {items.length > NEEDS_SHOWN && (
         <button type="button" className="home-more-row" onClick={openInbox}>
-          {plural(items.length - NEEDS_SHOWN, 'more chat')} in the Inbox
+          {items.length - NEEDS_SHOWN} more in the Inbox
         </button>
       )}
     </section>
@@ -143,6 +151,35 @@ function InboxCard({ item: { agent: a, kind, ts }, space, accent, now }) {
           {space?.title || a.spaceId}
           {a.projectId ? ` · ${projectTitle(space, a.projectId)}` : ''}
         </span>
+      </div>
+    </button>
+  );
+}
+
+// An AJournal note whose reminder has come, as a Needs you card: its title, its words, where it is.
+function ReminderCard({ note, spaces, accent, now }) {
+  const { title, preview } = summaryOf(note);
+  return (
+    <button
+      type="button"
+      className="home-card hc-inbox needs hc-reminder"
+      data-note={note.id}
+      onClick={() => openNote(note.id)}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        openContextMenu(e.clientX, e.clientY, noteMenuItems(note));
+      }}
+    >
+      <div className="hc-line">
+        <Icon name="clock" size={13} className="hc-clock" />
+        <span className="hc-name">{title}</span>
+        <span className="hc-time">{relTime(note.remindAt, now)}</span>
+      </div>
+      <div className="hc-kind">Reminder · {whenLabel(note.remindAt, now)}</div>
+      {preview && <div className="hc-text">{preview}</div>}
+      <div className="hc-where" style={accent ? { '--space': accent } : undefined}>
+        <span className="hc-space" />
+        <span className="hc-where-text">{placeParts(note, spaces).full}</span>
       </div>
     </button>
   );

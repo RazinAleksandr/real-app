@@ -14,6 +14,8 @@ struct NewChatSheet: View {
   @State private var projectId: String?
   @State private var busy = false
   @State private var error: String?
+  /// Start was refused: the agent hasn't trusted the folder yet (asked as Trust and Start).
+  @State private var untrusted: APIError?
   @FocusState private var promptFocused: Bool
   /// The last choices, as the Mac remembers them per Space: where a project's chat runs, and the agent.
   @AppStorage("newChatRunIn") private var runIn = "root"
@@ -23,10 +25,21 @@ struct NewChatSheet: View {
 
   private var spaces: [Space] { model.spaces.filter { !$0.isOther } }
   private var space: Space? { spaces.first { $0.id == spaceId } }
-  private var kind: String { space?.offersCodex == true ? agentKind : "claude" }
+  private var kind: String {
+    if agentKind == "antigravity", space?.offersAntigravity == true { return agentKind }
+    if agentKind == "codex", space?.offersCodex == true { return agentKind }
+    return "claude"
+  }
   private var trimmedPrompt: String { prompt.trimmingCharacters(in: .whitespacesAndNewlines) }
   private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
-  private var agentName: String { kind == "codex" ? "Codex" : "Claude Code" }
+  private var agentName: String { kind == "antigravity" ? "Antigravity" : kind == "codex" ? "Codex" : "Claude Code" }
+  private var account: Space.Account? {
+    switch kind {
+    case "antigravity": space?.accounts?.antigravity
+    case "codex": space?.accounts?.codex
+    default: space?.accounts?.claude
+    }
+  }
   private var canStart: Bool { space != nil && !busy && model.isReady(for: spaceId) }
   private var project: Project? { space?.projects?.first { $0.id == projectId } }
   private var copies: [Project.Checkout] { project?.checkouts ?? [] }
@@ -40,6 +53,7 @@ struct NewChatSheet: View {
   private var footer: String {
     guard projectId != nil else { return "A General chat runs in the Space folder." }
     if copies.isEmpty { return runIn == "root" ? "Runs in the Space folder and belongs to the project." : "Runs inside the project’s folder." }
+    if kind == "antigravity" { return runsIn == "checkout" ? "Antigravity runs in this copy." : "Antigravity runs outside the copies." }
     if runsIn == "checkout" { return "Runs in this copy: the agent reads its AGENTS.md and CLAUDE.md." }
     return kind == "codex"
       ? "Codex won’t read the repository’s AGENTS.md here. Run it in a copy."
@@ -50,11 +64,17 @@ struct NewChatSheet: View {
     NavigationStack {
       Form {
         Section {
-          TextField("What should it do? (optional)", text: $prompt, axis: .vertical)
+          // Add to Chat… in a new chat: the note goes into the first message, as its file
+          if let note = start.note {
+            Label(note.title?.isEmpty == false ? note.title! : (note.text ?? "").split(separator: "\n").first.map(String.init) ?? "Note", systemImage: "book.pages")
+              .lineLimit(1)
+              .foregroundStyle(.secondary)
+          }
+          TextField(start.note == nil ? "What should it do? (optional)" : "What should it do with the note?", text: $prompt, axis: .vertical)
             .lineLimit(3...10)
             .focused($promptFocused)
         } footer: {
-          Text("\(kind == "codex" ? "Codex" : "Claude Code") starts with it, or waits for you if it is empty.")
+          Text("\(agentName) starts with it, or waits for you if it is empty.")
         }
 
         Section {
@@ -67,15 +87,28 @@ struct NewChatSheet: View {
           if name.isEmpty { Text("Left empty, \(agentName) names it. You can rename it later.") }
         }
 
-        if space?.offersCodex == true {
-          Section("Agent") {
-            Picker("Agent", selection: $agentKind) {
+        if space?.offersCodex == true || space?.offersAntigravity == true {
+          Section {
+            Picker("Agent", selection: Binding(get: { kind }, set: { agentKind = $0 })) {
               Text("Claude Code").tag("claude")
-              Text("Codex").tag("codex")
+              if space?.offersCodex == true { Text("Codex").tag("codex") }
+              if space?.offersAntigravity == true { Text("Antigravity").tag("antigravity") }
             }
             .pickerStyle(.segmented)
             .listRowBackground(Color.clear)
             .listRowInsets(EdgeInsets())
+          } header: {
+            Text("Agent")
+          } footer: {
+            if let account {
+              if account.problem == "unavailable" {
+                Text("Sign-in status unavailable.")
+              } else if account.loggedIn == false {
+                Text("Sign in to \(agentName) on your computer.")
+              } else if account.loggedIn == true {
+                Text(account.email.map { "Signed in as \($0)" } ?? "Signed in")
+              }
+            }
           }
         }
 
@@ -119,6 +152,8 @@ struct NewChatSheet: View {
             Button("Start", systemImage: "arrow.up") { Task { await create() } }
               .buttonStyle(.glassProminent)
               .disabled(!canStart)
+              // from Start, as the system's own confirmations come from the button that asked
+              .trustDialog($untrusted, agentKind: kind) { e in Task { await trustAndStart(e) } }
           }
         }
       }
@@ -134,7 +169,8 @@ struct NewChatSheet: View {
     .onAppear {
       spaceId = start.spaceId.flatMap { id in spaces.first { $0.id == id }?.id } ?? spaces.first?.id
       projectId = start.projectId
-      promptFocused = true
+      (prompt, name) = (start.prompt, start.name)
+      promptFocused = start.momentId == nil  // an idea's message is there to read first
       #if DEBUG
         // a screenshot of Runs in: no keyboard over it
         if UserDefaults.standard.string(forKey: "RealNewChatProject") != nil { promptFocused = false }
@@ -151,25 +187,68 @@ struct NewChatSheet: View {
     .interactiveDismissDisabled(busy || !prompt.isEmpty)
   }
 
-  private func create() async {
-    guard canStart, let spaceId else { return }
+  /// `trusted`: again after Trust and Start, so a second refusal shows as it is.
+  private func create(trusted: Bool = false) async {
+    guard trusted || canStart, let spaceId else { return }
     busy = true
     error = nil
     var body: [String: Any] = ["spaceId": spaceId, "runIn": runsIn, "agentKind": kind]
     if let projectId { body["projectId"] = projectId }
     if runsIn == "checkout", let copy = copyPick ?? copies.first?.path { body["checkout"] = copy }
     if !copies.isEmpty { UserDefaults.standard.set(copyPick, forKey: copyKey) }
-    if !trimmedPrompt.isEmpty { body["prompt"] = trimmedPrompt }
+    var first = trimmedPrompt
+    if let note = start.note {
+      do {
+        first = [try await noteWord(note), first].filter { !$0.isEmpty }.joined(separator: " ")
+      } catch {
+        self.error = "Couldn’t get the note from the Mac. \(error.localizedDescription)"
+        busy = false
+        return
+      }
+    }
+    if !first.isEmpty { body["prompt"] = first }
     if !trimmedName.isEmpty { body["name"] = trimmedName }
     do {
       let id = try await model.createChat(body)
+      if let note = start.note { await model.journal.handoff(note, to: id, api: model.api) }
+      if let moment = start.momentId { model.ideaStarted(moment, chat: id) }
       dismiss()
       model.opening = id
       return
+    } catch let e as APIError where e.isUntrusted && !trusted {
+      untrusted = e
     } catch {
       self.error = error.localizedDescription
     }
     busy = false
+  }
+
+  /// Trust and Start: the folder trusted on the machine of this Space, then Start once more.
+  private func trustAndStart(_ refusal: APIError) async {
+    busy = true
+    error = nil
+    do {
+      try await model.trustFolder(refusal, agentKind: kind, for: spaceId)
+    } catch {
+      self.error = error.localizedDescription
+      busy = false
+      return
+    }
+    await create(trusted: true)
+  }
+}
+
+extension NewChatSheet {
+  /// The note as a chat names it: `@~/…/note.md` for Claude Code, its path for Codex.
+  fileprivate func noteWord(_ note: Note) async throws -> String {
+    let codex = kind != "claude"
+    if model.isDemo {
+      let path = "/Users/dev/.config/orbit/journal/\(note.id)/note.md"
+      return MessageAttachments.noteWord(chatPath: "~/.config/orbit/journal/\(note.id)/note.md", path: path, codex: codex)
+    }
+    guard let api = model.api else { throw URLError(.notConnectedToInternet) }
+    let file = try await api.noteForChat(note.id)
+    return MessageAttachments.noteWord(chatPath: file.chatPath, path: file.path, codex: codex)
   }
 }
 

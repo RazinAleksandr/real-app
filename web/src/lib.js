@@ -3,6 +3,16 @@
 export const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 export const MOD = isMac ? '⌘' : 'Ctrl+';
 export const CLOSE_ALL_KBD = isMac ? '⌥⌘W' : 'Ctrl+Alt+W';
+// The Wall's keys (App.jsx): zoom the focused tile, the next chat that needs input, move between tiles, add from ⌘K.
+// The Wall's keys. Elsewhere it opens with Ctrl+Shift+E: Ctrl+E is the end of the line in the chats' terminals.
+export const WALL_KBD = isMac
+  ? { open: '⌘E', zoom: '⇧⌘⏎', next: '⇧⌘I', move: '⌥⌘ arrows', add: '⌥⏎' }
+  : { open: 'Ctrl+Shift+E', zoom: 'Ctrl+Shift+Enter', next: 'Ctrl+Shift+I', move: 'Ctrl+Alt+arrows', add: 'Alt+Enter' };
+// A click with the modifier that means "open it" (⌘ on a Mac, Ctrl elsewhere).
+export const modClick = (e) => !!(isMac ? e?.metaKey : e?.ctrlKey || e?.metaKey);
+export const ALT_CLICK = isMac ? '⌥-click' : 'Alt+click';
+// Real's computer in a text: "Open it on the Mac".
+export const hostName = () => ({ windows: 'PC', server: 'server' })[hostCaps.host] || 'Mac';
 
 export function cx(...parts) {
   return parts.filter(Boolean).join(' ');
@@ -35,6 +45,7 @@ export const STATUS_LABEL = {
   failed: 'Failed',
   live_elsewhere: 'Open in another terminal',
   dormant: 'Not running',
+  unknown: 'Activity unknown',
 };
 
 // What a status dot shows. "Open" means the process runs and waits: an idle background session, or a chat
@@ -42,6 +53,8 @@ export const STATUS_LABEL = {
 export function stateOf(a) {
   if (!a) return 'off';
   switch (a.status) {
+    case 'unknown':
+      return 'unknown';
     case 'working':
       return 'working';
     case 'needs_input':
@@ -63,10 +76,11 @@ export const STATE_LABEL = {
   open: 'Open (running, idle)',
   elsewhere: 'Open in another terminal (VS Code)',
   off: 'Not running',
+  unknown: 'Activity unknown',
 };
 export const isOpenState = (st) => st === 'open' || st === 'elsewhere';
 
-export const STATUS_ORDER = { needs_input: 0, working: 1, failed: 2, idle: 3, live_elsewhere: 4, dormant: 5 };
+export const STATUS_ORDER = { needs_input: 0, working: 1, failed: 2, idle: 3, live_elsewhere: 4, unknown: 5, dormant: 6 };
 
 // Chats of one project (or General), the same on the Mac, the phone and the iPhone: pinned first in the order they were
 // pinned (pins from before pin times were kept come first, by name), then the most recent.
@@ -85,7 +99,7 @@ export function liveGroup(a) {
   const st = stateOf(a);
   if (st === 'needs_input') return 'needs';
   if (st === 'working') return 'working';
-  if (st === 'off') return 'asleep';
+  if (st === 'off' || st === 'unknown') return 'asleep';
   return 'open';
 }
 
@@ -100,8 +114,57 @@ export function splitOlder(list, now = Date.now()) {
   return { shown, older: list.filter((a) => !keep.has(a)) };
 }
 
+// A Space's rows on the phone (the iPhone app's RealKit ChatOrder.spaceRows, the same cases in the web smoke test):
+// `projects` in the list's order (sortProjects), null for General; `chats` the Space's live chats. Active (`shown`):
+// the projects with a chat in the last 14 days, in their order; Older: the quiet ones and the ones without chats;
+// `general`: General has chats. When nothing moved lately, the 3 projects with the newest chats stay in `shown` and
+// `quiet` is set, so the section says Recent. `keep`: projects made on this screen, shown though they have no chats.
+export const QUIET_MS = 14 * 86400e3;
+export function spaceRows(projects, chats, now = Date.now(), keep = new Set()) {
+  const newest = new Map();
+  for (const a of chats) if (a.projectId) newest.set(a.projectId, Math.max(newest.get(a.projectId) ?? 0, a.lastActive || 0));
+  const ids = projects.filter((p) => p != null);
+  let shown = ids.filter((p) => keep.has(p) || (newest.has(p) && now - newest.get(p) <= QUIET_MS));
+  let quiet = false;
+  if (!shown.some((p) => newest.has(p))) {
+    const recent = ids.filter((p) => newest.has(p)).sort((x, y) => newest.get(y) - newest.get(x)).slice(0, 3);
+    shown = ids.filter((p) => shown.includes(p) || recent.includes(p));
+    quiet = recent.length > 0;
+  }
+  const out = new Set(shown);
+  return { shown, older: ids.filter((p) => !out.has(p)), general: projects.includes(null), quiet };
+}
+
 // Projects are found by place, so they keep it: A–Z, ignoring case.
 export const byTitle = (x, y) => x.localeCompare(y, undefined, { sensitivity: 'base' });
+
+// Where a Space's notes are, for AJournal's home: its projects with notes in `order` (the Spaces tab's, taken when
+// AJournal opens), then projects that order does not have, by name; General (null) last. The same rules as the iPhone
+// app (RealKit JournalHome.places).
+export function notePlaces(notes, order, title) {
+  const used = new Set(notes.map((n) => n.projectId).filter(Boolean));
+  const known = order.filter((p) => used.has(p));
+  const rest = [...used].filter((p) => !known.includes(p)).sort((x, y) => title(x).localeCompare(title(y), undefined, { numeric: true, sensitivity: 'base' }));
+  return [...known, ...rest, ...(notes.some((n) => !n.projectId) ? [null] : [])];
+}
+
+// AJournal's line of insights, from when its notes were written: weeks in a row (Monday first) with a note, up to this
+// week, or to last week while this one has none yet; this year's notes and the days they were written on (RealKit
+// JournalHome.insights).
+export function journalInsights(dates, now = Date.now()) {
+  const day = (ms) => new Date(ms).setHours(0, 0, 0, 0);
+  const week = (ms, back = 0) => {
+    const d = new Date(day(ms));
+    d.setDate(d.getDate() - ((d.getDay() + 6) % 7) - back * 7);
+    return d.getTime();
+  };
+  const seen = new Set(dates.map((ms) => week(ms)));
+  let at = seen.has(week(now)) ? 0 : 1;
+  let weeks = 0;
+  for (; seen.has(week(now, at)); at++) weeks++;
+  const year = dates.filter((ms) => new Date(ms).getFullYear() === new Date(now).getFullYear());
+  return { weeks, year: year.length, days: new Set(year.map(day)).size };
+}
 
 // How a Space lists its projects (the ↑↓ menu by Projects). Each device remembers its choice, one for the sidebar
 // (default Name: a project keeps its place) and one for the phone and the narrow window (default Recent activity).
@@ -165,10 +228,15 @@ export function bestScore(query, fields) {
   return best;
 }
 
+// ?demo=app: the sample world opened from Real itself (Try the Demo). It keeps a layout and settings of its own, so
+// Real is as it was on the way back, and asks nothing of the computer (app.js).
+export const IN_DEMO = new URLSearchParams(globalThis.location?.search || '').get('demo') === 'app';
+const STORE_PREFIX = IN_DEMO ? 'orbit.demo.' : 'orbit.';
+
 export const store = {
   get(key, fallback) {
     try {
-      const v = localStorage.getItem('orbit.' + key);
+      const v = localStorage.getItem(STORE_PREFIX + key);
       return v == null ? fallback : JSON.parse(v);
     } catch {
       return fallback;
@@ -176,9 +244,16 @@ export const store = {
   },
   set(key, value) {
     try {
-      localStorage.setItem('orbit.' + key, JSON.stringify(value));
+      localStorage.setItem(STORE_PREFIX + key, JSON.stringify(value));
     } catch {
       /* ignore quota / private mode */
+    }
+  },
+  remove(key) {
+    try {
+      localStorage.removeItem(STORE_PREFIX + key);
+    } catch {
+      /* private mode */
     }
   },
 };
@@ -197,26 +272,34 @@ export function initials(title) {
 
 export function shortPath(p) {
   if (!p) return '';
-  return p.replace(/^\/Users\/[^/]+/, '~').replace(/^\/home\/[^/]+/, '~');
+  return p.replace(/^\/Users\/[^/]+/, '~').replace(/^\/home\/[^/]+/, '~').replace(/^[A-Za-z]:\\Users\\[^\\]+/, '~');
 }
+
+// A Windows path (C:\…, \\server\share): the server runs on Windows (Real for Windows).
+export const isWindowsPath = (p) => /^([A-Za-z]:[\\/]|\\\\)/.test(String(p || ''));
 
 // New Space suggestions: folders where chats in no Space ran (the Other Space). A chat in ~/work/acme/api suggests
 // ~/work/acme (its projects are the folders next to api); a chat right under the home folder suggests its own folder.
 // Never the home folder, / or temporary folders; never a folder that is a Space already.
 // → [{ path, title, chats, projects }], most chats first.
 export function suggestSpaceFolders(agents, spaces, limit = 4) {
-  const isHome = (p) => p === '/' || /^\/(Users|home)(\/[^/]+)?$/.test(p) || /^\/Users\/Shared$/.test(p);
-  const temp = (p) => /^\/(tmp|private|var|Volumes|System|Library|opt)(\/|$)/.test(p) || /\/(node_modules|\.git|\.claude|\.codex|\.config)(\/|$)/.test(p);
-  const roots = new Set(spaces.filter((sp) => sp.root).map((sp) => sp.root.replace(/\/+$/, '')));
+  // Windows paths are compared with / (C:/Users/dev/work) and given back with \.
+  const slash = (p) => (isWindowsPath(p) ? p.replace(/\\/g, '/') : p).replace(/\/+$/, '') || '/';
+  const native = (p, like) => (isWindowsPath(like) ? p.replace(/\//g, '\\') : p);
+  const isHome = (p) => p === '/' || /^\/(Users|home)(\/[^/]+)?$/.test(p) || /^\/Users\/Shared$/.test(p)
+    || /^[A-Za-z]:(\/(Users(\/[^/]+)?)?)?$/i.test(p) || /^[A-Za-z]:\/Users\/Public$/i.test(p);
+  const temp = (p) => /^\/(tmp|private|var|Volumes|System|Library|opt)(\/|$)/.test(p) || /\/(node_modules|\.git|\.claude|\.codex|\.config)(\/|$)/.test(p)
+    || /^[A-Za-z]:\/(Windows|Program Files( \(x86\))?|ProgramData)(\/|$)/i.test(p) || /\/AppData(\/|$)/i.test(p);
+  const roots = new Set(spaces.filter((sp) => sp.root).map((sp) => slash(sp.root)));
   const found = new Map();
   for (const a of agents) {
     if (a.spaceId !== 'other' || !a.cwd || a.archived) continue;
-    const cwd = a.cwd.replace(/\/+$/, '');
+    const cwd = slash(a.cwd);
     if (isHome(cwd) || temp(cwd)) continue;
     const up = cwd.slice(0, cwd.lastIndexOf('/')) || '/';
     const root = isHome(up) ? cwd : up;
     if (roots.has(root)) continue;
-    const f = found.get(root) || { path: root, title: folderTitle(root), chats: 0, projects: new Set() };
+    const f = found.get(root) || { path: root, native: native(root, a.cwd), title: folderTitle(root), chats: 0, projects: new Set() };
     f.chats++;
     if (root !== cwd) f.projects.add(cwd.slice(root.length + 1).split('/')[0]);
     found.set(root, f);
@@ -234,12 +317,12 @@ export function suggestSpaceFolders(agents, spaces, limit = 4) {
     .filter((f) => !f.merged)
     .sort((x, y) => y.chats - x.chats || x.path.localeCompare(y.path))
     .slice(0, limit)
-    .map(({ path, title, chats, projects }) => ({ path, title, chats, projects: projects.size }));
+    .map(({ native: path, title, chats, projects }) => ({ path, title, chats, projects: projects.size }));
 }
 
 // "acme" → "Acme", "side-project" → "Side project": a Space name from its folder.
 export function folderTitle(p) {
-  const base = String(p || '').replace(/\/+$/, '').split('/').pop() || '';
+  const base = String(p || '').replace(/[\\/]+$/, '').split(/[\\/]/).pop() || '';
   const words = base.replace(/[-_.]+/g, ' ').trim();
   return words ? words[0].toUpperCase() + words.slice(1) : '';
 }
@@ -257,12 +340,13 @@ export function defaultSpaceFolder(spaces, name) {
   const n = new Map();
   for (const sp of spaces) {
     if (sp.virtual || !sp.root) continue;
-    const r = shortPath(sp.root).replace(/\/+$/, '');
-    const up = r.slice(0, r.lastIndexOf('/'));
+    const r = shortPath(sp.root).replace(/[\\/]+$/, '');
+    const up = r.slice(0, Math.max(r.lastIndexOf('/'), r.lastIndexOf('\\')));
     if (up) n.set(up, (n.get(up) || 0) + 1);
   }
   const best = [...n].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]))[0];
-  return `${best ? best[0] : '~/work'}/${slug}`;
+  if (!best) return `~/work/${slug}`;
+  return `${best[0]}${best[0].includes('\\') ? '\\' : '/'}${slug}`;
 }
 
 export function debounce(fn, ms) {
@@ -342,14 +426,15 @@ export function spaceAccent(spaces, spaceId, theme = 'dark') {
 }
 
 // ---------------------------------------------------------------- Space windows (ctx list → Space.windows)
-// A Space can be entered when it is a real context (not the virtual "Other").
-// What the server's machine offers (GET /api/health → capabilities), set once at boot. Real on a server (Linux,
-// Docker, Coder) has no Space windows, no VS Code and no LAN mode of its own; a server too old to say is a Mac.
+// What the server's machine offers (GET /api/health → capabilities), set once at boot. Real for Windows has no Space
+// windows (Chrome and VS Code desktops, a Mac feature) and no VS Code integration; Real on a server (Linux, Docker,
+// Coder) has neither, nor a LAN mode of its own. A server too old to say is a Mac.
 export const hostCaps = { host: 'mac', windows: true, vscode: true, lan: true };
 export function setHostCaps(caps) {
   if (caps && typeof caps === 'object') Object.assign(hostCaps, caps);
 }
 export const isServerHost = () => hostCaps.host === 'server';
+// A Space can be entered when it is a real context (not the virtual "Other") on a Mac.
 export const hasWindows = (space) => !!space && !space.virtual && space.id !== 'other' && !space.machine && hostCaps.windows;
 // The machine of a chat or Space of another machine (server lib/machines.js: `<id>~<m>`), or null for this one's.
 export const machineOf = (id) => {
@@ -383,22 +468,31 @@ export function savedAgoText(savedAt, now = Date.now()) {
 }
 
 // ---------------------------------------------------------------- Accounts (one per Space and coding agent)
-// Space.accounts = { claude, codex }, each { id, agent, configDir, label, loggedIn, email, orgName, plan, problem };
+// Space.accounts = { claude, codex, antigravity }, each { id, agent, configDir, label, loggedIn, email, orgName, plan, problem };
 // Space.account is the Claude one (older servers send only that). configDir null = the default (~/.claude, ~/.codex),
 // loggedIn null = not checked yet; label = orgName || email || dir name. GET /api/accounts adds isDefault, path
 // ("~/.claude-accounts/northwind"), authMethod and spaces. problem: 'expired' (Codex said its login no longer works),
-// 'not_installed' (no codex CLI). Servers without accounts send none: nothing shows then.
-export const AGENT_KINDS = ['claude', 'codex'];
-export const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex' };
-export const AGENT_SHORT = { claude: 'Claude', codex: 'Codex' };
-const DEFAULT_DIRS = { claude: '~/.claude', codex: '~/.codex' };
-export const agentKindOf = (a) => (a?.agentKind === 'codex' ? 'codex' : 'claude');
-export const accountKind = (acc) => (acc?.agent === 'codex' || acc?.id === 'codex' ? 'codex' : 'claude');
+// 'not_installed' (the agent's CLI is not on the Space's computer) or 'unavailable' (the sign-in check failed).
+export const AGENT_KINDS = ['claude', 'codex', 'antigravity'];
+export const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' };
+export const AGENT_SHORT = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' };
+const DEFAULT_DIRS = { claude: '~/.claude', codex: '~/.codex', antigravity: '~/.gemini/antigravity-cli' };
+export const agentKindOf = (a) => AGENT_KINDS.includes(a?.agentKind) ? a.agentKind : 'claude';
+export function resumeCommand(a) {
+  if (a.agentKind === 'antigravity') return `agy --conversation ${a.id}`;
+  return a.agentKind === 'codex' ? `codex resume ${a.id}` : `claude --resume ${a.id}`;
+}
+export const accountKind = (acc) => AGENT_KINDS.includes(acc?.agent) ? acc.agent : AGENT_KINDS.includes(acc?.id) ? acc.id : 'claude';
 export const spaceAccount = (space, kind = 'claude') => space?.accounts?.[kind] || (kind === 'claude' ? space?.account : null) || null;
-export const isDefaultAccount = (acc) => !!acc && (acc.id === 'default' || acc.id === 'codex' || acc.isDefault === true);
+export const isDefaultAccount = (acc) => !!acc && (acc.id === 'default' || acc.id === 'codex' || acc.id === 'antigravity' || acc.isDefault === true);
 export const accountDir = (acc) => acc?.path || (acc?.configDir ? shortPath(acc.configDir) : DEFAULT_DIRS[accountKind(acc)]);
 export const accountLabel = (acc) => acc?.label || acc?.email || (isDefaultAccount(acc) ? 'Default' : acc?.id || '');
-export const isSignedOut = (acc) => !!acc && acc.loggedIn === false;
+export const notInstalled = (acc) => acc?.problem === 'not_installed';
+export const isSignedOut = (acc) => !!acc && acc.loggedIn === false && !notInstalled(acc); // a sign-in would help
+// Claude Code's own installer, for the computer Real runs on (a phone shows that computer's command too).
+export const claudeInstall = () => (hostCaps.host === 'windows'
+  ? { where: 'PowerShell', command: 'irm https://claude.ai/install.ps1 | iex' }
+  : { where: 'a terminal', command: 'curl -fsSL https://claude.ai/install.sh | bash' });
 const planName = (p) => (p ? `ChatGPT ${p.charAt(0).toUpperCase()}${p.slice(1)}` : null);
 // "user@fabrikam.example · Fabrikam" (email plus org or plan when known), or the label.
 export function accountWho(acc) {
@@ -415,7 +509,8 @@ export function accountDetail(acc) {
 // Why an account cannot be used now, in a few words (null: it can, or it was not checked yet).
 export function accountProblem(acc) {
   if (!acc) return null;
-  if (acc.problem === 'not_installed') return 'Codex CLI not installed';
+  if (acc.problem === 'not_installed') return `${AGENT_SHORT[accountKind(acc)]} CLI not installed`;
+  if (acc.problem === 'unavailable') return 'Sign-in status unavailable';
   if (acc.problem === 'expired') return 'Signed out: the login expired';
   if (acc.loggedIn === false) return 'Not signed in';
   return null;
@@ -428,7 +523,8 @@ export function accountTooltip(acc) {
   if (accountProblem(acc)) lines.push(accountProblem(acc));
   else if (acc.loggedIn == null) lines.push('Sign-in not checked yet');
   else if (acc.email || acc.orgName || acc.plan) lines.push(accountWho(acc));
-  lines.push(isDefaultAccount(acc) ? `default account, ${DEFAULT_DIRS[kind]}` : `separate account, ${accountDir(acc)}`);
+  if (kind === 'antigravity') lines.push('One Google account for all Spaces on this computer');
+  else lines.push(isDefaultAccount(acc) ? `default account, ${DEFAULT_DIRS[kind]}` : `separate account, ${accountDir(acc)}`);
   return lines.join('\n');
 }
 // The agent runs on another account than its Space uses now (it started before a switch).

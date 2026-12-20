@@ -5,12 +5,16 @@ import { api, ApiError, initToken, setToken, probeServer, setFixtures, connectEv
 import { loadPairing, savePairing, forgetPairing, readOffer, moveOfferToQuery, clearOfferFromAddress, offerText, isIOSSafari, startRelayClient, relayClient } from './relay.js';
 import { deviceLabel } from './push.js';
 import { noteFinishedTurn } from './star.js';
-import { setHostCaps, store as ls, PROJECT_SORTS, runsInOf, projectTitle, stateOf, isOpenState, accountLabel, accountWho, spaceAccount, AGENT_SHORT, shortPath, relTime } from './lib.js';
+import { dropTake, eachLeftTake, fileKey } from './takes.js';
+import { ALT_CLICK, setHostCaps, hostCaps, MOD, store as ls, PROJECT_SORTS, runsInOf, projectTitle, stateOf, isOpenState, STATUS_ORDER, accountLabel, accountWho, isSignedOut, notInstalled, spaceAccount, AGENT_KINDS, AGENT_SHORT, shortPath, IN_DEMO, relTime } from './lib.js';
 import { DEFAULTS as SETTING_DEFAULTS } from './settings.js';
+import { markStep } from './tour.js';
 
 const mq = (q) => (typeof matchMedia === 'function' ? matchMedia(q) : { matches: false, addEventListener() {} });
 const darkMq = mq('(prefers-color-scheme: dark)');
 const mobileMq = mq('(max-width: 767px)');
+const touchMq = mq('(hover: none) and (pointer: coarse)'); // fingers, no mouse: a phone or a tablet
+const inApp = () => typeof window !== 'undefined' && !!(window.webkit?.messageHandlers?.orbit || window.chrome?.webview); // app.js isApp
 
 // Layout keys carry an "@home" suffix (kept from the multi-window build so saved tabs survive).
 const wls = {
@@ -82,10 +86,38 @@ if (savedPair) {
   firstScreen = cleanScreen(savedScreens ? savedScreens[savedSpace] : { groups: wls.get('groups', null), activeGroup: wls.get('activeGroup', 0) });
 }
 
+// A Space's Wall (its 'wall' tab): up to WALL_MAX chats side by side, each a live terminal (Wall.jsx). It may hold
+// chats of any Space. tiles: chat ids in reading order; cols: 0 = as many columns as fit, else 1–4; colSizes and
+// rowSizes: the shares of the grid's tracks after a drag ([] = equal); zoom: the chat filling the Wall; focus: the chat
+// that takes the keys; views: { id: 'chat' } for the tiles in Chat view. Saved per device, like the tabs.
+export const WALL_MAX = 12;
+export const WALL_COLS = 4;
+const EMPTY_WALL = Object.freeze({ tiles: [], cols: 0, colSizes: [], rowSizes: [], zoom: null, focus: null, views: {} });
+const shares = (v) => (Array.isArray(v) && v.length > 1 && v.every((x) => Number.isFinite(x) && x > 0) ? v : []);
+function cleanWall(w) {
+  const tiles = [...new Set(Array.isArray(w?.tiles) ? w.tiles.filter((t) => typeof t === 'string' && t) : [])].slice(0, WALL_MAX);
+  const cols = Number.isInteger(w?.cols) && w.cols >= 0 && w.cols <= WALL_COLS ? w.cols : 0;
+  const views = {};
+  for (const id of tiles) if (w?.views?.[id] === 'chat') views[id] = 'chat';
+  const pick = (id) => (tiles.includes(id) ? id : null);
+  return { tiles, cols, colSizes: shares(w?.colSizes), rowSizes: shares(w?.rowSizes), zoom: pick(w?.zoom), focus: pick(w?.focus) || tiles[0] || null, views };
+}
+function cleanWalls(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return {};
+  return Object.fromEntries(Object.entries(v).map(([id, w]) => [id, cleanWall(w)]));
+}
+function cleanWallLayouts(v) {
+  if (!Array.isArray(v)) return [];
+  return v
+    .filter((l) => l && typeof l.name === 'string' && l.name.trim())
+    .map((l) => ({ ...cleanWall(l), name: l.name.trim().slice(0, 60), zoom: null }))
+    .slice(0, 30);
+}
+
 // The whole layout survives a restart (the app's WebKit storage persists): every Space's screen (tabs, split, which
 // side has the focus), the sidebar's view, width and visibility, folded rows. setState saves the screens and the view.
 const SIDEBAR_VIEWS = ['space', 'inbox', 'remote'];
-const PERSISTED = ['sidebarView', 'folded', 'journalOpen', 'chatDrafts'];
+const PERSISTED = ['sidebarView', 'folded', 'journalOpen', 'chatDrafts', 'walls', 'wallLayouts'];
 const savedView = wls.get('sidebarView', 'space');
 
 let state = {
@@ -94,9 +126,17 @@ let state = {
   fixtures: false,
   fixturesReason: '',
   version: '',
+  // The proactive layer as the server sees it: {spaces: {id: level}, projects: {"space/project": level}, muted, quiet,
+  // moments, today: {spaces: {id: {looks, costUsd}}}, looking: [spaceId]}; null until loaded or when the server has it
+  // off. proactivePanel: the orb's panel is open (proactiveFocus: the moment to show first).
+  proactive: null,
+  proactivePanel: false,
+  proactiveFocus: null,
+  proactiveSpace: null,
   events: 'connecting',
   spaces: [],
   agents: [],
+  historyAgents: {}, // older sessions opened from search, outside the recent sidebar list
   selectedSpaceId: savedSpace,
   sidebarView: SIDEBAR_VIEWS.includes(savedView) ? savedView : 'space',
   sidebarVisible: wls.get('sidebarVisible', true),
@@ -112,8 +152,15 @@ let state = {
     return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
   })(), // spaceId -> true: its chats are folded into its name at the start of the tabs (toggleSpaceFold)
   spaceDrag: null, // the id of a Space being dragged from the activity bar (onto one half of the window)
+  walls: cleanWalls(wls.get('walls', {})), // spaceId -> its Wall (the 'wall' tab): see "the Wall" below
+  wallKeys: 0, // counts the times the framed tile was asked for, also when it had the frame already (Wall.jsx gives it the keys)
+  wallLayouts: cleanWallLayouts(wls.get('wallLayouts', [])), // the Wall layouts saved by name, for any Space
   notes: [], // Journal: every note, newest first (loadNotes, then 'note' events)
   notesLoaded: false,
+  boards: [], // Boards: every board, newest first, without its drawing (loadBoards, then 'board' events)
+  boardsLoaded: false,
+  boardAsked: 0, // counts openBoard: the board opened gets the keyboard
+  boardBySpace: ls.get('boardBySpace', {}), // spaceId -> the board last open on its screen
   journalOpen: wls.get('journalOpen', false), // the Journal panel on the right (desktop)
   // all: every note by day (the default); here: the notes about the focused chat, its project and its Space
   // the journal on screen: null = the list of journals; { kind: 'all' | 'chat' | 'space' | 'unsorted', id }
@@ -126,7 +173,7 @@ let state = {
   spaceDialog: null, // New Space: { root, title, nonce }; Rename Space also has id
   projectForm: null, // New Project, the name field at the top of a Space's Projects: { spaceId, nonce }
   quickPick: null, // { title, placeholder, items: [{ id, label, detail, current }], onPick }
-  appUpdate: null, // Real.app's own update: { phase, current, version, notesUrl, notes, message, canInstall } (app.js)
+  appUpdate: null, // Real.app's own update: { phase, current, version, notesUrl, notes, message, canInstall, store } (app.js)
   whatsNew: false, // What's New: the notes of the update on offer (WhatsNew.jsx)
   dialog: null, // { kind: 'trust', path, message, resolve } | { kind: 'confirm', title, body, ok, resolve }
   moving: {}, // chat id -> true while Move here closes it in its other terminal
@@ -145,8 +192,12 @@ let state = {
   settings: { ...SETTING_DEFAULTS, ...ls.get('settings', {}) },
   zoom: null, // interface zoom reported by Real.app (null in a browser)
   zoomHud: null, // { level, at }: the level shown for a moment after the user zoomed
-  isMobile: mobileMq.matches,
+  ...layoutOf(ls.get('settings', {}).layout),
   mobile: { screen: 'home', spaceId: null, agentId: null },
+  winW: typeof window === 'undefined' ? 0 : window.innerWidth,
+  listWidth: wls.get('listWidth', 340), // the mobile layout's list on a computer (its ⌘B is the sidebar's: sidebarVisible)
+  listOver: false, // ...shown over the open chat, when the window has no room for both
+  chatMode: ls.get('chatMode', 'terminal'), // how a chat opens in the mobile layout: terminal or chat
   lastProject: null, // { spaceId, projectId }
   mapFocus: null, // { spaceId, projectId, nonce }: ask the Map to zoom to a region
   focusTree: 0, // bump to focus the sidebar tree
@@ -199,7 +250,12 @@ export function branchSource(a, s = state) {
 export const branchedFrom = (a) => `Branched from ${branchSource(a)?.name || 'another chat'}`;
 
 export function agentById(id, s = state) {
-  return s.agents.find((a) => a.id === id) || null;
+  return s.agents.find((a) => a.id === id) || s.historyAgents?.[id] || s.journalChats?.[id] || null;
+}
+
+export function rememberHistoryAgent(agent) {
+  if (!agent || state.agents.some(a => a.id === agent.id)) return;
+  setState({ historyAgents: { ...state.historyAgents, [agent.id]: agent } });
 }
 export function activeTabKey(s = state) {
   const g = s.groups[s.activeGroup] || s.groups[0];
@@ -209,18 +265,24 @@ export function activeAgent(s = state) {
   const k = activeTabKey(s);
   return k && k.startsWith('agent:') ? agentById(k.slice(6), s) : null;
 }
-export function inboxItems(s = state) {
+// What needs you: chats that wait for an answer or finished a turn, and AJournal notes whose reminder has come (they
+// stay until Done or a snooze). `s` may be a part of the state ({ agents, done, notes }).
+export function inboxItems(s = state, now = Date.now()) {
   const items = [];
   for (const a of s.agents) {
     if (a.archived) continue;
     if (a.status === 'needs_input') items.push({ agent: a, kind: 'needs_input', ts: a.lastActive || 0 });
     else if (s.done[a.id]) items.push({ agent: a, kind: 'done', ts: s.done[a.id] });
   }
+  for (const n of s.notes || []) if (isDue(n, now)) items.push({ note: n, kind: 'reminder', ts: n.remindAt });
   return items.sort((x, y) => y.ts - x.ts);
 }
+// A note's reminder has come: it is back in Needs you.
+// A reminder that came: its time has passed, or the server said so (reminded): pages that tick every 30 s show it at once.
+export const isDue = (n, now = Date.now()) => !!n.remindAt && (n.reminded === n.remindAt || n.remindAt <= now);
 // open = the process runs and waits (idle background session, or another terminal); see stateOf()
 export function counts(list) {
-  const c = { working: 0, needs_input: 0, idle: 0, failed: 0, live_elsewhere: 0, dormant: 0, open: 0, total: 0 };
+  const c = { working: 0, needs_input: 0, idle: 0, failed: 0, live_elsewhere: 0, dormant: 0, unknown: 0, open: 0, total: 0 };
   for (const a of list) {
     if (a.archived) continue;
     c[a.status] = (c[a.status] || 0) + 1;
@@ -253,7 +315,9 @@ export function dismissToast(id) {
 }
 export function errorToast(e, title) {
   if (e && e.cancelled) return;
-  toast({ kind: 'error', title: title || 'Request failed', body: e?.message || String(e), timeout: 8000 });
+  // permissions_not_accepted: something to do in a terminal, so it stays, with a button that copies the command
+  const command = e?.code === 'permissions_not_accepted' ? e.body.command : null;
+  toast({ kind: 'error', title: title || 'Request failed', body: e?.message || String(e), timeout: command ? 0 : 8000, ...(command && { key: 'permissions', command }) });
 }
 
 // ------------------------------------------------------------------ theme
@@ -281,21 +345,22 @@ export function syncTheme() {
 
 let stopEvents = null;
 const SERVER_CAPS = { host: 'server', windows: false, vscode: false, lan: false };
+const WINDOWS_CAPS = { host: 'windows', windows: false, vscode: false, lan: true };
 
 // palette: the palette panel page loads only Spaces and chats (no events socket, no remote, never mobile);
 // it refreshes them each time the panel is shown.
 export async function boot({ palette = false } = {}) {
   if (RELAY_MODE && !palette) return bootRelay();
   initToken();
-  if (palette) setState({ paletteMode: true, isMobile: false });
+  if (palette) setState({ paletteMode: true, isMobile: false, simple: false, narrow: false });
   applyTheme();
   darkMq.addEventListener?.('change', applyTheme);
   window.addEventListener('storage', (e) => e.key === 'orbit.theme' && syncTheme());
-  if (!palette) mobileMq.addEventListener?.('change', (e) => setState({ isMobile: e.matches }));
+  if (!palette) watchLayout();
 
   const params = new URLSearchParams(location.search);
   let fixtures = params.get('fixtures') === '1';
-  let reason = fixtures ? 'requested with ?fixtures=1' : '';
+  let reason = fixtures ? (IN_DEMO ? 'the demo' : 'requested with ?fixtures=1') : '';
   let version = '';
   if (!fixtures) {
     const probe = await probeServer();
@@ -309,6 +374,8 @@ export async function boot({ palette = false } = {}) {
   }
   // ?fixtures=1&host=server: the fixture world as a browser sees Real on a server
   if (fixtures && params.get('host') === 'server') setHostCaps(SERVER_CAPS);
+  // ?fixtures=1&host=windows: the fixture world as Real for Windows shows it
+  if (fixtures && params.get('host') === 'windows') setHostCaps(WINDOWS_CAPS);
   setFixtures(fixtures);
   setState({ fixtures, fixturesReason: reason, version: fixtures ? 'fixtures' : version });
   await loadAll(palette);
@@ -323,7 +390,7 @@ let relayLoaded = false;
 export async function bootRelay({ inBrowser = false } = {}) {
   applyTheme();
   darkMq.addEventListener?.('change', applyTheme);
-  mobileMq.addEventListener?.('change', (e) => setState({ isMobile: e.matches }));
+  watchLayout();
   setFixtures(false);
   const offer = readOffer();
   const saved = loadPairing();
@@ -468,10 +535,12 @@ async function loadAll(palette) {
   }
   setState({ boot: 'ready', pairError: null });
   if (palette) return;
+  loadProactive();
   loadRemote();
   loadMachines();
   if (!RELAY_MODE) loadRelay();
   startEvents();
+  openLastChat();
 }
 
 // The pairing screen: trade the 6-digit code for the token, keep it like `#token=`, then load the app.
@@ -511,6 +580,7 @@ export async function refresh() {
   if (!state.paletteMode) {
     loadAccounts();
     loadNotes();
+    loadBoards();
   }
 }
 
@@ -544,18 +614,22 @@ async function updateAgentList(agents) {
   setState(changed ? { agents, done } : { agents });
 }
 
+let onServerBack = (list) => list.catch(() => {}); // the events socket is open again; `list`: the chats are read anew (terminals.js)
+export function setOnServerBack(fn) { onServerBack = fn; }
 function startEvents() {
   if (stopEvents) stopEvents();
   stopEvents = connectEvents({
     onState: (st, info) => {
       setState({ events: st });
-      if (st === 'open' && info?.reconnected) refresh().catch(() => {});
+      if (st !== 'open') return;
+      if (info?.reconnected) onServerBack(refresh());
+      else refreshAccounts(); // a sign-in check that ended while the page loaded was told before this socket was open
     },
     onMessage: (msg) => {
       if (msg.type === 'agents' && Array.isArray(msg.agents)) {
         updateAgentList(msg.agents);
       } else if (msg.type === 'agent_renamed' && msg.from && msg.to) {
-        renameAgent(msg.from, msg.to);
+        renameAgent(msg.from, msg.to, msg.reuse);
       } else if (msg.type === 'notify') {
         onNotify(msg);
       } else if (msg.type === 'spaces') {
@@ -570,6 +644,19 @@ function startEvents() {
         else if (msg.note) upsertNote(msg.note);
       } else if (msg.type === 'machines') {
         loadMachines(); // another machine came online, went offline, was added or removed
+      } else if (msg.type === 'reminder' && msg.note) {
+        upsertNote(msg.note);
+        onReminder(msg.note);
+      } else if (msg.type === 'proactive' && msg.proactive) {
+        setState({ proactive: msg.proactive });
+      } else if (msg.type === 'suggestion' && msg.suggestion) {
+        onSuggestion(msg.suggestion);
+      } else if (msg.type === 'board') {
+        if (msg.deleted) dropBoard(msg.id);
+        else if (msg.board) {
+          upsertBoard(msg.board);
+          boardWatchers.forEach((fn) => fn(msg.board));
+        }
       } else if (msg.type === 'relay' && !RELAY_MODE) {
         loadRelay(); // the relay's status or the paired phones changed
       }
@@ -577,32 +664,204 @@ function startEvents() {
   });
 }
 
-// A Codex chat started with no message got its real id with its first one (server codex.js): what shows it (its tab
-// on any screen, the narrow window's chat, the way back, Recent) moves to the new id; the list from the server follows.
-export function renameAgent(from, to) {
-  const key = (t) => (t === `agent:${from}` ? `agent:${to}` : t);
-  const fix = (groups) => (groups || []).map((g) => ({ ...g, tabs: (g.tabs || []).map(key), active: key(g.active) }));
-  const screens = Object.fromEntries(Object.entries(state.screens || {}).map(([sid, sc]) => [sid, { ...sc, groups: fix(sc.groups) }]));
+// The native terminal switched threads. Follow it in the open view, keeping both chats in the list and history.
+let onAgentRenamed = () => {};
+export function setOnAgentRenamed(fn) { onAgentRenamed = fn; }
+export function renameAgent(from, to, reuse) {
+  if (from === to) return;
+  onAgentRenamed(from, to, reuse);
+  const old = `agent:${from}`, next = `agent:${to}`;
+  const fix = ({ groups, activeGroup }) => {
+    const target = groups.findIndex(g => g.tabs.includes(next));
+    const focus = groups[activeGroup]?.active === old;
+    const updated = groups.map((g, i) => {
+      const tabs = target < 0 ? g.tabs.map(t => t === old ? next : t) : g.tabs.filter(t => t !== old);
+      let active = g.active === old ? (tabs.includes(next) ? next : tabs.at(-1) || null) : g.active;
+      if (focus && i === target) active = next;
+      return { ...g, tabs, active };
+    });
+    return normalizeGroups(updated, focus && target >= 0 ? target : activeGroup);
+  };
+  const screens = Object.fromEntries(Object.entries(state.screens).map(([sid, sc]) => [sid, fix(sc)]));
   const m = state.mobile;
   const id = (x) => (x === from ? to : x);
-  const recent = ls.get('recentChats', []);
-  if (recent.includes(from)) ls.set('recentChats', recent.map(id));
-  setState({
-    agents: state.agents.map((a) => (a.id === from ? { ...a, id: to } : a)),
-    groups: fix(state.groups),
-    screens,
-    mobile: { ...m, agentId: id(m.agentId), trail: (m.trail || []).map(id) },
-  });
+  // on a Wall the chat keeps its tile (Codex's fork gets the new id): unless the new id has one already
+  const walls = Object.fromEntries(Object.entries(state.walls).map(([sid, w]) => [sid, !w.tiles.includes(from) ? w : cleanWall({
+    ...w,
+    tiles: w.tiles.includes(to) ? w.tiles.filter((t) => t !== from) : w.tiles.map(id),
+    zoom: id(w.zoom),
+    focus: id(w.focus),
+    views: Object.fromEntries(Object.entries(w.views).map(([k, v]) => [id(k), v])),
+  })]));
+  const focused = state.groups[state.activeGroup]?.active === old;
+  setState({ ...fix(state), screens, walls, mobile: m.agentId === from ? { ...m, agentId: to } : m });
+  chatsToTheirScreens();
+  if (focused && !state.isMobile && agentById(to)?.spaceId && agentById(to).spaceId !== state.selectedSpaceId) openAgent(to);
+}
+
+const notifiedTurns = new Set();
+// ------------------------------------------------------------------ the proactive layer
+
+export const PROACTIVE_LEVELS = ['off', 'light', 'medium', 'high'];
+// What a moment is, in the user's words.
+export const MOMENT_KIND = { owed: 'Waiting on you', unfinished: 'Left unfinished', next_step: 'Next step', idea: 'Idea' };
+
+// The server's picture (levels, quiet hours, moments, the day's looks); null when the server has the layer off.
+export function loadProactive() {
+  return api.proactive().then((r) => setState({ proactive: r }), () => setState({ proactive: null }));
+}
+
+// The level that applies to a project (its own, else its Space's, else off) and whether it is the project's own.
+export function proactiveLevel(spaceId, projectId = null, s = state) {
+  const own = projectId ? s.proactive?.projects?.[`${spaceId}/${projectId}`] : undefined;
+  return { level: own || s.proactive?.spaces?.[spaceId] || 'off', own: !projectId || !!own };
+}
+
+// Moments waiting for an answer, newest first; the one of a chat.
+export const liveMoments = (s = state) => (s.proactive?.moments || []).filter((m) => m.status === 'shown');
+export const momentOf = (agentId, s = state) => (agentId ? liveMoments(s).find((m) => m.agentId === agentId) || null : null);
+
+// The server answers a change with the settings only; the moments stay as they are until its `proactive` frame comes.
+const applyProactive = (settings) => setState((s) => ({ proactive: { ...s.proactive, ...settings } }));
+
+export async function setProactiveLevel(spaceId, projectId, level) {
+  try {
+    applyProactive(await api.setProactiveLevel(spaceId, projectId || null, level));
+  } catch (e) {
+    errorToast(e, 'Could not change the proactive level');
+  }
+}
+
+export async function setProactiveQuiet(quiet) {
+  try {
+    applyProactive(await api.setProactiveQuiet(quiet));
+  } catch (e) {
+    errorToast(e, 'Could not change the quiet hours');
+  }
+}
+
+export async function unmuteMoments(spaceId, kind) {
+  try {
+    applyProactive(await api.unmuteProactive(spaceId, kind));
+  } catch (e) {
+    errorToast(e, 'Could not turn it back on');
+  }
+}
+
+// "Look now": one look at a Space past the waiting; says what it found or why nothing.
+export async function proactiveLook(spaceId) {
+  try {
+    const r = await api.proactiveLook(spaceId);
+    if (r.skipped) toast({ title: 'No look this time', body: LOOK_SKIPPED[String(r.skipped).replace(/_\d+pct$/, '')] || r.skipped, timeout: 5000 });
+    else if (!r.moments?.length) toast({ title: 'Nothing new', body: r.silentReason || 'Everything recent is handled.', timeout: 5000 });
+  } catch (e) {
+    errorToast(e, 'Could not look now');
+  }
+}
+const LOOK_SKIPPED = {
+  budget: 'The account is past 80 % of its 5-hour window. Real looks again when it frees up.',
+  no_signed_in_agent: 'This Space has no signed-in Claude or Codex account.',
+  judge_timeout: 'The model did not answer in time. Try again in a minute.',
+};
+
+// focus: the moment to show first; spaceId: the Space whose level the slider shows (else the selected one).
+export function toggleProactivePanel(open = !state.proactivePanel, focus = null, spaceId = null) {
+  setState({ proactivePanel: open, proactiveFocus: open ? focus : null, proactiveSpace: open ? spaceId : null });
+  if (open && !state.proactive) loadProactive();
+}
+
+// The answers. Yes comes back with what to do: the server sent the draft (send), or the page types it (draft) or opens
+// the New chat form (new_chat); app.js does that (it knows the terminals).
+let momentOpener = () => {};
+export function onMomentPlan(fn) {
+  momentOpener = fn;
+}
+
+export async function answerMoment(mo, answer, body = {}) {
+  try {
+    const r = await api.momentAnswer(mo.id, answer, body);
+    if (answer === 'yes') {
+      momentOpener(r);
+      if (r.action === 'send') toast({ title: `Sent to ${agentById(r.agentId)?.name || 'the chat'}`, body: 'Rate it when you have seen the result.', timeout: 4000 });
+    } else if (answer === 'later') {
+      toast({ title: 'Later', body: `Back ${dayTime(r.snoozedUntil)}.`, timeout: 3000 });
+    } else if (answer === 'no' && body.reason === 'mute') {
+      toast({ title: `No more “${MOMENT_KIND[mo.kind]}” here`, body: 'Turn it back on in the orb’s panel.', timeout: 5000 });
+    }
+    if (!['seen', 'closed'].includes(answer)) loadProactive();
+    return r;
+  } catch (e) {
+    if (answer !== 'seen') errorToast(e, 'Could not answer the moment');
+    if (e.status === 409 || e.status === 404) loadProactive();
+    return null;
+  }
+}
+
+// "today at 14:30", "tomorrow at 09:00", "Mon at 09:00".
+export function dayTime(t, now = Date.now()) {
+  const d = new Date(t);
+  const hm = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const days = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / 86400e3);
+  if (days === 0) return `today at ${hm}`;
+  if (days === 1) return `tomorrow at ${hm}`;
+  return `${d.toLocaleDateString([], { weekday: 'short' })} at ${hm}`;
+}
+
+// A notification of a moment was clicked (macOS, a push, the browser): open its chat, where the card is; an idea has
+// no chat yet, so the orb's panel opens on it.
+export async function openMoment(id) {
+  let mo = (state.proactive?.moments || []).find((m) => m.id === id);
+  if (!mo) {
+    await loadProactive();
+    mo = (state.proactive?.moments || []).find((m) => m.id === id);
+  }
+  if (!mo) {
+    toast({ title: 'That moment is gone', body: 'It was answered or its chat moved on.', timeout: 4000 });
+    return;
+  }
+  if (mo.agentId && mo.status === 'shown') {
+    setState({ proactivePanel: false });
+    openAgent(mo.agentId);
+  } else toggleProactivePanel(true, mo.id);
+}
+
+// A moment the level lets interrupt. Real.app posts it as a macOS notification itself; a browser tab shows one only
+// with desktop notifications on, like the chats' own.
+let openSuggestionHandler = () => {};
+export function onOpenSuggestion(fn) {
+  openSuggestionHandler = fn;
+}
+function onSuggestion(sug) {
+  if (window.webkit?.messageHandlers?.orbit) return;
+  if (!state.settings.desktopNotify || !('Notification' in window) || Notification.permission !== 'granted') return;
+  try {
+    const n = new Notification(sug.title, { body: sug.why || '', tag: `orbit-suggestion-${sug.id}` });
+    n.onclick = () => {
+      window.focus();
+      openSuggestionHandler(sug.id);
+    };
+  } catch {
+    /* ignore */
+  }
 }
 
 function onNotify(msg) {
+  if (msg.turnId) {
+    const key = `${msg.agentId}:${msg.turnId}:${msg.kind}`;
+    if (notifiedTurns.has(key)) return;
+    notifiedTurns.add(key);
+    if (notifiedTurns.size > 256) notifiedTurns.delete(notifiedTurns.values().next().value);
+  }
   const a = agentById(msg.agentId);
   const name = msg.name || a?.name || 'Agent';
   if (msg.kind === 'done') setState((s) => ({ done: { ...s.done, [msg.agentId]: Date.now() } }));
   if (msg.kind === 'done' && !state.paletteMode) {
     noteFinishedTurn(() => !state.isMobile && !state.dialog && !state.accountDialog && !state.signIn && !state.palette);
   }
-  const isOpenAndVisible = activeTabKey() === `agent:${msg.agentId}` && document.visibilityState === 'visible';
+  // no toast for a chat you are looking at: its tab, or a tile (or a chip, zoomed) of the Wall in front
+  const key = activeTabKey();
+  const onScreen = key === `agent:${msg.agentId}` || (key === 'wall' && wallOf(focusedSpaceId()).tiles.includes(msg.agentId));
+  const isOpenAndVisible = onScreen && document.visibilityState === 'visible';
   if (!isOpenAndVisible) {
     toast({
       kind: msg.kind === 'needs_input' ? 'warn' : 'success',
@@ -630,36 +889,264 @@ function onNotify(msg) {
 
 // ------------------------------------------------------------------ journal
 
+// A note's reminder came (server 'reminder'): it is in Needs you now; a toast says so (Real.app and the phone also
+// get a notification), with the note one click away.
+function onReminder(note) {
+  const title = note.title || note.text.trim().split('\n')[0].slice(0, 80) || 'Note';
+  toast({
+    key: `reminder:${note.id}`,
+    kind: 'warn',
+    title: `Reminder: ${title}`,
+    body: note.title ? note.text : '',
+    timeout: 12000,
+    actions: [
+      { label: 'Open', run: () => openNote(note.id) },
+      { label: 'Done', run: () => remindNote(note.id, null) },
+    ],
+  });
+}
+
 // Notes live on the server (lib/journal.js); every page keeps all of them, newest first, and the 'note' events keep
 // them in step across the Mac and the phone.
 export async function loadNotes() {
   try {
     const r = await api.notes({ limit: 5000 });
     setState({ notes: Array.isArray(r?.notes) ? r.notes : [], notesLoaded: true });
+    restoreNoteDraft().then(restoreTakes);
   } catch {
     setState({ notesLoaded: true }); // an older server without the journal
   }
 }
+
+// The note being written is kept on this device as it is typed, so a reload, a closed window or Quit loses nothing:
+// the next start saves it (Open shows it). Its words only; its files have copies of their own (takes.js).
+export function keepNoteDraft(draft) {
+  if (draft) ls.set('noteDraft', { ...draft, at: Date.now() });
+  else {
+    ls.remove('noteDraft');
+  }
+}
+let draftRestored = false;
+async function restoreNoteDraft() {
+  if (draftRestored || state.noteSheet) return; // once a start, never under the note being written
+  draftRestored = true;
+  const d = ls.get('noteDraft', null);
+  if (d && !d.id && d.newId && state.notes.some((n) => n.id === d.newId)) d.id = d.newId; // made; the page went before the answer
+  if (!d || (!d.title?.trim() && !d.text?.trim()) || (d.id && !state.notes.some((n) => n.id === d.id))) return keepNoteDraft(null);
+  // The server got the words already (saved as they were typed; the page went before it heard back): nothing to say.
+  // A new note set to Auto is placed by them, as Done would have.
+  const there = d.id && state.notes.find((n) => n.id === d.id);
+  if (there && (there.title || '') === (d.title || '').trim() && (there.text || '') === (d.text || '')) {
+    keepNoteDraft(null);
+    if (d.place === 'auto' || d.place?.within) await saveNote({ id: d.id, title: d.title || '', text: d.text || '', place: d.place });
+    return;
+  }
+  const note = await saveNote({ id: d.id || undefined, newId: d.newId || undefined, title: d.title || '', text: d.text || '', place: d.place || undefined, source: d.source || null, remindAt: d.remindAt || undefined });
+  if (!note) return; // kept for the next start
+  keepNoteDraft(null);
+  toast({
+    title: d.id && !d.fresh ? 'Your changes to a note were saved' : 'The note you were writing was saved',
+    body: (note.title || note.text || '').slice(0, 80),
+    timeout: 8000,
+    actions: [{ label: 'Open', run: () => { openNote(note.id); openNoteSheet({ id: note.id }); } }],
+  });
+}
+// A recording or a file a page left without its note (a reload, a crash, Quit with no answer in time): in its note now,
+// or in a note of its own when that one is gone. The server transcribes a recording as any other.
+function restoreTakes() {
+  return eachLeftTake(async ({ file, about }) => {
+    const there = about.id && state.notes.find((n) => n.id === about.id);
+    if (there?.attachments.some((f) => f.key === fileKey(file) || (!about.file && f.name === file.name))) return true; // it got there; the page went before the answer
+    const note = await saveNote(there
+      ? { id: there.id, files: [file] }
+      : { ...(about.fresh ? { newId: about.id || undefined, source: about.source, remindAt: about.remindAt || undefined } : {}), place: about.place || 'auto', files: [file] }, { quiet: true });
+    if (!note) {
+      toast({ kind: 'warn', title: `${about.file ? file.name : 'A recording'} is not in its note yet`, body: 'Real did not take it. It stays on this device and is saved at the next start.', timeout: 12000 });
+      return false;
+    }
+    toast({
+      ...(about.file ? { key: `files:${note.id}` } : {}), // several files of one note: one message
+      title: about.file ? 'What you were adding to a note was saved' : 'The recording you were making was saved',
+      body: (note.title || note.text).slice(0, 80) || (about.file ? file.name : 'Its words come when it is transcribed.'),
+      timeout: 8000,
+      actions: [{ label: 'Open', run: () => openNote(note.id) }],
+    });
+    return true;
+  });
+}
 const byNewest = (x, y) => y.createdAt - x.createdAt;
-function upsertNote(note) {
+export function upsertNote(note) {
   setState((s) => ({ notes: [note, ...s.notes.filter((n) => n.id !== note.id)].sort(byNewest) }));
 }
 function dropNote(id) {
   if (state.notes.some((n) => n.id === id)) setState((s) => ({ notes: s.notes.filter((n) => n.id !== id) }));
 }
 
-// AJournal always opens on its home.
-export function toggleJournal(open = !state.journalOpen) {
-  setState({ journalOpen: open, journalAt: null, ...(open ? {} : { noteSheet: null }) });
+// ------------------------------------------------------------------ boards
+
+// Boards live on the server (lib/boards.js); every page keeps the list (no drawings), and 'board' events keep it
+// current. The Board tab loads the drawing of the one it shows.
+export async function loadBoards() {
+  try {
+    const r = await api.boards();
+    setState({ boards: Array.isArray(r?.boards) ? r.boards : [], boardsLoaded: true });
+  } catch {
+    setState({ boardsLoaded: true }); // an older server without boards
+  }
 }
+// An open drawing hears of every change of a board as it comes (Board.jsx): the event brings the changed elements.
+const boardWatchers = new Set();
+export function watchBoards(fn) {
+  boardWatchers.add(fn);
+  return () => boardWatchers.delete(fn);
+}
+const byChanged = (x, y) => y.updatedAt - x.updatedAt;
+function upsertBoard(board) {
+  const { scene: _scene, elements: _elements, files: _files, missingFiles: _missing, by: _by, sceneChanged: _changed, ...b } = board;
+  const have = state.boards.find((x) => x.id === b.id);
+  if (have && b.rev < have.rev) return; // the answer to a save, after the event of a later one
+  setState((s) => ({ boards: [{ ...have, ...b }, ...s.boards.filter((x) => x.id !== b.id)].sort(byChanged) }));
+}
+function dropBoard(id) {
+  if (state.boards.some((b) => b.id === id)) setState((s) => ({ boards: s.boards.filter((b) => b.id !== id) }));
+}
+// The board a Space's screen shows: the one last opened there, else its newest.
+export function boardOnScreen(s, spaceId) {
+  const last = s.boardBySpace[spaceId || '-'];
+  if (last && s.boards.some((b) => b.id === last)) return last;
+  return s.boards.find((b) => b.spaceId === spaceId)?.id || null;
+}
+function rememberBoard(spaceId, id) {
+  const boardBySpace = { ...state.boardBySpace, [spaceId || '-']: id };
+  ls.set('boardBySpace', boardBySpace);
+  setState({ boardBySpace });
+}
+/** The Board tab, showing a board (or the one this Space's screen showed last). */
+export function openBoard(id = null, spaceId = state.selectedSpaceId) {
+  if (state.isMobile) return;
+  if (id) rememberBoard(spaceId, id);
+  if (!state.boardsLoaded) loadBoards();
+  setState({ boardAsked: state.boardAsked + 1 });
+  openTab('board');
+}
+export async function createBoard({ title, spaceId = null, projectId = null, scene } = {}) {
+  const b = await api.createBoard({ title, spaceId, projectId, scene });
+  upsertBoard(b);
+  openBoard(b.id, state.selectedSpaceId);
+  return b;
+}
+// The elements of a drawing that changed (Board.jsx waits for a pause in the edits; keepalive when the page is left).
+// by: the editor, which knows its own saves in the events. The answer: the board, with `elements` when someone else had
+// changed some of them first.
+export async function saveBoardElements(id, elements, by, opts) {
+  const b = await api.updateBoard(id, { elements, by }, opts);
+  upsertBoard(b);
+  return b;
+}
+export async function renameBoard(id, title) {
+  try {
+    upsertBoard(await api.updateBoard(id, { title }));
+  } catch (e) {
+    errorToast(e, 'Could not rename the board');
+  }
+}
+export async function moveBoard(id, place) {
+  try {
+    upsertBoard(await api.updateBoard(id, { spaceId: place.spaceId, projectId: place.projectId }));
+  } catch (e) {
+    errorToast(e, 'Could not move the board');
+  }
+}
+export async function deleteBoard(id) {
+  const b = state.boards.find((x) => x.id === id);
+  if (!b) return;
+  const ok = await confirmDialog({ title: `Delete “${b.title}”?`, body: 'The drawing, its picture and its words for agents go away. Notes made from it stay in AJournal.', ok: 'Delete' });
+  if (!ok) return;
+  try {
+    await api.deleteBoard(id);
+    dropBoard(id);
+  } catch (e) {
+    errorToast(e, 'Could not delete the board');
+  }
+}
+
+// Opened (⌘J, its button), AJournal's pane takes the keyboard: the open note, else its first row (Tab goes on from
+// there); closed, the keyboard goes back where it was. It opens where it was closed: on that page (journalAt), with
+// that note (a new one by the id its first save gave it); a new window starts on the home.
+let journalReturn = null;
+let journalNote = null; // the note open when the pane closed: { id, nonce } of its sheet
+let noteMade = null; // the last new note saved: { id, nonce }
+export const onNoteMade = (nonce, id) => (noteMade = { nonce, id });
+export function toggleJournal(open = !state.journalOpen) {
+  const was = state.journalOpen;
+  if (open && !was) journalReturn = document.activeElement;
+  if (!open && was) journalNote = state.noteSheet;
+  setState({ journalOpen: open, ...(open ? {} : { noteSheet: null }) });
+  if (open && !was && journalNote) {
+    const id = journalNote.id || (noteMade?.nonce === journalNote.nonce && noteMade.id);
+    journalNote = null;
+    if (id && state.notes.some((n) => n.id === id)) openNoteSheet({ id });
+  }
+  if (open && !was) {
+    requestAnimationFrame(() => {
+      const pane = document.querySelector('.journal-panel');
+      if (!pane || pane.contains(document.activeElement)) return;
+      // focusVisible: a ring even when the mouse was used last (WebKit shows none for a focus made by a script then)
+      (pane.querySelector('.jn-editor') || pane.querySelector('.jn-entry[tabindex], .jh-row, .jh-new') || pane.querySelector('button'))?.focus({ preventScroll: true, focusVisible: true });
+    });
+  } else if (!open && was) {
+    const back = journalReturn;
+    journalReturn = null;
+    if (back?.isConnected) requestAnimationFrame(() => back.focus({ preventScroll: true }));
+  }
+}
+// The notes a chat can use, in the pane (a chat's notes button); the button again closes it.
+export function toggleChatNotes(id) {
+  const shown = state.journalOpen && state.journalAt?.kind === 'chat' && state.journalAt.id === id && !state.noteSheet;
+  if (shown) return toggleJournal(false);
+  journalNote = null;
+  closeNoteSheet();
+  setJournalAt({ kind: 'chat', id });
+  toggleJournal(true);
+}
+// Which notes AJournal lists: null (the home; on the phone the project of the chat it was opened from),
+// { kind: 'all' }, { kind: 'unsorted' }, { kind: 'chat', id } (what that chat can use; no id: the chat in focus) or { kind: 'space', id, project }
+// (project: '*' the whole Space, null its General, else one).
 export function setJournalAt(at) {
   setState({ journalAt: at || null });
 }
 // A note open to write or read: an existing one ({ id }) or a new one. place: 'auto', { within: spaceId } (Auto inside
-// that Space) or a place; fixed: 'space' or 'project' when the journal it is written in settles that; paths: files
-// from Finder to attach (Real.app).
-export function openNoteSheet({ id = null, place = null, fixed = null, paths = [] } = {}) {
-  setState({ noteSheet: { id, place, fixed, paths, nonce: Date.now() }, contextMenu: null, quickPick: null });
+// that Space) or a place; fixed: 'space' or 'project' when the list it is written from settles that; paths: files
+// from Finder to attach (Real.app); source: the words of a chat it quotes ({ agentId, quote, messageId?, role? });
+// remind: show the date field of Remind Me; recording: the passage of an original recording to play.
+export function openNoteSheet({ id = null, place = null, fixed = null, paths = [], recording = null, source = null, remind = false } = {}) {
+  setState({ noteSheet: { id, place, fixed, paths, recording, source, remind, nonce: Date.now() }, contextMenu: null, quickPick: null });
+}
+// A note from anywhere (Inbox, Home, a notification): in the AJournal panel on the Mac, its screen on the phone.
+export function openNote(id) {
+  if (state.isMobile) setState({ mobile: { ...state.mobile, screen: 'journal', journalFrom: state.mobile.screen === 'journal' ? state.mobile.journalFrom : state.mobile.screen } });
+  else setState({ journalOpen: true });
+  openNoteSheet({ id });
+}
+// Words of a chat to keep (⇧⌘J in the terminal, Remember This… in the Chat view): a new note in the chat's project
+// with the words as its quote; you add a title or your own words, Remind Me, then close it to save it.
+export function captureQuote({ agentId, quote, messageId = null, role = null }) {
+  const a = agentById(agentId);
+  const place = a && a.spaceId !== 'other' ? { spaceId: a.spaceId, projectId: a.projectId || null } : 'auto';
+  if (state.isMobile) setState({ mobile: { ...state.mobile, screen: 'journal', journalFrom: state.mobile.screen } });
+  else setState({ journalOpen: true });
+  openNoteSheet({ place, source: { agentId, quote, ...(messageId ? { messageId, role } : {}) } });
+}
+// Remind Me: the time the note comes back in Needs you (ms), or null to take the reminder off (Done).
+export async function remindNote(id, remindAt) {
+  try {
+    const n = await api.updateNote(id, { remindAt });
+    upsertNote(n);
+    return n;
+  } catch (e) {
+    errorToast(e, remindAt ? 'Could not set the reminder' : 'Could not clear the reminder');
+    return null;
+  }
 }
 export function closeNoteSheet() {
   if (state.noteSheet) setState({ noteSheet: null });
@@ -667,7 +1154,7 @@ export function closeNoteSheet() {
 
 // Where the user is (a hint for placing a note without a place): the focused chat and Space, on the phone the screen.
 export function noteContext(s = state) {
-  if (s.isMobile) return { spaceId: s.mobile.spaceId || null, agentId: s.mobile.screen === 'agent' ? s.mobile.agentId : null };
+  if (s.isMobile) return { spaceId: s.mobile.spaceId || null, agentId: mobileChatId(s) };
   return { spaceId: s.selectedSpaceId || null, agentId: activeAgent(s)?.id || null };
 }
 
@@ -686,36 +1173,50 @@ export function notesHere(s = state, ctx = noteContext(s)) {
 // Saves a note: new (no id) or changed. place: undefined keeps it, 'auto' lets Real pick, { within } lets it pick inside
 // that Space, or { spaceId, projectId }. files: new attachments (File or Blob with .name); paths: files on the Mac to copy in (Real.app's Finder
 // drop); removed: names of attachments to drop. → the note.
-export async function saveNote({ id, title = '', text = '', place, files = [], paths = [], removed = [] }) {
+// writing: saved while it is still typed (the editor's autosave): no error toast (what was typed is kept on this device
+// too), a new note is placed when it is done, and keepalive lets the request outlive a page going away. quiet: no error
+// toast either, the caller says it. newId: the id a new note gets (a repeat finds the note it made). No title and text
+// for a note that is there: its words stay.
+export async function saveNote({ id, newId, title, text, place, files = [], paths = [], removed = [], source = null, remindAt }, { writing = false, quiet = writing, keepalive = false } = {}) {
   let note;
+  const opts = { keepalive };
   try {
     if (!id) {
       const at = place && place !== 'auto' ? (place.within ? { within: place.within } : { spaceId: place.spaceId || null, projectId: place.projectId || null }) : {};
-      note = await api.createNote({ title, text, ...at, context: noteContext() });
+      note = await api.createNote({ ...(newId ? { id: newId } : {}), title: title || '', text: text || '', ...at, ...(source ? { source } : {}), ...(remindAt ? { remindAt } : {}), ...(writing ? { writing } : {}), context: noteContext() }, opts);
     } else {
-      const patch = { title, text };
+      const patch = { ...(title !== undefined ? { title } : {}), ...(text !== undefined ? { text } : {}), ...(remindAt !== undefined ? { remindAt } : {}) };
       const within = place?.within || null;
       if (within) Object.assign(patch, { spaceId: within, projectId: null });
       else if (place && place !== 'auto') Object.assign(patch, { spaceId: place.spaceId || null, projectId: place.projectId || null });
-      note = await api.updateNote(id, patch);
-      if ((place === 'auto' || within) && (title.trim() || text.trim())) note = await api.placeNote(id, { ...noteContext(), ...(within ? { within } : {}) });
+      note = Object.keys(patch).length ? await api.updateNote(id, patch, opts) : state.notes.find((n) => n.id === id);
+      if ((place === 'auto' || within) && (title?.trim() || text?.trim())) note = await api.placeNote(id, { ...noteContext(), ...(within ? { within } : {}) });
       for (const name of removed) note = await api.deleteNoteFile(id, name);
     }
     upsertNote(note);
-    for (const f of files) {
-      note = await uploadNoteFile(note.id, f, f.name);
-      upsertNote(note);
-    }
-    for (const p of paths) {
-      note = await api.importNoteFile(note.id, p);
-      upsertNote(note);
-    }
+    for (const file of files) note = await addNoteFile(note.id, { file });
+    for (const path of paths) note = await addNoteFile(note.id, { path });
     return note;
   } catch (e) {
-    errorToast(e, 'Could not save the note');
+    if (!quiet) errorToast(e, 'Could not save the note');
     if (note) upsertNote(note);
     return null;
   }
+}
+
+// One file into a note: a File, or a path on the Mac (key: its id, as fileKey gives a File). → the note with it; throws
+// when the server did not take it.
+export async function addNoteFile(id, { file, path, key }, signal) {
+  const note = file ? await uploadNoteFile(id, file, file.name, { key: fileKey(file), signal }) : await api.importNoteFile(id, path, key);
+  if (file) dropTake(file); // its note has it
+  upsertNote(note);
+  return note;
+}
+export async function removeNoteFile(id, name) {
+  const note = await api.deleteNoteFile(id, name).catch((e) => {
+    if (e.status !== 404) throw e; // gone already, on another device
+  });
+  if (note) upsertNote(note);
 }
 
 export async function moveNote(id, place) {
@@ -726,6 +1227,19 @@ export async function moveNote(id, place) {
   } catch (e) {
     errorToast(e, 'Could not move the note');
     return null;
+  }
+}
+
+// A new note dropped (Discard Note, or left with nothing in it) after it was saved as it was written: gone without
+// asking. → whether it is gone
+export async function discardNote(id, { quiet = false } = {}) {
+  try {
+    await api.deleteNote(id);
+    dropNote(id);
+    return true;
+  } catch (e) {
+    if (!quiet) errorToast(e, 'Could not discard the note');
+    return false;
   }
 }
 
@@ -752,7 +1266,7 @@ export function defaultNotePlace(s = state) {
   let a = null;
   if (s.isMobile) {
     const m = s.mobile;
-    a = m.journalFrom === 'agent' && m.agentId ? agentById(m.agentId, s) : null;
+    a = journalChat(s);
     spaceId = space(a ? a.spaceId : m.journalFrom === 'space' ? m.spaceId : null);
   } else {
     const shown = spacesSideBySide(s) || [s.selectedSpaceId];
@@ -763,15 +1277,109 @@ export function defaultNotePlace(s = state) {
   return { spaceId, projectId: a && a.spaceId === spaceId ? a.projectId || null : null };
 }
 
-// A note as text for a chat's input: a header with its date and place, the text, its non-image attachments by path.
-export function noteForChat(n, { withImages = false, s = state } = {}) {
-  const sp = n.spaceId ? s.spaces.find((x) => x.id === n.spaceId) : null;
-  const where = sp ? [sp.title, n.projectId ? projectTitle(sp, n.projectId) : null].filter(Boolean).join(' › ') : null;
-  const when = new Date(n.createdAt).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-  const files = n.attachments.filter((f) => withImages || f.kind !== 'image').map((f) => f.path);
-  return [`[Journal note · ${when}${where ? ` · ${where}` : ''}]`, n.title || '', n.text.trim(), files.length ? `Attached: ${files.join(', ')}` : ''].filter(Boolean).join('\n');
+// ------------------------------------------------------------------ the layout: desktop or mobile
+
+// A phone's browser has a page of its own (isMobile, Mobile.jsx). On a computer, and on a tablet, the window has the
+// desktop layout or the mobile one (`simple`, Simple.jsx): the same Real with less around it, the list of chats in the
+// sidebar's place, no tabs, no status bar. This device chooses it (settings.layout: the switch in the title bar,
+// Settings → Appearance, the Mac's View menu); a window under 768 px (`narrow`) has no room for the desktop and is
+// always in it. The editor and AJournal's pane are the same elements in both, so a switch in the middle of typing,
+// recording or drawing loses nothing.
+function layoutOf(layout) {
+  const small = mobileMq.matches;
+  const phone = small && !inApp() && touchMq.matches;
+  return { isMobile: phone, simple: !phone && (small || layout === 'mobile'), narrow: small && !phone, touch: touchMq.matches };
+}
+function watchLayout() {
+  mobileMq.addEventListener?.('change', applyLayout);
+  touchMq.addEventListener?.('change', applyLayout); // a mouse joined the tablet, or left it
+  window.addEventListener('resize', () => {
+    if (window.innerWidth !== state.winW) setState({ winW: window.innerWidth });
+  });
+}
+let layoutTurning = false;
+function applyLayout() {
+  if (state.paletteMode) return;
+  layoutTurning = true;
+  setTimeout(() => (layoutTurning = false)); // a timer runs after React has shown the new layout and its effects
+  const next = layoutOf(state.settings.layout);
+  if (next.isMobile === state.isMobile) {
+    if (next.simple === state.simple && next.narrow === state.narrow && next.touch === state.touch) return;
+    setState({ ...next, listOver: false }); // what is open stays on view
+    openLastChat();
+    return;
+  }
+  // a tablet's browser beside another app turns into the phone's page and back: its open chat goes along
+  const chat = state.isMobile ? mobileChatId() : activeAgent()?.id || null;
+  if (!next.isMobile) {
+    setState({ ...next, listOver: false, ...(state.noteSheet ? { journalOpen: true } : {}) });
+    if (chat) openAgent(chat);
+    return;
+  }
+  const a = chat && agentById(chat);
+  const back = a && a.spaceId !== 'other' ? { screen: 'project', spaceId: a.spaceId, projectId: a.projectId || null } : { screen: 'home', spaceId: null, projectId: null };
+  setState({ ...next, mobile: chat ? { ...state.mobile, screen: 'agent', spaceId: a?.spaceId || null, agentId: chat, back } : state.mobile });
 }
 
+/** The mobile layout on a computer, on and off (the title bar's switch, the Mac's View menu). */
+export function switchLayout() {
+  updateSettings({ layout: state.settings.layout === 'mobile' ? 'auto' : 'mobile' });
+}
+/** The layout is changing (the switch, the window's width) while the keyboard is in AJournal or a field: what comes on
+    screen with it (a terminal, a chat's Resume) leaves it there. */
+export function keyboardStays() {
+  return layoutTurning && !!document.activeElement?.matches('.journal-panel *, input, textarea:not(.xterm-helper-textarea), [contenteditable="true"]');
+}
+
+// Where nothing is open the mobile layout shows the chat you had last: at the start, and as the layout comes on. Not
+// after you close the last one, and not in a narrow window, which shows the list.
+function openLastChat() {
+  if (!state.simple || state.narrow || activeTabKey() || !realSpaces(state).length) return; // no Space yet: the welcome
+  const all = state.agents.filter((a) => !a.archived);
+  const here = all.filter((a) => a.spaceId === state.selectedSpaceId); // stay in the Space on screen when it has chats
+  const live = here.length ? here : all;
+  const id = recentChats().find((x) => live.some((a) => a.id === x)) || live.sort((x, y) => (y.lastActive || 0) - (x.lastActive || 0))[0]?.id;
+  if (id) openAgent(id);
+}
+
+// The mobile layout's list stands beside what is open while that keeps the width it needs: 480 px for a chat, two
+// columns of chats for the Wall, the same for a board. With less room (a narrow window, or AJournal open in a medium
+// one) the list waits, and ⌘B or the list's button opens it over the rest.
+export const LIST_MIN = 280;
+const RAIL_W = 64;
+const PANE_MIN = 480;
+const WIDE_MIN = 640;
+export function listBeside(s = state) {
+  const journal = s.journalOpen ? (s.winW <= 980 ? 320 : 360) : 0;
+  const wide = /^(wall|board)$/.test(activeTabKey(s) || '');
+  return !s.narrow && s.winW - RAIL_W - journal - (wide ? Math.max(LIST_MIN, s.listWidth) : LIST_MIN) >= (wide ? WIDE_MIN : PANE_MIN);
+}
+export const listShown = (s = state) => s.simple && (listBeside(s) ? s.sidebarVisible : s.listOver || (s.narrow && !activeTabKey(s)));
+export function setListWidth(w) {
+  const listWidth = Math.round(Math.max(LIST_MIN, Math.min(520, w)));
+  wls.set('listWidth', listWidth);
+  setState({ listWidth });
+}
+export function showListOver(on) {
+  if (state.listOver !== on) setState({ listOver: on });
+}
+export function setChatMode(chatMode) {
+  ls.set('chatMode', chatMode);
+  setState({ chatMode });
+}
+
+// The chats opened on this device, the last first: Recent and "Back to" in Go to Chat, the mobile layout's start.
+export const recentChats = () => ls.get('recentChats', []);
+export function noteOpened(id) {
+  ls.set('recentChats', [id, ...recentChats().filter((x) => x !== id)].slice(0, 20));
+}
+
+/** The chat open on the phone's page: a screen of its own. */
+export const mobileChatId = (s = state) => (s.mobile.screen === 'agent' ? s.mobile.agentId || null : null);
+// The chat AJournal is about on the phone: the one it was opened from.
+export function journalChat(s = state) {
+  return s.mobile.journalFrom === 'agent' && s.mobile.agentId ? agentById(s.mobile.agentId, s) : null;
+}
 // ------------------------------------------------------------------ layout / tabs
 
 // Drops an empty group of a split (two Spaces side by side keep both sides, empty or not).
@@ -851,7 +1459,7 @@ export function openSpaceBeside(id) {
   const gi = isPair(state) ? state.groups.findIndex((g) => g.space === id) : -1;
   if (gi >= 0) return closeSpaceSide(gi);
   if (!isPair(state) && id === state.selectedSpaceId) {
-    toast({ title: 'This Space is already on screen', body: '⌥-click another Space to show it beside this one.' });
+    toast({ title: 'This Space is already on screen', body: `${ALT_CLICK} another Space to show it beside this one.` });
     return;
   }
   const screens = withVisible(state);
@@ -975,8 +1583,12 @@ export function openTab(key, { group, focus = true } = {}) {
   }
   groups[gi].active = key;
   setGroups(groups, focus ? gi : state.activeGroup);
+  // what was asked for is on view: not under the list, nor in a narrow window under AJournal
+  if (state.listOver) setState({ listOver: false });
+  if (state.narrow && state.journalOpen) toggleJournal(false);
   if (key.startsWith('agent:')) {
     const id = key.slice(6);
+    noteOpened(id);
     if (state.done[id]) {
       const done = { ...state.done };
       delete done[id];
@@ -987,12 +1599,19 @@ export function openTab(key, { group, focus = true } = {}) {
 
 // Open (or focus) the Map, optionally zoomed to a Space or a project region.
 export function openMapAt(spaceId = null, projectId = null) {
+  markStep('map');
   if (state.isMobile) {
     setState({ mobile: { ...state.mobile, screen: 'map' }, mapFocus: spaceId ? { spaceId, projectId, nonce: Date.now() } : null });
     return;
   }
   setState({ mapFocus: spaceId ? { spaceId, projectId, nonce: Date.now() } : null });
   openTab('map');
+}
+
+// A saved turn can outlive the sidebar's activity window. Keep its chat available to the tab.
+export function openJournalChat(agent) {
+  setState({ journalChats: { ...state.journalChats, [agent.id]: agent } });
+  openAgent(agent.id);
 }
 
 export function openAgent(id, opts = {}) {
@@ -1004,7 +1623,11 @@ export function openAgent(id, opts = {}) {
     saveSelected(a.spaceId);
   }
   if (state.isMobile) {
-    setState({ mobile: { screen: 'agent', spaceId: a?.spaceId || state.mobile.spaceId, agentId: id } });
+    // Back returns to the screen the chat was opened from (a list, a project, AJournal, the Map); chats opened from a
+    // chat keep that one's way back (Switcher.jsx trail)
+    const m = state.mobile;
+    const back = m.screen === 'agent' ? m.back : { screen: m.screen, spaceId: m.spaceId, projectId: m.projectId };
+    setState({ mobile: { screen: 'agent', spaceId: a?.spaceId || m.spaceId, agentId: id, back, spacesAt: m.spacesAt } });
     if (state.done[id]) {
       const done = { ...state.done };
       delete done[id];
@@ -1024,6 +1647,7 @@ export function openAgent(id, opts = {}) {
 }
 
 export function activateTab(gi, key) {
+  if (key.startsWith('agent:')) noteOpened(key.slice(6));
   const groups = state.groups.map((g, i) => (i === gi ? { ...g, active: key } : g));
   setGroups(groups, gi);
 }
@@ -1039,10 +1663,20 @@ function onTabClosed(key) {
     delete drafts[key];
     setState({ chatDrafts: drafts });
   }
-  onSessionTabClosed(key);
+  // A chat's terminal stays connected while a Wall on screen still shows it; a closed Wall lets go of its chats.
+  if (key === 'wall') for (const id of new Set(Object.values(state.walls).flatMap((w) => w.tiles))) releaseChat(id);
+  else if (!key.startsWith('agent:') || !chatHeld(key.slice(6))) onSessionTabClosed(key);
 }
 export function setOnTabClosed(fn) {
-  onSessionTabClosed = fn;
+  onSessionTabClosed = key => {
+    const id = key.startsWith('agent:') && key.slice(6);
+    if (id && state.historyAgents[id]) {
+      const historyAgents = { ...state.historyAgents };
+      delete historyAgents[id];
+      setState({ historyAgents });
+    }
+    fn(key);
+  };
 }
 
 export function closeTab(gi, key) {
@@ -1136,6 +1770,245 @@ export function toggleSplit() {
   moveTabToOtherGroup(state.activeGroup);
 }
 
+// ------------------------------------------------------------------ the Wall
+
+export const wallOf = (spaceId, s = state) => s.walls[spaceId] || EMPTY_WALL;
+// The Space whose screen has the focus: its Wall is the one "Add to Wall" fills.
+export const focusedSpaceId = (s = state) => (isPair(s) ? s.groups[s.activeGroup].space : s.selectedSpaceId);
+// The Space of the Wall in group gi of the screen on view.
+export const wallSpaceOf = (gi, s = state) => (isPair(s) ? s.groups[gi]?.space : s.selectedSpaceId);
+
+function patchWall(spaceId, patch) {
+  if (!spaceId) return;
+  const w = { ...wallOf(spaceId), ...(typeof patch === 'function' ? patch(wallOf(spaceId)) : patch) };
+  setState({ walls: { ...state.walls, [spaceId]: cleanWall(w) } });
+}
+
+// Whether a chat is on view somewhere: a tab on any Space's screen, or a tile of a Wall whose tab is open.
+function chatHeld(id, s = state) {
+  const screens = withVisible(s);
+  if (!isPair(s) && !s.selectedSpaceId) screens[''] = { groups: s.groups };
+  return Object.entries(screens).some(([sp, sc]) =>
+    (sc.groups || []).some((g) => g.tabs.includes(`agent:${id}`) || (g.tabs.includes('wall') && wallOf(sp, s).tiles.includes(id))),
+  );
+}
+// A chat no view holds any more: its terminal disconnects (the chat keeps running), as when its tab closes.
+function releaseChat(id) {
+  if (!chatHeld(id)) onSessionTabClosed(`agent:${id}`);
+}
+
+// The Wall's tab on the focused screen (opened when missing).
+export function openWall() {
+  if (state.isMobile) return;
+  openTab('wall');
+  askWallKeys();
+}
+function askWallKeys() {
+  setState((s) => ({ wallKeys: s.wallKeys + 1 }));
+}
+
+// Add chats to a Wall (the focused screen's) and show it; one that is there already just gets the focus. at: the
+// tile they go before (a chat dropped on a tile).
+export function addToWall(ids, { spaceId = focusedSpaceId(), at = null, open = true } = {}) {
+  if (state.isMobile) return;
+  if (!spaceId) return toast({ kind: 'warn', title: 'Select a Space first', body: 'Each Space has its own Wall.' });
+  const w = wallOf(spaceId);
+  const fresh = [...new Set(ids)].filter((id) => !w.tiles.includes(id));
+  const room = WALL_MAX - w.tiles.length;
+  if (fresh.length > room) {
+    toast({ key: 'wall-full', kind: 'warn', title: `The Wall shows up to ${WALL_MAX} chats`, body: room ? `Added ${room} of ${fresh.length}. Remove a chat to make room.` : 'Remove a chat from it to make room.' });
+  }
+  const adding = fresh.slice(0, Math.max(0, room));
+  const tiles = [...w.tiles];
+  const i = at && tiles.includes(at) ? tiles.indexOf(at) : tiles.length;
+  tiles.splice(i, 0, ...adding);
+  const focus = adding[0] || (ids.length === 1 && w.tiles.includes(ids[0]) ? ids[0] : w.focus);
+  patchWall(spaceId, { tiles, focus, zoom: w.zoom && focus !== w.focus ? null : w.zoom });
+  if (open && spaceId === focusedSpaceId()) openWall();
+}
+
+export function removeFromWall(spaceId, id) {
+  const w = wallOf(spaceId);
+  const i = w.tiles.indexOf(id);
+  if (i < 0) return;
+  const tiles = w.tiles.filter((t) => t !== id);
+  patchWall(spaceId, { tiles, zoom: w.zoom === id ? null : w.zoom, focus: w.focus === id ? tiles[Math.min(i, tiles.length - 1)] || null : w.focus });
+  releaseChat(id);
+}
+
+export function clearWall(spaceId) {
+  const before = wallOf(spaceId);
+  if (!before.tiles.length) return;
+  patchWall(spaceId, { tiles: [], zoom: null, focus: null });
+  before.tiles.forEach(releaseChat);
+  toast({ title: 'Wall cleared', actions: [{ label: 'Undo', run: () => restoreWall(spaceId, before) }], timeout: 8000 });
+}
+
+function restoreWall(spaceId, w) {
+  const now = wallOf(spaceId).tiles;
+  setState({ walls: { ...state.walls, [spaceId]: w } });
+  now.filter((id) => !w.tiles.includes(id)).forEach(releaseChat);
+  askWallKeys();
+}
+
+// A tile dragged onto another: they change places.
+export function swapWallTiles(spaceId, a, b) {
+  const w = wallOf(spaceId);
+  const i = w.tiles.indexOf(a);
+  const j = w.tiles.indexOf(b);
+  if (i < 0 || j < 0 || i === j) return;
+  const tiles = [...w.tiles];
+  [tiles[i], tiles[j]] = [tiles[j], tiles[i]];
+  patchWall(spaceId, { tiles, focus: a });
+}
+
+export const setWallCols = (spaceId, cols) => patchWall(spaceId, { cols, colSizes: [], rowSizes: [] });
+export const setWallSizes = (spaceId, sizes) => patchWall(spaceId, sizes);
+// The focus to a tile (a click, ⌘1–9, the arrows): zoomed, the zoom follows it. Its finished turn counts as seen.
+export function focusWallTile(spaceId, id) {
+  if (wallOf(spaceId).focus !== id) patchWall(spaceId, (w) => ({ focus: id, zoom: w.zoom ? id : null }));
+  seen(id);
+}
+function seen(id) {
+  if (!state.done[id]) return;
+  const done = { ...state.done };
+  delete done[id];
+  setState({ done });
+}
+// Zoom: the focused chat (or id) fills the Wall; again, back to the grid. The others keep running.
+export function toggleWallZoom(spaceId, id = null) {
+  const w = wallOf(spaceId);
+  const target = id || w.focus;
+  if (!target) return;
+  patchWall(spaceId, w.zoom === target ? { zoom: null, focus: target } : { zoom: target, focus: target });
+  askWallKeys();
+}
+export function setWallView(spaceId, id, view) {
+  patchWall(spaceId, (w) => {
+    const views = { ...w.views };
+    if (view === 'chat') views[id] = 'chat';
+    else delete views[id];
+    return { views, focus: id };
+  });
+}
+
+// The columns each Wall shows now (Wall.jsx measures them), for the arrow keys between its tiles.
+const wallGrid = new Map();
+export const noteWallGrid = (spaceId, cols) => wallGrid.set(spaceId, cols);
+// ⌥⌘← → ↑ ↓: the focus to the tile beside the focused one; ⌘1–9: to the tile with that number.
+export function moveWallFocus(spaceId, dir) {
+  const w = wallOf(spaceId);
+  if (!w.tiles.length) return;
+  const n = w.tiles.length;
+  const cols = Math.max(1, wallGrid.get(spaceId) || 1);
+  const i = Math.max(0, w.tiles.indexOf(w.focus));
+  const row = Math.floor(i / cols);
+  let j = i;
+  if (dir === 'left') j = i % cols ? i - 1 : i;
+  else if (dir === 'right') j = (i + 1) % cols && i + 1 < n ? i + 1 : i;
+  else if (dir === 'up') j = row ? i - cols : i;
+  // down from a row above the last, short one: its last tile spans the rest of that row
+  else if (dir === 'down') j = row < Math.floor((n - 1) / cols) ? Math.min(n - 1, i + cols) : i;
+  focusWallTile(spaceId, w.tiles[j]);
+  askWallKeys();
+}
+export function focusWallIndex(spaceId, n) {
+  const w = wallOf(spaceId);
+  const id = n === 9 ? w.tiles[w.tiles.length - 1] : w.tiles[n - 1];
+  if (!id) return;
+  focusWallTile(spaceId, id);
+  askWallKeys();
+}
+
+// Quick ways to fill a Wall: what works or waits in its Space, what needs you anywhere, the chats open as its tabs.
+const byAttention = (x, y) => (STATUS_ORDER[x.status] ?? 9) - (STATUS_ORDER[y.status] ?? 9) || (y.lastActive || 0) - (x.lastActive || 0);
+export function wallPresets(spaceId, s = state) {
+  const space = s.spaces.find((sp) => sp.id === spaceId);
+  const live = s.agents.filter((a) => !a.archived);
+  const here = live.filter((a) => a.spaceId === spaceId);
+  const title = space?.title || 'this Space';
+  const pick = (list) => list.sort(byAttention).map((a) => a.id);
+  return [
+    { id: 'needs', label: 'Everything That Needs Me', detail: 'chats waiting for an answer, in every Space', ids: pick(live.filter((a) => a.status === 'needs_input')) },
+    { id: 'working', label: `Working in ${title}`, detail: 'chats at work and the ones waiting for you', ids: pick(here.filter((a) => a.status === 'working' || a.status === 'needs_input')) },
+    { id: 'running', label: `Running in ${title}`, detail: 'every chat with a process: working, waiting or open', ids: pick(here.filter((a) => ['working', 'needs_input', 'open'].includes(stateOf(a)))) },
+    {
+      id: 'tabs',
+      label: 'Chats Open as Tabs',
+      detail: `the chats in ${title}'s tabs`,
+      ids: screenTabs(spaceId, s).filter((k) => k.startsWith('agent:')).map((k) => k.slice(6)).filter((id) => agentById(id, s)),
+    },
+  ];
+}
+export function fillWall(spaceId, presetId) {
+  const p = wallPresets(spaceId).find((x) => x.id === presetId);
+  if (!p) return;
+  if (!p.ids.length) return toast({ title: `${p.label}: no chats right now` });
+  const before = wallOf(spaceId);
+  const tiles = p.ids.slice(0, WALL_MAX);
+  patchWall(spaceId, { tiles, zoom: null, focus: tiles[0], colSizes: [], rowSizes: [] });
+  before.tiles.filter((id) => !tiles.includes(id)).forEach(releaseChat);
+  openWall();
+  toast({
+    title: `Wall: ${p.label}`,
+    body: `${tiles.length} chat${tiles.length === 1 ? '' : 's'}${p.ids.length > WALL_MAX ? ` of ${p.ids.length} (the Wall shows up to ${WALL_MAX})` : ''}`,
+    actions: [{ label: 'Undo', run: () => restoreWall(spaceId, before) }],
+    timeout: 6000,
+  });
+}
+
+// Named layouts: a Wall's chats, columns and sizes, kept to open again on any Space's Wall.
+export function saveWallLayout(spaceId, name) {
+  const n = String(name || '').trim().slice(0, 60);
+  const w = wallOf(spaceId);
+  if (!n || !w.tiles.length) return;
+  const layout = { ...cleanWall(w), name: n, zoom: null };
+  setState({ wallLayouts: [layout, ...state.wallLayouts.filter((l) => l.name !== n)].slice(0, 30) });
+  toast({ kind: 'success', title: `Layout ${n} saved`, body: `${w.tiles.length} chat${w.tiles.length === 1 ? '' : 's'}` });
+}
+export function loadWallLayout(spaceId, name) {
+  const l = state.wallLayouts.find((x) => x.name === name);
+  if (!l) return;
+  const known = l.tiles.filter((id) => agentById(id));
+  const before = wallOf(spaceId);
+  patchWall(spaceId, { ...l, tiles: known, zoom: null, focus: known[0] || null });
+  before.tiles.filter((id) => !known.includes(id)).forEach(releaseChat);
+  openWall();
+  if (known.length < l.tiles.length) toast({ kind: 'info', title: `Layout ${name}`, body: `${l.tiles.length - known.length} of its chats are gone or archived.` });
+}
+export function deleteWallLayout(name) {
+  const at = state.wallLayouts.findIndex((l) => l.name === name);
+  if (at < 0) return;
+  const gone = state.wallLayouts[at];
+  setState({ wallLayouts: state.wallLayouts.filter((l) => l !== gone) });
+  const undo = () => {
+    const now = state.wallLayouts;
+    if (!now.some((l) => l.name === name)) setState({ wallLayouts: [...now.slice(0, at), gone, ...now.slice(at)] }); // unless the name was taken again
+  };
+  toast({ title: `Layout ${name} deleted`, actions: [{ label: 'Undo', run: undo }], timeout: 8000 });
+}
+
+// ⇧⌘I: the next chat that waits for an answer, the one waiting longest first (then round to the others: a chat
+// you skip does not keep coming back). On a Wall: its tiles that wait, zoomed or not; none: the chat opens as a tab.
+export function nextNeedsInput() {
+  const st = state;
+  const longest = (list) => list.sort((x, y) => (x.lastActive || 0) - (y.lastActive || 0));
+  if (activeTabKey(st) === 'wall') {
+    const sp = focusedSpaceId(st);
+    const w = wallOf(sp, st);
+    const waiting = longest(w.tiles.map((id) => agentById(id, st)).filter((a) => a?.status === 'needs_input')).map((a) => a.id);
+    if (waiting.length) {
+      focusWallTile(sp, waiting[(waiting.indexOf(w.focus) + 1) % waiting.length]);
+      return askWallKeys();
+    }
+  }
+  const cur = activeAgent(st)?.id;
+  const waiting = longest(st.agents.filter((a) => !a.archived && a.status === 'needs_input'));
+  const next = waiting[(waiting.findIndex((a) => a.id === cur) + 1) % Math.max(1, waiting.length)];
+  if (next && next.id !== cur) openAgent(next.id);
+  else toast({ title: next ? 'No other chat needs input' : 'No chat needs input', key: 'next-needs-input' });
+}
+
 export function cycleTab(delta) {
   const g = state.groups[state.activeGroup];
   if (!g || !g.tabs.length) return;
@@ -1163,15 +2036,16 @@ export function setSplitRatio(r) {
 }
 
 export function showSidebarView(view, { toggle = true } = {}) {
-  if (state.sidebarView === view && state.sidebarVisible && toggle) {
-    wls.set('sidebarVisible', false);
-    setState({ sidebarVisible: false });
-  } else {
-    wls.set('sidebarVisible', true);
-    setState({ sidebarView: view, sidebarVisible: true });
-  }
+  if (state.sidebarView === view && (state.simple ? listShown() : state.sidebarVisible) && toggle) toggleSidebar();
+  else showSidebar({ sidebarView: view });
+}
+// The sidebar, or the mobile layout's list in its place: beside the chat, or over it when there is no room.
+function showSidebar(patch) {
+  wls.set('sidebarVisible', true);
+  setState({ ...patch, sidebarVisible: true, listOver: state.simple && !listBeside() });
 }
 export function toggleSidebar() {
+  if (state.simple && !listBeside()) return setState({ listOver: !state.listOver });
   wls.set('sidebarVisible', !state.sidebarVisible);
   setState({ sidebarVisible: !state.sidebarVisible });
 }
@@ -1182,8 +2056,7 @@ export function selectSpace(id, { toggle = false } = {}) {
     return;
   }
   saveSelected(id);
-  wls.set('sidebarVisible', true);
-  setState({ ...screenPatch(id), sidebarView: 'space', sidebarVisible: true });
+  showSidebar({ ...screenPatch(id), sidebarView: 'space', ...(state.simple ? { mobile: { ...state.mobile, screen: 'space', spaceId: id, projectId: null } } : {}) });
 }
 
 export function toggleCollapsed(key, value) {
@@ -1206,6 +2079,7 @@ export function updateSettings(patch) {
   const settings = { ...state.settings, ...patch };
   ls.set('settings', settings);
   setState({ settings });
+  if ('layout' in patch) applyLayout();
   if ('showAll' in patch || 'showOther' in patch) refresh().catch((e) => errorToast(e));
 }
 
@@ -1229,6 +2103,7 @@ export function openUsage() {
 // ------------------------------------------------------------------ overlays
 
 export function openPalette(text = '') {
+  markStep('palette');
   setState({ palette: { text, nonce: Date.now() }, contextMenu: null, quickPick: null });
 }
 export function closePalette() {
@@ -1252,9 +2127,10 @@ export function closeContextMenu() {
 }
 
 export function openNewForm(form) {
+  markStep('project');
   const spaceId = form.spaceId || state.selectedSpaceId;
-  // the narrow window shows the form as a screen of its own (Mobile.jsx NewChatScreen)
-  if (state.isMobile) return setState({ newForm: { projectId: null, ...form, spaceId, nonce: Date.now() } });
+  // the mobile layout and the phone show the form as a screen of its own (MobileCreate.jsx NewChatScreen)
+  if (state.isMobile || state.simple) return setState({ newForm: { projectId: null, ...form, spaceId, nonce: Date.now() } });
   if (spaceId !== state.selectedSpaceId) selectSpace(spaceId);
   wls.set('sidebarVisible', true);
   setState({ newForm: { projectId: null, ...form, spaceId, nonce: Date.now() }, sidebarView: 'space', sidebarVisible: true });
@@ -1337,9 +2213,14 @@ export function openNewProject(spaceId = state.selectedSpaceId) {
   const sp = state.spaces.find((x) => x.id === spaceId);
   if (state.isMobile || !sp || sp.virtual || !sp.root) return;
   if (spaceId !== state.selectedSpaceId) selectSpace(spaceId);
-  wls.set('sidebarVisible', true);
   toggleCollapsed(`sec:${spaceId}:projects`, false);
-  setState({ projectForm: { spaceId, nonce: Date.now() }, sidebarView: 'space', sidebarVisible: true, contextMenu: null, palette: null });
+  showSidebar({
+    projectForm: { spaceId, nonce: Date.now() },
+    sidebarView: 'space',
+    contextMenu: null,
+    palette: null,
+    ...(state.simple ? { mobile: { ...state.mobile, screen: 'space', spaceId, projectId: null } } : {}),
+  });
 }
 export function closeNewProject() {
   if (state.projectForm) setState({ projectForm: null });
@@ -1385,8 +2266,15 @@ export function rememberRunInCopy(space, project, value) {
 }
 
 // The coding agent of a new chat in a Space: the one picked there last time, else Claude Code.
-export function defaultAgentKind(spaceId) {
-  return ls.get('agentKind', {})[spaceId] === 'codex' ? 'codex' : 'claude';
+function defaultAgentKind(spaceId) {
+  return ls.get('agentKind', {})[spaceId] || 'claude';
+}
+// The agent a new chat in a Space starts with: the one picked (now, else there last time). One that is not installed
+// gives way to one that is.
+export function newChatKind(space, picked = null) {
+  const ready = (k) => !notInstalled(spaceAccount(space, k)) && (k === 'claude' || !!spaceAccount(space, k));
+  const wanted = picked || defaultAgentKind(space?.id);
+  return ready(wanted) ? wanted : AGENT_KINDS.find(ready) || 'claude';
 }
 export function rememberAgentKind(spaceId, kind) {
   ls.set('agentKind', { ...ls.get('agentKind', {}), [spaceId]: kind });
@@ -1395,7 +2283,9 @@ export function rememberAgentKind(spaceId, kind) {
 // Cmd+N: new chat in the current project (active chat's project, else the last clicked project).
 export function newAgentHere() {
   if (!realSpaces().length) return openNewSpace(); // a chat lives in a Space: the first one comes first
-  const a = activeAgent();
+  const { screen, spaceId, projectId } = state.mobile;
+  if ((state.isMobile || listShown()) && spaceId && (screen === 'project' || screen === 'space')) return openNewForm({ spaceId, projectId: projectId ?? null }); // the list on screen
+  const a = state.isMobile ? agentById(mobileChatId()) : activeAgent();
   if (a) return openNewForm({ spaceId: a.spaceId, projectId: a.projectId });
   const lp = state.lastProject;
   if (lp && lp.spaceId === state.selectedSpaceId) return openNewForm({ ...lp });
@@ -1435,9 +2325,9 @@ async function withTrust(fn, spaceId, account) {
         });
         setState({ dialog: null });
         if (!ok) throw cancelledError();
-        await api.trust(e.body.path, account);
+        await api.trust(e.body.path, account, e.body.agent);
       } else if (isNotSignedIn(e)) {
-        const kind = e.body.agent === 'codex' ? 'codex' : 'claude';
+        const kind = Object.hasOwn(AGENT_SHORT, e.body.agent) ? e.body.agent : 'claude';
         const space = state.spaces.find((s) => s.id === spaceId) || state.spaces.find((s) => spaceAccount(s, kind)?.id === e.body.account);
         // the palette panel has no room for the dialog: the server's message says what to do
         if (state.paletteMode || !space) throw e;
@@ -1463,8 +2353,12 @@ export function resolveDialog(value) {
 
 // An omitted name gets a readable default. The server also checks names from other windows.
 // No name: the agent names the chat (Claude Code from its first message, Codex its thread name or first message).
+// A form opened by Yes on a proactive idea (momentId) takes the idea once its chat starts; Cancel leaves it waiting.
 export async function createFromForm(options) {
-  return createAgent({ ...options, name: options.name?.trim() || undefined });
+  const momentId = state.newForm?.momentId;
+  const agent = await createAgent({ ...options, name: options.name?.trim() || undefined });
+  if (momentId && agent?.id) api.momentAnswer(momentId, 'yes', { started: agent.id }).then(loadProactive, () => {});
+  return agent;
 }
 
 // Keep a signed-out account’s unsent message with its tab. Also restores drafts created by earlier versions.
@@ -1518,12 +2412,14 @@ export async function createAgent({ spaceId, projectId = null, name, prompt, run
   if (account) body.account = account;
   const agent = await withTrust(() => api.createAgent(body), spaceId, account);
   upsertAgent(agent);
+  markStep('project');
+  markStep('chat');
   return agent;
 }
 
 export async function resumeAgent(id, { free = false } = {}) {
   try {
-    const agent = await withTrust(() => api.resume(id, free), agentById(id)?.spaceId);
+    const agent = await withTrust(() => api.resume(id, free), agentById(id)?.spaceId, agentById(id)?.account);
     upsertAgent(agent);
     return agent;
   } catch (e) {
@@ -1569,7 +2465,7 @@ export async function takeOverAgent(id, { open = true } = {}) {
   if (!yes) return null;
   setState({ moving: { ...state.moving, [id]: true } });
   try {
-    const agent = await withTrust(() => api.takeOver(id), a?.spaceId);
+    const agent = await withTrust(() => api.takeOver(id), a?.spaceId, a?.account);
     upsertAgent(agent);
     if (open) openAgent(agent.id);
     toast({ kind: 'info', title: `${name} moved here`, body: 'It closed in the other terminal.', timeout: 3000 });
@@ -1628,7 +2524,7 @@ export function openBranchChat(agent) {
 }
 
 export async function branchChat(id, name) {
-  const agent = await withTrust(() => api.branch(id, name), agentById(id)?.spaceId);
+  const agent = await withTrust(() => api.branch(id, name), agentById(id)?.spaceId, agentById(id)?.account);
   upsertAgent(agent);
   openAgent(agent.id);
   return agent;
@@ -1714,7 +2610,7 @@ export async function assignProject(id, projectId) {
 
 // Type text into an agent through the server (resumes it when dormant); throws on failure.
 export function deliverText(id, text, submit = true) {
-  return withTrust(() => api.send(id, text, submit), agentById(id)?.spaceId);
+  return withTrust(() => api.send(id, text, submit), agentById(id)?.spaceId, agentById(id)?.account);
 }
 
 export async function sendToAgent(id, text, { submit = true } = {}) {
@@ -1747,6 +2643,14 @@ export async function windowAction(spaceId, action) {
   }
 }
 
+// Remote access by either way, the local network or Use from anywhere (the relay): 'on', 'off', or '?' before the
+// server has said. In the relay web app `relay` is its own connection, without `devices`.
+export function remoteAccess(s = state) {
+  const relayOn = !!s.relay?.enabled && Array.isArray(s.relay.devices);
+  // On a server remote access is always on (it is the only way in): only the phone relay counts there.
+  if ((hostCaps.lan && s.remote?.enabled) || relayOn) return 'on';
+  return s.remote ? 'off' : '?';
+}
 export async function loadRemote() {
   try {
     setState({ remote: await api.remote() });
@@ -1813,7 +2717,7 @@ export function refreshAccounts() {
 export function accountById(id, s = state) {
   if (!id) return null;
   const fromSpace = (kind) => s.spaces.map((sp) => spaceAccount(sp, kind)).find((a) => a?.id === id);
-  return s.accounts?.find((a) => a.id === id) || fromSpace('claude') || fromSpace('codex') || null;
+  return s.accounts?.find((a) => a.id === id) || fromSpace('claude') || fromSpace('codex') || fromSpace('antigravity') || null;
 }
 export function accountNameOf(id, s = state) {
   const acc = accountById(id, s);
@@ -1847,7 +2751,7 @@ export function openSignIn(spaceId, accountId, { resolve, agent } = {}) {
   state.signIn?.resolve?.(false);
   setState({ signIn: { spaceId: spaceId || null, accountId: acc, agent: agent || null, resolve, nonce: Date.now() }, accountDialog: null, contextMenu: null, palette: null, quickPick: null });
 }
-// Add Account…: sign in to another Claude (or Codex) account in a folder of its own, without a Space.
+// Add Account… starts sign-in without selecting a Space.
 export function openAddAccount(agent = 'claude') {
   openSignIn(null, 'new', { agent });
 }
@@ -1872,7 +2776,7 @@ export async function setSpaceAccount(spaceId, choice, agent = 'claude') {
     }));
   }
   refreshAccounts();
-  if (account && account.loggedIn === false) {
+  if (isSignedOut(account)) {
     openSignIn(spaceId, account.id);
   } else {
     closeAccountDialog();
@@ -1888,7 +2792,7 @@ export function accountSignedIn(accountId, account) {
     const upd = (acc) => (acc?.id === accountId ? { ...acc, ...pick(account) } : acc);
     setState((s) => ({
       spaces: s.spaces.map((sp) => {
-        const accounts = sp.accounts && { claude: upd(sp.accounts.claude), codex: upd(sp.accounts.codex) };
+        const accounts = sp.accounts && Object.fromEntries(Object.entries(sp.accounts).map(([kind, a]) => [kind, upd(a)]));
         return sp.account?.id === accountId || accounts ? { ...sp, account: upd(sp.account), ...(accounts ? { accounts } : {}) } : sp;
       }),
       accounts: s.accounts ? s.accounts.map((a) => (a.id === accountId ? { ...a, ...account } : a)) : s.accounts,

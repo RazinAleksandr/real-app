@@ -1,6 +1,7 @@
 // Remote access: token auth for non-loopback requests, LAN/Tailscale URLs, QR, pairing codes.
 import os from 'node:os';
 import fs from 'node:fs';
+import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import QRCode from 'qrcode';
@@ -54,12 +55,13 @@ export function requestToken(req, url) {
 // https is what lets the phone install the app and get push notifications.
 
 const TS_CANDIDATES = [process.env.ORBIT_TAILSCALE_BIN, '/Applications/Tailscale.app/Contents/MacOS/Tailscale',
-  '/opt/homebrew/bin/tailscale', '/usr/local/bin/tailscale'].filter(Boolean);
+  '/opt/homebrew/bin/tailscale', '/usr/local/bin/tailscale',
+  ...(process.platform === 'win32' ? [path.join(process.env.ProgramFiles || 'C:\\Program Files', 'Tailscale', 'tailscale.exe')] : [])].filter(Boolean);
 let tsCache = { at: 0, value: null, pending: null };
 
 function run(bin, args) {
   return new Promise((resolve) => {
-    execFile(bin, args, { timeout: 3000, encoding: 'utf8' }, (err, stdout) => resolve(err ? null : stdout));
+    execFile(bin, args, { timeout: 3000, encoding: 'utf8', windowsHide: true }, (err, stdout) => resolve(err ? null : stdout));
   });
 }
 

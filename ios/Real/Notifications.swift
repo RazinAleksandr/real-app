@@ -1,6 +1,7 @@
 // Notifications from each paired machine when a chat waits for an answer (or is done): ask once paired, register with
 // Apple, hand every machine this phone's APNs token and key (RealKit Push.swift), and open the chat a notification is
-// about on a tap (on the machine that sent it).
+// about on a tap, on the machine that sent it (the token and the tap arrive in JournalNotificationDelegate, the app
+// delegate).
 import RealKit
 import SwiftUI
 import UserNotifications
@@ -12,29 +13,22 @@ final class PushInbox {
   var token: String?
   /// The chat of a tapped notification and the machine that sent it (its hostId), until the app opens it.
   var chat: Tapped?
+  /// What it was about: needs_input · done · moment (set before `chat`).
+  var kind: String?
+  /// A moment without a chat (an idea) was tapped: the orb's sheet opens.
+  var idea = false
+
+  /// A notification was tapped. False: it is not about a chat or a moment.
+  func tapped(chat: Tapped?, kind: String?) -> Bool {
+    guard chat != nil || kind == "moment" else { return false }
+    self.kind = kind
+    if let chat { self.chat = chat } else { idea = true }
+    return true
+  }
 
   struct Tapped: Equatable {
     let id: String
     let host: String?
-  }
-}
-
-/// The app delegate: Apple's device token, and what a tapped notification opens. Notifications show while the app is
-/// open too.
-final class PushDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
-  func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
-    UNUserNotificationCenter.current().delegate = self
-    return true
-  }
-  func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
-    PushInbox.shared.token = PushBox.hex(deviceToken)
-  }
-  nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-    guard let chat = PushBox.chat(response.notification.request.content.userInfo, key: PushKey.load()) else { return }
-    await MainActor.run { PushInbox.shared.chat = .init(id: chat.id, host: chat.host) }
-  }
-  nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-    [.banner, .list, .sound]
   }
 }
 

@@ -1,0 +1,8 @@
+Real is a desktop app (Win32, .NET Framework 4.8 with WebView2) packaged as MSIX. It needs runFullTrust because:
+
+1. It is a Win32 desktop program and starts through EntryPoint="Windows.FullTrustApplication".
+2. It opens terminals for the user's own command-line coding agents, Claude Code and Codex, which the user has installed on this PC. A chat in Real is that program running in a Windows pseudo console (ConPTY), in the project folder the user chose. An app container cannot start the user's installed programs or give them the user's project folders.
+3. It reads and writes the same files those programs use in the user's profile (their sessions and settings), so a chat started in Real can be continued in any other terminal, and the other way round.
+4. It runs a local server (Node.js, included in the package) that the window talks to on 127.0.0.1.
+
+Real asks for no other restricted capability. It does not elevate, installs no driver or service, and does not change Windows settings. Launch at Login is a startup task, off until the user turns it on.
