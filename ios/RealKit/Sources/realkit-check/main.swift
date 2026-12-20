@@ -256,8 +256,14 @@ func offline() throws {
   check("a notification sealed on the Mac opens with the phone's key", opened == PushMessage(t: "atlas-streaming needs input", b: "Run the slow-3g test now?", a: "a8", k: "needs_input"),
     "\(opened?.t ?? "nil")")
   check("another key cannot open it", (try? PushBox.open(sealed, key: Data(repeating: 1, count: 32))) == nil)
-  check("a tap finds its chat: from the extension, or opened in the app", PushBox.chat(["agentId": "x1"], key: nil) == "x1"
-    && PushBox.chat(["e": sealed], key: pushKey) == "a8" && PushBox.chat(["e": sealed], key: nil) == nil && PushBox.chat([:], key: pushKey) == nil)
+  check("a tap finds its chat: from the extension, or opened in the app", PushBox.chat(["agentId": "x1"], key: nil)?.id == "x1"
+    && PushBox.chat(["e": sealed], key: pushKey)?.id == "a8" && PushBox.chat(["e": sealed], key: nil) == nil && PushBox.chat([:], key: pushKey) == nil)
+  // the same notification from a Real that names itself (h: its hostId): the tap knows which machine's chat it is
+  let fromHost = "BwcHBwcHBwcHBwcH3XbpjQkQPuDQ8JeEeZ+9jznQ456FIgSDGo9YFfrwmbJI0fI1Ka6JyfMoAqTfbIb6LgWWDnRjpjkuwo+bSl+pddvCtMCv18n4SqaolnCz7AXCvXNeuv23Jm9K1hlkGuRQcL4oZsOgGE/X7AjHB2UW+1jpOwfKBSR97z5QwZYhJlK+b8RMR2fBikDKEQ=="
+  let tap = PushBox.chat(["e": fromHost], key: pushKey)
+  let viaExt = PushBox.chat(["agentId": "a8", "hostId": "HoMeLaB0abcdefghijklmn"], key: nil)
+  check("a notification names the machine it came from", tap?.id == "a8" && tap?.host == "HoMeLaB0abcdefghijklmn" && viaExt?.host == "HoMeLaB0abcdefghijklmn"
+    && PushBox.chat(["e": sealed], key: pushKey)?.host == nil, "\(tap?.host ?? "nil")")
   check("the device token in hex, as APNs takes it", PushBox.hex(Data([0x0a, 0xff, 0x00])) == "0aff00")
 }
 
@@ -417,7 +423,7 @@ func fileLinksE2E(_ api: RealAPI, _ chat: Agent) async {
 }
 
 @MainActor
-func e2e(_ link: String) async {
+func e2e(_ link: String, second: String? = nil) async {
   guard let offer = Offer.parse(link) else {
     check("the pairing link parses", false, link)
     return
@@ -651,6 +657,90 @@ func e2e(_ link: String) async {
     "the QR secret works once", thief.state == .failed && ["offer_expired", "bad_secret"].contains(thief.error ?? ""),
     "\(thief.state.rawValue) \(thief.error ?? "")")
   thief.stop()
+  if let second { await machinesE2E(first: p, link: second) }
+}
+
+/// Wait up to `seconds` for a condition the relay sessions reach by themselves.
+@MainActor
+func until(_ seconds: Double, _ ok: () -> Bool) async -> Bool {
+  let end = Date(timeIntervalSinceNow: seconds)
+  while !ok() && Date() < end { try? await Task.sleep(for: .milliseconds(200)) }
+  return ok()
+}
+
+/// Two machines on one phone (SPEC.md "iPhone app: several machines"): the scratch Mac and a headless server
+/// (scripts/e2e.mjs), each through the relay with its own pairing. The second one's ids carry its suffix both ways;
+/// when it goes away the Mac still answers, and it comes back by itself. Lines starting with "@@" ask e2e.mjs to stop
+/// and start the server.
+@MainActor
+func machinesE2E(first: Pairing, link: String) async {
+  guard let offer = Offer.parse(link) else { return check("the second machine's link parses", false, link) }
+  let mac = RelayClient(pairing: first)
+  mac.start()
+  let server = RelayClient(base: offer.base, hostId: offer.hostId, key: offer.key, auth: .pair(secret: offer.secret, label: "iPhone"))
+  server.start()
+  await mac.whenSettled(timeout: .seconds(15))
+  await server.whenSettled(timeout: .seconds(15))
+  check("one phone, two machines: the Mac and a headless server, each through the relay", mac.state == .ready && server.state == .ready,
+    "\(mac.state.rawValue), \(server.state.rawValue) \(server.error ?? "")")
+  let suffix = MachineId.suffix(offer.hostId)
+  let a = RealAPI(relay: mac)
+  let b = RealAPI(relay: server, suffix: suffix)
+  do {
+    let (macChats, serverChats) = try await (a.agents(), b.agents())
+    let space = try await b.createSpace(title: "Server work", root: "~/server-work")
+    let spaces = try await b.spaces()
+    let merged = MachineMerge.agents([(nil, macChats.map { $0.offMachine(nil) }), (suffix, serverChats.map { $0.offMachine(suffix) })])
+    check("the server's chats and Spaces carry its suffix; the Mac's don't; one list holds both",
+      !serverChats.isEmpty && serverChats.allSatisfy { $0.id.hasSuffix(suffix) } && macChats.allSatisfy { !$0.id.contains("~") }
+        && space.id.hasSuffix(suffix) && spaces.contains { $0.id == space.id } && merged.count == macChats.count + serverChats.count,
+      "\(merged.map(\.id))")
+    if let chat = serverChats.first {
+      let page = try await b.messages(chat.id)
+      check("a call with the suffixed id reaches the server's own chat", page.agentId == MachineId.strip(chat.id, suffix), page.agentId ?? "-")
+    }
+  } catch {
+    check("the server through its own session", false, "\(error)")
+  }
+  print("@@ stop-server")
+  fflush(stdout)
+  let away = await until(20) { server.state == .waiting && mac.state == .ready }
+  check("the server goes away: its session waits for it, the Mac still answers", away, "\(server.state.rawValue), \(mac.state.rawValue)")
+  print("@@ start-server")
+  fflush(stdout)
+  let back = await until(40) {
+    if server.state != .ready { server.kick() }
+    return server.state == .ready
+  }
+  var count = -1
+  if back { count = (try? await b.spaces().count) ?? -1 }
+  check("the server comes back: the same pairing reconnects and its Spaces load again", back && count > 0, "\(server.state.rawValue), \(count) spaces")
+  mac.stop()
+  server.stop()
+}
+
+// Several machines on one phone (RealKit Machines.swift): ids of the machines after the first get "~" + 8 characters
+// of their hostId, as a Mac hub gives them; a chat a hub passes on is left out when the phone reaches its machine too.
+@MainActor func machineChecks() {
+  func agent(_ json: String) -> Agent { try! JSONDecoder().decode(Agent.self, from: Data(json.utf8)) }
+  func space(_ json: String) -> Space { try! JSONDecoder().decode(Space.self, from: Data(json.utf8)) }
+  let suffix = MachineId.suffix("HoMeLaB0abcdefghijklmn")
+  let a = agent(#"{"id":"0e2e-1","spaceId":"acme","branchOf":"0e2e-0","status":"idle","name":"api"}"#)
+  let b = a.onMachine(suffix)
+  check("a machine's chat: id, Space and branch get its suffix; the rest stays", suffix == "~HoMeLaB0" && b.id == "0e2e-1~HoMeLaB0"
+    && b.spaceId == "acme~HoMeLaB0" && b.branchOf == "0e2e-0~HoMeLaB0" && b.name == "api" && b.status == "idle" && a.onMachine(nil) == a, b.id)
+  check("the first machine's ids stay as they are; a suffix comes off once", MachineId.strip("x~HoMeLaB0", suffix) == "x"
+    && MachineId.strip("x", suffix) == "x" && MachineId.strip("x~HoMeLaB0", nil) == "x~HoMeLaB0"
+    && MachineId.machine(of: "x~HoMeLaB0") == "HoMeLaB0" && MachineId.machine(of: "0e2e-1") == nil)
+  let other = space(#"{"id":"other","title":"Other","virtual":true}"#).onMachine(suffix)
+  check("each machine has its own Other", other.id == "other~HoMeLaB0" && other.isOther)
+  // The Mac (first) is a hub that also passes on the homelab's chats; the phone reaches the homelab itself too.
+  let macChats = [agent(#"{"id":"m1","status":"idle"}"#), agent(#"{"id":"h1~HoMeLaB0","machine":"HoMeLaB0","status":"working"}"#),
+    agent(#"{"id":"c1~CoDeR000","machine":"CoDeR000","status":"idle"}"#)]
+  let labChats = [agent(#"{"id":"h1","status":"working"}"#)]
+  let merged = MachineMerge.agents([(nil, macChats), (suffix, labChats)]).map(\.id)
+  check("one list: a chat the hub passes on shows once, from the machine itself; others through the hub stay",
+    merged == ["m1", "c1~CoDeR000", "h1~HoMeLaB0"], merged.joined(separator: ", "))
 }
 
 /// The chat's live line and the reply shown as if typed (ChatText), and Select Text's text.
@@ -704,9 +794,10 @@ func chatTextChecks() {
 let args = CommandLine.arguments
 do {
   if args.count >= 3 && args[1] == "e2e" {
-    await e2e(args[2])
+    await e2e(args[2], second: args.count >= 4 ? args[3] : nil)
   } else {
     try offline()
+    machineChecks()
     attachmentChecks()
     fileLinkChecks()
     await fileLinkCacheChecks()

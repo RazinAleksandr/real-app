@@ -63,6 +63,8 @@ public struct Agent: Codable, Identifiable, Sendable, Hashable {
   /// up to then are that chat's.
   public let branchOf: String?
   public let branchedAt: Double?
+  /// A chat a Mac hub passes on from another machine: that machine (the first 8 characters of its hostId).
+  public let machine: String?
   /// Proactive sent it a message (ms): a violet ring on its row until the chat is looked at after that turn (`seen`).
   /// nil from a Mac without it.
   public let proactiveAt: Double?
@@ -105,9 +107,12 @@ public struct Space: Codable, Identifiable, Sendable, Hashable {
   public let virtual: Bool?
   /// Login state on the computer that runs the chats.
   public let accounts: Accounts?
+  /// A Space a Mac hub passes on from another machine (as `Agent.machine`).
+  public let machine: String?
 
-  public init(id: String, title: String, root: String?, projects: [Project]?, virtual: Bool?, accounts: Accounts?) {
+  public init(id: String, title: String, root: String?, projects: [Project]?, virtual: Bool?, accounts: Accounts?, machine: String? = nil) {
     (self.id, self.title, self.root, self.projects, self.virtual, self.accounts) = (id, title, root, projects, virtual, accounts)
+    self.machine = machine
   }
 
   public struct Accounts: Codable, Sendable, Hashable {
@@ -382,12 +387,20 @@ public struct APIError: Error, LocalizedError, Sendable {
   }
 }
 
-/// Typed calls over a relay session.
+/// Typed calls over a relay session. `suffix`: the machine's part of the ids the phone lists ("~" + 8 characters of
+/// its hostId; nil for the first machine), taken off the ids sent to it and put on the chats and Spaces it answers.
 @MainActor
 public struct RealAPI {
   public let relay: RelayClient
+  public let suffix: String?
 
-  public init(relay: RelayClient) { self.relay = relay }
+  public init(relay: RelayClient, suffix: String? = nil) {
+    self.relay = relay
+    self.suffix = suffix
+  }
+
+  /// An id as this machine knows it.
+  private func local(_ id: String) -> String { MachineId.strip(id, suffix) }
 
   @discardableResult
   public func call(_ method: String, _ path: String, json: [String: Any]? = nil) async throws -> Data {
@@ -401,7 +414,7 @@ public struct RealAPI {
     try JSONDecoder().decode(T.self, from: try await call("GET", path))
   }
 
-  public func agents() async throws -> [Agent] { try await get("/api/agents") }
+  public func agents() async throws -> [Agent] { try await get("/api/agents", as: [Agent].self).map { $0.onMachine(suffix) } }
 
   /// Notifications on this phone: its APNs token, the app id, Apple's sandbox for development builds, and its key.
   public func registerPush(token: String, topic: String, sandbox: Bool, key: Data) async throws {
@@ -419,19 +432,19 @@ public struct RealAPI {
     let body: [String: Any] = ["q": q, "includeOther": includeOther, "prefix": prefix]
     return try JSONDecoder().decode(ChatSearch.self, from: try await call("POST", "/api/agents/search", json: body)).results
   }
-  public func spaces() async throws -> [Space] { try await get("/api/spaces") }
+  public func spaces() async throws -> [Space] { try await get("/api/spaces", as: [Space].self).map { $0.onMachine(suffix) } }
 
   /// New Space: a name and a folder on the Mac (`~/…` or a full path), created when missing. The Mac's refusals
   /// (title_required, bad_root, too_broad, exists, not_a_folder) come back as `APIError` with its message.
   public func createSpace(title: String, root: String) async throws -> Space {
     struct Out: Decodable { let space: Space }
-    return try JSONDecoder().decode(Out.self, from: try await call("POST", "/api/spaces", json: ["title": title, "root": root])).space
+    return try JSONDecoder().decode(Out.self, from: try await call("POST", "/api/spaces", json: ["title": title, "root": root])).space.onMachine(suffix)
   }
 
   /// New project: a folder in the Space's folder (name_required, bad_name, exists, no_root).
   public func createProject(spaceId: String, name: String) async throws -> Project {
     struct Out: Decodable { let project: Project }
-    let path = "/api/spaces/\(Self.escape(spaceId))/projects"
+    let path = "/api/spaces/\(Self.escape(local(spaceId)))/projects"
     return try JSONDecoder().decode(Out.self, from: try await call("POST", path, json: ["name": name])).project
   }
 
@@ -443,7 +456,7 @@ public struct RealAPI {
     if let at { q.append(URLQueryItem(name: "at", value: at)) }
     if let before { q.append(URLQueryItem(name: "before", value: before)) }
     var c = URLComponents()
-    c.path = "/api/agents/\(Self.escape(agentId))/messages"
+    c.path = "/api/agents/\(Self.escape(local(agentId)))/messages"
     c.queryItems = q
     return try await get(c.string!)
   }
@@ -529,7 +542,9 @@ public struct RealAPI {
   /// ("root" · "project"), the agent ("claude" · "codex"), its first prompt and a name (both optional: without a name
   /// the agent names it).
   public func createAgent(_ body: [String: Any]) async throws -> Agent {
-    try JSONDecoder().decode(Agent.self, from: try await call("POST", "/api/agents", json: body))
+    var body = body
+    if let s = body["spaceId"] as? String { body["spaceId"] = local(s) }
+    return try JSONDecoder().decode(Agent.self, from: try await call("POST", "/api/agents", json: body)).onMachine(suffix)
   }
 
   /// Branch…: a new chat with this one's conversation so far (`POST /api/agents/:id/branch`); this one goes on. No name:
@@ -537,12 +552,12 @@ public struct RealAPI {
   public func branchAgent(_ agentId: String, name: String? = nil) async throws -> Agent {
     var body: [String: Any] = [:]
     if let name, !name.isEmpty { body["name"] = name }
-    return try JSONDecoder().decode(Agent.self, from: try await call("POST", "/api/agents/\(Self.escape(agentId))/branch", json: body))
+    return try JSONDecoder().decode(Agent.self, from: try await call("POST", "/api/agents/\(Self.escape(local(agentId)))/branch", json: body)).onMachine(suffix)
   }
 
   /// Pin, archive, rename: `PATCH /api/agents/:id`.
   public func patch(_ agentId: String, _ body: [String: Any]) async throws {
-    try await call("PATCH", "/api/agents/\(Self.escape(agentId))", json: body)
+    try await call("PATCH", "/api/agents/\(Self.escape(local(agentId)))", json: body)
   }
 
   /// Starts a chat that is not running (`POST /api/agents/:id/resume`), as its terminal does when it opens; the Mac's
@@ -568,12 +583,12 @@ public struct RealAPI {
   /// The chat is on screen (`POST /api/agents/:id/seen`): the Mac clears its Proactive mark once its turn is over, for
   /// every device. A Mac without the route answers 404, which changes nothing.
   public func seen(_ agentId: String) async throws {
-    try await call("POST", "/api/agents/\(Self.escape(agentId))/seen", json: [:])
+    try await call("POST", "/api/agents/\(Self.escape(local(agentId)))/seen", json: [:])
   }
 
   /// Types into the chat; `submit` adds Enter. Raw keys (an option pick: "↓ × n, Enter") go with submit false.
   public func send(_ agentId: String, text: String, submit: Bool = true) async throws {
-    try await call("POST", "/api/agents/\(Self.escape(agentId))/send", json: ["text": text, "submit": submit])
+    try await call("POST", "/api/agents/\(Self.escape(local(agentId)))/send", json: ["text": text, "submit": submit])
   }
 
   /// A file for a chat (a photo from the phone): the Mac keeps it under `~/.config/orbit/uploads` for a week → its
@@ -590,7 +605,7 @@ public struct RealAPI {
   /// folders named in the same message.
   public func filePaths(_ agentId: String, paths: [String], bases: [String]) async throws -> [FileLink] {
     struct Out: Decodable { let links: [FileLink] }
-    let path = "/api/agents/\(Self.escape(agentId))/paths"
+    let path = "/api/agents/\(Self.escape(local(agentId)))/paths"
     return try JSONDecoder().decode(Out.self, from: try await call("POST", path, json: ["paths": paths, "bases": bases])).links
   }
 
@@ -605,12 +620,12 @@ public struct RealAPI {
   /// The chat's terminal (`/ws/term`): its screen comes as bytes (`onData`), keys go as text, and
   /// `{"type":"resize","cols":…,"rows":…}` fits it. A chat that isn't running is resumed on the Mac first.
   public func terminal(_ agentId: String, cols: Int, rows: Int) -> RelaySocket {
-    relay.socket("/ws/term?agent=\(Self.escape(agentId))&cols=\(cols)&rows=\(rows)")
+    relay.socket("/ws/term?agent=\(Self.escape(local(agentId)))&cols=\(cols)&rows=\(rows)")
   }
 
   /// What "/" offers in this chat: the agent's own commands, the account's and project's custom commands and skills.
   public func commands(_ agentId: String) async throws -> [SlashCommand] {
-    try await get("/api/agents/\(Self.escape(agentId))/commands", as: CommandsPage.self).commands
+    try await get("/api/agents/\(Self.escape(local(agentId)))/commands", as: CommandsPage.self).commands
   }
 
   static func escape(_ s: String) -> String {

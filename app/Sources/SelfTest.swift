@@ -4,6 +4,7 @@
 // attaches (dev mode) and reads; without one it starts the bundled server, checks it and stops it again (run it
 // with ORBIT_HOME=<scratch> and a free --port so the real server and config are untouched).
 import AppKit
+import Carbon.HIToolbox
 import UserNotifications
 import WebKit
 
@@ -117,6 +118,33 @@ final class SelfTest {
         check("relative time", ages == ["just now", "12s ago", "5m ago", "2h ago", "2d ago"], ages.joined(separator: ", "))
         let menuText = StatusMenuController.windowState(of: spaces[0], phase: nil, now: saved?.addingTimeInterval(12) ?? now)
         check("menu window state", menuText == "open · saved 12s ago", menuText)
+
+        // A connected server's Spaces are in the same list; two Spaces may share a title.
+        let mixedJSON = """
+        [{"id":"pe","title":"Personal","root":"/Users/dev/work/projects","windows":{"chromeWindows":0,"vscodeOpen":false}},
+         {"id":"pe-2","title":"Personal","root":"/Users/dev/work/personal","windows":null},
+         {"id":"re","title":"Research","root":"/Users/dev/research","windows":null},
+         {"id":"wk~LAB1","title":"Work","root":"/home/dev/work","windows":null,"machine":"LAB1"},
+         {"id":"pe~LAB1","title":"Personal","root":"/home/dev/personal","windows":null,"machine":"LAB1"}]
+        """
+        let mixed = (try? JSONDecoder().decode([Lossy<Space>].self, from: Data(mixedJSON.utf8)))?.compactMap(\.value) ?? []
+        check("remote Space decodes with its machine and root", mixed.count == 5 && mixed[3].isRemote && mixed[3].machine == "LAB1"
+              && !mixed[0].isRemote && mixed[1].root == "/Users/dev/work/personal")
+        let lab = [Machine(short: "LAB1", name: "lab", status: "online")]
+        func row(_ i: Int, _ machines: [Machine] = lab) -> String {
+            let l = StatusMenuController.label(of: mixed[i], among: mixed, machines: machines, phase: nil, now: now, home: "/Users/dev")
+            return "\(l.title) | \(l.detail)"
+        }
+        check("menu: remote Space shows its machine and status, not windows", row(3) == "Work · lab | online", row(3))
+        check("menu: remote Space of an unknown machine shows its id", row(3, []) == "Work · LAB1 | connecting…", row(3, []))
+        check("menu: two local Spaces with one title show their folders",
+              row(0) == "Personal | ~/work/projects · closed" && row(1) == "Personal | ~/work/personal · closed", "\(row(0)); \(row(1))")
+        check("menu: a unique title shows no folder; a remote twin title is told apart by its machine",
+              row(2) == "Research | closed" && row(4) == "Personal · lab | online", "\(row(2)); \(row(4))")
+        let mixedState = AppState()
+        mixedState.setSpaces(mixed, machines: lab)
+        check("app state: remote Space is another machine's, its title names it",
+              mixedState.isRemoteSpace("wk~LAB1") && !mixedState.isRemoteSpace("pe") && mixedState.spaceTitle("wk~LAB1") == "Work · lab")
 
         let agentsFrame = #"{"type":"agents","agents":[{"id":"a1","name":"fix","status":"needs_input","spaceId":"nw"},{"id":"a2","status":"warp"},{"nope":1}]}"#
         if case .agents(let agents) = ServerEvent.decode(Data(agentsFrame.utf8)) {
@@ -555,6 +583,7 @@ final class SelfTest {
         let spaces = [
             Space(id: "nw", title: "Northwind", windows: .init(chromeWindows: 0, vscodeOpen: false, savedAt: nil), savedAt: nil),
             Space(id: "pe", title: "Personal", windows: .init(chromeWindows: 1, vscodeOpen: true, savedAt: nil), savedAt: nil),
+            Space(id: "wk~LAB1", title: "Work", windows: nil, savedAt: nil, root: "/home/dev/work", machine: "LAB1"),
         ]
 
         func harness(axGranted: Bool = true) -> (SpaceController, FakeSpacesAPI, FakeDesktops, DesktopStore, Box<[SpaceController.Event]>, Box<[String]>) {
@@ -674,6 +703,18 @@ final class SelfTest {
             await controller.idle()
             check("unknown Space fails cleanly", events.value.last?.phase == .failed)
         }
+        do { // another machine's Space: no ctx, no desktop
+            let (controller, api, desktops, _, events, _) = harness()
+            controller.enter("wk~LAB1")
+            await controller.idle()
+            let afterEnter = events.value.last
+            controller.close("wk~LAB1")
+            await controller.idle()
+            let calls = await api.calls
+            check("another machine's Space: Enter and Close fail without ctx or desktops",
+                  calls.isEmpty && desktops.calls.isEmpty && afterEnter?.phase == .failed && events.value.last?.phase == .failed
+                  && (events.value.last?.message.contains("another computer") ?? false), "\(calls) \(desktops.calls)")
+        }
         UserDefaults().removePersistentDomain(forName: "local.orbit.app.self-test")
     }
 
@@ -702,6 +743,93 @@ final class SelfTest {
         }
         hotKey.unregister()
         check("⌥Space unregisters", !hotKey.isRegistered)
+        testPaletteShortcut()
+    }
+
+    /// Settings changes the palette's shortcut (`paletteShortcut` message): the rules, a change registered at once and
+    /// kept, Off, a combination another app holds (here: this process, which Carbon answers the same way), Reset.
+    private func testPaletteShortcut() {
+        section("palette shortcut (Settings)")
+        func set(_ code: String, meta: Bool = false, alt: Bool = false, ctrl: Bool = false, shift: Bool = false) -> BridgeMessage? {
+            BridgeMessage(body: ["type": "paletteShortcut", "action": "set", "code": code, "meta": meta, "alt": alt, "ctrl": ctrl, "shift": shift])
+        }
+        let optCmdP = KeyCombo(code: "KeyP", command: true, option: true, control: false, shift: false)
+        check("messages parse: set (code and modifiers), off, reset; a key Real does not take; bad ones rejected",
+              set("KeyP", meta: true, alt: true) == .paletteShortcut(.set(KeyCombo(keyCode: kVK_ANSI_P, modifiers: cmdKey | optionKey)))
+              && BridgeMessage(body: ["type": "paletteShortcut", "action": "off"]) == .paletteShortcut(.off)
+              && BridgeMessage(body: ["type": "paletteShortcut", "action": "reset"]) == .paletteShortcut(.reset)
+              && set("Tab", alt: true) == .paletteShortcut(.unsupported)
+              && BridgeMessage(body: ["type": "paletteShortcut", "action": "set"]) == nil
+              && BridgeMessage(body: ["type": "paletteShortcut", "action": "rm"]) == nil)
+        let names = [optCmdP, KeyCombo(code: "Space", command: false, option: true, control: false, shift: false),
+                     KeyCombo(code: "F5", command: true, option: false, control: true, shift: true),
+                     KeyCombo(code: "Backquote", command: false, option: false, control: true, shift: false)].map { $0?.name ?? "nil" }
+        check("names in the Mac's order", names == ["⌥⌘P", "⌥Space", "⌃⇧⌘F5", "⌃`"], names.joined(separator: " "))
+        check("the menu shows the same keys", optCmdP?.menuKey == "p" && optCmdP?.menuModifiers == [.option, .command]
+              && KeyCombo.optionSpace.menuKey == " " && KeyCombo.optionSpace.menuModifiers == [.option])
+        let refusals = [
+            KeyCombo(code: "KeyP", command: false, option: false, control: false, shift: true), // ⇧ alone
+            KeyCombo(code: "KeyP", command: false, option: false, control: false, shift: false),
+            KeyCombo(code: "Space", command: true, option: false, control: false, shift: false),
+            KeyCombo(code: "Space", command: false, option: false, control: true, shift: false),
+            KeyCombo(code: "KeyQ", command: true, option: false, control: false, shift: false),
+            KeyCombo(code: "Digit4", command: true, option: false, control: false, shift: true),
+        ].map { $0?.refusal ?? "nil" }
+        check("refused: no ⌘ ⌥ ⌃, Spotlight and input source, ⌘ and a key alone, screenshots",
+              refusals == ["Add ⌘, ⌥ or ⌃ to the key.", "Add ⌘, ⌥ or ⌃ to the key.", "macOS uses ⌘Space. Pick another.",
+                           "macOS uses ⌃Space. Pick another.", "Every app uses ⌘Q. Pick another.", "macOS uses ⇧⌘4. Pick another."],
+              refusals.joined(separator: " | "))
+        check("allowed: ⌥⌘P, ⌥Space, ⌘F5", optCmdP?.refusal == nil && KeyCombo.optionSpace.refusal == nil
+              && KeyCombo(code: "F5", command: true, option: false, control: false, shift: false)?.refusal == nil)
+        let call = BridgeCall.paletteShortcut(name: "⌥⌘P", state: .registered, message: nil).script
+        check("paletteShortcut call shape", call.hasSuffix(#"paletteShortcut({"name":"⌥⌘P","state":"registered"})"#)
+              && BridgeCall.paletteShortcut(name: nil, state: .off, message: nil).script.hasSuffix(#"paletteShortcut({"state":"off"})"#), call)
+
+        let suite = "local.orbit.selftest.shortcut.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suite) else { return check("scratch defaults", false) }
+        defer { defaults.removePersistentDomain(forName: suite) }
+        // Unusual combinations, so no app on this Mac holds them.
+        let first = KeyCombo(keyCode: kVK_F11, modifiers: controlKey | optionKey | shiftKey | cmdKey)
+        let second = KeyCombo(keyCode: kVK_F12, modifiers: controlKey | optionKey | shiftKey | cmdKey)
+        let shortcut = PaletteShortcut(defaults: defaults) {}
+        check("⌥Space until the user picks another", shortcut.combo == .optionSpace && defaults.string(forKey: PaletteShortcut.defaultsKey) == nil)
+        let changed = shortcut.apply(.set(first))
+        check("change: registered at once and kept", changed == nil && shortcut.combo == first && shortcut.state == .registered
+              && defaults.string(forKey: PaletteShortcut.defaultsKey) == first.stored, "\(changed ?? "") \(shortcut.state)")
+        check("a refused combination changes nothing", shortcut.apply(.set(KeyCombo(keyCode: kVK_Space, modifiers: cmdKey))) == "macOS uses ⌘Space. Pick another."
+              && shortcut.apply(.unsupported) == "That key cannot be used. Pick another." && shortcut.combo == first && shortcut.state == .registered)
+
+        let other = HotKey(second) {} // "another app" holds the second combination
+        let held = other.register()
+        let taken = shortcut.apply(.set(second))
+        check("taken: the old one stays registered and the page is told why", held && taken == "Another app uses ⌃⌥⇧⌘F12. Pick another."
+              && shortcut.combo == first && shortcut.state == .registered && defaults.string(forKey: PaletteShortcut.defaultsKey) == first.stored,
+              "\(taken ?? "nil") \(shortcut.state)")
+        shortcut.stop()
+        defaults.set(second.stored, forKey: PaletteShortcut.defaultsKey)
+        let atLaunch = PaletteShortcut(defaults: defaults) {}
+        atLaunch.start()
+        check("taken at launch: state taken, with its sentence", atLaunch.state == .taken && atLaunch.combo == second
+              && atLaunch.takenMessage == "Another app uses ⌃⌥⇧⌘F12. Pick another.", "\(atLaunch.state)")
+        other.unregister()
+        check("the same combination again once it is free", atLaunch.apply(.set(second)) == nil && atLaunch.state == .registered)
+
+        check("off: unregistered and kept", atLaunch.apply(.off) == nil && atLaunch.state == .off && atLaunch.combo == nil
+              && defaults.string(forKey: PaletteShortcut.defaultsKey) == "off")
+        let probe = HotKey(second) {}
+        check("off frees the combination", probe.register())
+        probe.unregister()
+        let offAtLaunch = PaletteShortcut(defaults: defaults) {}
+        offAtLaunch.start()
+        check("off is remembered", offAtLaunch.state == .off && offAtLaunch.combo == nil)
+        let reset = offAtLaunch.apply(.reset)
+        if reset == nil {
+            check("reset: ⌥Space again, nothing stored", offAtLaunch.combo == .optionSpace && offAtLaunch.state == .registered
+                  && defaults.string(forKey: PaletteShortcut.defaultsKey) == nil)
+        } else {
+            check("reset while ⌥Space is taken: stays off, says why", reset == "Another app uses ⌥Space. Pick another." && offAtLaunch.state == .off, reset ?? "")
+        }
+        offAtLaunch.stop()
     }
 
     private func testLoginItem() {

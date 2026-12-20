@@ -334,6 +334,34 @@ function updateState(st) {
   }
 }
 
+// ------------------------------------------------------------------ the palette's shortcut over any app (Real.app on the Mac, HotKey.swift)
+
+// Settings asks the app: { action: 'set', code, meta, alt, ctrl, shift } (a KeyboardEvent's code and modifier keys),
+// { action: 'off' } or { action: 'reset' } (back to ⌥Space). The app checks it, registers it at once and answers with
+// orbitApp.paletteShortcut.
+export const setPaletteShortcut = (change) => post('paletteShortcut', change);
+
+// The shortcut's name as the page shows it until the app says otherwise, and its keys for <kbd>s: '⌥⌘P' → ⌥ ⌘ P.
+export const PALETTE_SHORTCUT = '⌥Space';
+export const paletteShortcutName = (st) => (st.paletteShortcut ? st.paletteShortcut.name : PALETTE_SHORTCUT);
+export function shortcutKeys(name) {
+  const m = /^([⌃⌥⇧⌘]*)(.+)$/u.exec(name || '');
+  return m ? [...m[1], m[2]] : [];
+}
+
+// Recording a new one: a refusal said before goes (that another app holds the shortcut stays).
+export function clearPaletteShortcutMessage() {
+  const sc = getState().paletteShortcut;
+  if (sc?.message && sc.state !== 'taken') setState({ paletteShortcut: { ...sc, message: '' } });
+}
+
+// orbitApp.paletteShortcut: { name ('⌥Space'; none when off), state ('registered' | 'off' | 'taken'), message (why a
+// change was refused, or that another app holds it) }. Sent when the page is ready and after each change.
+function paletteShortcut(sc) {
+  if (!sc || !['registered', 'off', 'taken'].includes(sc.state)) return;
+  setState({ paletteShortcut: { name: sc.state === 'off' ? null : String(sc.name || ''), state: sc.state, message: sc.message ? String(sc.message) : '' } });
+}
+
 // ------------------------------------------------------------------ the window's one bar (Real.app on the Mac, WindowBar.swift)
 
 // Real.app's window has no title bar of its own: an empty place in the top bar moves it, and a double click there does
@@ -424,6 +452,9 @@ export function initBridge({ page = 'main' } = {}) {
     },
     updateState(st) {
       whenBooted(() => updateState(st));
+    },
+    paletteShortcut(sc) {
+      paletteShortcut(sc);
     },
     // A reminder's notification was clicked: its note, in the AJournal pane.
     openNote(id) {

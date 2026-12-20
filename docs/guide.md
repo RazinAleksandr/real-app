@@ -22,7 +22,7 @@ Everything the app does, screen by screen. For a short tour, see the [README](..
 
 - The first time Real opens with no Space, a short tour points at the real controls, one step at a time: pick the
   folder you work in (it becomes a Space), start a chat in a project, give an agent its first task, see who needs you
-  on the Map, and (optional) ⌥Space from any app. Doing the thing moves the tour on; there is no Next button.
+  on the Map, and (optional) ⌥Space from any app (or the shortcut you set; with it off, this step is left out). Doing the thing moves the tour on; there is no Next button.
 - The dim does not block anything. Click outside, press Esc or **Skip Tour**, and the tour turns into a **Get started**
   list at the foot of the sidebar: "N of 5", every step, the next one with its button and **Show Me**. Steps check off
   by themselves when you do them, with or without the list. Once the four main steps are done the list goes (⌥Space
@@ -47,6 +47,10 @@ Everything the app does, screen by screen. For a short tour, see the [README](..
   zoom, the chat font (family, size, weight, line height, letter spacing, cursor, scrollback, Option as Meta, with a
   live preview), the guide, chat lists, notifications and the list of keyboard shortcuts. Changes apply at once; a
   changed row can be reset alone.
+- **The palette's shortcut over any app** (Mac): Settings → Keyboard Shortcuts → *Palette from any app*. Click the keys,
+  then type the new shortcut (Esc cancels). It needs ⌘, ⌥ or ⌃, and works at once. If macOS or another app already uses
+  it, the row says so and the old one stays. **Turn Off** removes it; the reset button next to the name brings ⌥Space
+  back. ⌘K inside Real stays as it is.
 - **Zoom**: ⌘+ / ⌘− / ⌘0 make the whole interface larger or smaller (in a browser: the browser's zoom).
 
 ## Map
@@ -137,7 +141,7 @@ In a narrow window the Wall shows as many columns as fit, at least one. On the p
   Real starts Claude Code without permission questions (`--dangerously-skip-permissions`): it edits files and runs
   commands on its own. Claude Code asks you to accept that once on each computer. Until you do, the form shows the
   command to run in a terminal: read its warning, accept it if you agree, leave Claude Code and press Create again.
-  Codex and Antigravity open their regular terminals in a new Real tab, ready for your first message. A signed-out Claude account keeps a draft until you send. On a phone, Create asks you to sign in first and then opens the chat. The choice is remembered per Space. With no Space yet, ⌘N
+  Codex, Antigravity and Qwen Code open their regular terminals in a new Real tab, ready for your first message. A signed-out Claude account keeps a draft until you send. On a phone, Create asks you to sign in first and then opens the chat. The choice is remembered per Space. With no Space yet, ⌘N
   opens New Space.
 - **Google Antigravity** uses the [Antigravity CLI](https://antigravity.google/docs/cli/) on the computer running Real.
   Install `agy`, press **⌘N**, select **Antigravity**, choose a project and press **Create**. You can leave both
@@ -148,6 +152,14 @@ In a narrow window the Wall shows as many columns as fit, at least one. On the p
   The dot stays blue while a command, background task or subagent runs. After your first message you can stop and
   resume the conversation, or use **Copy Resume Command** to open it from a terminal. Real lists the Antigravity
   conversations you started here. Closing a tab leaves the terminal running. Stopping an empty session discards it.
+- **Qwen Code** uses the [Qwen Code CLI](https://github.com/QwenLM/qwen-code) on the computer running Real. Install it
+  (`npm i -g @qwen-code/qwen-code`), press **⌘N**, select **Qwen Code**, choose a project and press **Create**. Qwen
+  Code signs in inside its own chat: on the first run it asks how to sign in, and `/auth` changes it later (an API key
+  of Alibaba Cloud Model Studio, OpenRouter or any OpenAI-compatible service). All Spaces use that one setup; the Space
+  header shows the model it runs. Real lists every Qwen Code chat on the computer, shows it in Chat view and finds it in
+  search. The dot is blue while it works and amber when it asks for an approval. A chat open in another terminal shows
+  as running there: **Move here** closes it there and continues it in Real. **Copy Resume Command** gives
+  `qwen --resume <id>`. Branch is not available for Qwen Code chats.
 - **A screen per Space**: each Space keeps its own tabs and split. Switching Spaces switches the screen, framed in
   the Space's colour with its name at the start of the tabs; a chat of another Space (from the Inbox, the Map, ⌥Space
   or a notification) opens on its Space's screen. A mark under a Space in the left bar means its screen has tabs.
@@ -200,16 +212,24 @@ The palette also answers questions in English and Russian.
 Esc (or ⌘K again) closes it, and you go on typing where you were: in a note, in *Filter chats* or in the chat. Other
 windows do the same; while one is open, Tab and ⇧Tab move between its fields and buttons.
 
-On a Mac the same palette opens over any app with ⌥Space.
+On a Mac the same palette opens over any app with ⌥Space. Another app uses ⌥Space? Change the shortcut or turn it
+off in Settings → Keyboard Shortcuts → *Palette from any app*.
 
 ## Spaces: enter and close
 
 A Space has a root folder, a browser profile and a VS Code window. Projects are the folders under the root.
 
-- **New Space**: **+** under the Spaces in the left bar (also ⌘K → *Spaces: New Space…*, and at first launch the
-  sidebar's *Start with a Space*). On Mac and Windows, *Choose…* opens the folder picker. You can also type a path
-  or pick a folder your chats ran in. Real suggests a name from the folder you pick. Choose a unique name
-  (case and surrounding spaces do not make a name different, and Other is reserved).
+- **New Space**: **+** under the Spaces in the left bar → *New Space…* (also ⌘K → *Spaces: New Space…*, and at first
+  launch the sidebar's *Start with a Space*). **Where** comes first: *This Mac*, another computer you added (an
+  offline one is greyed and cannot be picked), or a host from your `~/.ssh/config` by its name. Picking a host that is
+  not added yet connects it right there ("Connecting to build-box…") over SSH with your keys, the same as *Add
+  Computer…*, and picks it; if it fails, the reason shows under it and you can pick it again. *Add Computer…* at the
+  end is for a host that is not in the config, or a pairing link; it comes back here with the computer picked. On
+  another computer the folder, *Choose…*, the suggestions and the folder check are that computer's. On Mac and
+  Windows, *Choose…* opens the folder picker. In a browser, on Real on a server, and on another computer it lists the
+  folders of the computer the Space will be on: a click opens a folder, `..` goes up, *Use This Folder* picks it. You
+  can also type a path or pick a folder your chats ran in. Real suggests a name from the folder you pick. Choose a
+  unique name (case and surrounding spaces do not make a name different, and Other is reserved).
   The folder is created if it does not exist; the home folder itself is
   refused. Its folders become projects, and the chats that ran in it leave Other for it. Pick the folder that holds
   your projects, not a repository: the dialog warns when the folder is a Git repository (its `src` and `docs` would
@@ -235,6 +255,9 @@ A Space has a root folder, a browser profile and a VS Code window. Projects are 
   already open, Enter brings its windows forward, and macOS switches to their desktop.
 - **Close** saves, closes the windows and removes the desktop Real created for the Space.
 - In a plain browser, Enter and Close run `ctx open|focus|close` without desktops.
+- A Space of another computer (one you added) has no Enter or Close: its windows are not on this Mac. The
+  menu-bar menu shows it with the computer's name ("Work · lab") and offers Show in Real.
+- In the menu-bar menu, two Spaces with the same title show their folders, so you can tell them apart.
 
 While the server runs, every Space with open windows is saved every 15 s (`autosaveSeconds` in
 `~/.config/orbit/config.json`, 0 = off), only when something changed, and never while closed or during Close/Open.
@@ -276,7 +299,7 @@ Its repository and all its copies (the clone, worktrees) live in that folder, or
 
 Click the agent’s name in the Space header or choose **… → Accounts…**. Each installed agent has a tab.
 Claude Code and Codex support separate accounts for each Space. Antigravity uses the Google account on the
-computer running Real. **Sign in** opens the selected agent’s browser sign-in.
+computer running Real, and Qwen Code the setup made with `/auth` in its chat. **Sign in** opens the selected agent’s browser sign-in.
 
 - Every Space can use its own Claude account: a separate `CLAUDE_CONFIG_DIR` made by `ctx account <space> --new`.
   Signing in or out in one Space does not touch the others.
@@ -500,8 +523,8 @@ Every Space starts at **Off**: nothing is looked at until you pick a level. `"fe
 
 - A native app for iOS 26 (`ios/`): free, no account. It comes from the App Store (once it is there), the TestFlight
   beta, or a build from source ([ios/README.md](../ios/README.md)).
-- **Pair**: on the Mac, Real → Remote → turn on **Use from anywhere**, and a QR code appears. On the iPhone,
-  **Scan QR Code**. The code works once and for 10 minutes; a new one comes by itself. The iPhone then reaches the
+- **Pair**: on the Mac, **+** under the Spaces → **Connect iPhone…** (it turns on **Use from anywhere** by itself, so
+  the QR code is there at once). On the iPhone, **Scan QR Code**. The code works once and for 10 minutes; a new one comes by itself. The iPhone then reaches the
   Mac from any network through the Real relay, end-to-end encrypted (Noise NK, keys from the QR code: the relay sees
   only ciphertext). The Mac lists the iPhone under the switch, and **Remove** there cuts it off.
 - **Home**: every chat that is alive, by what it needs: **Needs you** (waiting for an answer, the longest waiting
@@ -509,14 +532,23 @@ Every Space starts at **Off**: nothing is looked at until you pick a level. `"fe
   wakes it), then the Spaces with their newest chats. Each row: the status dot, the name, Space › project, the last
   thing that happened and when. A group shows eight chats, then **Show N more**. The chips on top (**All**,
   Northwind, Research…) narrow the lists to one Space, with how many of its chats need you (then a row names only the
-  project); the iPhone remembers the chip. The Mac menu at the top right has Pair with Another Mac, Forget, and About Real.
+  project); the iPhone remembers the chip. The computer menu at the top right lists the computers, with
+  **Computers…**, **Add Computer…** and About Real.
+- **Several computers**: the iPhone can be paired with more than one: a Mac, and Real on a server or in a Coder
+  workspace, with no Mac needed. On the server run `orbit pair` (a new server prints the same on its first start): a QR
+  code, the link under it and "Scan with Real on your iPhone: Add Computer → Scan". **Add Computer…** has **Scan QR
+  Code** and **Paste Link**: when you are in the server's terminal on the iPhone itself (an SSH app), copy the link and
+  tap Paste Link. Their Spaces show in one list; with more than one computer each Space and chat names its computer in
+  grey, and the Spaces of a computer that is offline are dimmed (open them to see what was there). **Computers…**
+  shows each one's state; swipe to rename or remove it. Notifications come from every computer, and a tap opens the
+  chat on the one that sent it. New Space asks where the folder is. AJournal is the first computer's.
 - **Getting started**: after the first pairing (or the demo), a short tour: the chat that needs you (or the first
   one) in a spotlight, then the Map tab. Opening the chat and the Map check the steps off. A tap outside the spotlight
   or **Skip** leaves a **Get started** list over the tab bar ("N of 3", the next step's button, **Show Me**); its
-  title folds it, × closes it. **About Real** (in the Mac menu) has **Take the Tour** and **Show Checklist**. An
+  title folds it, × closes it. **About Real** (in the computer menu) has **Take the Tour** and **Show Checklist**. An
   iPhone paired before this version never starts it on its own.
 - Tap the pencil at the top of Spaces, a Space or a project to open **New Chat**. The first message and name
-  are optional. Pick Claude Code, Codex or Antigravity when available. The agent picker shows the sign-in
+  are optional. Pick Claude Code, Codex, Antigravity or Qwen Code when available. The agent picker shows the sign-in
   status on your computer. Choose the Space, the project and where the chat runs (a copy of the
   project's repository, the main one first; the project's folder; or the Space folder). **Start** starts it on the Mac and opens it. **Branch…** in a chat's **…** menu starts a new chat
   with its conversation so far, as on the Mac.
@@ -569,7 +601,7 @@ Every Space starts at **Off**: nothing is looked at until you pick a level. `"fe
 - Without a Mac, **Try the Demo** on the iPhone app's pairing screen opens sample Spaces, chats and notes. Everything
   can be tried there and nothing is sent; leave it with *Leave* in the banner or the menu at the top right of Spaces.
   The same menu has **About Real**: the version, the privacy policy, support and the source code.
-- When the iPhone can't reach the Mac, the banner under the title says why: *No connection* (the iPhone's network or
+- When the iPhone can't reach the Mac (any of its machines), the banner under the title says why: *No connection* (the iPhone's network or
   the relay) or *offline* (the Mac is asleep, off, or Real isn't running there). It reconnects by itself. If the Mac
   removed the iPhone, the app goes back to pairing and says so. With the camera off for Real, Paste takes the pairing
   link copied on the Mac; with the microphone off, notes still take text and photos.
@@ -668,7 +700,7 @@ window. You can switch at any moment: the chat, what you are typing, a recording
 
 | Keys | Action |
 |---|---|
-| ⌥Space | palette over any app (Mac) |
+| ⌥Space | palette over any app (Mac; change or turn off in Settings) |
 | ⌘K | send a request to the right chat |
 | ⌘N | new chat |
 | ⌘G | map |
@@ -754,6 +786,10 @@ Settings → About check now. Real only updates a copy in an Applications folder
 new installer and checks it against the release, and Restart to update installs it and opens Real again; Check for
 Updates… is in the notification-area menu. Real from the Microsoft Store is updated by the Store.
 
+Now and then, when a chat has just finished, Real asks for a star on GitHub ("Enjoying Real?"); What's new ends with
+the same ask in one line. **Later** asks again in two days, five times at most; **Don't ask again** ends it, and so
+does a star.
+
 ## Permissions of the agents
 
 Real starts its chats with the agents' permission questions off: Claude Code with `--dangerously-skip-permissions`,
@@ -793,3 +829,36 @@ Stopping one chat leaves the others running. A shared backend outside Real canno
 close that chat in its original terminal before opening it in Real.
 
 A new Codex folder may ask for trust before the chat opens. Confirm only folders you trust; cancelling leaves its settings unchanged.
+
+## Real on a server
+
+Real can run on a Linux machine without a screen (Docker, a homelab, a Coder workspace) and be used from a browser and
+the phone: [self-hosting.md](self-hosting.md). The page then looks the same, without what needs the Mac: Space
+windows, Open in VS Code and the local network mode are gone, and Remote has only the phone relay. A new browser shows
+**Sign in to Real**: run `orbit access` on the server and type the code. Signing Codex in shows OpenAI's page and a
+one-time code to type there.
+
+### That server in Real on your Mac
+
+Real on the Mac can show the server's Spaces and chats next to its own, and make new Spaces there. Click **+** at the
+bottom of the Spaces in the activity bar and choose **Add Computer…**. Pick the server from the list (the hosts of your `~/.ssh/config`)
+or type `user@host`. Real signs in over SSH with your keys, asks Real there for a one-time invitation and connects:
+nothing to copy. If `ssh <server>` asks for a password or a new host key in Terminal, sort that out there first: Real
+uses your keys only and never asks for a password. Signed in as root, Real finds the account that runs Real there.
+No SSH to it (Docker, Coder)? Choose **Paste a link instead**: run `orbit pair` on the server (in Docker:
+`docker compose exec real orbit pair`) and paste the link it prints. If the server has no Spaces yet, New Space opens
+with **Where** set to it: Choose… browses the server's folders. Otherwise its first Space opens. The server's Spaces appear in the activity bar and on the home
+screen, with the computer's name in grey after the title and a small globe on its tile (green online, grey offline); its chats open, run and type as the Mac's own, and the
+Inbox shows those that need you. The Mac reaches the server through the relay, encrypted end to end, like the phone;
+the server lists it as "Real on <your Mac>" and can remove it.
+
+- When the server is off or out of reach its Spaces stay listed and dim; the name says "Offline, last seen 5m ago".
+  They come back by themselves.
+- A file link in a server's chat opens read-only from the server (inside its Spaces); Quick Look, Finder and VS Code
+  are only for the Mac's own files.
+- A server's chat moves only between that server's Spaces, and its accounts are changed on the server.
+- More Spaces there: New Space → **Where** → the server. A host of your `~/.ssh/config` is in that list too: picking it there connects it, no need for Add Computer… first.
+- Rename…, Remove and Add Computer… are in Settings → Computers too. Remove also takes the Mac off the server's devices when it answers.
+- The phone paired with the Mac sees the server's chats too. Notifications for them come from the server: pair the
+  phone with the server as well (`orbit pair` there, then Add Computer… in the iPhone app).
+- Journal, Usage and the Map show the Mac's own for now.

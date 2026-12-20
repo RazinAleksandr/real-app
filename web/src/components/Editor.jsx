@@ -592,7 +592,7 @@ function AgentFacts({ agent }) {
 
 function LiveElsewherePanel({ agent }) {
   const busy = useApp((s) => !!s.moving[agent.id]);
-  const codex = agent.agentKind === 'codex';
+  const claude = agentKindOf(agent) === 'claude'; // only Claude Code has /bg
   const move = () => takeOverAgent(agent.id, { open: false });
   return (
     <div className="agent-panel">
@@ -605,7 +605,7 @@ function LiveElsewherePanel({ agent }) {
       <p>
         <b>Move here</b> closes it in that terminal and continues it in Real with the same history. Anything typed there and not
         sent is lost.
-        {codex ? null : (
+        {!claude ? null : (
           <>
             {' '}
             To keep it open there as well, type <code>/bg</code> in that terminal instead: the session moves to the background under
@@ -617,7 +617,7 @@ function LiveElsewherePanel({ agent }) {
         <button type="button" className="btn primary" onClick={move} disabled={busy}>
           {busy ? <Spinner size={10} /> : null} Move here
         </button>
-        {codex ? null : (
+        {!claude ? null : (
           <button type="button" className="btn" onClick={() => copy('/bg', 'Copied /bg')}>
             Copy /bg
           </button>

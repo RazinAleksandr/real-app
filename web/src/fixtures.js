@@ -4,7 +4,7 @@
 import { indexed, mergeElements } from '../../server/lib/board-merge.js';
 import { searchMessages } from '../../server/lib/history-rank.js';
 import { queryTerms } from '../../server/lib/history-text.js';
-import { slugify, IN_DEMO } from './lib.js';
+import { hostCaps, slugify, IN_DEMO } from './lib.js';
 import { newElement, layoutLabel, fitText, reroute, bindEnd, emptyScene, STICKY } from './board.js';
 
 const HOME = '/Users/dev';
@@ -13,6 +13,27 @@ const HOME = '/Users/dev';
 const DEMO = ['simple', 'app'].includes(new URLSearchParams(globalThis.location?.search || '').get('demo'));
 // `?fixtures=1&demo=new`: a first start: no Space yet, and chats from earlier in folders that are in no Space (Other).
 const NEW_USER = new URLSearchParams(globalThis.location?.search || '').get('demo') === 'new';
+// ?machines=1: a second machine in this Real (server lib/machines.js), Homelab, with one Space and its chats. Its
+// ids end with ~<short id>, as the server lists them.
+const MACHINES = !DEMO && !NEW_USER && new URLSearchParams(globalThis.location?.search || '').get('machines') === '1';
+const LAB = 'Hm7kQ2xa';
+// New Space → Where and Add Computer…: the hosts of the fixture ~/.ssh/config (homelab is the computer above when it is
+// on): build-box connects, gpu has no Real, nas refuses the key
+const FIXTURE_SSH_HOSTS = [
+  { host: 'homelab', hostName: '10.0.0.7', user: 'dev' },
+  { host: 'build-box', hostName: 'build.example', user: 'dev' },
+  { host: 'gpu', hostName: 'gpu.example', user: null },
+  { host: 'nas', hostName: 'nas.example', user: 'admin' },
+];
+const MACHINE_DEFS = MACHINES ? [{ id: `${LAB}Vt3pR9sLw0eYc2`, short: LAB, name: 'Homelab', ssh: 'homelab', status: 'online', error: null, lastSeen: Date.now(), version: '0.8.0' }] : [];
+const LAB_SPACE_DEFS = [
+  { id: `lab~${LAB}`, title: 'Lab', root: '/home/dev/lab', chromeProfile: null, projects: ['models', 'pipeline'], titles: {}, windows: null, machine: LAB },
+];
+const LAB_AGENT_DEFS = [
+  [`lab~${LAB}`, 'models', 'train-small-model', 'working', 3, 'Train the small model on the cleaned set and report the loss', { codex: true, uc: 5, reply: 'Epoch 3 of 10, loss 1.82 and falling. About 40 minutes left.' }],
+  [`lab~${LAB}`, 'pipeline', 'nightly-import', 'needs_input', 9, 'Make the nightly import skip files it has seen', { uc: 7, reply: 'I can keep a list of hashes or compare dates. Which do you prefer?' }],
+  [`lab~${LAB}`, null, 'disk-usage', 'dormant', 2 * D, 'What fills the data disk?', { run: 'root', uc: 3 }],
+];
 // `?proactive=off`: the proactive layer off everywhere; `?proactive=quiet`: on, with nothing to show.
 const PROACTIVE = new URLSearchParams(globalThis.location?.search || '').get('proactive') || '';
 const MIN = 60 * 1000;
@@ -188,7 +209,8 @@ const NEW_USER_AGENT_DEFS = [
 function buildState() {
   seed = 7;
   const now = Date.now();
-  const spaces = (NEW_USER ? [] : DEMO ? DEMO_SPACE_DEFS : SPACE_DEFS).map((s) => ({
+  const spaces = (NEW_USER ? [] : DEMO ? DEMO_SPACE_DEFS : MACHINES ? [...SPACE_DEFS, ...LAB_SPACE_DEFS] : SPACE_DEFS).map((s) => ({
+    ...(s.machine ? { machine: s.machine } : {}),
     id: s.id,
     title: s.title,
     root: s.root,
@@ -208,9 +230,10 @@ function buildState() {
   const inferred = new Map(); // id -> project the "automatic" mode picks
   const makeAgent = ([spaceId, projectId, name, status, age, lastPrompt, extra = {}]) => {
     const space = spaces.find((s) => s.id === spaceId) || { root: extra.cwd };
-    const id = uuid();
+    const id = space.machine ? `${uuid()}~${space.machine}` : uuid();
     const root = !projectId || extra.run === 'root';
     const a = {
+      ...(space.machine ? { machine: space.machine } : {}),
       id,
       short: extra.codex ? id.replace(/-/g, '').slice(-8) : id.slice(0, 8),
       name,
@@ -244,7 +267,7 @@ function buildState() {
     byName[name] = a;
     return a;
   };
-  const agents = (NEW_USER ? NEW_USER_AGENT_DEFS : DEMO ? DEMO_AGENT_DEFS : AGENT_DEFS).map(makeAgent);
+  const agents = (NEW_USER ? NEW_USER_AGENT_DEFS : DEMO ? DEMO_AGENT_DEFS : MACHINES ? [...AGENT_DEFS, ...LAB_AGENT_DEFS] : AGENT_DEFS).map(makeAgent);
   // ?scale=N pads the demo with dormant root chats (performance checks with 125-210 chats)
   const scale = Math.min(400, Number(new URLSearchParams(globalThis.location?.search || '').get('scale')) || 0);
   for (let i = 0; agents.length < scale; i++) {
@@ -271,6 +294,9 @@ function buildState() {
   const signedIn = !globalThis.__orbitFixtureGoogleSignedOut;
   const google = { id: 'antigravity', agent: 'antigravity', configDir: null, path: '~/.gemini/antigravity-cli',
     loggedIn: signedIn, email: signedIn ? 'dev@personal.example' : null, authMethod: signedIn ? 'google' : null };
+  // Qwen Code is set up in its own terminal (/auth): the model it runs names the account.
+  const qwen = { id: 'qwen', agent: 'qwen', configDir: null, path: '~/.qwen', loggedIn: true, email: null, label: 'qwen3-coder-plus',
+    authMethod: 'openai', signIn: 'terminal' };
   return {
     spaces,
     agents,
@@ -281,6 +307,7 @@ function buildState() {
     },
     // Reach Real from anywhere (relay): off until turned on; one phone paired earlier
     relay: { enabled: false, offer: null, devices: [{ id: 'dev1', label: 'iPhone', created: Date.now() - 5 * 86400000, lastSeen: Date.now() - 3 * 3600000 }] },
+    machines: MACHINE_DEFS.map((m) => ({ ...m })),
     trusted: new Set(),
     pushSubs: new Set(['https://web.push.apple.com/fixture-iphone']), // one phone already subscribed
     feedback: [],
@@ -296,6 +323,7 @@ function buildState() {
           { id: 'acme', agent: 'claude', configDir: `${HOME}/.claude-accounts/acme`, path: '~/.claude-accounts/acme', loggedIn: true, email: 'you@acme.example', orgName: 'Acme', authMethod: 'sso' },
           { id: 'codex', agent: 'codex', configDir: null, path: '~/.codex', loggedIn: true, email: 'you@example.com', orgName: null, plan: 'plus', authMethod: 'chatgpt' },
           google,
+          qwen,
         ]
       : [
           { id: 'default', agent: 'claude', configDir: null, path: '~/.claude', loggedIn: true, email: 'user@fabrikam.example', orgId: 'f0a1b2c3-0001', orgName: 'Fabrikam', authMethod: 'claude.ai' },
@@ -304,6 +332,7 @@ function buildState() {
           { id: 'contoso', agent: 'claude', configDir: `${HOME}/.claude-accounts/contoso`, path: '~/.claude-accounts/contoso', loggedIn: true, email: 'user@contoso.example', orgId: 'c0n7050-0001', orgName: 'Contoso', authMethod: 'claude.ai' },
           { id: 'codex', agent: 'codex', configDir: null, path: '~/.codex', loggedIn: true, email: 'dev@personal.example', orgName: null, plan: 'plus', authMethod: 'chatgpt' },
           google,
+          qwen,
         ],
     spaceAccount: DEMO ? { ...DEMO_SPACE_ACCOUNT } : { northwind: 'northwind', research: 'default', personal: 'default' },
     spaceCodex: {}, // spaceId -> Codex account id (default: 'codex')
@@ -347,7 +376,8 @@ export function subscribeFixtureEvents(fn) {
 
 function simulateStep() {
   const d = getDb();
-  const working = d.agents.filter((a) => a.status === 'working' && !a.archived);
+  // a chat the user just sent a message to finishes that turn itself (finishLater), not at random
+  const working = d.agents.filter((a) => a.status === 'working' && !a.archived && !((turnsDue.get(a.id) || 0) > Date.now()));
   const idle = d.agents.filter((a) => a.status === 'idle' && !a.archived);
   if (working.length && (rnd() < 0.6 || !idle.length)) {
     const a = working[Math.floor(rnd() * working.length)];
@@ -376,15 +406,16 @@ export class FixtureHttpError extends Error {
 
 // ---------------------------------------------------------------- Accounts
 
-const labelOf = (a) => (a.agent === 'codex' ? a.email : a.orgName || a.email)
+const SHARED = ['antigravity', 'qwen']; // one sign-in on the computer for every Space
+const labelOf = (a) => (a.agent === 'codex' ? a.email : a.orgName || a.email) || a.label
   || (a.agent === 'antigravity' ? 'Google account' : a.path.split('/').pop().replace(/^\./, ''));
 const accountView = (a) => ({
   id: a.id, agent: a.agent, configDir: a.configDir, path: a.path, label: labelOf(a), loggedIn: a.loggedIn, email: a.email, orgId: a.orgId || null, orgName: a.orgName,
-  plan: a.plan || null, problem: a.problem || null,
+  plan: a.plan || null, problem: a.problem || null, ...(a.signIn && { signIn: a.signIn }),
 });
 function accountOfSpace(spaceId, kind = 'claude') {
   const d = getDb();
-  if (kind === 'antigravity') return d.accounts.find((a) => a.agent === kind);
+  if (SHARED.includes(kind)) return d.accounts.find((a) => a.agent === kind);
   const id = kind === 'codex' ? d.spaceCodex[spaceId] || 'codex' : d.spaceAccount[spaceId] || 'default';
   return d.accounts.find((a) => a.id === id) || d.accounts.find((a) => a.agent === kind);
 }
@@ -453,7 +484,8 @@ function usageView() {
       week: codex(14.2e6, [{ model: 'gpt-5-codex', tokens: 14.2e6 }]),
     },
   };
-  const accounts = accountsView().accounts.map((a) => ({
+  // Qwen Code reports no limits or usage of its own: Usage has no card for it, as on a server.
+  const accounts = accountsView().accounts.filter((a) => a.agent !== 'qwen').map((a) => ({
     id: a.id, agent: a.agent, label: a.label, spaces: a.spaces, loggedIn: a.loggedIn,
     ...(byId[a.id] || {
       plan: null,
@@ -479,8 +511,17 @@ function advanceLogin(l) {
   if (['done', 'failed', 'cancelled'].includes(l.state)) return;
   const t = Date.now() - l.startedAt;
   if (l.google || l.codex) {
-    const head = l.google ? 'Sign in with Google:\n' : 'Starting local login server on http://localhost:1455.\nIf your browser did not open, navigate to this URL to authenticate:\n\n';
-    if (t >= LOGIN_CODE_MS + 600) {
+    // Real on a server signs Codex in with a device code (codex login --device-auth): a page and a one-time code
+    const device = l.codex && hostCaps.host === 'server';
+    const head = l.google ? 'Sign in with Google:\n' : device
+      ? 'Follow these steps to sign in with ChatGPT using device code authorization:\n\n1. Open this link in your browser and sign in to your account\n   '
+      : 'Starting local login server on http://localhost:1455.\nIf your browser did not open, navigate to this URL to authenticate:\n\n';
+    if (device) {
+      l.urlValue = 'https://auth.openai.com/codex/device';
+      l.deviceCode = 'FXTR-C0DE5';
+    }
+    // a device code waits for the person to type it, like Claude's pasted code
+    if (t >= (device ? LOGIN_DONE_MS : LOGIN_CODE_MS + 600)) {
       const acc = getDb().accounts.find((a) => a.id === l.accountId);
       Object.assign(acc, { loggedIn: true, problem: null, email: acc.email || 'dev@personal.example',
         plan: l.google ? null : acc.plan || 'plus', authMethod: l.google ? 'google' : 'chatgpt' });
@@ -539,12 +580,13 @@ function loginView(l) {
   advanceLogin(l);
   dropUnfinished(l);
   const acc = getDb().accounts.find((a) => a.id === l.accountId);
-  return { state: l.state, url: l.url, needsCode: l.needsCode, output: l.output, account: acc ? accountView(acc) : null };
+  const deviceCode = l.state === 'waiting' ? l.deviceCode || null : null;
+  return { state: l.state, url: l.url, needsCode: l.needsCode, deviceCode, output: l.output, account: acc ? accountView(acc) : null };
 }
 
 // POST /api/agents and resumes in a Space whose account is signed out.
 function requireSignedIn(spaceId, kind = 'claude', acc = accountOfSpace(spaceId, kind)) {
-  if (kind === 'antigravity') return; // the terminal can sign in interactively
+  if (SHARED.includes(kind)) return; // the terminal can sign in interactively
   if (acc.loggedIn === false) {
     if (acc.problem === 'not_installed') throw new FixtureHttpError(400, { error: 'not_installed', agent: kind, message: `${kind === 'codex' ? 'The Codex CLI' : 'Claude Code'} is not installed.` });
     throw new FixtureHttpError(401, {
@@ -566,7 +608,7 @@ function spacesView() {
     savedAt: s.id === 'other' ? null : new Date(tick - i * 3000).toISOString(),
     autosave: s.id === 'other' ? null : { everySec: 15 },
     account: accountView(accountOfSpace(s.id)),
-    accounts: { claude: accountView(accountOfSpace(s.id)), codex: accountView(accountOfSpace(s.id, 'codex')), antigravity: accountView(accountOfSpace(s.id, 'antigravity')) },
+    accounts: Object.fromEntries(['claude', 'codex', ...SHARED].map((k) => [k, accountOfSpace(s.id, k)]).filter(([, a]) => a).map(([k, a]) => [k, accountView(a)])),
     projects: s.projects.map((p) => {
       const list = d.agents.filter((a) => a.spaceId === s.id && a.projectId === p.id);
       return {
@@ -1565,6 +1607,37 @@ function agentsName(kind, prompt, cwd, short) {
   return p.toLowerCase().replace(/[^a-z0-9\s-]/g, '').split(' ').filter(Boolean).slice(0, 4).join('-');
 }
 
+// The folders of the fixture world's home, for GET /api/dirs: the Spaces' folders and projects and a few more. Another
+// computer (machine: its short id) has its own home, /home/dev, with its Spaces' folders and a few more.
+const REMOTE_HOME = '/home/dev';
+function fixtureDirs(asked, hidden, machine = null) {
+  const d = getDb();
+  const home = machine ? REMOTE_HOME : HOME;
+  const known = new Set(machine
+    ? [`${home}/.config/orbit`, `${home}/projects/api`, `${home}/projects/api/server`, `${home}/projects/api/web`, `${home}/projects/notes`, `${home}/data`]
+    : [`${home}/.config/orbit`, `${home}/Documents`, `${home}/Downloads`, `${home}/work/sandbox`]);
+  for (const sp of d.spaces) {
+    if (!sp.root || (sp.machine || null) !== machine) continue;
+    known.add(sp.root);
+    for (const p of sp.projects || []) known.add(`${sp.root}/${typeof p === 'string' ? p : p.id}`);
+  }
+  const dir = (asked.replace(/^~(?=\/|$)/, home) || home).replace(/\/+$/, '');
+  if (!asked.match(/^(~|\/|$)/)) throw new FixtureHttpError(400, { error: 'bad_path', message: 'Give a full path, such as ~/work.' });
+  if (dir !== home && !dir.startsWith(`${home}/`)) throw new FixtureHttpError(403, { error: 'outside_home', message: 'Only folders in your home folder or in a Space can be browsed.' });
+  const names = new Set();
+  let exists = dir === home;
+  for (const k of known) {
+    if (k === dir) exists = true;
+    if (k.startsWith(`${dir}/`)) {
+      exists = true;
+      names.add(k.slice(dir.length + 1).split('/')[0]);
+    }
+  }
+  if (!exists) throw new FixtureHttpError(404, { error: 'not_found', message: `${asked} does not exist.` });
+  const dirs = [...names].filter((n) => hidden || !n.startsWith('.')).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+  return { path: dir, home: home, parent: dir === home ? null : dir.slice(0, dir.lastIndexOf('/')), dirs, truncated: false };
+}
+
 // ---------------------------------------------------------------- the proactive layer
 
 // Northwind on High (every kind, ideas too), Research on Light, Personal off; moments on chats of the fixture world:
@@ -1734,18 +1807,30 @@ export async function fixtureRequest(method, rawPath, body, { keepalive = false 
     return { path: `${HOME}/.config/orbit/uploads/2026-12-07-fixture/${name}`, name, size: body?.size || 0 };
   }
 
-  if (method === 'GET' && path === '/api/health') return { ok: true, version: 'fixtures' };
+  if (method === 'GET' && path === '/api/health') return { ok: true, version: 'fixtures', capabilities: { ...hostCaps } };
   if (path === '/api/proactive' || path.startsWith('/api/proactive/')) return proactiveRequest(method, path, body);
-  // "Star Real on GitHub": the smoke test sets globalThis.__orbitFixtureStar = { starred, ok } to play gh's answers
+  // "Star Real on GitHub": the smoke test sets globalThis.__orbitFixtureStar = { starred, ok } to play gh's answers,
+  // and counts the GETs in __orbitFixtureStarGets (What's New asks once per opening)
   if (path === '/api/star') {
     const gh = globalThis.__orbitFixtureStar || {};
+    if (method === 'GET') globalThis.__orbitFixtureStarGets = (globalThis.__orbitFixtureStarGets || 0) + 1;
     const url = 'https://github.com/RazinAleksandr/real-app';
     return method === 'GET' ? { starred: gh.starred === undefined ? false : gh.starred, url } : { ok: gh.ok !== false, url };
   }
   if (method === 'GET' && path === '/api/spaces') return spacesView();
+  // The folder picker in a browser: the fixture home's folders (the Spaces' folders and their projects, a few more).
+  // Where in New Space: another computer's folders, folder check and New Space go to it (server lib/machines.js)
+  const onMachine = q.get('machine') || (method === 'POST' && path === '/api/spaces' && body?.machine) || null;
+  if (onMachine) {
+    const mc = d.machines.find((x) => x.short === onMachine);
+    if (!mc) throw new FixtureHttpError(404, { error: 'unknown_machine', message: 'No such computer. It may have been removed.' });
+    if (mc.status !== 'online') throw new FixtureHttpError(503, { error: 'machine_offline', message: `${mc.name} is offline. Try again when it is back.` });
+  }
+  if (method === 'GET' && path === '/api/dirs') return fixtureDirs(q.get('path') || '', q.get('hidden') === '1', onMachine);
   // New Space's folder check (server: spaces.js inspectFolder): Atlas holds the copies of one repository, a folder
   // inside it is a repository, ~/work/clients has two copies of one among its projects.
   if (method === 'GET' && path === '/api/folder') {
+    if (onMachine) return { path: String(q.get('path') || '').trim().replace(/^~(?=\/|$)/, REMOTE_HOME), exists: false };
     const p = String(q.get('path') || '').trim().replace(/^~(?=\/|$)/, HOME).replace(/\/+$/, '');
     const atlas = `${HOME}/work/northwind/atlas`;
     if (p === atlas) return { path: p, exists: true, repository: false, holdsCopies: true, copies: [['atlas-main', 'atlas-passkeys', 'atlas-streaming']] };
@@ -1758,6 +1843,20 @@ export async function fixtureRequest(method, rawPath, body, { keepalive = false 
     const title = spaceTitle(body?.title);
     const where = String(body?.root || '').trim();
     if (!/^(~|\/)/.test(where)) throw new FixtureHttpError(400, { error: 'bad_root', message: 'Pick a folder: a full path such as ~/work/acme' });
+    // on another computer: its home, its Space ids end with ~<short id>
+    if (onMachine) {
+      const root = where.replace(/^~(?=\/|$)/, REMOTE_HOME).replace(/\/+$/, '') || '/';
+      if (d.spaces.some((x) => x.machine === onMachine && x.root === root)) throw new FixtureHttpError(409, { error: 'exists', message: `${where} is already a Space there` });
+      const id = `${slugify(title) || 'space'}~${onMachine}`;
+      let inside = [];
+      try {
+        inside = fixtureDirs(root, false, onMachine).dirs;
+      } catch {}
+      const projects = inside.map((p) => ({ id: p, title: p, path: `${root}/${p}`, agentCount: 0, lastActive: null }));
+      d.spaces.push({ machine: onMachine, id, title, root, chromeProfile: null, folders: [root], windows: null, projects });
+      setTimeout(() => emit({ type: 'spaces' }), 30);
+      return { space: spacesView().find((x) => x.id === id), created: false };
+    }
     const root = where.replace(/^~(?=\/|$)/, HOME).replace(/\/+$/, '') || '/';
     if (root === HOME || root === '/' || HOME.startsWith(`${root}/`))
       throw new FixtureHttpError(400, { error: 'too_broad', message: `${root.replace(HOME, '~')} holds every other folder: pick one inside it, such as ~/work` });
@@ -1800,6 +1899,48 @@ export async function fixtureRequest(method, rawPath, body, { keepalive = false 
   if (method === 'POST' && path === '/api/remote') {
     d.remote.enabled = !!body?.enabled;
     return remoteView();
+  }
+  // Other computers (server lib/machines.js). Any pair link adds an offline "Build box"; Remove drops its Spaces and chats.
+  if (path === '/api/machines' && method === 'GET') return d.machines.map((x) => ({ ...x }));
+  // Add Computer… (server lib/ssh.js): build-box connects with no Spaces yet (New Space opens for it); gpu has no Real; others refuse the key.
+  if (path === '/api/machines/hosts' && method === 'GET') {
+    return FIXTURE_SSH_HOSTS.map((h) => ({ ...h, machine: d.machines.find((x) => x.ssh === h.host)?.id || null }));
+  }
+  if (path === '/api/machines/connect' && method === 'POST') {
+    const host = String(body?.host || '').trim();
+    await delay(700);
+    if (host === 'gpu') throw new FixtureHttpError(404, { host, error: 'no_real', docs: 'https://github.com/RazinAleksandr/real-app/blob/main/docs/self-hosting.md', message: 'gpu has no Real yet.' });
+    if (host !== 'build-box') throw new FixtureHttpError(401, { host, error: 'ssh_auth', message: `${host} did not accept your SSH key. Real signs in with your keys only, never a password: check that ssh ${host} works in Terminal without one (ssh-add for a key with a passphrase).` });
+    const short = 'Cn5rT2vy';
+    const mc = { id: `${short}Qp8wLm3xK0dHs6`, short, name: 'build-box', ssh: 'build-box', status: 'online', error: null, lastSeen: Date.now(), version: '0.8.0' };
+    d.machines = [...d.machines.filter((x) => x.id !== mc.id), mc];
+    emit({ type: 'machines' });
+    return { ...mc };
+  }
+  if (path === '/api/machines' && method === 'POST') {
+    if (!/[#?&]pair=v1\./.test(body?.link || '')) throw new FixtureHttpError(400, { error: 'bad_link', message: 'Paste the whole link that orbit pair printed on that computer.' });
+    const added = { id: 'Bx4nE8wqJ2fLk7Tz0aRm3c', short: 'Bx4nE8wq', name: 'Build box', status: 'offline', error: null, lastSeen: Date.now() - 5 * 60000, version: '0.8.0' };
+    d.machines = [...d.machines.filter((x) => x.id !== added.id), added];
+    emit({ type: 'machines' });
+    return { ...added };
+  }
+  const mp = path.match(/^\/api\/machines\/([^/]+)$/);
+  if (mp) {
+    const mc = d.machines.find((x) => x.id === decodeURIComponent(mp[1]));
+    if (!mc) throw new FixtureHttpError(404, { error: 'unknown_machine', message: 'No such computer. It may have been removed.' });
+    if (method === 'PATCH') {
+      mc.name = String(body?.name || '').trim() || mc.name;
+      emit({ type: 'machines' });
+      return { ...mc };
+    }
+    if (method === 'DELETE') {
+      d.machines = d.machines.filter((x) => x !== mc);
+      d.spaces = d.spaces.filter((s) => s.machine !== mc.short);
+      d.agents = d.agents.filter((a) => a.machine !== mc.short);
+      emit({ type: 'machines' });
+      emitAgents();
+      return { ok: true };
+    }
   }
   if (method === 'GET' && path === '/api/relay') return relayView();
   if (method === 'POST' && path === '/api/relay') {
@@ -1865,6 +2006,7 @@ export async function fixtureRequest(method, rawPath, body, { keepalive = false 
   let m = path.match(/^\/api\/spaces\/([^/]+)\/account$/);
   if (m && method === 'PUT') {
     if (body?.agent === 'antigravity') throw new FixtureHttpError(400, { error: 'bad_account', message: 'Antigravity uses one Google account for all Spaces.' });
+    if (body?.agent === 'qwen') throw new FixtureHttpError(400, { error: 'bad_account', message: 'Qwen Code uses the same sign-in in every Space.' });
     const s = d.spaces.find((x) => x.id === m[1]);
     if (!s) throw new FixtureHttpError(404, { error: 'not_found', message: `Unknown space ${m[1]}` });
     const choice = body?.account;
@@ -1901,6 +2043,9 @@ export async function fixtureRequest(method, rawPath, body, { keepalive = false 
   }
   m = path.match(/^\/api\/accounts\/([^/]+)\/login$/);
   if (m && m[1] === 'new' && body?.agent === 'antigravity') m = [null, 'antigravity'];
+  if (m && method === 'POST' && (m[1] === 'qwen' || (m[1] === 'new' && body?.agent === 'qwen'))) {
+    throw new FixtureHttpError(400, { error: 'sign_in_in_terminal', agent: 'qwen', message: 'Qwen Code signs in inside its chat: start a Qwen Code chat and type /auth.' });
+  }
   if (m && method === 'POST' && m[1] === 'new') {
     // Add Account: a new folder (account-1, …) in the agent's accounts dir; removed again if the sign-in does not finish
     const agent = body?.agent === 'codex' ? 'codex' : 'claude';
@@ -2085,7 +2230,7 @@ export async function fixtureRequest(method, rawPath, body, { keepalive = false 
     return { links };
   }
   if (path === '/api/files/vscode' && method === 'POST') return { ok: true };
-  if (path === '/api/files' && method === 'GET') {
+  if ((path === '/api/files' || /^\/api\/m\/[^/]+\/files$/.test(path)) && method === 'GET') {
     const name = (q.get('path') || '').split('/').pop();
     if (name === 'previous.htm') throw new FixtureHttpError(404, { error: 'not_found', message: 'No such file.' });
     if (/\.html?$/i.test(name)) return { text: '<!doctype html><html><head><style>h1 { color: teal }</style></head><body><h1>Evaluation report</h1><p>128 checks passed.</p></body></html>' };
@@ -2227,7 +2372,10 @@ export async function fixtureRequest(method, rawPath, body, { keepalive = false 
   throw new FixtureHttpError(404, { error: 'not_found', message: `No fixture for ${method} ${path}` });
 }
 
+// When the turn the user started in a chat ends (finishLater), by chat id.
+const turnsDue = new Map();
 function finishLater(a) {
+  turnsDue.set(a.id, Date.now() + 9000);
   setTimeout(() => {
     if (a.status !== 'working') return;
     a.status = 'idle';
@@ -2509,8 +2657,9 @@ export class FakeTermSocket {
   // Like a real TUI, repaint everything for the current width.
   _redraw() {
     const c = this.cols;
-    if (this.agent.agentKind === 'antigravity') {
-      this._out(`${ESC}?2004h${ESC}H${ESC}2JGoogle Antigravity\r\n${this.history.join('\r\n')}\r\n› ${this.buf}`);
+    if (this.agent.agentKind === 'antigravity' || this.agent.agentKind === 'qwen') {
+      const title = this.agent.agentKind === 'qwen' ? '>_ Qwen Code' : 'Google Antigravity';
+      this._out(`${ESC}?2004h${ESC}H${ESC}2J${title}\r\n${this.history.join('\r\n')}\r\n› ${this.buf}`);
       return;
     }
     const codex = this.agent.agentKind === 'codex';
@@ -2572,7 +2721,7 @@ export class FakeTermSocket {
   _submit() {
     const text = this.buf;
     this.buf = '';
-    if (this.agent.agentKind === 'antigravity') {
+    if (this.agent.agentKind === 'antigravity' || this.agent.agentKind === 'qwen') {
       if (text.trim()) this.history.push(text);
       this._redraw();
       return;

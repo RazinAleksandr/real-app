@@ -123,7 +123,7 @@ final class JournalStore {
     (notes + outbox.map(\.note)).filter { $0.isDue(now) }.sorted { ($0.remindAt ?? 0) < ($1.remindAt ?? 0) }
   }
 
-  private var host: String? { demo ? Fixtures.pairing.hostId : Keychain.load()?.hostId }
+  private var host: String? { demo ? Fixtures.pairing.hostId : MachineStore.load().first?.pairing.hostId }
 
   /// The reminders to come, scheduled on this iPhone (with Later and Done from a notification not sent yet); a note
   /// with one is kept here too, so its notification opens it while the Mac is away.
@@ -378,7 +378,7 @@ final class JournalStore {
   static func waitingFile(_ noteId: String, _ name: String) -> URL { dir.appending(path: noteId).appending(path: name) }
 
   func discard(_ kept: Kept, synced: Bool = false) {
-    if !synced { JournalNotificationInbox.clear(kept.id, host: Keychain.load()?.hostId) }
+    if !synced { JournalNotificationInbox.clear(kept.id, host: MachineStore.load().first?.pairing.hostId) }
     try? FileManager.default.removeItem(at: Self.dir.appending(path: kept.id))
     outbox.removeAll { $0.id == kept.id }
     saveOutbox()

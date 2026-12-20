@@ -170,21 +170,23 @@ export function noteFileUrl(note, att) {
   return token ? `${u}?token=${encodeURIComponent(token)}` : u;
 }
 
-// A file from a chat's link, read-only (server lib/files.js): a URL for a browser, the bytes through the relay.
-export function fileUrl(path) {
-  const u = `/api/files?path=${encodeURIComponent(path)}`;
+// A file from a chat's link, read-only (server lib/files.js): a URL for a browser, the bytes through the relay. A chat
+// of another machine reads its files through it (machine: its short id, server lib/machines.js).
+const filePath = (path, machine) => `${machine ? `/api/m/${encodeURIComponent(machine)}/files` : '/api/files'}?path=${encodeURIComponent(path)}`;
+export function fileUrl(path, machine) {
+  const u = filePath(path, machine);
   return token ? `${u}&token=${encodeURIComponent(token)}` : u;
 }
 // A text file (the Markdown viewer): the fixture world, the relay, or the server on this origin.
-export async function fileText(path) {
-  if (fixtures) return (await fixtureRequest('GET', `/api/files?path=${encodeURIComponent(path)}`)).text;
-  if (RELAY_MODE) return (await fileBlob(path)).text();
-  const r = await fetch(fileUrl(path), { cache: 'no-store' });
+export async function fileText(path, machine) {
+  if (fixtures) return (await fixtureRequest('GET', filePath(path, machine))).text;
+  if (RELAY_MODE) return (await fileBlob(path, machine)).text();
+  const r = await fetch(fileUrl(path, machine), { cache: 'no-store' });
   if (!r.ok) throw new ApiError(r.status, await r.json().catch(() => null));
   return r.text();
 }
-export async function fileBlob(path) {
-  const r = await relayClient().request('GET', `/api/files?path=${encodeURIComponent(path)}`);
+export async function fileBlob(path, machine) {
+  const r = await relayClient().request('GET', filePath(path, machine));
   if (r.status !== 200) {
     let body = null;
     try {
@@ -242,8 +244,11 @@ export const api = {
   deleteNoteFile: (id, name) => request('DELETE', `/api/notes/${encodeURIComponent(id)}/files/${encodeURIComponent(name)}`),
   spaces: () => request('GET', '/api/spaces'),
   // New Space (a folder: its subfolders are its projects) → { space, created }; Remove Space; New Project → { project }
-  createSpace: (title, root) => request('POST', '/api/spaces', { title, root }),
-  inspectFolder: (path) => request('GET', `/api/folder?path=${encodeURIComponent(path)}`),
+  // machine: the short id of another computer (New Space's Where); the server makes the Space there
+  createSpace: (title, root, machine) => request('POST', '/api/spaces', { title, root, ...(machine ? { machine } : {}) }),
+  // The folder picker without Real.app: folder names in one folder of the server (its home folder or a Space).
+  dirs: (path = '', hidden = false, machine = null) => request('GET', `/api/dirs?path=${encodeURIComponent(path)}${hidden ? '&hidden=1' : ''}${machine ? `&machine=${encodeURIComponent(machine)}` : ''}`),
+  inspectFolder: (path, machine = null) => request('GET', `/api/folder?path=${encodeURIComponent(path)}${machine ? `&machine=${encodeURIComponent(machine)}` : ''}`),
   renameSpace: (id, title) => request('PATCH', `/api/spaces/${encodeURIComponent(id)}`, { title }),
   removeSpace: (id) => request('DELETE', `/api/spaces/${encodeURIComponent(id)}`),
   createProject: (spaceId, name) => request('POST', `/api/spaces/${encodeURIComponent(spaceId)}/projects`, { name }),
@@ -282,6 +287,13 @@ export const api = {
   setRelay: (enabled) => request('POST', '/api/relay', { enabled }),
   relayNewCode: () => request('POST', '/api/relay/pair'),
   relayRemove: (id) => request('DELETE', `/api/relay/devices/${encodeURIComponent(id)}`),
+  // Other computers in this Real (server lib/machines.js): paired through the relay from the link `orbit pair` prints
+  machines: () => request('GET', '/api/machines'),
+  addMachine: (link) => request('POST', '/api/machines', { link }),
+  machineHosts: () => request('GET', '/api/machines/hosts'), // Add Computer…: the hosts of ~/.ssh/config
+  connectMachine: (host) => request('POST', '/api/machines/connect', { host }),
+  renameMachine: (id, name) => request('PATCH', `/api/machines/${encodeURIComponent(id)}`, { name }),
+  removeMachine: (id) => request('DELETE', `/api/machines/${encodeURIComponent(id)}`),
   // Web Push for the phone (VAPID key, subscriptions, a test message)
   push: () => request('GET', '/api/push'),
   pushSubscribe: (subscription, label) => request('POST', '/api/push/subscribe', { subscription, label }),
