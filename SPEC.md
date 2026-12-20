@@ -439,8 +439,9 @@ WebSocket:
   anew: the terminals on screen whose chat still runs, the one with the keyboard first, three at a time, up to five
   tries in a row. What was typed meanwhile is sent once the chat has drawn itself. After any other code it waits for
   **Reconnect**.
-- `/ws/events[?token=]` pushes `{"type":"agents","agents":Agent[]}` whenever anything changes (poll `claude agents --json` every 2 s
-  and diff), and `{"type":"notify","agentId","kind":"needs_input"|"done","name"}` on transitions working→needs_input and working→idle/done for Claude. Codex notifications follow protocol events and include `turnId`.
+- `/ws/events[?token=]` pushes `{"type":"agents","agents":Agent[]}` whenever anything changes (a scan every 2 s and
+  diff; an account's `claude agents --json` runs again only when its `sessions/*.json` or `jobs/*/state.json` change, a
+  process it listed ends, its list is 30 s old, or after the user's own action: each run costs a tenth of a CPU second), and `{"type":"notify","agentId","kind":"needs_input"|"done","name"}` on transitions working→needs_input and working→idle/done for Claude. Codex notifications follow protocol events and include `turnId`.
   `{"type":"note","note":Note}` when a note is made, changed or placed; `{"type":"note","id","deleted":true}` when one is deleted;
   `{"type":"reminder","note":Note}` when a note's reminder comes (the page shows a toast, Real.app a notification).
   `{"type":"board","board":Board & {by, sceneChanged, elements?, files?}}` when a board is made, renamed, moved or saved
@@ -932,8 +933,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   Status: open (idle and attachable) = steady green with a halo, `live_elsewhere` = the same with an outline, working = blue
   blinking on a 1.2 s cycle, needs input = amber blinking faster, failed = red, not running = grey ring;
   dashed `delegates` edges show delegation. A solid `branches` arrow points from each visible source to its branch.
-  The tooltip names the source and the card opens it through *Branched from*. One shared clock drives every blinking dot (sidebar, tabs, status bar, mobile, Map); it stops while
-  the page is hidden and with reduced motion. Click a region to zoom (breadcrumb, Esc
+  The tooltip names the source and the card opens it through *Branched from*. One shared clock drives every blinking dot (sidebar, tabs, status bar, mobile, Map); it runs only while
+  some chat works or waits for input, and stops while the page is hidden and with reduced motion. Click a region to zoom (breadcrumb, Esc
   steps out), hover for a tooltip, click a chat for a card (Open, Open to the Side, Open in VS Code, Move to project, Pin,
   Send), double-click opens. Search and Today/Week/Month/All chips filter (the phone page and a narrow window: one
   menu, Today / 7 days / 30 days / All time, as on the iPhone; no legend and no hints there). Dragging a root chat onto a project reassigns it.
