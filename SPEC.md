@@ -351,7 +351,7 @@ view also includes tool calls. An idle report with running tasks, queued input o
 its label is the model it runs, and it has `signIn: "terminal"`, so `POST /api/accounts/qwen/login` returns 400
 `sign_in_in_terminal`. Like Antigravity, all Spaces use it, and Usage shows no card for it (Qwen reports no limits).
 Real starts a new chat with a session id of its own (`--session-id <uuid>`), so the chat has its id at once, and the first
-message with `--prompt-interactive`; a stopped chat resumes with `qwen --resume <id>` in its folder. Qwen reports its
+message as `--prompt-interactive=<text>` (one argument, so a message that starts with a dash is not read as a flag); a stopped chat resumes with `qwen --resume <id>` in its folder. Qwen reports its
 state through OSC 7501 (`PI_PROGRAM_STATUS=1`): `working`, `blocked` (`needs_input`), `done`/`idle` and `error`;
 reports of a subagent (`id=`) are ignored. The first idle report and a quiet screen mean its prompt takes input, so a
 message sent to a stopped chat is typed only then. Every chat in `~/.qwen/projects/*/chats/*.jsonl` is listed (the
