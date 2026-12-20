@@ -117,18 +117,23 @@ SH
   chmod +x "$RES/ctx/ctx" "$RES/ctx/ctx.py"
 }
 
-# The app icon from the web UI's icon.svg, with the standard macOS margin. Optional: skipped if a tool fails.
+# The app icon, with the standard macOS margin. Optional: skipped if a tool fails.
 stage_icon() {
-  # The R mark: app/Resources/AppIcon.png (1024 px, made by tools/make-icon.swift, which also writes web/public/icon.svg).
-  local png=$ROOT/app/Resources/AppIcon.png
-  [[ -f $png ]] || { warn "no app icon ($png)"; return 0; }
+  # app/Resources/AppIcon.png (1024 px) and, for 16 and 32 px, small/icon-16.png and icon-32.png, drawn for their size
+  # so the R stays readable; all made by tools/make-icon.mjs from AppIcon.svg.
+  local png=$ROOT/app/Resources/AppIcon.png small=$ROOT/app/Resources/small
+  [[ -f $png && -f $small/icon-16.png && -f $small/icon-32.png ]] || { warn "no app icon ($png)"; return 0; }
   local tmp=$(mktemp -d)
   mkdir -p "$tmp/Real.iconset"
   local size
-  for size in 16 32 128 256 512; do
+  for size in 128 256 512; do
     sips -z $size $size "$png" --out "$tmp/Real.iconset/icon_${size}x${size}.png" >/dev/null
     sips -z $((size * 2)) $((size * 2)) "$png" --out "$tmp/Real.iconset/icon_${size}x${size}@2x.png" >/dev/null
   done
+  cp "$small/icon-16.png" "$tmp/Real.iconset/icon_16x16.png"
+  cp "$small/icon-32.png" "$tmp/Real.iconset/icon_16x16@2x.png"
+  cp "$small/icon-32.png" "$tmp/Real.iconset/icon_32x32.png"
+  sips -z 64 64 "$png" --out "$tmp/Real.iconset/icon_32x32@2x.png" >/dev/null
   iconutil -c icns "$tmp/Real.iconset" -o "$RES/Real.icns" && ICON=Real
   rm -rf "$tmp"
   [[ -n ${ICON:-} ]] || warn "no app icon (iconutil failed)"
