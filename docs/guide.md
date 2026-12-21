@@ -42,6 +42,15 @@ chats together. Pick one to open it or click **Done**.
 - On a phone the page has three steps: Space, chat, Map. The iPhone app has its own short tour (see
   [Real for iPhone](#real-for-iphone)).
 
+<details>
+<summary>See the Map step and the final card</summary>
+
+![The tour highlights an amber chat on the Map so you can preview the question.](../demo/assets/tour/map-light.png)
+
+![The last card opens AJournal, Board or Wall.](../demo/assets/tour/finish-dark.png)
+
+</details>
+
 ## Main screen and settings
 
 - **Main screen**, or Home (no tabs open, or the Real mark in the title bar; on Windows, the home icon): the start keys (⌘K, ⌘N, ⌘G, ⌘I), then
