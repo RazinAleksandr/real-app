@@ -4,7 +4,7 @@
    draws through them: the dot that ends the headline, its chat on the Map, its note on the board, its note in
    AJournal, the edge of the page, where it becomes the scroll agent. */
 :root { --blue: #3794ff; --wide: 1600px; --rail: 20px; }
-.world { position: relative; width: min(var(--wide), 100% - 2 * var(--wm)); margin: 0 auto; --wm: 64px; --title: 36px; --h1h: clamp(290px, 37svh, 440px); --h2h: clamp(330px, 41.5svh, 520px); --gap: 52px; height: calc(var(--h1h) + var(--gap) + var(--h2h) + 64px); }
+.world { position: relative; width: min(var(--wide), 100% - 2 * var(--wm)); margin: 0 auto; --wm: 64px; --title: 36px; --h1h: clamp(346px, 37svh, 440px); --h2h: clamp(330px, 41.5svh, 520px); --gap: 52px; height: calc(var(--h1h) + var(--gap) + var(--h2h) + 64px); }
 .world .say { position: relative; z-index: 2; width: 47%; min-height: calc(var(--h1h) + var(--gap)); padding-top: 14px; }
 .world h1 { font: 600 clamp(44px, 4.6vw, 76px)/1.02 var(--display); letter-spacing: -0.042em; text-wrap: initial; }
 .world h1 span { white-space: nowrap; }
@@ -12,7 +12,10 @@ html[lang='ru'] .world h1 { font-size: clamp(44px, 4.45vw, 76px); }
 .dot0 { display: inline-block; width: 0.19em; height: 0.19em; margin-left: 0.1em; border-radius: 50%; background: var(--blue); box-shadow: 0 0 0.45em rgba(55, 148, 255, 0.75); }
 .world .lede-w { max-width: 33em; margin-top: 18px; font: 400 17px/26px var(--text); letter-spacing: -0.005em; color: var(--fg-2); text-wrap: pretty; }
 .world .lede-w b { color: var(--fg); font-weight: 500; }
-.world .cta-w { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; margin-top: 22px; }
+.world .cta-w { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 22px; }
+/* the three buttons and the video wrap as one row, so a narrow column takes two lines, not three */
+.world .cta-w .for-mac, .os-win .world .cta-w .for-win, .os-linux .world .cta-w .for-linux { display: contents; }
+.os-win .world .cta-w .for-mac, .os-linux .world .cta-w .for-mac { display: none; }
 .world .meta { margin-top: 12px; }
 .watch { display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 4px; border: 0; background: none; color: var(--fg-2); font: 500 15px/1 var(--text); cursor: pointer; }
 .watch:hover { color: var(--fg); }
@@ -74,7 +77,7 @@ html[lang='ru'] .world h1 { font-size: clamp(44px, 4.45vw, 76px); }
 
 /* 900 to 1239: the board and AJournal share a row, the card stands under the board's corner */
 @media (max-width: 1239px) {
-  .world { --wm: 40px; --title: 34px; --h1h: 344px; --h2h: 388px; --gap: 48px; height: calc(var(--h1h) + var(--gap) + var(--h2h) + 236px); }
+  .world { --wm: 40px; --title: 34px; --h1h: 400px; --h2h: 388px; --gap: 48px; height: calc(var(--h1h) + var(--gap) + var(--h2h) + 236px); }
   .world .say { width: 41%; padding-top: 6px; }
   .world h1 { font-size: 4.6vw; }
   html[lang='ru'] .world h1 { font-size: 4vw; }
