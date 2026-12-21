@@ -26,8 +26,8 @@ brew install --cask razinaleksandr/real/real
 само. Установщик пока не подписан: если Windows покажет «Система Windows защитила ваш компьютер», нажмите
 **Подробнее**, затем **Выполнить в любом случае**.
 
-**iPhone.** Скоро в App Store. Пока можно [собрать приложение из исходников](ios/README.md) или отсканировать QR-код на
-Mac и открыть Real в браузере телефона.
+**iPhone.** Бета в TestFlight: [присоединиться к бете](https://testflight.apple.com/join/J3vRyPaR). Скоро в App Store. Ещё можно
+[собрать приложение из исходников](ios/README.md) или отсканировать QR-код на Mac и открыть Real в браузере телефона.
 
 Нужен установленный [Claude Code](https://docs.anthropic.com/en/docs/claude-code) с выполненным входом, а если вы
 пользуетесь [Codex](https://github.com/openai/codex), то и он. При первом запуске нажмите **+** в левой панели и

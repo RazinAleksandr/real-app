@@ -20,7 +20,7 @@ brew install --cask razinaleksandr/real/real
 
 **Windows**（Windows 10 1903 或更高版本，或 Windows 11；x64）。下载 [Real-Setup.exe](https://dl.real-agents.dev/windows?src=readme) 并运行。不需要管理员权限，会自动更新。安装程序暂未签名：如果 Windows 提示“Windows 已保护你的电脑”，点击 **更多信息**，再点击 **仍要运行**。
 
-**iPhone。** 即将上架 App Store。在此之前，可以[从源码构建](ios/README.md)，或扫描 Mac 上的二维码，在手机浏览器里打开 Real。
+**iPhone。** TestFlight 测试版：[加入测试](https://testflight.apple.com/join/J3vRyPaR)。即将上架 App Store。也可以[从源码构建](ios/README.md)，或扫描 Mac 上的二维码，在手机浏览器里打开 Real。
 
 手边没有 Mac？Real 也能运行在 Linux 服务器上（Docker、家用服务器、Coder 工作区），通过浏览器和手机使用：
 [docs/self-hosting.md](docs/self-hosting.md)。

@@ -110,7 +110,7 @@
           <li><span class="state" data-state="needs"><i aria-hidden="true"></i><b>[[Terminal||Терминал]]</b> <span data-needs="[[needs you||ждёт вас]]" data-working="[[working||работает]]" data-done="[[done||готово]]">[[needs you||ждёт вас]]</span></span></li>
           <li><button class="p-reset" type="button" data-reset hidden>[[Start over||Заново]]</button></li>
         </ul>
-        <p class="small">[[Works on any network, end-to-end encrypted, with no account. {{iphoneStatus}}.||Работает из любой сети, со сквозным шифрованием и без аккаунта. {{iphoneStatus}}.]] <a class="p-a" href="{{iphoneHref}}">[[More about the app||Подробнее о приложении]]</a></p>
+        <p class="small">[[Works on any network, end-to-end encrypted, with no account. {{iphoneJoin}}.||Работает из любой сети, со сквозным шифрованием и без аккаунта. {{iphoneJoin}}.]] <a class="p-a" href="{{iphoneHref}}">[[More about the app||Подробнее о приложении]]</a></p>
       </div>
     </div>
   </section>
@@ -285,8 +285,8 @@
       <ul class="where">
         <li><h4>Mac</h4><p class="st">[[Available||Есть]] · {{version}}</p><p>[[Apple silicon, macOS 13.3 or later. Signed and notarized by Apple. Everything, with ⌥Space and a desktop per Space.||Apple silicon, macOS 13.3 или новее. Подписан и нотаризован Apple. Есть всё, включая ⌥Space и рабочий стол для каждого пространства.]]</p></li>
         <li><h4>Windows</h4><p class="st">[[Available||Есть]] · {{version}}</p><p>[[Windows 10 (1903+) or 11, x64. No admin rights. The installer isn’t code-signed yet. ⌥Space, Space desktops and VS Code are Mac only for now.||Windows 10 (1903+) или 11, x64. Без прав администратора. Установщик пока не подписан. ⌥Space, рабочие столы и VS Code пока только на Mac.]]</p></li>
-        <li><h4>iPhone</h4><p class="st">{{iphoneStatus}}</p><p>[[A native app for iOS 26. Pairs with your Mac by QR code. Today you can <a href="{{iosUrl}}" rel="noopener">build it from source</a>. Without the app, the same QR code opens Real in the phone’s browser.||Нативное приложение для iOS 26. Связывается с Mac по QR-коду. Сейчас его можно <a href="{{iosUrl}}" rel="noopener">собрать из исходников</a>. Без приложения тот же QR-код открывает Real в браузере телефона.]]</p></li>
-        <li class="wip"><h4>[[Linux server||Сервер на Linux]]</h4><p class="st"><span>[[In the works||В работе]]</span></p><p>[[Agents on a headless Linux machine, reached from your Mac and your phone.||Агенты на машине с Linux без экрана, доступ с Mac и телефона.]]</p></li>
+        <li><h4>iPhone</h4><p class="st">{{iphoneStatus}}</p><p>[[A native app for iOS 26. Pairs with your Mac by QR code. {{iphoneGet}} Without the app, the same QR code opens Real in the phone’s browser.||Нативное приложение для iOS 26. Связывается с Mac по QR-коду. {{iphoneGet}} Без приложения тот же QR-код открывает Real в браузере телефона.]]</p></li>
+        <li><h4>[[Linux server||Сервер на Linux]]</h4><p class="st">[[Available||Есть]] · {{version}}</p><p>[[Runs headless on a Linux machine, also in Docker or a Coder workspace. Use it from a browser, from Real on your Mac and from the phone. Add it with Add Computer… or <code>orbit pair</code>.||Работает на машине с Linux без экрана, а также в Docker или Coder workspace. Пользуйтесь им из браузера, из Real на Mac и с телефона. Добавляется через Add Computer… или <code>orbit pair</code>.]]</p></li>
       </ul>
     </div>
   </section>
@@ -384,7 +384,7 @@
         <li><b>Mac</b><span>[[Apple silicon, macOS 13.3+||Apple silicon, macOS 13.3+]]</span></li>
         <li><b>Windows</b><span>10 (1903+), 11, x64</span></li>
         <li><b>iPhone</b><span>iOS 26, {{iphoneSoon}}</span></li>
-        <li><b>Linux</b><span>[[a server, in the works||сервер, в работе]]</span></li>
+        <li><b>Linux</b><span>[[a server, Docker, Coder||сервер, Docker, Coder]]</span></li>
       </ul>
       <button class="p-more ph" type="button" id="sheet-more" aria-expanded="false" aria-controls="sheet">[[All the facts||Все подробности]]</button>
       <dl class="sheet" id="sheet">
@@ -394,7 +394,7 @@
         <div><dt>[[Accounts||Аккаунты]]</dt><dd>[[None for Real. Your Claude and Codex sign-ins stay on your computer.||Для Real аккаунт не нужен. Входы в Claude и Codex остаются на вашем компьютере.]]</dd></div>
         <div><dt>[[Privacy||Приватность]]</dt><dd>[[No analytics in the app. Its server listens on 127.0.0.1, and Remote is off until you turn it on.||В приложении нет аналитики. Его сервер слушает 127.0.0.1, а Remote выключен, пока вы его не включите.]]</dd></div>
         <div><dt>[[Network||Сеть]]</dt><dd>[[The phone reaches the Mac through the Real relay, end-to-end encrypted (Noise NK), or over Wi‑Fi and Tailscale. You can host the relay yourself.||Телефон связывается с Mac через relay Real со сквозным шифрованием (Noise NK) или по Wi‑Fi и Tailscale. Relay можно держать на своём сервере.]]</dd></div>
-        <div><dt>[[Not included||Чего нет]]</dt><dd>[[No code editor, diff review or pull-request flow, on purpose. No cloud sandboxes: the agents run on your computer. No Linux desktop app; a Linux server is in the works.||Редактора кода, просмотра diff и работы с pull request нет намеренно. Облачных песочниц тоже нет: агенты работают на вашем компьютере. Приложения для Linux нет, сервер для Linux в работе.]]</dd></div>
+        <div><dt>[[Not included||Чего нет]]</dt><dd>[[No code editor, diff review or pull-request flow, on purpose. No cloud sandboxes: the agents run on your computer or your own server. No Linux desktop app; on Linux, Real runs as a server.||Редактора кода, просмотра diff и работы с pull request нет намеренно. Облачных песочниц тоже нет: агенты работают на вашем компьютере или вашем сервере. Приложения для Linux нет, на Linux Real работает как сервер.]]</dd></div>
         <div><dt>[[Compared||Сравнение]]</dt><dd>[[<a href="{{base}}compare/">Real next to ten other apps</a>, Claude Code desktop, Conductor and Happy among them, with links to what each one says about itself.||<a href="{{base}}compare/">Real рядом с десятью другими приложениями</a>, среди них Claude Code desktop, Conductor и Happy, со ссылками на их собственные страницы (на английском).]]</dd></div>
         <div><dt>[[Source||Код]]</dt><dd>[[Free and open source, <a href="{{licenseUrl}}" rel="license noopener">MIT</a>: <a href="{{repo}}" rel="noopener">{{repoShort}}</a>. The Mac app also bundles <code>ctx</code>, whose sources aren’t public yet.||Бесплатно и открыто, <a href="{{licenseUrl}}" rel="license noopener">MIT</a>: <a href="{{repo}}" rel="noopener">{{repoShort}}</a>. В приложение для Mac входит и <code>ctx</code>, его код пока не опубликован.]]</dd></div>
       </dl>

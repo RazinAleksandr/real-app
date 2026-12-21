@@ -285,7 +285,6 @@ h2 span { display: block; }
 .where p:not(.st) { margin-top: 10px; font: 400 14px/21px var(--text); color: var(--fg-2); text-wrap: pretty; }
 .where a { text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 2px; }
 .where a:hover { color: var(--fg); }
-.where .wip .st span { display: inline-block; padding: 2px 6px; border: 1px dashed var(--line-strong); border-radius: 5px; }
 
 /* a Space per client: its desktop in a clip, and every account's limits */
 .pair { display: grid; grid-template-columns: minmax(0, 784fr) minmax(0, 392fr); gap: var(--s-5); margin-top: var(--s-7); }
