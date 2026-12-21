@@ -68,7 +68,8 @@ plugin).
 ## Get it
 
 - **App Store**: coming. The listing's texts, review notes and screenshots script are in [AppStore/](AppStore/).
-- **TestFlight**: the beta, once it is public: its link goes on the website (`iosBetaUrl` in `site/site.config.json`).
+- **TestFlight**: the public beta, [join it here](https://testflight.apple.com/join/J3vRyPaR). The website shows the same link (`iosBetaUrl` in
+  `site/site.config.json`).
 - **From source**: below, on your own iPhone with your own Apple ID.
 
 It needs the latest Real for Mac (+ → Connect iPhone…) on a Mac with Apple silicon, or Real on a server (`orbit pair`).
