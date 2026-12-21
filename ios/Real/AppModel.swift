@@ -30,6 +30,11 @@ final class AppModel {
   var addingToChat: Note?
   /// Notes waiting to go into a chat's message (Add to Chat): the chat adds them when it opens.
   var pendingNotes: [String: Note] = [:]
+  /// Remember This…, Add to Chat and reminders, on hold: only when the Mac's server has them on (GET /api/health →
+  /// features, from config.json on the Mac). The last answer stays for when the Mac is away; the demo has
+  /// `-RealJournalActions YES` (UI tests).
+  private(set) var journalActions = UserDefaults.standard.bool(forKey: AppModel.journalActionsKey)
+  private static let journalActionsKey = "features.journalActions"
   private var linkedChats: [String: Agent] = [:]
   func showJournalChat(_ agent: Agent) {
     linkedChats[agent.id] = agent
@@ -163,17 +168,22 @@ final class AppModel {
     return MachineId.add(id, m.suffix) ?? id
   }
 
-  func agent(_ id: String) -> Agent? { agents.first { $0.id == id } ?? found[id] ?? linkedChats[id] }
+  func agent(_ id: String) -> Agent? { agents.first { $0.id == id } ?? linkedChats[id] ?? found[id] }
 
   /// Chats the search found that are older than the chat list: kept so they open like the others.
   private(set) var found: [String: Agent] = [:]
   func remember(_ a: Agent) { if !agents.contains(where: { $0.id == a.id }) { found[a.id] = a } }
 
-  /// The chat search on the Mac (none in the demo: its names and last messages are searched on the phone). The
-  /// phone lists the chats outside every Space too, so the search has them.
+  /// The chat search of every Mac that is connected, one after the other (none in the demo: its names and last
+  /// messages are searched on the phone). A Mac with it on hold and off answers nothing. The phone lists the chats
+  /// outside every Space too, so the search has them.
   func searchChats(_ q: String) async -> [ChatHit] {
-    guard !isDemo, let api else { return [] }
-    return (try? await api.searchChats(q, includeOther: true)) ?? []
+    guard !isDemo else { return [] }
+    var hits: [ChatHit] = []
+    for m in machines where m.isReady {
+      if let api = m.api, let found = try? await api.searchChats(q, includeOther: true) { hits += found }
+    }
+    return hits
   }
   func space(_ id: String?) -> Space? { id.flatMap { sid in spaces.first { $0.id == sid } } }
   func accent(_ spaceId: String?) -> Color { Theme.accent(spaceId, in: spaces) }
@@ -328,15 +338,6 @@ final class AppModel {
     return agent.id
   }
 
-  /// A chat just made (with this phone's id) into its machine's list, before the machine's own list says so.
-  private func add(_ agent: Agent, to m: Machine) {
-    let raw = agent.offMachine(m.suffix)
-    if !m.agents.contains(where: { $0.id == raw.id }) {
-      m.agents.append(raw)
-      rebuild()
-    }
-  }
-
   /// Trust and Start: the folder of a 409 `untrusted` (starting or resuming a chat) trusted for its agent, as the
   /// agent's own "Do you trust this folder?" (`POST /api/trust`), on the machine that refused (that of `id`, the chat
   /// or Space). `agentKind`: the chat's, when the refusal names none (Claude Code's doesn't); `account`: the chat's.
@@ -364,6 +365,15 @@ final class AppModel {
       return p.path ?? dir + "/" + p.id
     }
     return dir
+  }
+
+  /// A chat just made (with this phone's id) into its machine's list, before the machine's own list says so.
+  private func add(_ agent: Agent, to m: Machine) {
+    let raw = agent.offMachine(m.suffix)
+    if !m.agents.contains(where: { $0.id == raw.id }) {
+      m.agents.append(raw)
+      rebuild()
+    }
   }
 
   /// The demo's stand-in for the agent's own name of a chat started without one: Claude Code a few words of the first
@@ -506,6 +516,7 @@ final class AppModel {
     (agents, spaces, done, loaded, isDemo) = (Fixtures.agents, Fixtures.spaces, [:], true, true)
     demoMachines = []
     linkedChats = [:]
+    journalActions = UserDefaults.standard.bool(forKey: "RealJournalActions")
     #if DEBUG
       // `-RealFixtureMachines YES`: Research is on a second machine ("homelab"), Personal on a third one that is offline.
       if Fixtures.machines {
@@ -523,7 +534,7 @@ final class AppModel {
     journal = JournalStore(demo: true)
     journal.set(Fixtures.notes)
     proactive.reset()
-    proactive.set(Fixtures.proactive, mac: macName)
+    proactive.show(Fixtures.proactive?.placed { space in demoMachines.first { d in spaces.contains { $0.id == space + d.suffix } }?.suffix })
     tab = .spaces
   }
 
@@ -532,6 +543,7 @@ final class AppModel {
     (isDemo, agents, spaces, done, loaded, tab, mapFocus) = (false, [], [], [:], false, .spaces, nil)
     demoMachines = []
     linkedChats = [:]
+    journalActions = UserDefaults.standard.bool(forKey: Self.journalActionsKey)
     journal = JournalStore()
     proactive.reset()
     machines = MachineStore.load().map { Machine(pairing: $0.pairing, nickname: $0.nickname) }
@@ -613,6 +625,7 @@ final class AppModel {
       Task { await refresh() }
     }
     rebuild()
+    rebuildProactive()
   }
 
   /// With one machine, "Forget" as before: back to pairing.
@@ -710,6 +723,11 @@ final class AppModel {
     guard let api = m.rawAPI else { return }
     async let a = api.agents()
     async let s = api.spaces()
+    // the features on hold are the first machine's (the AJournal is its)
+    if machines.first === m, let features = (try? await api.health())?.features {
+      journalActions = features.journalActions
+      UserDefaults.standard.set(journalActions, forKey: Self.journalActionsKey)
+    }
     var got = false
     if let a = try? await a {
       m.agents = a
@@ -727,11 +745,8 @@ final class AppModel {
       m.lastSeen = .now
     }
     rebuild()
-    // the proactive layer and the AJournal are the first machine's
-    if machines.first === m {
-      await loadProactive()
-      await journal.load(self.api)
-    }
+    await loadProactive(m)
+    if machines.first === m { await journal.load(self.api) }
   }
 
   /// The one list from every machine's (RealKit MachineMerge).
@@ -774,8 +789,6 @@ final class AppModel {
       case "note": if self.machines.first === m { self.journal.apply(note: e.note, deletedId: e.deleted == true ? e.id : nil) }
       // a note's reminder came: it is in Needs you (the phone scheduled its own notification for it)
       case "reminder": if self.machines.first === m, let n = e.note { self.journal.apply(note: n, deletedId: nil) }
-      // a moment came, was answered in another window or left; a level or the quiet hours changed (first machine's)
-      case "proactive": if self.machines.first === m, let p = e.proactive { self.proactive.set(p, mac: self.macName) }
       // a Space or project made on that machine or on another phone
       case "spaces":
         Task {
@@ -784,6 +797,8 @@ final class AppModel {
             self.rebuild()
           }
         }
+      // a moment came, was answered in another window or left; a level or the quiet hours changed
+      case "proactive": if let p = e.proactive { self.take(p, from: m) }
       default: break
       }
     }

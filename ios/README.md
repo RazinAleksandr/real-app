@@ -15,8 +15,8 @@ SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the cont
   project (`POST /api/spaces/:id/projects`), which then stands open with New chat in it; projects without chats come
   after the others, folded. Swipe a chat to pin or archive it. The order holds
   still while a finger is on the list (`ChatOrder` in RealKit has the rules, shared with the web phone page). Live through the Mac's events stream.
-- **New chat**: the pencil on Spaces, a Space or a project: the first message (optional, for Codex too), a name, the agent, Space, project and
-  where it runs; `POST /api/agents`, as the Mac's New chat.
+- **New chat**: the pencil on Spaces, a Space or a project: the first message (optional, for Codex too), a name, the agent (the ones the Mac has installed: Claude Code,
+  Codex, Antigravity, Qwen Code, Kimi Code, OpenCode), Space, project and where it runs; `POST /api/agents`, as the Mac's New chat.
 - **A chat**: **Terminal** (the default, as on the Mac: the session's own screen, SwiftTerm over the Mac's `/ws/term`;
   tap it to type, with Esc, Ctrl and the arrows above the keyboard) or **Chat** (the transcript: Markdown, tool steps
   folded, a question's options as one-tap answers; the files a message names are links, a tap shows the file read-only:
@@ -40,7 +40,8 @@ SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the cont
 - **Remember This…** on a Chat message: a new note in the chat's project with the words as a quote (**Open Chat** goes
   back to them). **Add to Chat…** in a note's menu: pick a chat and the note is attached to its message there; a new
   chat gets it in its first message. A note opened from a chat (Remember This, or touch and hold in the chat's
-  **Notes**) has **Add to This Chat** first. Nothing is sent until you send.
+  **Notes**) has **Add to This Chat** first. Nothing is sent until you send. Remember This, Remind Me and Add to Chat
+  are on hold: off unless the Mac has `"features": {"journalActions": true}` in `~/.config/orbit/config.json`.
 - **Map**: the Map of the Mac app: Spaces as regions, projects as blocks, chats as chips; tap to zoom, a chat for its
   card.
 - **Go to Chat**: a tap on a chat's title (⌘K): back to the chat before, its project's other chats, Needs you, the
@@ -138,11 +139,15 @@ xcodebuild -project ios/Real.xcodeproj -scheme Real -configuration Release -dest
   -archivePath /tmp/Real.xcarchive archive   # what goes to the App Store: no DEBUG code
 ```
 
+UI tests tap the app in the demo world (a Space's sections fold, open and stay so; the search finds a project in a
+folded section): `xcodebuild test -project Real.xcodeproj -scheme Real -destination 'platform=iOS Simulator,name=iPhone 17 Pro' -only-testing:RealUITests`.
+
 Debug builds take launch arguments for design work and screenshots (Xcode → Scheme → Run → Arguments, or
 `xcrun simctl launch booted local.real.phone …`):
 
 - `-RealFixtures YES` starts in the demo (the fixture world: Northwind, Research, Personal) without its Demo banner;
   screenshots in the repo come from it only.
+- `-RealJournalActions YES` turns on the AJournal actions on hold (Remember This…, Work on this, reminders) in the demo.
 - `-RealOpen <chat id>` starts in that chat; `-RealTab journal|map|search` on that tab; `-RealRoute space:<id>`,
   `journal:all`, `journal:<space id>`, `journal:<space id>/<project id or general>`, `note:<id>` or `note:new` on that screen.
 - `-RealWorld <folder>` takes the demo's Spaces, chats and notes from `spaces.json`, `agents.json` and `notes.json` there
@@ -154,6 +159,9 @@ Debug builds take launch arguments for design work and screenshots (Xcode → Sc
   that project, whose Runs in lists its copies, with no keyboard over it; `-newChatAgent codex` for Codex; `-RealCreate YES` starts it, a demo Codex chat without a message then gets its real id with its
   first one, e.g. `-RealDraft … -RealAuto 4`). `-RealUntrusted YES` makes its folder one the agent hasn't trusted yet:
   Start asks *Trust <folder>?* first (Trust and Start). `-RealBottom YES` opens the home and a Space at their end.
+  `-RealManyProjects YES` gives Personal 36 projects (Cyrillic and long names, empty ones, General chats);
+  `-RealShowOlder YES|NO` opens a Space with its Older section open or folded; `-RealSearch <text>` with that typed
+  in Find a project; `-RealScrollTo <row id>` scrolled to that row (a project's id, a chat's id or `general`).
   `-RealBranch YES` opens the chat of `-RealOpen` with Branch… asked. `-RealOpenFile <path as written>` shows that
   link's file from the chat of `-RealOpen` (the file links are in `a8`, atlas-streaming: `docs/streaming.md`,
   `src/stream/flush.ts:42`, `traces/slow-3g.png`, `reports/latency.pdf`; `-fileRaw YES` for Raw).

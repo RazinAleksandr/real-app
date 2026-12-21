@@ -74,11 +74,11 @@ struct OrbButton: View {
             }
           }
           .padding(.horizontal, n > 0 ? 4 : 0)
-          .opacity(model.proactiveAway ? 0.45 : 1)
+          .opacity(model.proactiveAway(nil) ? 0.45 : 1)
         }
         .tint(.primary)
         .accessibilityLabel("Proactive")
-        .accessibilityValue(model.proactiveAway ? "\(model.macName) is offline" : Self.words(state, n))
+        .accessibilityValue(model.proactiveAway(nil) ? model.proactiveAwayTitle : Self.words(state, n))
         .accessibilityHint("Shows what Real noticed and how much it looks.")
         .accessibilityIdentifier("orb")
       }
@@ -126,7 +126,7 @@ struct ProactiveSheet: View {
   /// The idea whose card is open.
   @State private var idea: String?
 
-  private var spaces: [Space] { model.spaces.filter { !$0.isOther } }
+  private var spaces: [Space] { model.spaces.filter { !$0.isOther && model.hasProactive($0.id) } }
 
   var body: some View {
     NavigationStack {
@@ -146,7 +146,7 @@ struct ProactiveSheet: View {
           } footer: {
             Text("How much Real looks for forgotten and half-done work. It never sends anything without your Yes.")
           }
-          QuietHours(quiet: p.quiet, error: $error)
+          ForEach(model.proactiveQuiets) { QuietHours(machine: $0, error: $error) }
           if !p.later.isEmpty {
             Section("Later") { ForEach(p.later) { row($0, note: "Back \(whenLabel($0.snoozedUntil ?? 0))") } }
           }
@@ -186,9 +186,9 @@ struct ProactiveSheet: View {
     TimelineView(.everyMinute) { ctx in
       let state = p.orb(now: ctx.date)
       HStack(spacing: 14) {
-        Orb(state: state, size: 38).opacity(model.proactiveAway ? 0.45 : 1)
+        Orb(state: state, size: 38).opacity(model.proactiveAway(nil) ? 0.45 : 1)
         VStack(alignment: .leading, spacing: 2) {
-          Text(model.proactiveAway ? "\(model.macName) is offline" : OrbButton.words(p.waiting.isEmpty ? state : .has, p.waiting.count)).font(.headline)
+          Text(model.proactiveAway(nil) ? model.proactiveAwayTitle : OrbButton.words(p.waiting.isEmpty ? state : .has, p.waiting.count)).font(.headline)
           Text(explain(state, p)).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
       }
@@ -197,7 +197,7 @@ struct ProactiveSheet: View {
   }
 
   private func explain(_ state: Proactive.Orb, _ p: Proactive) -> String {
-    if model.proactiveAway { return "This is what it last said. You can answer and change things when it is back." }
+    if model.proactiveAway(nil) { return "This is what it last said. You can answer and change things when it is back." }
     switch state {
     case .off: return "Turn it on for a Space, and Real points out forgotten or half-done work right in its chat."
     case .paused: return "No looks and no notifications until \(hourLabel(p.quiet?.to ?? 9))."
@@ -265,12 +265,16 @@ private struct SpaceLevel: View {
     let level = picture.level(space.id)
     let n = picture.waiting.filter { $0.spaceId == space.id }.count
     let looking = picture.looking?.contains(space.id) == true
+    let away = model.proactiveAway(space.id)
     DisclosureGroup(isExpanded: Binding(get: { open == space.id }, set: { on in withAnimation(.snappy) { open = on ? space.id : nil } })) {
       LevelSlider(level: level) { lv in
         Task { if let e = await model.setProactiveLevel(space.id, lv) { error = e } }
       }
-      .disabled(model.proactiveAway)
+      .disabled(away)
       .listRowSeparator(.hidden, edges: .top)
+      if away, !model.proactiveAway(nil) {
+        Text("\(model.proactiveMac(space.id)) is offline. You can change this when it is back.").font(.footnote).foregroundStyle(.secondary)
+      }
       let own = picture.ownLevels(space.id)
       if !own.isEmpty {
         Text("Set on the Mac: " + own.map { "\(model.projectTitle(space, $0.projectId)) is on \($0.level.name)" }.formatted(.list(type: .and)))
@@ -284,7 +288,7 @@ private struct SpaceLevel: View {
           Button("Turn On") { Task { if let e = await model.unmuteProactive(space.id, kind: kind) { error = e } } }
             .font(.subheadline)
             .buttonStyle(.borderless)
-            .disabled(model.proactiveAway)
+            .disabled(away)
         }
       }
       if level != .off || !own.isEmpty {
@@ -301,7 +305,7 @@ private struct SpaceLevel: View {
             }
             .font(.subheadline.weight(.medium))
             .buttonStyle(.borderless)
-            .disabled(looking || model.proactiveAway)
+            .disabled(looking || away)
             if looking { ProgressView().controlSize(.small) }
             Spacer()
             Text("Today \(plural(today?.looks ?? 0, "look")) · \(Self.dollars(today?.costUsd ?? 0))")
@@ -315,7 +319,7 @@ private struct SpaceLevel: View {
     } label: {
       HStack(spacing: 12) {
         SpaceMark(space: space, size: 28)
-        Text(space.title)
+        Text(model.spaceLabel(space))
         Spacer(minLength: 8)
         if n > 0 {
           HStack(spacing: 4) {
@@ -419,12 +423,14 @@ private func hourLabel(_ h: Int) -> String {
 /// Quiet hours: on or off, and whole hours from and to (the Mac keeps whole hours).
 private struct QuietHours: View {
   @Environment(AppModel.self) private var model
-  let quiet: Proactive.Quiet?
+  let machine: AppModel.MachineQuiet
   @Binding var error: String?
+
+  private var quiet: Proactive.Quiet? { machine.quiet }
 
   var body: some View {
     Section {
-      Toggle("Quiet Hours", isOn: Binding(get: { quiet != nil }, set: { set($0 ? .init(from: 22, to: 9) : nil) }))
+      Toggle(machine.name.map { "Quiet Hours on \($0)" } ?? "Quiet Hours", isOn: Binding(get: { quiet != nil }, set: { set($0 ? .init(from: 22, to: 9) : nil) }))
         .tint(Theme.proactive)
       if let quiet {
         hours("From", quiet.from, but: quiet.to) { set(.init(from: $0, to: quiet.to)) }
@@ -433,7 +439,7 @@ private struct QuietHours: View {
     } footer: {
       Text("No looks and no notifications. What comes up waits for the morning.")
     }
-    .disabled(model.proactiveAway)
+    .disabled(model.proactiveAway(machine.id))
   }
 
   private func hours(_ title: String, _ value: Int, but other: Int, pick: @escaping (Int) -> Void) -> some View {
@@ -443,7 +449,7 @@ private struct QuietHours: View {
   }
 
   private func set(_ q: Proactive.Quiet?) {
-    Task { if let e = await model.setProactiveQuiet(q) { error = e } }
+    Task { if let e = await model.setProactiveQuiet(q, on: machine.id) { error = e } }
   }
 }
 
@@ -475,7 +481,9 @@ private struct MomentPlace: View {
     let project = model.projectTitle(space, moment.projectId)
     HStack(spacing: 5) {
       Circle().fill(model.accent(moment.spaceId)).frame(width: 6, height: 6)
-      Text(moment.agentId.flatMap { model.agent($0)?.title }.map { "\($0) · \(project)" } ?? "New chat in \(project)")
+      Text(
+        (moment.agentId.flatMap { model.agent($0)?.title }.map { "\($0) · \(project)" } ?? "New chat in \(project)")
+          + (model.machineInfo(for: moment.spaceId).map { " · \($0.name)" } ?? ""))
     }
     .font(.caption)
     .foregroundStyle(.secondary)
@@ -498,6 +506,7 @@ struct MomentCard: View {
   @State private var whole = false
 
   private var busy: Bool { model.proactive.busy.contains(moment.id) }
+  private var away: Bool { model.proactiveAway(moment.spaceId) }
   /// A working chat gets the message too, the way it gets one sent from the composer while it works.
   private var chatWorks: Bool { moment.canEdit && moment.agentId.flatMap { model.agent($0)?.status } == "working" }
 
@@ -580,10 +589,10 @@ struct MomentCard: View {
 
   /// Why it cannot be answered now, or why the answer did not go through.
   @ViewBuilder private var note: some View {
-    if let text = model.proactiveAway ? model.proactiveAwayText : model.proactive.problems[moment.id] {
-      Label(text, systemImage: model.proactiveAway ? "wifi.slash" : "exclamationmark.triangle.fill")
+    if let text = away ? model.proactiveAwayText(moment.spaceId) : model.proactive.problems[moment.id] {
+      Label(text, systemImage: away ? "wifi.slash" : "exclamationmark.triangle.fill")
         .font(.footnote)
-        .foregroundStyle(model.proactiveAway ? AnyShapeStyle(.secondary) : AnyShapeStyle(Theme.failed))
+        .foregroundStyle(away ? AnyShapeStyle(.secondary) : AnyShapeStyle(Theme.failed))
         .accessibilityIdentifier("moment-problem")
     } else if chatWorks {
       Text("The chat is working. It gets the message the way it gets one you send while it works.").font(.footnote).foregroundStyle(.secondary)
@@ -621,7 +630,7 @@ struct MomentCard: View {
     .font(.subheadline.weight(.semibold))
     .dynamicTypeSize(...DynamicTypeSize.xxxLarge)  // the room is for the message they send
     .buttonBorderShape(.capsule)
-    .disabled(busy || model.proactiveAway)
+    .disabled(busy || away)
   }
 
   private func yes(wide: Bool) -> some View {
@@ -656,7 +665,7 @@ struct MomentCard: View {
 
   private var later: some View {
     Menu {
-      ForEach(LaterChoice.all(quiet: model.proactive.picture?.quiet)) { c in
+      ForEach(LaterChoice.all(quiet: model.proactiveQuiet(moment.spaceId))) { c in
         Button {
           Task { await model.answer(moment, .later(c.at)) }
         } label: {
@@ -843,7 +852,7 @@ struct ChatMoment: View {
           .accessibilityLabel("\(n) of 5")
         }
       }
-      .disabled(model.proactiveAway)
+      .disabled(model.proactiveAway(mo.spaceId))
       if let text = model.proactive.problems[mo.id] { Text(text).font(.footnote).foregroundStyle(Theme.failed) }
     }
     .padding(.leading, 14)
@@ -884,7 +893,7 @@ private struct RateMenu: View {
       Text(moment.rating.map { "\($0) of 5" } ?? "Rate").font(.subheadline)
     }
     .tint(Theme.proactive)
-    .disabled(model.proactiveAway)
+    .disabled(model.proactiveAway(moment.spaceId))
   }
 }
 

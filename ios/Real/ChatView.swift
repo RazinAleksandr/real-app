@@ -37,11 +37,11 @@ struct ChatView: View {
   @State private var branching = false
   @State private var branchName = ""
   @State private var branchError: String?
+  @State private var remember: ChatMessage?
   /// A file from a link in a message, read-only.
   @State private var viewing: FileLink?
   /// A message opened by Select Text.
   @State private var selecting: SelectableMessage?
-  @State private var remember: ChatMessage?
   @State private var attached: [ChatAttachment] = []
   @State private var picked: [PhotosPickerItem] = []
   @State private var pickingPhotos = false
@@ -143,6 +143,7 @@ struct ChatView: View {
       ChatSwitcher(current: agentId)
         .presentationDetents([.medium, .large])
     }
+    .sheet(item: $viewing) { FileViewer(link: $0) }
     // Remember This: a new note in the chat's project keeping the message's words
     .sheet(item: $remember) { m in
       NoteEditor(compose: Compose(
@@ -316,15 +317,19 @@ struct ChatView: View {
     let text = m.text ?? ""
     if m.role == "user" {
       UserBubble(text: text)
-        .modifier(MessageMenu(text: text, bubble: true, selecting: $selecting, remember: { remember = m }))
+        .modifier(MessageMenu(text: text, bubble: true, selecting: $selecting, remember: rememberAction(m)))
     } else {
       AgentText(text: text, agentId: agentId, typed: chat.fresh.contains(m.id)) {
         chat.revealed(m.id)
       } onFile: {
         viewing = $0
       }
-      .modifier(MessageMenu(text: text, bubble: false, selecting: $selecting, remember: { remember = m }))
+      .modifier(MessageMenu(text: text, bubble: false, selecting: $selecting, remember: rememberAction(m)))
     }
+  }
+
+  private func rememberAction(_ m: ChatMessage) -> (() -> Void)? {
+    model.journalActions ? { remember = m } : nil
   }
 
   /// The chat works: the dots, and what it does now next to them (the Mac's line for it: "Running npm test").
@@ -532,14 +537,14 @@ struct ChatView: View {
         model.demoFirstMessage(agentId, text)
       }
     }
-    if termOpen, term.submit(text, files: sending, codex: agent?.isCodex == true || agent?.isAntigravity == true) { return }
+    if termOpen, term.submit(text, files: sending, codex: agent?.typesPaths == true) { return }
     Task { await deliver(text, sending) }
   }
 
   /// Through the Mac's /send (which wakes a chat that isn't running). Refused: the message goes back in the composer,
   /// and a folder to trust is asked first.
   private func deliver(_ text: String, _ files: [ChatAttachment], trusted: Bool = false) async {
-    if await chat.send(text, files: files, codex: agent?.isCodex == true || agent?.isAntigravity == true, trusted: trusted, api: chatAPI) { return }
+    if await chat.send(text, files: files, codex: agent?.typesPaths == true, trusted: trusted, api: chatAPI) { return }
     draft = text
     attached = files
     if let e = chat.untrusted {
@@ -731,7 +736,7 @@ struct ChatView: View {
             model.tab = .map
           }
           // As on the Mac: a new chat with this conversation so far; a chat with no message yet has nothing to copy.
-          if !agent.isAntigravity {
+          if agent.canBranch {
             Button("Branch…", systemImage: "arrow.triangle.branch") {
               branchName = ""
               branching = true
