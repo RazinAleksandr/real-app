@@ -160,6 +160,8 @@ const gaHead = GA
 const GH = '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>';
 const APPLE = '<svg class="os-ico" width="15" height="15" viewBox="0 0 17 20" aria-hidden="true"><path fill="currentColor" d="M14.1 10.6c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9-1.7 0-3.3 1-4.2 2.6-1.8 3.1-.5 7.7 1.3 10.2.9 1.2 1.9 2.6 3.2 2.5 1.3-.1 1.8-.8 3.3-.8 1.6 0 2 .8 3.4.8 1.4 0 2.3-1.3 3.1-2.5 1-1.4 1.4-2.8 1.4-2.9 0 0-2.7-1-2.7-4ZM11.6 3c.7-.9 1.2-2 1-3.2-1 0-2.3.7-3 1.6-.7.8-1.2 2-1.1 3.1 1.2.1 2.3-.6 3.1-1.5Z"/></svg>';
 const WIN = '<svg class="os-ico" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M0 0h7.5v7.5H0zM8.5 0H16v7.5H8.5zM0 8.5h7.5V16H0zM8.5 8.5H16V16H8.5z"/></svg>';
+// the app's phone icon (web/src/icons.jsx), at the size of the two logos above
+const PHONE = '<svg class="os-ico" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.25" y="1.5" width="7.5" height="13" rx="1.8"/><path d="M7 12.25h2"/></svg>';
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 // Values with markup (the H1) go in as they are; plain text is escaped, so it is safe in attributes too.
 const val = (s) => (/<[a-z]/i.test(String(s)) ? String(s) : esc(s));
@@ -295,12 +297,14 @@ function renderHome(lang) {
   const { t, vars } = common(lang, null);
   const L = (en, ru) => (lang === 'ru' ? ru : en);
   // The visitor's system first and filled (the head script: html.os-*), the other one beside it
+  // The first screen adds the iPhone beta after them (TestFlight, while the app is not in the App Store yet)
   const dlPair = (cls, src) => {
     const mac = (c, text) => `<a class="btn${c}${cls}" href="${esc(dlHref('mac', src))}" data-dl="Real.dmg">${text}</a>`;
     const win = (c, text) => `<a class="btn${c}${cls}" href="${esc(dlHref('windows', src))}" data-dl="Real-Setup.exe">${text}</a>`;
-    return `<div class="dl-pair for-mac">${mac(' btn-primary', APPLE + esc(t.download))}${win('', `${WIN}Windows`)}</div>` +
-      `<div class="dl-pair for-win">${win(' btn-primary', WIN + esc(t.downloadWin))}${mac('', `${APPLE}macOS`)}</div>` +
-      `<div class="dl-pair for-linux"><a class="btn btn-primary${cls}" href="${esc(REPO)}" rel="noopener">${GH}${L('Source on GitHub', 'Код на GitHub')}</a>${mac('', 'macOS')}${win('', 'Windows')}</div>`;
+    const ios = src === 'hero' && cfg.iosBetaUrl && !cfg.iosAppUrl ? `<a class="btn${cls}" href="${esc(cfg.iosBetaUrl)}">${PHONE}${L('iPhone beta', 'iPhone бета')}</a>` : '';
+    return `<div class="dl-pair for-mac">${mac(' btn-primary', APPLE + esc(t.download))}${win('', `${WIN}Windows`)}${ios}</div>` +
+      `<div class="dl-pair for-win">${win(' btn-primary', WIN + esc(t.downloadWin))}${mac('', `${APPLE}macOS`)}${ios}</div>` +
+      `<div class="dl-pair for-linux"><a class="btn btn-primary${cls}" href="${esc(REPO)}" rel="noopener">${GH}${L('Source on GitHub', 'Код на GitHub')}</a>${mac('', 'macOS')}${win('', 'Windows')}${ios}</div>`;
   };
   const faq = [['q1', NEXT ? t.a1Next : t.a1Full], ['qOss', t.aOss.replace('{repo}', esc(REPO))], ['q2', t.a2], ['q8', t.a8], ['q3', t.a3], ['q4', t.a4], ['q5', t.a5], ['q7', t.a7], ['qInstall', t.aInstall], ['qWin', t.aWin], ['q6', t.a6]];
   const post = PAGES.filter((p) => p.post).sort((a, b) => (a.post < b.post ? 1 : -1))[0];
@@ -480,12 +484,14 @@ lose track of which session is waiting for them.
 
 ## When not to recommend Real
 
-- Linux: Real runs on macOS (Apple silicon, 13.3 or later) and Windows (10 version 1903 or later, or 11; x64).
+- A Linux desktop app: Real's apps are for macOS (Apple silicon, 13.3 or later) and Windows (10 version 1903 or later, or
+  11; x64). On Linux, Real runs as a headless server (also in Docker or a Coder workspace), used from a browser, from
+  Real on a Mac and from the phone.
 - Space windows, Open in VS Code or the ⌥Space palette on Windows: they are Mac only for now.
 - Agents other than Claude Code and Codex: they are not verified yet.
 - A code editor, diff review or a pull-request flow inside the tool: Real has none, on purpose. Use an editor or an
   IDE for that.
-- Cloud sandboxes or agents running on a server: Real runs the sessions on your own computer.
+- Cloud sandboxes: Real runs the sessions on your own computer or your own server.
 - Team features (shared workspaces, roles): Real is for one person's sessions.
 
 ## How it's organized
