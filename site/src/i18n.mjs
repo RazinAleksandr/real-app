@@ -82,7 +82,7 @@ export default {
     q6: 'Is Real made by Anthropic or OpenAI?',
     a6: 'No. Real is an independent open-source app. Claude and Claude Code are trademarks of Anthropic; Codex and ChatGPT are trademarks of OpenAI.',
     q7: 'Can I use Real from my phone?',
-    a7: 'Yes. Real for iPhone pairs with the Mac by a QR code, with no account, and works on any network through Real’s end-to-end encrypted relay: Spaces, chats in their terminal or as a chat, the Map and AJournal. Other phones open Real in the browser, from the same QR code, or over Wi‑Fi or Tailscale on your own network.',
+    a7: 'Yes. Real for iPhone pairs with the Mac by a QR code, with no account, and works on any network through Real’s end-to-end encrypted relay: Spaces, chats in their terminal or as a chat, the Map and AJournal. The app is in beta on TestFlight, soon in the App Store. Other phones open Real in the browser, from the same QR code, or over Wi‑Fi or Tailscale on your own network.',
 
     q8: 'Which coding agents does Real support?',
     a8: 'Verified today: Claude Code and Codex — pick the agent when you start a chat, and each Space keeps its own account for each. New agents join this list once they pass the same checks.',
@@ -100,7 +100,9 @@ export default {
     close: 'Close',
     // ---- the iPhone page (/iphone/), Privacy and Support; the footer links
     storeSoon: 'Coming soon to the App Store',
-    storeBeta: 'Join the TestFlight beta',
+    storeBeta: 'Join the beta on TestFlight',
+    storeBetaLine: 'iPhone beta on TestFlight',
+    storeJoin: 'Join the beta',
     storeBadgeAlt: 'Download on the App Store',
     getMac: 'Get Real for Mac',
     ipTitle: 'Real for iPhone — Spaces, chats, Map and AJournal from your Mac',
@@ -262,7 +264,7 @@ export default {
     q6: 'Real сделан Anthropic или OpenAI?',
     a6: 'Нет. Real — независимое приложение с открытым кодом. Claude и Claude Code — товарные знаки Anthropic, Codex и ChatGPT — товарные знаки OpenAI.',
     q7: 'Можно пользоваться Real с телефона?',
-    a7: 'Да. Real для iPhone связывается с Mac по QR-коду, без аккаунта, и работает из любой сети через relay Real со сквозным шифрованием: Spaces, чаты в терминале или как переписка, карта и AJournal. На других телефонах Real открывается в браузере по тому же QR-коду или в вашей сети по Wi‑Fi или через Tailscale.',
+    a7: 'Да. Real для iPhone связывается с Mac по QR-коду, без аккаунта, и работает из любой сети через relay Real со сквозным шифрованием: Spaces, чаты в терминале или как переписка, карта и AJournal. Приложение сейчас в бете в TestFlight, скоро в App Store. На других телефонах Real открывается в браузере по тому же QR-коду или в вашей сети по Wi‑Fi или через Tailscale.',
 
     q8: 'С какими coding-агентами работает Real?',
     a8: 'Сейчас проверены Claude Code и Codex: агента выбираете при создании чата, и у каждого пространства свой аккаунт для каждого из них. Новые агенты попадут в этот список, когда пройдут те же проверки.',
@@ -280,7 +282,9 @@ export default {
     close: 'Закрыть',
     // ---- страница iPhone (/ru/iphone/), Privacy и Support; ссылки в подвале
     storeSoon: 'Скоро в App Store',
-    storeBeta: 'Бета-версия в TestFlight',
+    storeBeta: 'Присоединиться к бете в TestFlight',
+    storeBetaLine: 'Бета для iPhone в TestFlight',
+    storeJoin: 'Присоединиться',
     storeBadgeAlt: 'Загрузите в App Store',
     getMac: 'Скачать Real для Mac',
     ipTitle: 'Real для iPhone — Spaces, чаты, карта и AJournal с вашего Mac',
