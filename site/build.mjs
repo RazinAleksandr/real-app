@@ -72,6 +72,7 @@ const AUTHOR = {
 const AGENTS = ['Claude Code', 'Codex'];
 // Real is open source (LICENSE, MIT): the repository is linked from the nav, the hero, the end and the footer.
 const REPO = cfg.repoUrl;
+const IOS_SRC = `${REPO}/blob/main/ios/README.md`; // how to build the iPhone app
 const SUPPORT_EMAIL = cfg.supportEmail || AUTHOR.email;
 // The pages besides the home page: their path under the language's root, and their template
 // `langs`: the languages a page exists in (default: both). The English-only pages (use cases, the comparison, the blog)
@@ -257,6 +258,7 @@ function render(lang, page) {
     pageTitle: `${t[page.title]}${page.id === 'iphone' ? '' : ' · Real'}`,
     pageDescription: t[page.description],
     storeBtn: storeButton(lang, vars.base, t),
+    ipStoreNote: cfg.iosBetaUrl && !cfg.iosAppUrl ? ` · ${t.storeSoon}` : '', // beside the beta button
     sourceBtn: `<a class="btn" href="${esc(REPO)}" rel="noopener">${GH}${esc(t.source)}</a>`,
     pvMoreHtml: t.pvMore.replace('{privacy}', esc(href('privacy/'))),
     updatedOn: new Intl.DateTimeFormat(t.locale.replace('_', '-'), { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(POLICY_DATE)),
@@ -327,11 +329,17 @@ function renderHome(lang) {
     devNote: t.devNote.replace('{email}', `<a href="mailto:${esc(SUPPORT_EMAIL)}">${esc(SUPPORT_EMAIL)}</a>`),
     repoShort: REPO.replace(/^https:\/\//, ''),
     releasesUrl: `${REPO}/releases`,
-    iosUrl: `${REPO}/blob/main/ios/README.md`,
     version: VERSION,
     versionDate: longDate(versionDate(), t.locale),
-    iphoneSoon: cfg.iosAppUrl ? L('in the App Store', 'в App Store') : cfg.iosBetaUrl ? L('beta in TestFlight', 'бета в TestFlight') : L('soon in the App Store', 'скоро в App Store'),
-    iphoneStatus: cfg.iosAppUrl ? L('In the App Store', 'В App Store') : cfg.iosBetaUrl ? t.storeBeta : t.storeSoon, // as on the iPhone page
+    iphoneSoon: cfg.iosAppUrl ? L('in the App Store', 'в App Store') : cfg.iosBetaUrl ? `<a class="p-a" href="${esc(cfg.iosBetaUrl)}">${L('beta on TestFlight', 'бета в TestFlight')}</a>` : L('soon in the App Store', 'скоро в App Store'),
+    iphoneStatus: cfg.iosAppUrl ? L('In the App Store', 'В App Store') : cfg.iosBetaUrl ? L('Beta on TestFlight', 'Бета в TestFlight') : t.storeSoon,
+    // the line under the iPhone demo, and how to get the app in "Where Real runs"
+    iphoneJoin: cfg.iosAppUrl ? `<a href="${esc(cfg.iosAppUrl)}">${L('In the App Store', 'В App Store')}</a>`
+      : cfg.iosBetaUrl ? `${esc(t.storeBetaLine)} — <a class="p-a" href="${esc(cfg.iosBetaUrl)}">${esc(t.storeJoin)}</a>` : t.storeSoon,
+    iphoneGet: cfg.iosBetaUrl && !cfg.iosAppUrl
+      ? L(`<a href="${esc(cfg.iosBetaUrl)}">Join the beta on TestFlight</a>, soon in the App Store. Or <a href="${esc(IOS_SRC)}" rel="noopener">build it from source</a>.`,
+        `<a href="${esc(cfg.iosBetaUrl)}">Присоединиться к бете в TestFlight</a>, скоро в App Store. Или <a href="${esc(IOS_SRC)}" rel="noopener">соберите из исходников</a>.`)
+      : L(`Today you can <a href="${esc(IOS_SRC)}" rel="noopener">build it from source</a>.`, `Сейчас его можно <a href="${esc(IOS_SRC)}" rel="noopener">собрать из исходников</a>.`),
     apple: APPLE,
     win: WIN,
     ldTag: ldScript({
@@ -505,7 +513,7 @@ ${NEXT ? `
 
 ## Real for iPhone
 
-${strip(e.ipLede)} ${e.ipFacts}.
+${strip(e.ipLede)} ${e.ipFacts}.${cfg.iosBetaUrl && !cfg.iosAppUrl ? `\n\nBeta on TestFlight: ${cfg.iosBetaUrl} (soon in the App Store).` : ''}
 
 - ${e.ip1T} ${e.ip1X}
 - ${e.ip2T} ${e.ip2X}

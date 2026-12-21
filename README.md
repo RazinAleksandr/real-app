@@ -25,8 +25,8 @@ Apple; updates itself.
 itself. The installer isn't code-signed yet: if Windows says "Windows protected your PC", choose **More info**, then
 **Run anyway**.
 
-**iPhone.** Soon in the App Store. Until then, [build it from source](ios/README.md), or scan the Mac's QR code and
-open Real in the phone's browser.
+**iPhone.** Beta on TestFlight: [join the beta](https://testflight.apple.com/join/J3vRyPaR). Soon in the App Store. You can also
+[build it from source](ios/README.md), or scan the Mac's QR code and open Real in the phone's browser.
 
 No Mac at hand? Real also runs on a Linux server (Docker, a homelab, a Coder workspace) and you use it from a browser
 and the phone: [docs/self-hosting.md](docs/self-hosting.md).

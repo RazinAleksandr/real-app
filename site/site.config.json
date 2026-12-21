@@ -3,6 +3,7 @@
   "repoUrl": "https://github.com/RazinAleksandr/real-app",
   "downloadUrl": "https://github.com/RazinAleksandr/real-app/releases/latest/download/Real.dmg",
   "downloadUrlWindows": "https://github.com/RazinAleksandr/real-app/releases/latest/download/Real-Setup.exe",
+  "iosBetaUrl": "https://testflight.apple.com/join/J3vRyPaR",
   "downloadLink": "https://dl.real-agents.dev/",
   "nextVersion": false,
   "guideSeconds": 40,
