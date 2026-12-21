@@ -12,7 +12,9 @@ const HOME = '/Users/dev';
 // `?fixtures=1&demo=app`: the same world, opened from Real itself (Try the Demo, lib.js IN_DEMO).
 const DEMO = ['simple', 'app'].includes(new URLSearchParams(globalThis.location?.search || '').get('demo'));
 // `?fixtures=1&demo=new`: a first start: no Space yet, and chats from earlier in folders that are in no Space (Other).
-const NEW_USER = new URLSearchParams(globalThis.location?.search || '').get('demo') === 'new';
+// Add one sample question to the empty first-run world for the interactive tour.
+const TOUR = new URLSearchParams(globalThis.location?.search || '').get('demo') === 'tour';
+const NEW_USER = TOUR || new URLSearchParams(globalThis.location?.search || '').get('demo') === 'new';
 // `?proactive=off`: the proactive layer off everywhere; `?proactive=quiet`: on, with nothing to show.
 const PROACTIVE = new URLSearchParams(globalThis.location?.search || '').get('proactive') || '';
 // ?machines=1: a second machine in this Real (server lib/machines.js), Homelab, with one Space and its chats. Its
@@ -231,7 +233,9 @@ const DEMO_AGENT_DEFS = [
 ];
 const DEMO_SPACE_ACCOUNT = { acme: 'acme', side: 'default', personal: 'default' };
 const NEW_USER_AGENT_DEFS = [
-  ['other', null, 'fix-login-bug', 'idle', 35, 'Users get logged out after a page refresh. Find out why', { cwd: `${HOME}/work/acme/website`, uc: 6 }],
+  ['other', null, 'fix-login-bug', TOUR ? 'needs_input' : 'idle', 35, 'Users get logged out after a page refresh. Find out why', {
+    cwd: `${HOME}/work/acme/website`, uc: 6, reply: TOUR ? 'I found the cookie that expires too early. Should I add a regression test for page refreshes?' : undefined,
+  }],
   ['other', null, 'write-tests', 'dormant', 50, 'Write API tests for signup, orders and login', { cwd: `${HOME}/work/acme/api`, uc: 5 }],
   ['other', null, 'rate-limits', 'dormant', 26 * H, 'Add rate limits to the public API', { cwd: `${HOME}/work/acme/api`, uc: 7 }],
   ['other', null, 'onboarding-flow', 'dormant', 2 * D, 'Build the three onboarding screens', { cwd: `${HOME}/side-project/mobile-app`, uc: 8 }],

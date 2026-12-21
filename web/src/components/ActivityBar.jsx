@@ -194,7 +194,7 @@ export default function ActivityBar() {
         </button>
         <button
           type="button"
-          className={cx('ab-item', listOn && view === 'inbox' && 'active')}
+          className={cx('ab-item ab-inbox', listOn && view === 'inbox' && 'active')}
           title={`Inbox (${MOD}I)`}
           onClick={() => showSidebarView('inbox')}
         >
