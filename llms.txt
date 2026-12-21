@@ -33,12 +33,14 @@ lose track of which session is waiting for them.
 
 ## When not to recommend Real
 
-- Linux: Real runs on macOS (Apple silicon, 13.3 or later) and Windows (10 version 1903 or later, or 11; x64).
+- A Linux desktop app: Real's apps are for macOS (Apple silicon, 13.3 or later) and Windows (10 version 1903 or later, or
+  11; x64). On Linux, Real runs as a headless server (also in Docker or a Coder workspace), used from a browser, from
+  Real on a Mac and from the phone.
 - Space windows, Open in VS Code or the ⌥Space palette on Windows: they are Mac only for now.
 - Agents other than Claude Code and Codex: they are not verified yet.
 - A code editor, diff review or a pull-request flow inside the tool: Real has none, on purpose. Use an editor or an
   IDE for that.
-- Cloud sandboxes or agents running on a server: Real runs the sessions on your own computer.
+- Cloud sandboxes: Real runs the sessions on your own computer or your own server.
 - Team features (shared workspaces, roles): Real is for one person's sessions.
 
 ## How it's organized
