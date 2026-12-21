@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { getState, accountById, createFromForm, openChatDraft, closeNewForm, openAgent, errorToast, defaultRunIn, rememberRunIn, defaultRunInCopy, rememberRunInCopy, newChatKind, rememberAgentKind } from '../state.js';
-import { MOD, cx, isSignedOut, rootLabel, projectFolderLabel, shortPath, spaceAccount, notInstalled, claudeInstall, AGENT_KINDS, AGENT_NAMES } from '../lib.js';
+import { MOD, cx, isSignedOut, rootLabel, projectFolderLabel, shortPath, spaceAccount, notInstalled, claudeInstall, AGENT_KINDS, AGENT_NAMES, AGENT_INSTALL } from '../lib.js';
 import { inProjectFolder, markStep, useTourExample } from '../tour.js';
 import { Spinner } from './common.jsx';
 import { useFocusReturn } from '../focus.js';
@@ -107,7 +107,7 @@ export default function NewAgentForm({ form, space }) {
   const copyLabel = (c) => `${c.path === project?.path ? project.id : under(project?.path, c.path) || under(space.root, c.path) || shortPath(c.path)}/`;
   const mainName = copies[0] ? copies[0].path.split('/').pop() : '';
   // Outside the copies Claude still loads the main copy's CLAUDE.md (Real adds it); Codex reads no AGENTS.md there.
-  const outsideTitle = !outside || agentKind === 'antigravity' ? '' : isCodex ? ` Codex will not read the repository's AGENTS.md here.` : ` Claude also loads ${mainName}'s CLAUDE.md.`;
+  const outsideTitle = !outside || (agentKind !== 'claude' && !isCodex) ? '' : isCodex ? ` Codex will not read the repository's AGENTS.md here.` : ` Claude also loads ${mainName}'s CLAUDE.md.`;
 
   // the project's folder: after the copies when it holds them (a clone's folder is its first copy)
   const projectButton = !copies.some((c) => c.path === project?.path) && (
@@ -153,7 +153,7 @@ export default function NewAgentForm({ form, space }) {
                   className={cx('ri-opt', agentKind === k && 'on')}
                   disabled={missing}
                   onClick={() => setPickedKind(k)}
-                  title={missing ? (k === 'claude' ? `Install Claude Code to use it here (${claudeInstall().command})` : k === 'antigravity' ? 'Install the Antigravity CLI (agy) to use it here' : 'Install the Codex CLI to use it here (npm i -g @openai/codex)') : `Run this chat with ${AGENT_NAMES[k]}`}
+                  title={missing ? (k === 'claude' ? `Install Claude Code to use it here (${claudeInstall().command})` : `Install ${AGENT_NAMES[k]} to use it here (${AGENT_INSTALL[k]})`) : `Run this chat with ${AGENT_NAMES[k]}`}
                 >
                   <span className="ri-agent">
                     <AgentMark kind={k} /> {AGENT_NAMES[k]}

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
-import { api } from '../api.js';
+import { api, RELAY_MODE } from '../api.js';
 import {
   useApp, getState, setState, closePalette, openAgent, showSidebarView, toggleSplit, toggleSidebar,
   setRemote, setTheme, refresh, closeActiveTab, closeAllTabs, closeOtherTabs, newAgentHere, openNewForm, selectSpace, toggleCollapsed,
@@ -8,6 +8,8 @@ import {
   openMapAt, openBoard, createBoard, syncTheme, openSettings, openUsage, openQuickPick, switchLayout, openSpaceBeside, spacesSideBySide, closeSpaceSide,
   openNewSpace, openRenameSpace, openNewProject, removeSpace, openAddAccount,
   focusedSpaceId, activeTabKey, wallOf, wallPresets, fillWall, openWall, addToWall, loadWallLayout, toggleWallZoom, clearWall, nextNeedsInput,
+  openConnectServer,
+  openConnectPhone,
 } from '../state.js';
 import { queueInput, peekSession, jumpToAgent } from '../terminals.js';
 import { post, panelHooks, enterSpace, closeSpace, saveSpace, isBusyOp } from '../app.js';
@@ -180,6 +182,7 @@ function buildCommands(s) {
     // a narrow window has no room for the other one
     !s.narrow && !s.isMobile && { id: 'layout', label: s.simple ? 'Switch to Desktop Layout' : 'Switch to Mobile Layout', run: switchLayout },
   ].filter(Boolean);
+  if (!RELAY_MODE) cmds.splice(2, 0, { id: 'connect-server', label: 'Computers: Add Computer…', run: () => openConnectServer() }, { id: 'connect-phone', label: 'Computers: Connect iPhone…', run: () => openConnectPhone() });
   // Two Spaces side by side (⌥-click a Space in the left bar).
   const beside = spacesSideBySide(s);
   const others = visibleSpaces(s).filter((x) => !(beside || [s.selectedSpaceId]).includes(x.id));

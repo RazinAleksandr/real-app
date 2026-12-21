@@ -10,12 +10,12 @@ import { api } from '../api.js';
 import {
   useApp, getState, openAgent, openContextMenu, agentById, patchAgent, openInVscode, sendToAgent, takeOverAgent,
   updateSettings, counts, inboxItems, openPalette, newAgentHere, showSidebarView, toast, assignProject, getFixtures,
-  openNewForm, scopeSpaces, accountNameOf, openAccountDialog, branchedFrom, branchSource,
+  openNewForm, scopeSpaces, accountNameOf, openAccountDialog, branchedFrom, branchSource, proactiveMarked,
 } from '../state.js';
 import { agentMenuItems, pickProject, pickSpace, canMoveProject } from '../menus.js';
 import {
   store as ls, cx, STATE_LABEL, stateOf, relTime, runsInOf, runsInLabel, projectTitle, projectSourceOf, rootLabel,
-  spaceAccent, MOD, shortPath, hasWindows, hostCaps, windowsOpen, windowsSummary, savedAgoText, agentOtherAccount, accountLabel, accountWho,
+  spaceAccent, MOD, shortPath, hasWindows, hostCaps, windowsOpen, windowsSummary, savedAgoText, agentOtherAccount, accountLabel, accountWho, accountProblem,
   isSignedOut, AGENT_KINDS, AGENT_SHORT, spaceAccount, agentKindOf,
 } from '../lib.js';
 import { enterSpace, closeSpace, saveSpace, isBusyOp } from '../app.js';
@@ -107,6 +107,7 @@ function chatData(a, now, colors, kind) {
     halo: Math.round(Math.max(2, size * 0.32) * 10) / 10,
     ring: size >= 10 ? 1.6 : 1.3,
     root: runsInOf(a) === 'root',
+    proactive: proactiveMarked(a), // Proactive sent it a message: a violet ring (style.js)
     op: Math.round(op * 100) / 100,
     spaceId: a.spaceId,
   };
@@ -423,7 +424,7 @@ export default function MapView({ visible, mobile = false }) {
             n.scratch('orbitKey', null);
           }
           // data, only where something changed
-          const k = `${d.kind}|${d.label}|${d.age}|${d.state}|${d.color}|${d.size}|${d.root}|${d.orch}|${d.op}`;
+          const k = `${d.kind}|${d.label}|${d.age}|${d.state}|${d.color}|${d.size}|${d.root}|${d.orch}|${d.op}|${d.proactive}`;
           if (n.scratch('orbitKey') !== k) {
             n.data(d);
             n.scratch('orbitKey', k);
@@ -1285,7 +1286,8 @@ function accountLine(space) {
   return AGENT_KINDS.map(k => {
     const acc = spaceAccount(space, k);
     if (!acc || acc.problem === 'not_installed') return '';
-    const who = isSignedOut(acc) ? `not signed in (${accountLabel(acc)})` : acc.loggedIn == null ? 'status unavailable' : accountWho(acc);
+    const who = isSignedOut(acc) ? `not signed in (${accountLabel(acc)})` : acc.loggedIn == null ? 'status unavailable'
+      : acc.loggedIn === false ? accountProblem(acc) : accountWho(acc); // an agent that signs in inside its chat, not set up yet
     return `\n${AGENT_SHORT[k]}: ${who}`;
   }).join('');
 }

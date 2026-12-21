@@ -117,6 +117,11 @@ namespace Real
             Check("a release with Real-Setup.exe and its digest", r != null && r.Version == "99.0.0" && r.Sha256 == sha && r.Notes.Contains("A thing") && r.Size == 12345678);
             Check("drafts and pre-releases are not updates", Release.Parse(Feed(draft: true)) == null && Release.Parse(Feed(pre: true)) == null);
             Check("a release without the Windows installer", Release.Parse(Feed(name: "Real.zip")) == null);
+            // the update copy first (GitHub then counts Real-Setup.exe for new installs only), Real-Setup.exe in older releases
+            var shaUpdate = new string('b', 64);
+            var withUpdate = Feed().Replace("\"assets\":[", "\"assets\":[{\"name\":\"Real-update.exe\",\"browser_download_url\":\"https://github.com/x/y/releases/download/v99.0.0/Real-update.exe\",\"digest\":\"sha256:" + shaUpdate + "\"},");
+            var u = Release.Parse(withUpdate);
+            Check("Real-update.exe before Real-Setup.exe", u != null && u.SetupUrl.EndsWith("/Real-update.exe") && u.Sha256 == shaUpdate);
             Check("an installer without https or a SHA-256 digest", Release.Parse(Feed(url: "http://x/Real-Setup.exe")) == null
                 && Release.Parse(Feed(digest: "md5:abc")) == null && Release.Parse(Feed(digest: "sha256:xyz")) == null);
             Check("not JSON", Release.Parse("<html>") == null && Release.Parse("") == null);
@@ -465,8 +470,11 @@ namespace Real
                         Until(async () => await window.Web.ExecuteScriptAsync(expression) == "true", 5000);
                     Task<bool> Click(string selector) => OnPage(
                         $"(() => {{ const button = document.querySelector('{selector}'); button?.click(); return !!button; }})()");
+                    // + opens a menu (New Space…, Add Computer…, Connect iPhone…): its first item is New Space…
                     Check("New Space fills the chosen folder and suggests its name",
-                        await Click(".ab-add") && await Click(".ns-choose") && await OnPage(
+                        await Click(".ab-add") && await OnPage(
+                            "(() => { const item = [...document.querySelectorAll('.cm-item')].find((e) => e.textContent.trim().startsWith('New Space')); item?.click(); return !!item; })()")
+                        && await Click(".ns-choose") && await OnPage(
                             $"document.querySelector('#ns-root')?.value === {Json.Stringify(folder)} && " +
                             "document.querySelector('#ns-title-input')?.value === 'Acme' && " +
                             "document.querySelector('.ns-create')?.disabled === false"), string.Join(",", bridge));

@@ -6,7 +6,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import { useApp, getState, realSpaces, openSignIn, openNewSpace, openNewForm, newAgentHere, openMapAt, openPalette, closePalette, activeTabKey, listShown, agentById, showSidebarView, openBoard, openWall, toggleJournal } from '../state.js';
-import { appHost } from '../app.js';
+import { appHost, paletteShortcutName, shortcutKeys } from '../app.js';
 import { MOD, cx, spaceAccount, isSignedOut, AGENT_KINDS } from '../lib.js';
 import {
   useTour, getTour, initTour, markStep, nextStep, leaveTour, finished, showTour, closeChecklist, foldChecklist, PALETTE_STORAGE_KEY,
@@ -147,7 +147,7 @@ function listItem(step, st) {
     const newChat = () => (mobile && space ? openNewForm({ spaceId: space.id, projectId: null }) : newAgentHere());
     return {
       title: 'Give an agent its first task',
-      line: 'Start a session with Claude Code, Codex or Antigravity.',
+      line: 'Start a session with Claude Code, Codex or another coding agent.',
       button: out ? ['Sign In…', () => openSignIn(space.id, out.id)] : ['New Chat', newChat],
     };
   }
@@ -155,7 +155,7 @@ function listItem(step, st) {
   if (step === 'map') return { title: 'Preview a chat on the Map', line: 'Click a chat once to see its latest message.', button: ['Open Map', () => openMapAt()] };
   if (step === 'reply') return { title: 'Answer a waiting chat', line: 'Amber means an agent needs you. You can reply from the Map.', button: ['Open Map', () => openMapAt()] };
   if (step === 'inbox') return { title: 'Check your Inbox', line: 'See questions, finished work and due reminders across Spaces.', button: ['Open Inbox', () => showSidebarView('inbox', { toggle: false })] };
-  return { title: `Find a chat · ${MOD}K in Real`, line: 'Search for a chat by name and open the result.', button: ['Try It', () => openPalette()] };
+  return { title: appHost() === 'mac' ? `${paletteShortcutName(st)} from any app` : `Find a chat · ${MOD}K in Real`, line: 'Search for a chat by name and open the result.', button: ['Try It', () => openPalette()] };
 }
 
 const extras = [
@@ -202,7 +202,7 @@ function cardContent(step, st, spot, steps) {
     const signIn = out ? { label: 'Sign In…', run: () => openSignIn(space.id, out.id) } : null;
     if (mobile) return {
       kicker: 'Chat', title: 'Start a chat',
-      body: <p>Open a project and tap New chat. Pick Claude Code, Codex or Antigravity and write the first task.</p>, action: signIn,
+      body: <p>Open a project and tap New chat. Pick a coding agent and write the first task.</p>, action: signIn,
     };
     if (mode === 'install') return {
       kicker: 'Chat', title: 'Set up an agent',
@@ -285,7 +285,7 @@ function cardContent(step, st, spot, steps) {
   return {
     kicker: 'Search', title: 'Find a chat again',
     body: <p>{inInbox(st) && !$('.inbox-item') && 'Your Inbox is clear. '}Open the command palette to find a chat by name or by something said in it.</p>,
-    hint: <>Search <Keys keys={[MOD, 'K']} />{appHost() === 'mac' && ' or ⌥Space from any app.'}</>,
+    hint: <>Search <Keys keys={[MOD, 'K']} />{appHost() === 'mac' && <> or <Keys keys={shortcutKeys(paletteShortcutName(st))} /> from any app.</>}</>,
     action: !spot && { label: 'Search', run: () => openPalette() },
   };
 }
@@ -375,7 +375,9 @@ export default function Tour() {
 
   const withReply = rec.done.includes('reply') || rec.skipped.includes('reply')
     || (!rec.done.includes('inbox') && !rec.skipped.includes('map') && waitingChat(st));
-  const steps = isMobile ? MOBILE_STEPS : withReply ? DESKTOP_STEPS : BASIC_STEPS;
+  const paletteOff = useApp((s) => s.paletteShortcut)?.state === 'off';
+  const desktop = withReply ? DESKTOP_STEPS : BASIC_STEPS;
+  const steps = isMobile ? MOBILE_STEPS : paletteOff ? desktop.filter((s) => s !== 'palette') : desktop;
   // Steps known from the state itself; the rest are marked where they happen (state.js).
   // The tour ends once its steps are done. The list goes when its last step gets done while it is on screen, not
   // when Show Checklist opens it with the steps done already: then it stays until ×.

@@ -4,8 +4,9 @@ The native iOS app: your Mac's Spaces, chats, Map and AJournal (the agents' jour
 (`relay/`), end-to-end encrypted. Free, no account, no data collected. Web page: <https://real-agents.dev/iphone/>.
 SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the content stays plain.
 
-- **Pair**: scan the QR code in Real → Remote → Use from anywhere (or paste the pairing link). The phone gets its own
-  device token, kept in the Keychain; Remove in the Mac's Remote panel cuts it off.
+- **Pair**: scan the QR code of **+ → Connect iPhone…** on the Mac (or `orbit pair` on a server), or tap Paste Link
+  with the pairing link copied. The phone gets its own device token, kept in the Keychain; Remove next to the QR on
+  the Mac cuts it off. More computers: the menu at the top right → Add Computer….
 - **Spaces** (home): every live chat by state (Needs you, Working, Open), the five that slept last (Recent), then
   your Spaces; chips narrow the lists to one Space (remembered). A Space shows its projects
   by name (General last); in each, pinned chats on top, then the newest, and the ones asleep for over two days behind
@@ -66,10 +67,11 @@ plugin).
 ## Get it
 
 - **App Store**: coming. The listing's texts, review notes and screenshots script are in [AppStore/](AppStore/).
-- **TestFlight**: the beta, once it is public: its link goes on the website (`iosBetaUrl` in `site/site.config.json`).
+- **TestFlight**: the public beta, [join it here](https://testflight.apple.com/join/J3vRyPaR). The website shows the same link (`iosBetaUrl` in
+  `site/site.config.json`).
 - **From source**: below, on your own iPhone with your own Apple ID.
 
-It needs the latest Real for Mac (Remote → Use from anywhere) on a Mac with Apple silicon.
+It needs the latest Real for Mac (+ → Connect iPhone…) on a Mac with Apple silicon, or Real on a server (`orbit pair`).
 
 ## Layout
 
@@ -169,4 +171,8 @@ Debug builds take launch arguments for design work and screenshots (Xcode → Sc
 - `-RealTermScroll N` sends N mouse-wheel ticks (up when positive) once the terminal shows something, as a swipe
   does in a full-screen app: against a scratch Mac whose stand-in `claude attach` turns on mouse mode and prints what
   it gets, the screen shows the wheel sequences arriving.
-- `-RealPair <link>` pairs on launch, as if the link was pasted.
+- `-RealPair <link>` pairs on launch, as if the link was pasted; several links (separated by spaces) pair one machine
+  after another.
+- `-RealFixtureMachines YES` (with `-RealFixtures YES`): the demo on three machines, Research on "homelab" and
+  Personal on "coder-ws", which is offline; `-RealRoute machines` opens Computers…, `-RealRoute add-computer`
+  Add Computer… (Scan QR Code, Paste Link).

@@ -95,7 +95,8 @@ class AntigravityRuntime extends PtyRuntime {
       : 'cat > "$REAL_AGY_STATUS" && printf Antigravity';
     const args = ['--settings', JSON.stringify({ title: { type: 'command', command } })];
     if (id) args.push('--conversation', id);
-    if (prompt?.trim()) args.push('--prompt-interactive', prompt);
+    // One argument with '=', so a prompt that starts with a dash stays the prompt, not one of agy's flags.
+    if (prompt?.trim()) args.push(`--prompt-interactive=${prompt}`);
     let watch, proc;
     const cleanup = () => {
       watch?.close();
@@ -140,17 +141,8 @@ class AntigravityRuntime extends PtyRuntime {
       this.procs.set(id, proc);
       this.emit('renamed', { from, to: id, pending });
     }
-    const before = proc.status;
-    proc.status = antigravityStatus(ev);
     if (ev.agent_state === 'idle') proc.setReady(true);
-    if (before === proc.status) return;
-    if ((proc.status === 'working' || proc.status === 'needs_input') && !proc.turn) proc.turn = { turnId: randomUUID(), since: Date.now() };
-    this.emit('activity', proc);
-    if (proc.turn && ['idle', 'needs_input'].includes(proc.status)) {
-      this.emit('notice', { agentId: proc.id, kind: proc.status === 'idle' ? 'done' : 'needs_input',
-        turnId: proc.turn.turnId, workedMs: Date.now() - proc.turn.since });
-    }
-    if (proc.status === 'idle' || proc.status === 'failed') proc.turn = null;
+    this.setStatus(proc, antigravityStatus(ev));
   }
 }
 

@@ -10,7 +10,9 @@
 // the opposite; en, ru, home and ga work the same way), and on the iPhone page {{phone <screen> <alt key>}} a phone with
 // media/iphone-<screen>-{390,780}.webp.
 // Settings live in site/site.config.json: siteUrl (absolute, with the trailing slash), repoUrl (the public source code),
-// downloadUrl (Real.dmg), downloadUrlWindows (Real-Setup.exe), iosAppUrl (the App Store page: the official badge, from
+// downloadUrl (Real.dmg), downloadUrlWindows (Real-Setup.exe), downloadLink (dl.real-agents.dev, the Worker in dl/ that
+// counts a click and redirects to those files: the download buttons go through it with ?src=hero or end; empty = the
+// GitHub links), cfBeaconToken (Cloudflare Web Analytics, cookieless; empty = none), iosAppUrl (the App Store page: the official badge, from
 // site/static/badges/app-store-<lang>.svg) or iosBetaUrl (a TestFlight public link), neither = "Coming soon to the App
 // Store"; nextVersion (Board and Proactive are on the page but not in the release yet: each of them says "In the next
 // version"; false on the day they are released), guideSeconds and clipSeconds (how long the two videos of the video
@@ -56,7 +58,7 @@ const ASSETS = {
 const v = createHash('sha1').update(Object.values(ASSETS).join('')).digest('hex').slice(0, 8);
 const today = new Date().toISOString().slice(0, 10);
 // The date the Privacy Policy last changed: bump it with the policy (both languages).
-const POLICY_DATE = '2026-12-16';
+const POLICY_DATE = '2026-12-20';
 
 // The author's public contacts: footer, JSON-LD and llms.txt (published on the author's request).
 const AUTHOR = {
@@ -70,6 +72,7 @@ const AUTHOR = {
 const AGENTS = ['Claude Code', 'Codex'];
 // Real is open source (LICENSE, MIT): the repository is linked from the nav, the hero, the end and the footer.
 const REPO = cfg.repoUrl;
+const IOS_SRC = `${REPO}/blob/main/ios/README.md`; // how to build the iPhone app
 const SUPPORT_EMAIL = cfg.supportEmail || AUTHOR.email;
 // The pages besides the home page: their path under the language's root, and their template
 // `langs`: the languages a page exists in (default: both). The English-only pages (use cases, the comparison, the blog)
@@ -116,6 +119,28 @@ async function fetchDownloads() {
 }
 const downloads = DL_ON ? await fetchDownloads() : null;
 
+// The owner's own visits are not counted: ?me on any page sets localStorage real-me (?me=0 clears it); with it the page
+// loads neither the Cloudflare beacon nor Google Analytics, and frame.js adds me=1 to the download links, which the
+// download Worker does not count. Nothing on the page shows it, only a line in the console.
+// Cloudflare Web Analytics (site.config.json cfBeaconToken): counts visits without cookies or local storage, so it needs
+// no consent and runs alongside Google Analytics below.
+const CF_TOKEN = String(cfg.cfBeaconToken || '').trim();
+if (CF_TOKEN && !/^[0-9a-f]{32}$/.test(CF_TOKEN)) throw new Error('site.config.json: cfBeaconToken must be 32 hex digits');
+const meHead = `<script>(function(){var k='real-me',q=new URLSearchParams(location.search),me=false;try{` +
+  `if(q.has('me')){if(q.get('me')==='0')localStorage.removeItem(k);else localStorage.setItem(k,'1');` +
+  `q.delete('me');var r=q.toString();history.replaceState(null,'',location.pathname+(r?'?'+r:'')+location.hash);` +
+  `console.log('Real: visits from this browser are '+(localStorage.getItem(k)?'not counted (?me=0 counts them again)':'counted'))}` +
+  `me=localStorage.getItem(k)==='1'}catch(e){}window.realMe=me;` +
+  (CF_TOKEN
+    ? `if(!me){var s=document.createElement('script');s.defer=true;s.src='https://static.cloudflareinsights.com/beacon.min.js';` +
+      `s.setAttribute('data-cf-beacon','{"token":"${CF_TOKEN}"}');document.head.appendChild(s)}`
+    : '') +
+  `})()</script>
+`;
+const DL = String(cfg.downloadLink || '').replace(/\/?$/, '/');
+// A download button's address: through the counting link with where it is (src), or straight to GitHub without one.
+const dlHref = (os, src) => (cfg.downloadLink ? `${DL}${os}?src=${src}` : os === 'mac' ? cfg.downloadUrl : cfg.downloadUrlWindows);
+
 // Google Analytics 4: site.config.json gaMeasurementId (empty = none). Strict consent: gtag.js is not even loaded until
 // the visitor clicks Allow in the banner (site.js); the choice stays in localStorage and the footer reopens it. Google
 // signals and ad personalisation stay off.
@@ -127,7 +152,7 @@ const gaHead = GA
   ? `<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}` +
     `var realOk=false;try{realOk=localStorage.getItem('real-analytics')==='yes'}catch(e){}` +
     `gtag('consent','default',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied',analytics_storage:realOk?'granted':'denied'});` +
-    `window.realGA=function(){if(realGA.on)return;realGA.on=1;gtag('consent','update',{analytics_storage:'granted'});` +
+    `window.realGA=function(){if(realGA.on||window.realMe)return;realGA.on=1;gtag('consent','update',{analytics_storage:'granted'});` +
     `gtag('js',new Date());gtag('config','${GA}',{allow_google_signals:false,allow_ad_personalization_signals:false});` +
     `var s=document.createElement('script');s.async=true;s.src='https://www.googletagmanager.com/gtag/js?id=${GA}';document.head.appendChild(s)};` +
     `if(realOk)addEventListener('load',realGA)</script>\n`
@@ -135,6 +160,8 @@ const gaHead = GA
 const GH = '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>';
 const APPLE = '<svg class="os-ico" width="15" height="15" viewBox="0 0 17 20" aria-hidden="true"><path fill="currentColor" d="M14.1 10.6c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9-1.7 0-3.3 1-4.2 2.6-1.8 3.1-.5 7.7 1.3 10.2.9 1.2 1.9 2.6 3.2 2.5 1.3-.1 1.8-.8 3.3-.8 1.6 0 2 .8 3.4.8 1.4 0 2.3-1.3 3.1-2.5 1-1.4 1.4-2.8 1.4-2.9 0 0-2.7-1-2.7-4ZM11.6 3c.7-.9 1.2-2 1-3.2-1 0-2.3.7-3 1.6-.7.8-1.2 2-1.1 3.1 1.2.1 2.3-.6 3.1-1.5Z"/></svg>';
 const WIN = '<svg class="os-ico" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M0 0h7.5v7.5H0zM8.5 0H16v7.5H8.5zM0 8.5h7.5V16H0zM8.5 8.5H16V16H8.5z"/></svg>';
+// the app's phone icon (web/src/icons.jsx), at the size of the two logos above
+const PHONE = '<svg class="os-ico" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.25" y="1.5" width="7.5" height="13" rx="1.8"/><path d="M7 12.25h2"/></svg>';
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 // Values with markup (the H1) go in as they are; plain text is escaped, so it is safe in attributes too.
 const val = (s) => (/<[a-z]/i.test(String(s)) ? String(s) : esc(s));
@@ -206,7 +233,7 @@ function common(lang, page) {
       howUrl: `${REPO}/blob/main/docs/how-it-works.md`,
       licenseUrl: LICENSE_URL,
       gh: GH,
-      ga: gaHead,
+      ga: meHead + gaHead, // the counting: owner check, Cloudflare beacon, Google Analytics with consent
       verify: cfg.googleVerification ? `<meta name="google-site-verification" content="${esc(cfg.googleVerification)}">\n` : '',
       consentSettingsLabel: t.consentSettings,
       consent: GA
@@ -233,6 +260,7 @@ function render(lang, page) {
     pageTitle: `${t[page.title]}${page.id === 'iphone' ? '' : ' · Real'}`,
     pageDescription: t[page.description],
     storeBtn: storeButton(lang, vars.base, t),
+    ipStoreNote: cfg.iosBetaUrl && !cfg.iosAppUrl ? ` · ${t.storeSoon}` : '', // beside the beta button
     sourceBtn: `<a class="btn" href="${esc(REPO)}" rel="noopener">${GH}${esc(t.source)}</a>`,
     pvMoreHtml: t.pvMore.replace('{privacy}', esc(href('privacy/'))),
     updatedOn: new Intl.DateTimeFormat(t.locale.replace('_', '-'), { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(POLICY_DATE)),
@@ -269,12 +297,14 @@ function renderHome(lang) {
   const { t, vars } = common(lang, null);
   const L = (en, ru) => (lang === 'ru' ? ru : en);
   // The visitor's system first and filled (the head script: html.os-*), the other one beside it
-  const dlPair = (cls = '') => {
-    const mac = (c, text) => `<a class="btn${c}${cls}" href="${esc(cfg.downloadUrl)}" data-dl="Real.dmg">${text}</a>`;
-    const win = (c, text) => `<a class="btn${c}${cls}" href="${esc(cfg.downloadUrlWindows)}" data-dl="Real-Setup.exe">${text}</a>`;
-    return `<div class="dl-pair for-mac">${mac(' btn-primary', APPLE + esc(t.download))}${win('', `${WIN}Windows`)}</div>` +
-      `<div class="dl-pair for-win">${win(' btn-primary', WIN + esc(t.downloadWin))}${mac('', `${APPLE}macOS`)}</div>` +
-      `<div class="dl-pair for-linux"><a class="btn btn-primary${cls}" href="${esc(REPO)}" rel="noopener">${GH}${L('Source on GitHub', 'Код на GitHub')}</a>${mac('', 'macOS')}${win('', 'Windows')}</div>`;
+  // The first screen adds the iPhone beta after them (TestFlight, while the app is not in the App Store yet)
+  const dlPair = (cls, src) => {
+    const mac = (c, text) => `<a class="btn${c}${cls}" href="${esc(dlHref('mac', src))}" data-dl="Real.dmg">${text}</a>`;
+    const win = (c, text) => `<a class="btn${c}${cls}" href="${esc(dlHref('windows', src))}" data-dl="Real-Setup.exe">${text}</a>`;
+    const ios = src === 'hero' && cfg.iosBetaUrl && !cfg.iosAppUrl ? `<a class="btn${cls}" href="${esc(cfg.iosBetaUrl)}">${PHONE}${L('iPhone beta', 'iPhone бета')}</a>` : '';
+    return `<div class="dl-pair for-mac">${mac(' btn-primary', APPLE + esc(t.download))}${win('', `${WIN}Windows`)}${ios}</div>` +
+      `<div class="dl-pair for-win">${win(' btn-primary', WIN + esc(t.downloadWin))}${mac('', `${APPLE}macOS`)}${ios}</div>` +
+      `<div class="dl-pair for-linux"><a class="btn btn-primary${cls}" href="${esc(REPO)}" rel="noopener">${GH}${L('Source on GitHub', 'Код на GitHub')}</a>${mac('', 'macOS')}${win('', 'Windows')}${ios}</div>`;
   };
   const faq = [['q1', NEXT ? t.a1Next : t.a1Full], ['qOss', t.aOss.replace('{repo}', esc(REPO))], ['q2', t.a2], ['q8', t.a8], ['q3', t.a3], ['q4', t.a4], ['q5', t.a5], ['q7', t.a7], ['qInstall', t.aInstall], ['qWin', t.aWin], ['q6', t.a6]];
   const post = PAGES.filter((p) => p.post).sort((a, b) => (a.post < b.post ? 1 : -1))[0];
@@ -285,10 +315,10 @@ function renderHome(lang) {
   Object.assign(vars, ICONS, {
     pageTitle: t.title,
     pageDescription: description,
-    downloadUrl: cfg.downloadUrl,
-    downloadUrlWindows: cfg.downloadUrlWindows,
-    dlPair: dlPair(),
-    dlPairLg: dlPair(' btn-lg'),
+    downloadUrl: dlHref('mac', 'end'), // the phone's plain links in the last section
+    downloadUrlWindows: dlHref('windows', 'end'),
+    dlPair: dlPair('', 'hero'),
+    dlPairLg: dlPair(' btn-lg', 'end'),
     dl: showDl ? `${new Intl.NumberFormat(t.locale.replace('_', '-')).format(downloads)} ${t.dlForms[new Intl.PluralRules(lang).select(downloads)] || t.dlForms.other} · ` : '',
     faq: faq.map(([q, a], i) => `        <details${i ? '' : ' open'}><summary>${esc(t[q])}</summary><p>${val(a)}</p></details>`).join('\n'),
     next: NEXT ? `<span class="nx">${esc(t.inNext)}</span>` : '', // beside everything that is not in the release yet
@@ -303,11 +333,17 @@ function renderHome(lang) {
     devNote: t.devNote.replace('{email}', `<a href="mailto:${esc(SUPPORT_EMAIL)}">${esc(SUPPORT_EMAIL)}</a>`),
     repoShort: REPO.replace(/^https:\/\//, ''),
     releasesUrl: `${REPO}/releases`,
-    iosUrl: `${REPO}/blob/main/ios/README.md`,
     version: VERSION,
     versionDate: longDate(versionDate(), t.locale),
-    iphoneSoon: cfg.iosAppUrl ? L('in the App Store', 'в App Store') : cfg.iosBetaUrl ? L('beta in TestFlight', 'бета в TestFlight') : L('soon in the App Store', 'скоро в App Store'),
-    iphoneStatus: cfg.iosAppUrl ? L('In the App Store', 'В App Store') : cfg.iosBetaUrl ? t.storeBeta : t.storeSoon, // as on the iPhone page
+    iphoneSoon: cfg.iosAppUrl ? L('in the App Store', 'в App Store') : cfg.iosBetaUrl ? `<a class="p-a" href="${esc(cfg.iosBetaUrl)}">${L('beta on TestFlight', 'бета в TestFlight')}</a>` : L('soon in the App Store', 'скоро в App Store'),
+    iphoneStatus: cfg.iosAppUrl ? L('In the App Store', 'В App Store') : cfg.iosBetaUrl ? L('Beta on TestFlight', 'Бета в TestFlight') : t.storeSoon,
+    // the line under the iPhone demo, and how to get the app in "Where Real runs"
+    iphoneJoin: cfg.iosAppUrl ? `<a href="${esc(cfg.iosAppUrl)}">${L('In the App Store', 'В App Store')}</a>`
+      : cfg.iosBetaUrl ? `${esc(t.storeBetaLine)} — <a class="p-a" href="${esc(cfg.iosBetaUrl)}">${esc(t.storeJoin)}</a>` : t.storeSoon,
+    iphoneGet: cfg.iosBetaUrl && !cfg.iosAppUrl
+      ? L(`<a href="${esc(cfg.iosBetaUrl)}">Join the beta on TestFlight</a>, soon in the App Store. Or <a href="${esc(IOS_SRC)}" rel="noopener">build it from source</a>.`,
+        `<a href="${esc(cfg.iosBetaUrl)}">Присоединиться к бете в TestFlight</a>, скоро в App Store. Или <a href="${esc(IOS_SRC)}" rel="noopener">соберите из исходников</a>.`)
+      : L(`Today you can <a href="${esc(IOS_SRC)}" rel="noopener">build it from source</a>.`, `Сейчас его можно <a href="${esc(IOS_SRC)}" rel="noopener">собрать из исходников</a>.`),
     apple: APPLE,
     win: WIN,
     ldTag: ldScript({
@@ -384,7 +420,7 @@ function notFound() {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(t.notFoundTitle)} · Real</title>
-<link rel="icon" href="${basePath}favicon.ico" sizes="32x32"><link rel="icon" href="${basePath}icon.svg" type="image/svg+xml">
+${meHead}<link rel="icon" href="${basePath}favicon.ico" sizes="32x32"><link rel="icon" href="${basePath}icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="${basePath}css/site.css?v=${v}"></head>
 <body><main class="end" style="min-height:100vh;display:grid;place-items:center">
 <div class="end-in"><img src="${basePath}icon.svg" width="72" height="72" alt="Real">
@@ -448,12 +484,14 @@ lose track of which session is waiting for them.
 
 ## When not to recommend Real
 
-- Linux: Real runs on macOS (Apple silicon, 13.3 or later) and Windows (10 version 1903 or later, or 11; x64).
+- A Linux desktop app: Real's apps are for macOS (Apple silicon, 13.3 or later) and Windows (10 version 1903 or later, or
+  11; x64). On Linux, Real runs as a headless server (also in Docker or a Coder workspace), used from a browser, from
+  Real on a Mac and from the phone.
 - Space windows, Open in VS Code or the ⌥Space palette on Windows: they are Mac only for now.
 - Agents other than Claude Code and Codex: they are not verified yet.
 - A code editor, diff review or a pull-request flow inside the tool: Real has none, on purpose. Use an editor or an
   IDE for that.
-- Cloud sandboxes or agents running on a server: Real runs the sessions on your own computer.
+- Cloud sandboxes: Real runs the sessions on your own computer or your own server.
 - Team features (shared workspaces, roles): Real is for one person's sessions.
 
 ## How it's organized
@@ -481,7 +519,7 @@ ${NEXT ? `
 
 ## Real for iPhone
 
-${strip(e.ipLede)} ${e.ipFacts}.
+${strip(e.ipLede)} ${e.ipFacts}.${cfg.iosBetaUrl && !cfg.iosAppUrl ? `\n\nBeta on TestFlight: ${cfg.iosBetaUrl} (soon in the App Store).` : ''}
 
 - ${e.ip1T} ${e.ip1X}
 - ${e.ip2T} ${e.ip2X}

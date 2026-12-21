@@ -24,6 +24,7 @@ under it too.
 | App | [`app/`](app/) | Swift shell around a WKWebView with the bundled Node runtime, server, web UI and `ctx`. Design: [APP.md](APP.md). |
 | Windows app | [`windows/`](windows/) | C# shell (.NET Framework 4.8) around WebView2 with the bundled Node runtime, server and web UI, and its Inno Setup installer. Design: [APP.md, "Real for Windows"](APP.md#real-for-windows-windows). |
 | Website | [`site/`](site/) | Static site for GitHub Pages, see [site/README.md](site/README.md). |
+| Download link | [`dl/`](dl/) | `dl.real-agents.dev`: counts downloads without cookies, then redirects to the GitHub release (Cloudflare Worker + D1), see [dl/README.md](dl/README.md). |
 | Demo | [`demo/`](demo/) | The 40-second video guide (with a voice-over), see [demo/README.md](demo/README.md). |
 | Homebrew | [homebrew-real](https://github.com/RazinAleksandr/homebrew-real) | The cask behind `brew install --cask razinaleksandr/real/real`; `app/release.sh` updates it with every release. |
 
@@ -51,6 +52,13 @@ not build the `.app`; use the [release](https://github.com/RazinAleksandr/real-a
 (`feat/…`, `fix/…`, `refactor/…`, `docs/…`, `chore/…`), merged into the staging branch `deploy` once its checks pass,
 and `deploy` → `main` by a pull request the owner approves. For a bug, add a check that fails before the fix. Tests
 never stop, resume, attach to or type into anyone's own sessions.
+
+The web smoke test (`cd web && npm run build && npm run smoke`, Playwright with WebKit and Chromium) runs every check
+in the fixture world. `SMOKE_ONLY='<words>'` runs the checks with these words in their name (and the ones they depend
+on); `SMOKE_GROUP=webkit` the checks that use WebKit too, `SMOKE_GROUP=chromium` the others; `SMOKE_SHARD=k/N` runs
+part k of N ([`web/scripts/smoke-plan.mjs`](web/scripts/smoke-plan.mjs)). CI runs the WebKit group on macOS and the
+Chromium group on Linux in 3 parts. `SMOKE_TIMES=1` writes the durations it measured to `web/scripts/smoke-times.json`,
+which the parts are balanced by.
 
 ## Keep personal data out
 

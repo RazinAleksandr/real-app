@@ -7,7 +7,7 @@ import {
   openNewProject, openRenameSpace, removeSpace, openAccountDialog, refresh, errorToast,
 } from './state.js';
 import { enterSpace, closeSpace, saveSpace, isBusyOp } from './app.js';
-import { MOD, hasWindows, windowsOpen, hostCaps, runsInOf, rootLabel, projectFolderLabel, projectTitle, shortPath, agentKindOf, resumeCommand } from './lib.js';
+import { MOD, hasWindows, windowsOpen, hostCaps, runsInOf, rootLabel, projectFolderLabel, projectTitle, shortPath, agentKindOf, resumeCommand, canBranch } from './lib.js';
 
 export function copy(text, label = 'Copied') {
   const done = () => toast({ kind: 'info', title: label, body: text, timeout: 2500, mono: true });
@@ -77,7 +77,8 @@ export function pickProject(a) {
 // Any chat can move, whatever folder it runs in: it keeps running there, on the account it has.
 export function pickSpace(a) {
   const st = getState();
-  const spaces = st.spaces.filter((s) => !s.virtual && s.id !== a.spaceId);
+  // a chat stays on its machine: only that machine's Spaces
+  const spaces = st.spaces.filter((s) => !s.virtual && s.id !== a.spaceId && (s.machine || null) === (a.machine || null));
   const home = a.spaceSource === 'manual' ? st.spaces.find((s) => s.id === (a.folderSpaceId || 'other')) : null;
   const items = spaces.map((s) => ({ id: s.id, label: s.title, detail: s.root ? shortPath(s.root) : '', icon: 'folder' }));
   if (home) items.push({ id: 'auto', label: `Back to ${home.title}`, detail: `the Space of its folder, ${shortPath(a.cwd)}`, icon: 'refresh' });
@@ -106,14 +107,14 @@ export function agentMenuItems(a, extra = []) {
     {
       label: 'Open in VS Code',
       run: () => openInVscode(a.id),
-      hidden: getState().isMobile || a.spaceId === 'other' || !claude || !hostCaps.vscode,
+      hidden: getState().isMobile || a.spaceId === 'other' || !claude || !hostCaps.vscode || !!a.machine,
       disabled: a.status === 'live_elsewhere',
     },
     ...extra,
     { separator: true },
     {
       label: 'Branch…',
-      hidden: a.agentKind === 'antigravity',
+      hidden: !canBranch(a),
       run: () => openBranchChat(a),
       // Nothing to copy before its first message (a Codex branch's history is its source's).
       disabled: !a.userCount && !a.lastPrompt && !a.branchOf,

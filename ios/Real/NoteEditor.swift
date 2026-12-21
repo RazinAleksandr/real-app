@@ -520,7 +520,7 @@ struct NoteEditor: View {
     } else if !t.isEmpty || !body.isEmpty || !added.isEmpty || compose.source != nil {
       let id = UUID().uuidString
       if let e = await model.journal.create(
-        id: id, source: compose.source, title: t, text: body, place: place, files: added, remindAt: remindAt, api: model.api, ready: model.isReady)
+        id: id, source: compose.source, title: t, text: body, place: place, files: added, remindAt: remindAt, api: model.api, ready: model.isReady(for: nil))
       {
         error = e
         return
@@ -603,7 +603,7 @@ struct PlaceMenu: View {
       } else {
         Button { place = .auto } label: { Label("Auto", systemImage: "sparkles") }
         Text("Real picks the Space and project")
-        ForEach(model.spaces.filter { !$0.isOther }) { sp in
+        ForEach(model.journalSpaces.filter { !$0.isOther }) { sp in
           Menu(sp.title) { spaceItems(sp) }
         }
       }

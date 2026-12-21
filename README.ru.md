@@ -1,5 +1,7 @@
 <p><a href="https://real-agents.dev/ru/"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/ru/hero-phone.svg"><img align="top" width="100%" src="demo/assets/readme/ru/hero.svg" alt="Real. Хватит читать код. Говорите с агентами. Общее место для вас, Claude Code и Codex: карта, на которой видно, кто чем занят, и журнал, который читаете вы и агенты. Для тех, кто ведёт много сессий сразу. На картинке карта с пространствами Acme и Side project; синяя нить идёт от заголовка через чат fix-login-bug и дальше вниз по странице."></picture></a></p>
 
+<p><a href="https://real-agents.dev/media/clip.mp4"><img width="100%" src="demo/assets/readme/demo.gif" alt="Real за 15 секунд, на вымышленных данных: ответ чату с телефона, пока карта показывает все пространства; агент объясняет ошибку стикерами на доске; AJournal на Mac и телефоне; Proactive предлагает следующий шаг, и чат берётся за работу. Нажмите, чтобы открыть видео."></a></p>
+
 **Real** — бесплатное приложение с открытым кодом для Mac и Windows, для тех, кто ведёт много сессий Claude Code и
 Codex сразу. Все сессии собраны в одном окне, и каждый чат остаётся обычной сессией, которую можно открыть и из
 терминала.
@@ -16,21 +18,24 @@ Codex сразу. Все сессии собраны в одном окне, и 
 brew install --cask razinaleksandr/real/real
 ```
 
-Или скачайте [Real.dmg](https://github.com/RazinAleksandr/real-app/releases/latest/download/Real.dmg) и перетащите Real в «Программы». Приложение подписано и
+Или скачайте [Real.dmg](https://dl.real-agents.dev/mac?src=readme) и перетащите Real в «Программы». Приложение подписано и
 заверено Apple и обновляется само.
 
 **Windows** (10 версии 1903 или новее либо 11; x64). Скачайте
-[Real-Setup.exe](https://github.com/RazinAleksandr/real-app/releases/latest/download/Real-Setup.exe) и запустите. Права администратора не нужны, обновляется
+[Real-Setup.exe](https://dl.real-agents.dev/windows?src=readme) и запустите. Права администратора не нужны, обновляется
 само. Установщик пока не подписан: если Windows покажет «Система Windows защитила ваш компьютер», нажмите
 **Подробнее**, затем **Выполнить в любом случае**.
 
-**iPhone.** Скоро в App Store. Пока можно [собрать приложение из исходников](ios/README.md) или отсканировать QR-код на
-Mac и открыть Real в браузере телефона.
+**iPhone.** Бета в TestFlight: [присоединиться к бете](https://testflight.apple.com/join/J3vRyPaR). Скоро в App Store. Ещё можно
+[собрать приложение из исходников](ios/README.md) или отсканировать QR-код на Mac и открыть Real в браузере телефона.
 
 Нужен установленный [Claude Code](https://docs.anthropic.com/en/docs/claude-code) с выполненным входом, а если вы
 пользуетесь [Codex](https://github.com/openai/codex), то и он. При первом запуске нажмите **+** в левой панели и
 выберите папку, в которой работаете, например `~/work/acme`: она станет пространством, её папки — проектами, а чаты,
 которые в них запускались, появятся внутри.
+
+Нет Mac под рукой? Real работает и на Linux-сервере (Docker, домашний сервер, workspace в Coder), а пользуетесь вы им из
+браузера и с телефона: [docs/self-hosting.md](docs/self-hosting.md).
 
 <p>
 <a href="docs/guide.md"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/ru/task-phone.svg"><img align="top" width="100%" src="demo/assets/readme/ru/task.svg" alt="09:20. Напишите задачу. Real знает, кому её отдать. Панель ⌘K, в ней набрано «people get logged out»; нить обводит чат, который выбрал Real: fix-login-bug в Acme / website."></picture></a>
@@ -53,7 +58,9 @@ Mac и открыть Real в браузере телефона.
 
 **11:30, два клиента.** Пространство — часть вашей работы: своя корневая папка, свои аккаунты Claude Code и Codex, а на
 Mac и свой рабочий стол с вкладками браузера и редактором, как вы их оставили. Каждая папка внутри — проект, и чат
-попадает в тот проект, в котором работает. Клон репозитория и его worktree — один проект.
+попадает в тот проект, в котором работает. Клон репозитория и его worktree — один проект. Аккаунт Claude может
+работать и через другого провайдера с API, совместимым с Anthropic, например DeepSeek, Kimi, GLM или Qwen: добавьте его
+по адресу и ключу.
 
 **13:10, ответ.** Real не оборачивает агента в ещё один чат. Чат открывается прямо на вопросе, в той же сессии, что
 видят терминал и VS Code. Его можно ответвить (Branch), чтобы попробовать другой путь, не теряя первый. На телефоне это
@@ -82,8 +89,12 @@ Mac и свой рабочий стол с вкладками браузера �
 <summary><b>Ограничения</b>: чего Real пока не умеет</summary>
 
 - В Windows нет окон пространства («Войти» и «Закрыть»), интеграции с VS Code и глобальной панели ⌘K.
+- На Linux-сервере Real работает без окон Mac и функций VS Code
+  ([docs/self-hosting.md](docs/self-hosting.md)).
 - Проверено с Claude Code и Codex. Чаты Codex пока не открываются в VS Code и останавливаются, когда Real закрывается
-  (продолжаются, когда вы их открываете).
+  (продолжаются, когда вы их открываете). Так же работают чаты Google Antigravity,
+  [Qwen Code](https://github.com/QwenLM/qwen-code), [Kimi Code](https://github.com/MoonshotAI/kimi-code) и
+  [OpenCode](https://github.com/sst/opencode); ответвить их Real не умеет.
 - Сессии, запущенные интерактивно в другом терминале, в Real только для чтения, пока вы не передадите их командой
   `/bg`.
 - Фоновые сессии Claude Code без клиента засыпают примерно через час. Они показаны как спящие и продолжаются, когда вы

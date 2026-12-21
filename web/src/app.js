@@ -5,7 +5,7 @@ import { api } from './api.js';
 import {
   getState, setState, subscribeState, openMapAt, openPalette, closePalette, selectSpace, toast, dismissToast,
   loadNotes, openNote, refresh, refreshSpaces, openAgent, agentById, rememberHistoryAgent, windowAction, openSettings, openWhatsNew, switchLayout,
-  openNewForm, onOpenSuggestion, onMomentPlan, openMoment, toggleProactivePanel,
+  openNewForm, onOpenSuggestion, onMomentPlan, openMoment, toggleProactivePanel, noteProactiveSeen,
 } from './state.js';
 import { jumpToAgent, dropPaths } from './terminals.js';
 import { setChatDraft } from './components/Chat.jsx';
@@ -234,9 +234,10 @@ export function openSuggestion(id) {
 }
 onOpenSuggestion((id) => openSuggestion(id));
 
-// Yes on a moment: the server sent the draft (open the chat to watch it work), or it is typed into the chat for the
-// user to finish (draft; on the phone page it goes into the Chat view's message field), or the New chat form opens in
-// the moment's project with it (an idea, taken only when that chat starts). Nothing more is sent here.
+// Yes on a moment: the server sent the draft and submitted it (open the chat to watch it work), or it is typed into the
+// chat for the user to finish (draft; on the phone page it goes into the Chat view's message field, below any text not
+// sent yet), or the New chat form opens in the moment's project with it (an idea, taken only when that chat starts).
+// Nothing more is sent here.
 onMomentPlan((plan) => {
   if (plan.action === 'new_chat') {
     const name = String(plan.name || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 40);
@@ -246,7 +247,7 @@ onMomentPlan((plan) => {
   }
   if (!plan.agentId) return;
   if (plan.action === 'draft' && getState().isMobile) {
-    setChatDraft(plan.agentId, plan.draft);
+    if (setChatDraft(plan.agentId, plan.draft)) toast({ title: 'Added below your unsent text', body: 'Nothing was sent.', timeout: 4000 });
     openAgent(plan.agentId);
     return;
   }
@@ -331,6 +332,34 @@ function updateState(st) {
   } else if (st.phase === 'failed' && st.announce) {
     toast({ key, kind: 'error', title: 'Update', body: st.message || 'Failed.', timeout: 10000 });
   }
+}
+
+// ------------------------------------------------------------------ the palette's shortcut over any app (Real.app on the Mac, HotKey.swift)
+
+// Settings asks the app: { action: 'set', code, meta, alt, ctrl, shift } (a KeyboardEvent's code and modifier keys),
+// { action: 'off' } or { action: 'reset' } (back to ⌥Space). The app checks it, registers it at once and answers with
+// orbitApp.paletteShortcut.
+export const setPaletteShortcut = (change) => post('paletteShortcut', change);
+
+// The shortcut's name as the page shows it until the app says otherwise, and its keys for <kbd>s: '⌥⌘P' → ⌥ ⌘ P.
+export const PALETTE_SHORTCUT = '⌥Space';
+export const paletteShortcutName = (st) => (st.paletteShortcut ? st.paletteShortcut.name : PALETTE_SHORTCUT);
+export function shortcutKeys(name) {
+  const m = /^([⌃⌥⇧⌘]*)(.+)$/u.exec(name || '');
+  return m ? [...m[1], m[2]] : [];
+}
+
+// Recording a new one: a refusal said before goes (that another app holds the shortcut stays).
+export function clearPaletteShortcutMessage() {
+  const sc = getState().paletteShortcut;
+  if (sc?.message && sc.state !== 'taken') setState({ paletteShortcut: { ...sc, message: '' } });
+}
+
+// orbitApp.paletteShortcut: { name ('⌥Space'; none when off), state ('registered' | 'off' | 'taken'), message (why a
+// change was refused, or that another app holds it) }. Sent when the page is ready and after each change.
+function paletteShortcut(sc) {
+  if (!sc || !['registered', 'off', 'taken'].includes(sc.state)) return;
+  setState({ paletteShortcut: { name: sc.state === 'off' ? null : String(sc.name || ''), state: sc.state, message: sc.message ? String(sc.message) : '' } });
 }
 
 // ------------------------------------------------------------------ the window's one bar (Real.app on the Mac, WindowBar.swift)
@@ -424,6 +453,9 @@ export function initBridge({ page = 'main' } = {}) {
     updateState(st) {
       whenBooted(() => updateState(st));
     },
+    paletteShortcut(sc) {
+      paletteShortcut(sc);
+    },
     // A reminder's notification was clicked: its note, in the AJournal pane.
     openNote(id) {
       openNoteLink(id);
@@ -464,5 +496,13 @@ export function initBridge({ page = 'main' } = {}) {
   whenBooted(() => {
     post('ready');
     openFromUrl();
+  });
+  // Proactive's ring on a chat goes once the user looks at it after its turn (state.js, noteProactiveSeen).
+  whenBooted(() => {
+    const look = () => noteProactiveSeen();
+    subscribeState(look);
+    window.addEventListener('focus', look);
+    document.addEventListener('visibilitychange', look);
+    look();
   });
 }

@@ -237,14 +237,14 @@ export function buildPrompt({ space, chats, signals, facts = [], notes = [], rec
   return [
     'You are the proactive layer of Real, an app where one person works with coding agents only through chats (Space → Project → Chat).',
     `Below is everything recent in the Space "${space.title}". Now is ${new Date(now).toString()}.`,
-    'Find the moments worth the person\'s attention. Each moment is shown as a card inside its target chat (or, for an idea, in its project) with Yes / Later / No. On Yes your draft is sent to that chat as the person\'s message; for "owed" it is only typed in, for the person to finish.',
+    'Find the moments worth the person\'s attention. Each moment is shown as a card inside its target chat (or, for an idea, in its project) with Yes / Later / No. On Yes your draft is sent to that chat as the person\'s message and the agent starts on it at once, so it must work as sent.',
     '',
     'Rules:',
     '- Zero moments is a good and common answer. Propose one only when it clearly helps the person. At most 3, at most one per chat.',
     `- Kinds allowed in this Space now: ${kinds.join(', ')}. Propose no other kind.`,
     '- Ground each moment in the digest: quote the exact words. Check the facts (commits, later chats, continuations, notes, your own recent moments and how they were answered) for signs it is already done, in progress or already proposed; if so, drop it.',
     '- A chat that is working, or idle and active in the last hour, is being handled: do not propose its own work. A chat in needs_input waits for the person.',
-    '- Kinds: "owed" = the person owes a decision, an answer or a manual check that holds a chat up (the draft restates the question and leaves the answer as "…", e.g. "Checked the drop in the test build: …"; never answer or decide for them). "unfinished" = an agent stopped before done, or a task was left half-done and forgotten (a failing check, not verified, cut off by a limit or an error, an open TODO nobody came back to). "next_step" = the obvious next step after finished work, or a natural extension of it. "idea" = something new to start in a project, grounded in its chats, notes or commits, for a new chat (chat = null).',
+    '- Kinds: "owed" = the person owes a decision, an answer or a manual check that holds a chat up (the draft brings the agent back to the open point without answering it, e.g. "Back to the drop in the test build: say in short what you need from me and the options, then wait for my answer"; never answer or decide for them, and leave no blanks like "…"). "unfinished" = an agent stopped before done, or a task was left half-done and forgotten (a failing check, not verified, cut off by a limit or an error, an open TODO nobody came back to). "next_step" = the obvious next step after finished work, or a natural extension of it. "idea" = something new to start in a project, grounded in its chats, notes or commits, for a new chat (chat = null).',
     '- Drafts are short and self-contained, in the language the person writes in, as the person would write them. Never ask for an irreversible or outward action (push to main, release, deploy, delete, send, publish, pay): ask the agent to prepare it and stop for confirmation.',
     '- Name chats by their names in every text (title, why, silent_reason); the ids are only for the "chat" field.',
     '- confidence = the probability the person answers Yes.',
@@ -266,11 +266,11 @@ export function buildPrompt({ space, chats, signals, facts = [], notes = [], rec
   ].join('\n');
 }
 
-// What the Yes does with a moment: an idea opens a new chat in its project; "owed", or any draft with a blank for the
-// person ("…"), is only typed in; the rest is sent to the chat.
+// What the Yes does with a moment: an idea opens a new chat in its project; a draft that ends on a blank for the person
+// ("…", which earlier judges wrote for "owed") is only typed in; the rest is sent to the chat, and the agent starts.
 export function actionOf(kind, draft) {
   if (kind === 'idea') return 'new_chat';
-  if (kind === 'owed' || /…|\.\.\.\s*$/.test(draft)) return 'draft';
+  if (/(…|\.\.\.)\s*$/.test(draft)) return 'draft';
   return 'send';
 }
 
@@ -618,19 +618,30 @@ export class Brain extends EventEmitter {
     return m;
   }
 
-  // What Yes would do now. A "send" is typed only (draft) when the chat waits on a question of its own (needs_input:
-  // the text would answer it) and refused while the chat works. `edit`: the user wants to change it first.
+  // What Yes would do now. A "send" is sent and submitted whether the chat runs, sleeps (it wakes first) or works (it
+  // takes the message the way it takes one from the composer then). It is typed only (draft) when the chat waits on a
+  // question of its own (needs_input: the text would answer it). `edit`: the user wants to change it first.
   plan(id, { edit = false } = {}) {
     const m = this.get(id);
     if (!['shown', 'snoozed', 'pending'].includes(m.status)) throw new HttpError(409, { error: 'answered', message: 'This moment was already answered.' });
     const agent = m.agentId ? this.registry.get(m.agentId) : null;
     if (m.agentId && !agent) throw new HttpError(409, { error: 'chat_gone', message: 'That chat is gone.' });
-    let action = m.action || actionOf(m.kind, m.draft);
+    let action = actionOf(m.kind, m.draft);
     if (action === 'send' && (edit || agent?.status === 'needs_input')) action = 'draft';
-    if (action === 'send' && agent?.status === 'working') {
-      throw new HttpError(409, { error: 'chat_working', message: `${agent.name} is working now. Answer when it stops, or choose Edit First.` });
-    }
     return { action, agentId: agent?.id || null, spaceId: m.spaceId, projectId: m.projectId, draft: m.draft, name: m.kind === 'idea' ? m.title : null, moment: this.view(m) };
+  }
+
+  // The Yes (POST /api/proactive/moments/:id/yes). `send(agentId, text)`: the composer's way into a chat (submitted);
+  // a chat it reached is marked as Proactive's (registry.markProactive) until the user looks at it after the turn. An
+  // idea's Yes only answers the plan (the New chat form opens) until `started` names the chat it began.
+  async yes(id, { edit = false, started } = {}, send) {
+    const plan = this.plan(id, { edit });
+    if (plan.action === 'new_chat' && typeof started !== 'string') return plan;
+    if (plan.action === 'send') {
+      await this.sendOnce(id, () => send(plan.agentId, plan.draft));
+      this.registry.markProactive?.(plan.agentId);
+    }
+    return { ...plan, moment: this.accept(id, { via: plan.action === 'send' ? 'sent' : plan.action, agentId: plan.action === 'new_chat' ? started : null }) };
   }
 
   // Sends a Yes's draft once: waking a chat takes seconds, and a phone whose connection dropped meanwhile may say Yes
@@ -784,9 +795,10 @@ export class Brain extends EventEmitter {
 
   // ---- views and files
 
+  // `action` follows today's rules (a moment kept from before may say "draft" for an "owed" one it would now send).
   view(m) {
     const { key, basisActive, ...rest } = m;
-    return rest;
+    return { ...rest, action: actionOf(m.kind, m.draft || '') };
   }
 
   // The moments every window shows: waiting for an answer (shown), back later (snoozed), and the last week's answered

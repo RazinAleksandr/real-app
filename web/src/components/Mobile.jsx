@@ -9,7 +9,8 @@ import {
   useApp, setState, getState, counts, agentById, openContextMenu, visibleSpaces, toast, errorToast,
   setJournalAt, openAgent, openNewForm, openRenameSpace, branchedFrom, projectSortMenu, openMapAt, isDue, openNote,
   mobileChatId, setChatMode, activeTabKey, openNewSpace, closeNewProject, noteOpened,
-  toggleProactivePanel,
+  toggleProactivePanel, proactiveMarked,
+  machineFor, machineLine,
 } from '../state.js';
 import { api } from '../api.js';
 import { windowOpen } from '../focus.js';
@@ -248,7 +249,7 @@ function AgentRow({ a, now, place, inSpace, spaces }) {
   return (
     <button
       type="button"
-      className={cx('m-row', place === 'full' && 'm-row-home', !place && 'm-row-two', open && 'open')}
+      className={cx('m-row', place === 'full' && 'm-row-home', !place && 'm-row-two', open && 'open', proactiveMarked(a) && 'proactive')}
       aria-current={open || undefined}
       data-flip={a.id}
       onClick={() => tapped() && openAgent(a.id)}
@@ -475,6 +476,7 @@ function SpaceChip({ space, spaces, on, off, agents, theme, onPick }) {
 }
 
 function SpaceCard({ space, spaces, agents, now, theme }) {
+  const machines = useApp((s) => s.machines);
   const simple = useApp((s) => s.simple);
   const [over, drop] = useChatDrop(space);
   const chats = agents.filter((a) => a.spaceId === space.id && !a.archived);
@@ -504,7 +506,10 @@ function SpaceCard({ space, spaces, agents, now, theme }) {
           <div className="m-row-line">
             <span className="m-row-name">{space.title}</span>
           </div>
-          <div className="m-row-sub">{projects ? `${plural(chats.length, 'chat')} · ${plural(projects, 'project')}` : plural(chats.length, 'chat')}</div>
+          <div className="m-row-sub">
+            {projects ? `${plural(chats.length, 'chat')} · ${plural(projects, 'project')}` : plural(chats.length, 'chat')}
+            {space.machine && ` · ${machineLine(machineFor(space, { machines }))}`}
+          </div>
         </div>
         <GroupCounts list={chats} />
         <Icon name="chevronRight" size={14} className="m-chev" strokeWidth={1.8} />

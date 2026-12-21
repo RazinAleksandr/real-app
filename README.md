@@ -1,5 +1,7 @@
 <p><a href="https://real-agents.dev/"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/en/hero-phone.svg"><img align="top" width="100%" src="demo/assets/readme/en/hero.svg" alt="Real. Stop reading code. Talk to your agents. The place you share with Claude Code and Codex: a map of who is on what, and a journal you both read. For people who run many sessions at once. In the picture: the Map with the Spaces Acme and Side project; a blue thread runs from the headline through the chat fix-login-bug and on down the page."></picture></a></p>
 
+<p><a href="https://real-agents.dev/media/clip.mp4"><img width="100%" src="demo/assets/readme/demo.gif" alt="Real in 15 seconds, with sample data: answer a chat from the phone while the Map shows every Space; the agent explains a bug with sticky notes on the board; AJournal on the Mac and the phone; Proactive suggests the next step and the chat starts working. Click for the video."></a></p>
+
 **Real** is a free, open-source app for Mac and Windows, for people who run many Claude Code and Codex sessions at
 once. Every session you have is in one window, and every chat stays a normal session that your terminal can open too.
 
@@ -15,16 +17,19 @@ The orb at the top of the window is Real's proactive layer, off until you turn i
 brew install --cask razinaleksandr/real/real
 ```
 
-Or download [Real.dmg](https://github.com/RazinAleksandr/real-app/releases/latest/download/Real.dmg) and drag Real to Applications. Signed and notarized by
+Or download [Real.dmg](https://dl.real-agents.dev/mac?src=readme) and drag Real to Applications. Signed and notarized by
 Apple; updates itself.
 
 **Windows** (10 version 1903 or later, or 11; x64). Download
-[Real-Setup.exe](https://github.com/RazinAleksandr/real-app/releases/latest/download/Real-Setup.exe) and run it. No administrator rights needed; updates
+[Real-Setup.exe](https://dl.real-agents.dev/windows?src=readme) and run it. No administrator rights needed; updates
 itself. The installer isn't code-signed yet: if Windows says "Windows protected your PC", choose **More info**, then
 **Run anyway**.
 
-**iPhone.** Soon in the App Store. Until then, [build it from source](ios/README.md), or scan the Mac's QR code and
-open Real in the phone's browser.
+**iPhone.** Beta on TestFlight: [join the beta](https://testflight.apple.com/join/J3vRyPaR). Soon in the App Store. You can also
+[build it from source](ios/README.md), or scan the Mac's QR code and open Real in the phone's browser.
+
+No Mac at hand? Real also runs on a Linux server (Docker, a homelab, a Coder workspace) and you use it from a browser
+and the phone: [docs/self-hosting.md](docs/self-hosting.md).
 
 You need [Claude Code](https://docs.anthropic.com/en/docs/claude-code) installed and signed in, and
 [Codex](https://github.com/openai/codex) if you use it. On first launch press **+** in the left bar and pick a folder
@@ -52,7 +57,9 @@ in it, older chats too, and shows the line that matched.
 
 **11:30, two clients.** A Space is a part of your work with its own root folder, its own Claude Code and Codex
 accounts, and on a Mac its own desktop, with the browser tabs and the editor you left there. Every folder in it is a
-project, and a chat lands in the project it runs in. A clone and its worktrees are one project.
+project, and a chat lands in the project it runs in. A clone and its worktrees are one project. A Claude account can
+also run on another provider with an Anthropic-compatible API, such as DeepSeek, Kimi, GLM or Qwen: add it with its
+address and key.
 
 **13:10, an answer.** Real doesn't wrap the agent in another chat. A chat opens at the question it asks, in the same
 session your terminal and VS Code see. Branch it to try another way without losing the first. On the phone it is the
@@ -80,8 +87,12 @@ privacy and network, FAQ), [use cases](https://real-agents.dev/use-cases/), and
 <summary><b>Limits</b>: what Real doesn't do yet</summary>
 
 - On Windows there are no Space windows (Enter and Close), no VS Code integration and no global ⌘K panel.
+- On a Linux server Real runs without the Mac's windows and VS Code features
+  ([docs/self-hosting.md](docs/self-hosting.md)).
 - Claude Code and Codex are the agents it is checked with. Codex chats don't open in VS Code yet, and stop when Real
-  quits (they resume when you open them).
+  quits (they resume when you open them). Google Antigravity, [Qwen Code](https://github.com/QwenLM/qwen-code),
+  [Kimi Code](https://github.com/MoonshotAI/kimi-code) and [OpenCode](https://github.com/sst/opencode) chats run
+  the same way; Real cannot branch them.
 - Sessions started interactively in another terminal are read-only in Real until you hand them over with `/bg`.
 - Idle Claude Code background sessions stop after about an hour without a client. They show as asleep and resume when
   you open or message them.
