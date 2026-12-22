@@ -8216,14 +8216,14 @@ try {
     ({ ctx, g } = await open());
     try {
       await g.goto(`http://127.0.0.1:${PORT}/?fixtures=1&demo=tour&proactive=off`);
-      await check('tour: General and a blank draft earn no task credit, a reply can be skipped, and the final card opens AJournal', async () => {
+      await check('tour: the form on General earns nothing before Create, a blank draft earns no task credit, a reply can be skipped, and the final card opens AJournal', async () => {
         await card(g, 'Pick the folder you work in');
         await g.click('.start-panel .ns-sugg:has-text("~/work/acme")');
         await g.click('.ns-create');
         await card(g, 'Start a chat in a project');
         await g.keyboard.press('Meta+n');
         await card(g, 'Choose a project');
-        expect(!(await record(g)).done.includes('project'), 'General counted as a project');
+        expect(!(await record(g)).done.includes('project'), 'the form on General counted before Create');
         await chooseProject(g);
         await card(g, 'Give an agent its first task');
         await g.click('.new-form-actions .primary');
@@ -8238,15 +8238,47 @@ try {
         await g.click('.ab-map');
         await preview(g, 'fix-login-bug');
         await card(g, 'Reply from the Map');
-        await g.click('.tour-skip:text-is("Skip step")');
+        await g.click('.tour-skip:text-is("Skip Step")');
         await card(g, 'Check your Inbox');
         expect(!(await record(g)).done.includes('reply'), 'skipping marked a reply as sent');
         await g.keyboard.press('Meta+i');
         await card(g, 'Find a chat again');
-        await g.click('.tour-skip:text-is("Skip step")');
+        await g.click('.tour-skip:text-is("Skip Step")');
         await g.click('.tour-extras [data-extra="journal"]');
         await g.waitForSelector('.journal-panel');
         expect((await record(g)).view === 'done', 'opening the journal left the tour up');
+      });
+    } finally {
+      await ctx.close();
+    }
+
+    ({ ctx, g } = await open());
+    try {
+      await g.goto(`http://127.0.0.1:${PORT}/?fixtures=1&demo=new`);
+      await check('tour: a chat in General with a prompt is the first task, as the card says: the tour moves on to the Map and the list checks it off', async () => {
+        await card(g, 'Pick the folder you work in');
+        await g.click('.start-panel .ns-sugg:has-text("~/work/acme")');
+        await g.click('.ns-create');
+        await card(g, 'Start a chat in a project');
+        expect(/Choose General/.test(await g.locator('.tour-card').innerText()), 'the card no longer offers General');
+        expect(/^2 of 6$/.test(await g.locator('.tour-count').innerText()), 'not step 2 of 6');
+        await g.keyboard.press('Meta+n');
+        await g.waitForSelector('.nf-prompt');
+        expect((await g.locator('.nf-project').inputValue()) === '', 'the form did not open on General');
+        await g.click('.nf-prompt');
+        await g.keyboard.type('Summarize the README.');
+        await g.click('.new-form-actions .primary');
+        await g.waitForSelector('.new-form', { state: 'detached' });
+        await card(g, 'See every chat and its state').catch(async () => {
+          throw new Error(`the tour stayed on: ${await g.locator('.tour-count').innerText()} ${await g.locator('.tour-title').innerText()}`);
+        });
+        expect(/^4 of 6$/.test(await g.locator('.tour-count').innerText()), 'not step 4 of 6');
+        const r = await record(g);
+        expect(r.done.includes('project') && r.done.includes('chat'), `record: ${JSON.stringify(r)}`);
+        await g.click('.tour-skip:text-is("Skip Tour")');
+        await g.waitForSelector('.gs li.done[data-step="chat"]:has-text("Give an agent its first task")');
+        await g.waitForSelector('.gs li.cur[data-step="map"]');
+        expect(/3 of 6/.test(await g.locator('.gs-count').innerText()), 'not 3 of 6');
       });
     } finally {
       await ctx.close();

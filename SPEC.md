@@ -671,7 +671,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     follow the same list. A narrow window hides the card over the New chat form and the open session.
     The phone page keeps three steps — create a Space, create a chat and open the Map.
   - **Space** checks off when a Space exists. **Project** highlights the project + even without hover, then Project
-    and Run in when needed. Choose a project folder or copy, or General in a Space without projects.
+    and Run in when needed. Choose a project folder or copy, or General for work across the Space (a project's chat
+    run in the Space root does not count).
     **Chat** follows the first prompt and Create. A blank session waits for its first message.
   - **Map** follows the highlighted chat as the canvas moves. A single click previews a chat and counts the step.
     If no chat is in view, the user can continue without a preview. **Reply** appears for a waiting chat and checks
