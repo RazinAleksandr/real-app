@@ -90,10 +90,12 @@ final class JournalNotificationDelegate: NSObject, UIApplicationDelegate, UNUser
   // With a completion handler, not `async`: Swift ends an async one on a background thread, where UIKit takes the end of
   // a tap only on the main one and stops the app.
   nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void) {
-    nonisolated(unsafe) let response = response, done = done
+    // handed over once and used by one task only
+    struct Tap: @unchecked Sendable { let response: UNNotificationResponse, done: () -> Void }
+    let tap = Tap(response: response, done: done)
     Task {
-      await Self.opened(response)
-      await MainActor.run { done() }
+      await Self.opened(tap.response)
+      await MainActor.run { tap.done() }
     }
   }
   private nonisolated static func opened(_ response: UNNotificationResponse) async {
