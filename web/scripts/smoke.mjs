@@ -1170,6 +1170,40 @@ try {
     }
   });
 
+  await check('text without key presses (dictation, the emoji panel) reaches the terminal after a shortcut took the keyboard away and a click brought it back; the shortcut keeps the keyboard', async () => {
+    const p = await browser.newPage({ viewport: { width: 1280, height: 820 } });
+    p.on('pageerror', (e) => errors.push(e.message));
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.click('.row-agent:has-text("atlas-main")');
+      const inTerminal = () => p.waitForFunction(() => document.activeElement?.matches('.xterm-helper-textarea') && !document.querySelector('.term-status'));
+      const dictate = (text) => p.evaluate((data) => document.activeElement.dispatchEvent(new InputEvent('input', { data, inputType: 'insertText', bubbles: true, composed: true })), text);
+      await inTerminal();
+      await p.waitForFunction(() => document.querySelector('.term-container .xterm-rows')?.innerText.trim().length > 20);
+      await dictate('one ');
+      // ⌘K: the palette takes the keyboard while the keys are still down, so the terminal never sees them go up
+      await p.keyboard.down('Meta');
+      await p.keyboard.down('k');
+      await p.waitForFunction(() => document.activeElement?.matches('.pal-input'));
+      await p.keyboard.up('k');
+      await p.keyboard.up('Meta');
+      expect(await p.evaluate(() => document.activeElement.matches('.pal-input')), 'the terminal took the keyboard back');
+      // back with the mouse: a key let go in the terminal would have hidden the bug
+      await p.mouse.click(8, 700);
+      await p.waitForSelector('.pal-input', { state: 'detached' });
+      await p.click('.term-container');
+      await inTerminal();
+      await dictate('two');
+      await p.evaluate(() => (globalThis.__orbitFakeKills = []));
+      await p.keyboard.press('Control+KeyU');
+      await p.waitForFunction(() => globalThis.__orbitFakeKills.length);
+      const got = await p.evaluate(() => globalThis.__orbitFakeKills.map((k) => k.text).join());
+      expect(got === 'one two', `the terminal got: ${got || 'nothing'}`);
+    } finally {
+      await p.close();
+    }
+  });
+
   await check('Cmd+Backspace in the terminal deletes the typed line (Ctrl+U) and keeps the tab open', async () => {
     await page.click('.term-container');
     await page.keyboard.type('draft to delete');
