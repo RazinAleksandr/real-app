@@ -132,6 +132,7 @@
     const close = () => {
       whole = null;
       removeEventListener('keydown', esc);
+      f.contentWindow.removeEventListener('keydown', idleBoard, true);
       f.contentWindow.removeEventListener('keydown', escIn);
       bg.remove();
       bar.remove();
@@ -148,8 +149,15 @@
     };
     const esc = (e) => e.key === 'Escape' && close();
     // Esc belongs to what is open in the app first
-    const escIn = (e) => e.key === 'Escape' && !e.defaultPrevented && !S.busy() && close();
+    const escIn = (e) => e.key === 'Escape' && (!e.defaultPrevented || idle) && !S.busy() && close();
+    // a board has the keyboard while it is open and takes every Esc: one it has no use for closes too
+    let idle = false;
+    const idleBoard = (e) => {
+      const app = e.target.closest?.('.board-keys') && f.contentDocument.querySelector('.whole-app');
+      idle = !!app && !app.querySelector('.board-sel, .board-sel-each') && !!app.querySelector('.board-tool.on[aria-label="Select"]');
+    };
     addEventListener('keydown', esc);
+    f.contentWindow.addEventListener('keydown', idleBoard, true);
     f.contentWindow.addEventListener('keydown', escIn);
     bg.addEventListener('click', close);
     $('.btn', bar).addEventListener('click', close);

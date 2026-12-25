@@ -345,7 +345,8 @@ try {
       await ctx.addInitScript(() => localStorage.setItem('real-analytics', 'no'));
       const page = await ctx.newPage();
       await page.goto(origin + at);
-      await page.addStyleTag({ content: '.bar-in > :not(.brand), .cta-w, .meta, .open-p, .up { visibility: hidden !important; } .bar { background: none !important; border: 0 !important; }' });
+      // the Map window less tall than on the page: the board and AJournal are in the picture too
+      await page.addStyleTag({ content: '.bar-in > :not(.brand), .cta-w, .meta, .open-p, .up { visibility: hidden !important; } .world { --h1h: 345px !important; } .bar { background: none !important; border: 0 !important; }' });
       await page.waitForFunction(() => document.documentElement.matches('.thread-done.real-on'));
       await page.waitForTimeout(1500);
       await page.screenshot({ path: path.join(repo, 'site', 'static', `${name}.png`) });

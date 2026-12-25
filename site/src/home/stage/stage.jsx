@@ -239,7 +239,7 @@ window.realStage = {
     const right = b.x + b.width;
     return { x: r.left + x + (stuck ? right - 200 : right + 120) * z, y: r.top + y + -20 * z, w: 200 * z, h: 120 * z };
   },
-  note: (title) => boxOf([...document.querySelectorAll('.piece .jn-note-row')].find((el) => !title || el.textContent.includes(title))),
+  note: (title) => boxOf([...document.querySelectorAll('.piece .jn-entry')].find((el) => !title || el.textContent.includes(title))),
   // What an agent does in this world, as `orbit sticky` and `orbit note` do it.
   stick(text, to) {
     if (stuck) return;

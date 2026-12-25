@@ -19,7 +19,7 @@ const list = (name, all) => { const i = process.argv.indexOf(`--${name}`); retur
 
 const T = {
   en: {
-    hero: ['Stop reading code.<br>Talk to your agents', 'The place you share with <b>Claude Code</b> and <b>Codex</b>: a map of who is on what, and a journal you both read. For people who run many sessions at once.', 'done'],
+    hero: ['Stop reading code.<br>Talk to your agents', 'The place you share with <b>Claude Code</b>, <b>Codex</b> and other coding agents: a map of who is on what, and a journal you both read. For people who run many sessions at once.', 'done'],
     task: ['Type a task.<br>Real knows which agent to ask.', 'Press ⌘K and write it in your own words. Real picks the chat that already has the context, even if it stopped days ago.'],
     two: ['Two clients. <nobr>Two Claude accounts.</nobr><br>One computer.', 'Every client is a Space: its own folder and its own Claude Code and Codex sign-ins, all active at once.'],
     answer: ['Answer on your phone.<br>Your terminal already has it.', 'A chat in Real is the agent’s own session, not a copy of it.', 'Real for iPhone: soon in the App Store'],
@@ -27,7 +27,7 @@ const T = {
     end: ['That was one day.<br>Yours can start now'],
   },
   ru: {
-    hero: ['Хватит читать код.<br>Говорите с агентами', 'Общее место для вас, <b>Claude Code</b> и <b>Codex</b>: карта, на которой видно, кто чем занят, и журнал, который читаете вы и агенты. Для тех, кто ведёт много сессий сразу.', 'готово'],
+    hero: ['Хватит читать код.<br>Говорите с агентами', 'Общее место для вас, <b>Claude Code</b>, <b>Codex</b> и других coding-агентов: карта, на которой видно, кто чем занят, и журнал, который читаете вы и агенты. Для тех, кто ведёт много сессий сразу.', 'готово'],
     task: ['Напишите задачу.<br>Real знает, кому её отдать.', 'Нажмите ⌘K и напишите своими словами. Real выберет чат, где уже есть контекст, даже если он остановился несколько дней назад.'],
     two: ['Два клиента. <nobr>Два аккаунта Claude.</nobr><br>Один компьютер.', 'У каждого клиента своё пространство: отдельная папка и свои входы в Claude Code и Codex, все активны сразу.'],
     answer: ['Ответьте с телефона.<br>В терминале ответ уже есть.', 'Чат в Real — сама сессия агента, а не её копия.', 'Real для iPhone: скоро в App Store'],
@@ -35,7 +35,7 @@ const T = {
     end: ['Это был один день.<br>Ваш может <nobr>начаться сейчас</nobr>'],
   },
   'zh-CN': {
-    hero: ['别再读代码了。<br>和你的智能体对话', '你与 <b>Claude Code</b>、<b>Codex</b> 共用的地方：一张地图，看清谁在做什么；一本日志，你和智能体都能读。适合同时运行许多会话的人。', '已完成'],
+    hero: ['别再读代码了。<br>和你的智能体对话', '你与 <b>Claude Code</b>、<b>Codex</b> 和其他编程智能体共用的地方：一张地图，看清谁在做什么；一本日志，你和智能体都能读。适合同时运行许多会话的人。', '已完成'],
     task: ['写下任务。<br>Real 知道该交给谁。', '按 ⌘K，用自己的话写下来。Real 会选出已经有上下文的对话，哪怕它几天前就停了。'],
     two: ['两个客户。<nobr>两个 Claude 账号。</nobr><br>一台电脑。', '每个客户是一个空间：有自己的文件夹，也有自己的 Claude Code 和 Codex 登录，全部同时可用。'],
     answer: ['在手机上回答。<br>终端里已经有了。', 'Real 里的对话就是智能体自己的会话，不是副本。', 'Real for iPhone：即将上架 App Store'],
