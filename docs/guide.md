@@ -20,18 +20,36 @@ Everything the app does, screen by screen. For a short tour, see the [README](..
 
 ## Getting started
 
-- The first time Real opens with no Space, a short tour points at the real controls, one step at a time: pick the
-  folder you work in (it becomes a Space), start a chat in a project, give an agent its first task, see who needs you
-  on the Map, and (optional) ⌥Space from any app (or the shortcut you set; with it off, this step is left out). Doing the thing moves the tour on; there is no Next button.
-- The dim does not block anything. Click outside, press Esc or **Skip Tour**, and the tour turns into a **Get started**
-  list at the foot of the sidebar: "N of 5", every step, the next one with its button and **Show Me**. Steps check off
-  by themselves when you do them, with or without the list. Once the four main steps are done the list goes (⌥Space
-  is optional). Click its title to fold it; × closes it.
-- **How Real works** (on the start screen and in Help, the "?" at the top right) has **Take the tour** and **Show
-  checklist**, to see either again. Show checklist always brings the list back, even after × or with every step done
-  (then it shows 5 of 5 and stays until you close it). Real remembers the steps between launches.
+The first time you open Real without a Space, the tour highlights the controls as you use them.
+
+1. Choose a folder to make a **Space**. Its folders become projects. Existing chats in those folders move into the Space.
+2. Click **+** beside a project. Check **Run in** to see where the agent will work. For work across the whole Space, use **General**.
+3. Choose an agent, write a first prompt and click **Create**. You can also start an empty chat and send its first message later.
+4. Open **Map**. Click a chat once to preview it or twice to open it. Amber means the agent needs you.
+5. If a chat is waiting, read the question in its preview. Send an answer there or choose **Skip Step** to continue without sending anything.
+6. Open **Inbox** to check questions, finished work and due reminders across your Spaces. An empty Inbox counts too.
+7. Open the command palette with ⌘K on Mac or Ctrl+K on Windows. Search for the chat you previewed and open the result.
+   On Mac, you can also use your shortcut from another app (⌥Space by default). Turning it off in Settings
+   removes the search step. You can skip the search at any time.
+
+The last card links to **AJournal** for notes and reminders, **Board** for sketches and **Wall** for watching several
+chats together. Pick one to open it or click **Done**.
+
+- Click outside the highlight, press Esc or choose **Skip Tour** to switch to the **Get started** checklist.
+  **Show Me** resumes the tour. Click the title to fold the list or × to close it. It closes itself when you finish the required steps.
+- **How Real works** on the start screen or in Help (**?**) has **Take the tour** and **Show checklist**.
+  Real remembers your progress between launches. You can reopen a completed checklist until you close it again.
 - On a phone the page has three steps: Space, chat, Map. The iPhone app has its own short tour (see
   [Real for iPhone](#real-for-iphone)).
+
+<details>
+<summary>See the Map step and the final card</summary>
+
+![The tour highlights an amber chat on the Map so you can preview the question.](../demo/assets/tour/map-light.png)
+
+![The last card opens AJournal, Board or Wall.](../demo/assets/tour/finish-dark.png)
+
+</details>
 
 ## Main screen and settings
 
