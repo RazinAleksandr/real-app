@@ -1,6 +1,6 @@
 # How Real works
 
-The parts of Real, the agents it is checked with, what goes over the network, and common questions. Every screen
+The parts of Real, the agents it runs, what goes over the network, and common questions. Every screen
 and shortcut is in [the guide](guide.md); the server API and data model are in [SPEC.md](../SPEC.md).
 
 ## The parts
@@ -21,23 +21,24 @@ flowchart LR
   palette and a macOS desktop per Space ([APP.md](../APP.md)).
 - **Server**: Node, on your Mac only. It reads the agents' own session lists and transcripts and attaches a terminal
   when you open a chat.
-- **Sessions**: regular Claude Code background sessions and Codex sessions. Real starts, lists and attaches to them;
-  it never runs its own agent loop, so every chat also opens without Real.
+- **Sessions**: regular Claude Code background sessions, and sessions of the other agents in their own terminals. Real
+  starts, lists and attaches to them; it never runs its own agent loop, so every chat also opens without Real.
 
-## Verified agents
+## Agents
 
-An agent is listed once chats, the map, the phone and the terminal all work with it.
-
-| Agent | Status |
-|---|---|
-| Claude Code | Verified |
-| Codex | Verified: chats, the map and the terminal (not in VS Code yet) |
-| Others | Not tested yet |
+| Agent | Branch | Account per Space | Open in VS Code |
+|---|---|---|---|
+| Claude Code | Yes | Yes, also on another provider | Yes |
+| Codex 0.172.0 or later | Yes | Yes | No |
+| Google Antigravity | No | No, one Google account | No |
+| Qwen Code | No | No, one setup | No |
+| Kimi Code | No | No, one setup | No |
+| OpenCode 2 | No | No, one setup | No |
 
 ## Privacy and network
 
-- Real has no account and no analytics. Your sessions talk to Anthropic and OpenAI exactly as Claude Code and Codex
-  do on their own.
+- Real has no account and no analytics. Your sessions talk to each agent's own service (Anthropic for Claude Code,
+  OpenAI for Codex, or the provider you set) exactly as the agent does on its own.
 - The server listens on `127.0.0.1` only. When you turn on Remote, it also listens on your local network, and every
   device needs the token it gets by pairing. Remote is off by default.
 - **Use from anywhere** (off by default) goes through the Real relay, a small Cloudflare Worker. The phone and the
@@ -54,12 +55,13 @@ An agent is listed once chats, the map, the phone and the terminal all work with
 ## FAQ
 
 **Does Real replace my coding agent?**\
-No. Real runs on top of the Claude Code or Codex you have installed. Every chat stays a regular session you can
-attach to without Real.
+No. Real runs on top of the agents you have installed. Every chat stays a regular session you can
+open without Real.
 
 **Which account does it use?**\
-Your own Claude and Codex logins. Each Space can use its own account for each agent, say one for work and one for
-research, without signing out of the other. Usage lists every signed-in account with its limits.
+Your own sign-ins in the agents. For Claude Code and Codex, each Space can use its own account, say one for work and one
+for research, without signing out of the other. The other agents use one sign-in for all Spaces. Usage shows the limits
+of your Claude, Codex and Antigravity accounts.
 
 **Why does Homebrew not update Real?**\
 Real updates itself, so the cask says `auto_updates true` and `brew upgrade` skips it unless you pass `--greedy`.
@@ -69,4 +71,4 @@ Yes. Real is free and open source under the [MIT license](../LICENSE).
 
 **Is Real made by Anthropic or OpenAI?**\
 No. Real is an independent open-source app. Claude and Claude Code are trademarks of Anthropic; Codex and ChatGPT
-are trademarks of OpenAI.
+are trademarks of OpenAI; the other names belong to their owners.
