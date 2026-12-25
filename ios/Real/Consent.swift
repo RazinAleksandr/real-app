@@ -21,7 +21,7 @@ private struct ConsentText: View {
         Text("What you write, pick or record here: messages, answers and terminal input, photos and files, AJournal notes and voice recordings, and names you give to chats, projects and Spaces.")
       }
       part("Where it goes") {
-        Text("It goes end-to-end encrypted to your own computer. There, the agent you chose sends it to its AI service under your account:")
+        Text("It goes end-to-end encrypted to your own computer; Real has no servers that can read it. There, the agent you chose sends it to its AI service under your account:")
         VStack(alignment: .leading, spacing: 8) {
           ForEach(Self.services, id: \.agent) { s in
             Text("\(Text(s.agent).fontWeight(.semibold).foregroundStyle(.primary)): \(s.service)")
@@ -32,8 +32,6 @@ private struct ConsentText: View {
       part("AJournal and Proactive") {
         Text("Real on your computer uses your Claude Code or Codex account to file notes and to turn recordings into text. Where you turn on Proactive, it also reads recent chats and notes.")
       }
-      Text("Real has no servers that can read any of this.")
-      Link("Privacy Policy", destination: Links.privacy)
     }
     .font(.subheadline)
     .foregroundStyle(.secondary)
@@ -64,11 +62,12 @@ private struct ConsentSheet: View {
       .padding(.top, 32)
       .padding(.bottom, 16)
     }
+    .scrollEdgeEffectStyle(.hard, for: .bottom)  // large text would show through under the buttons
     .safeAreaBar(edge: .bottom) {
       VStack(spacing: 10) {
         button("Allow") { answer(true) }.buttonStyle(.glassProminent)
         button("Not Now") { answer(false) }.buttonStyle(.glass)
-        Text("You can change this in About Real → AI Services.")
+        Text("You can change this in About Real → AI Services. [Privacy Policy](\(Links.privacy.absoluteString))")
           .font(.footnote)
           .foregroundStyle(.secondary)
           .multilineTextAlignment(.center)
@@ -95,7 +94,10 @@ struct ConsentSettings: View {
       } footer: {
         Text(consent.allowed ? "Turn it off and nothing more is sent. You can still read everything." : "Nothing is sent until you allow it. You can still read everything.")
       }
-      Section { ConsentText().padding(.vertical, 6) }
+      Section {
+        ConsentText().padding(.vertical, 6)
+        Link("Privacy Policy", destination: Links.privacy)
+      }
     }
     .navigationTitle("AI Services")
     .navigationBarTitleDisplayMode(.inline)
