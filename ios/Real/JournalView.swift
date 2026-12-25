@@ -128,7 +128,8 @@ struct JournalTab: View {
     let store = model.journal
     let index = JournalIndex(store.notes, spaces: model.journalSpaces, order: order)
     let kept = store.outbox.map(\.note)
-    let due = store.due().filter { n in !kept.contains { $0.id == n.id } }
+    // reminders are on hold (journalActions): without them a note is only in its place
+    let due = !model.journalActions ? [] : store.due().filter { n in !kept.contains { $0.id == n.id } }
     let folded = Set(foldedRaw.split(separator: "\n").map(String.init))
     if !store.notes.isEmpty || !kept.isEmpty {
       InsightsLine(insights: JournalHome.insights((store.notes + kept).map(\.date)))

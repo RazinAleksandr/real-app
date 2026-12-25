@@ -250,7 +250,7 @@ class CodexRuntime extends PtyRuntime {
     if (/Trust this folder\?/i.test(proc.text)) { proc.untrusted = true; proc.failStartup?.(); }
     if (EXPIRED_RE.test(proc.text.slice(-1500))) { proc.expired = true; this.onExpired(proc.home); }
   }
-  async launch({ id, cwd, home, args = [], prompt }) {
+  async launch({ id, cwd, home, args = [], prompt, shared = null }) {
     // Remote resume retains the thread's permission policy; the native CLI rejects its full-access switch here.
     args = id || this.limited.has(home || '') ? args.filter(a => a !== FULL_ACCESS) : args;
     const attempt = async launchArgs => {
@@ -259,7 +259,7 @@ class CodexRuntime extends PtyRuntime {
       let resolveBound;
       const bound = new Promise(resolve => { resolveBound = resolve; });
       try {
-        gateway = await terminalGateway(backend, { developerInstructions: developerInstructionsOf(launchArgs) }, (method, p, request) => {
+        gateway = await terminalGateway(backend, { developerInstructions: developerInstructionsOf(launchArgs), shared }, (method, p, request) => {
           if (!proc?.alive) return;
           if (method === 'bound') {
             const old = proc.id;
@@ -350,12 +350,12 @@ class CodexRuntime extends PtyRuntime {
     if (!this.resuming.has(options.id)) this.resuming.set(options.id, this.launch(options).finally(() => this.resuming.delete(options.id)));
     return this.resuming.get(options.id);
   }
-  async fork({ id, cwd, home, args = [], name }) {
+  async fork({ id, cwd, home, args = [], name, shared = null }) {
     const backend = await acquireBackend(home, cwd);
     try {
-      const { thread } = await backend.request('thread/fork', { threadId: id });
+      const { thread } = await backend.request('thread/fork', { threadId: id, ...shared });
       if (name) await backend.request('thread/name/set', { threadId: thread.id, name });
-      try { await this.resume({ id: thread.id, cwd, home, args }); }
+      try { await this.resume({ id: thread.id, cwd, home, args, shared }); }
       finally { await backend.request('thread/unsubscribe', { threadId: thread.id }).catch(() => {}); }
       return { id: thread.id, home: home || null };
     } finally { backend.release(); }
