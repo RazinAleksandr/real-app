@@ -962,7 +962,7 @@ function RelayCode({ pair, fixtures }) {
         <span className="grow">
           Scan with the phone’s camera
           <span className="muted small block">
-            {fixtures ? 'Fixtures: a placeholder · ' : ''}
+            {fixtures ? 'A sample code, not to scan · ' : ''}
             {left ? `One-time code · ${countdown(left)}` : 'Getting a new code…'}
           </span>
         </span>
@@ -1019,7 +1019,7 @@ function LocalAccess({ remote, relayOn }) {
               <IconButton icon={<Icon name="copy" size={13} />} title="Copy the address" onClick={() => copy(u, 'Address copied')} />
             </div>
           ))}
-          <p className="muted small local-hint">{fixtures ? 'Fixtures: a placeholder pattern. ' : ''}{hint}</p>
+          <p className="muted small local-hint">{fixtures ? 'A sample code, not to scan. ' : ''}{hint}</p>
         </>
       )}
     </details>
