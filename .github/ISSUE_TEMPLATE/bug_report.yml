@@ -1,3 +1,5 @@
+# Real fills in version, system and agents through the address (web/src/report-url.js, app/Sources/ProblemReport.swift):
+# released apps keep sending these ids, so they stay.
 name: Bug report
 description: Something in Real does not work as it should
 labels: [bug]
@@ -5,14 +7,14 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for the report. Please leave out personal data: no real project or company names, e-mail addresses
-        or paths with your user name in screenshots and logs. A security problem goes to
-        [a private report](https://github.com/RazinAleksandr/real-app/security/advisories/new) instead.
+        Thanks for the report. **This issue is public:** please don't paste private code, and leave out real project or company names, e-mail addresses and paths with your user name, also in screenshots and logs.
+
+        To write privately, use the email on the [support page](https://real-agents.dev/support/). A security problem goes to [a private report](https://github.com/RazinAleksandr/real-app/security/advisories/new).
   - type: textarea
     id: what
     attributes:
       label: What happened
-      description: What you did, what you expected, and what Real did instead.
+      description: What you did, what you expected, and what Real did instead. The rest of the form is optional.
     validations:
       required: true
   - type: textarea
@@ -23,45 +25,24 @@ body:
         1. Open a Space with two projects
         2. Right-click a chat, Branch…
         3. …
-    validations:
-      required: true
-  - type: dropdown
-    id: where
-    attributes:
-      label: Where
-      multiple: true
-      options:
-        - Mac app
-        - Real for iPhone
-        - A phone's browser
-        - The website
-    validations:
-      required: true
-  - type: dropdown
-    id: agent
-    attributes:
-      label: Agent
-      multiple: true
-      options:
-        - Claude Code
-        - Codex
-        - Not about an agent
   - type: input
     id: version
     attributes:
-      label: Real version
-      description: Real → About Real (or the tag of the release you built from).
-      placeholder: "0.8.0"
-    validations:
-      required: true
+      label: Real version, and where you use it
+      description: Report a Problem in Real fills this in. The version is in Settings → About.
+      placeholder: "0.12.0, Mac app (or Windows app, iPhone app, browser, the website)"
   - type: input
-    id: macos
+    id: system
     attributes:
-      label: macOS (and iOS) version
-      placeholder: "macOS 15.2, iOS 26.1"
+      label: System
+      placeholder: "macOS 15.6, Windows 11, iOS 26.1"
+  - type: input
+    id: agents
+    attributes:
+      label: Agents
+      placeholder: "Claude Code 2.1.300, Codex 0.177.0"
   - type: textarea
     id: logs
     attributes:
       label: Logs or screenshots
-      description: The end of `~/.config/orbit/server.log` often helps. Check it for personal data first.
-      render: text
+      description: The end of `~/.config/orbit/server.log` often helps. Check it for private names and paths first.

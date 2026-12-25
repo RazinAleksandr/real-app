@@ -4,6 +4,12 @@
 // - native → web: calls into `window.orbitApp`, queued until the page posts {type:'ready'}.
 import WebKit
 
+/// A handoff is an opaque link. Only the server interprets its repository and encrypted snapshot.
+func isShareLink(_ url: URL) -> Bool {
+    url.scheme == "realhandoff" && url.host == "open" && url.user == nil && url.password == nil
+        && url.port == nil && url.absoluteString.utf8.count <= 2500 && url.pathComponents.count == 3 && url.fragment?.count == 43
+}
+
 /// What the page may ask of the updater.
 enum UpdateAction: String, Sendable {
     case check, download, install, notes
@@ -22,12 +28,13 @@ enum BridgeMessage: Equatable, Sendable {
     case closeSpace(spaceId: String)
     case openAgent(agentId: String, draft: String?, viewOnly: Bool = false)
     case closePalette
+    case copyShareLink(String)
     /// Settings tab: zoom in, out or back to 100 %.
     case zoom(ZoomAction)
     /// Updates (Updater.swift): check, download, install (restart) or open the release notes.
     case update(UpdateAction)
     /// New Space → Choose…: the folder picker; the answer goes back as folderPicked(requestId, path).
-    case pickFolder(requestId: String, start: String?)
+    case pickFolder(requestId: String, start: String?, message: String? = nil)
     /// A file link in a chat (FilePreview.swift): a click shows it in Quick Look, ⌘-click opens it in its app.
     case previewFile(path: String)
     case openFile(path: String)
@@ -43,6 +50,13 @@ enum BridgeMessage: Equatable, Sendable {
     case paletteShortcut(ShortcutChange)
     /// The page booted. The palette panel sends page = "palette", the main window none.
     case ready(page: String?)
+    /// A window in the Space's Windows list: show it (switch to its desktop, raise it) or go to desktop n.
+    case showSpaceWindow(spaceId: String, desktop: Int, wid: Int?)
+    /// Remove from Space, or Undo of "X is now in Space": the window stays where it is, out of the Space.
+    case removeSpaceWindow(spaceId: String, wid: Int)
+    /// The buttons of Enter's message: open the Accessibility settings; close the Space and enter it on its own desktops.
+    case grantAccessibility
+    case moveSpaceToDesktops(spaceId: String)
 
     /// Parses a posted value; nil for unknown types or missing fields.
     init?(body: Any) {
@@ -51,6 +65,7 @@ enum BridgeMessage: Equatable, Sendable {
             guard let value = fields[key] as? String, !value.isEmpty else { return nil }
             return value
         }
+        func number(_ key: String) -> Int? { (fields[key] as? NSNumber).map(\.intValue) }
         switch type {
         case "enterSpace":
             guard let id = text("spaceId") else { return nil }
@@ -61,6 +76,9 @@ enum BridgeMessage: Equatable, Sendable {
         case "openAgent":
             guard let id = text("agentId") else { return nil }
             self = .openAgent(agentId: id, draft: text("draft"), viewOnly: fields["viewOnly"] as? Bool ?? false)
+        case "copyShareLink":
+            guard let link = text("link"), let url = URL(string: link), isShareLink(url) else { return nil }
+            self = .copyShareLink(link)
         case "closePalette":
             self = .closePalette
         case "zoom":
@@ -71,7 +89,7 @@ enum BridgeMessage: Equatable, Sendable {
             self = .update(action)
         case "pickFolder":
             guard let id = text("requestId") else { return nil }
-            self = .pickFolder(requestId: id, start: text("start"))
+            self = .pickFolder(requestId: id, start: text("start"), message: text("message"))
         case "previewFile":
             guard let path = text("path") else { return nil }
             self = .previewFile(path: path)
@@ -102,6 +120,17 @@ enum BridgeMessage: Equatable, Sendable {
             }
         case "ready":
             self = .ready(page: text("page"))
+        case "showSpaceWindow":
+            guard let id = text("spaceId"), let desktop = number("desktop"), desktop > 0 else { return nil }
+            self = .showSpaceWindow(spaceId: id, desktop: desktop, wid: number("wid"))
+        case "removeSpaceWindow":
+            guard let id = text("spaceId"), let wid = number("wid") else { return nil }
+            self = .removeSpaceWindow(spaceId: id, wid: wid)
+        case "grantAccessibility":
+            self = .grantAccessibility
+        case "moveSpaceToDesktops":
+            guard let id = text("spaceId") else { return nil }
+            self = .moveSpaceToDesktops(spaceId: id)
         default:
             return nil
         }
@@ -136,6 +165,10 @@ struct BridgeCall: Equatable, Sendable {
     static func openNote(_ id: String) -> BridgeCall { BridgeCall("openNote", [json(id)]) }
     /// A moment's notification was clicked: the page opens the moment's chat with its card (or the panel on an idea).
     static func openSuggestion(_ id: String) -> BridgeCall { BridgeCall("openSuggestion", [json(id)]) }
+
+    static func openShareLink(_ link: String) -> BridgeCall {
+        BridgeCall("openShareLink", [json(link)])
+    }
 
     static func selectSpace(_ spaceId: String) -> BridgeCall {
         BridgeCall("selectSpace", [json(spaceId)])
@@ -197,9 +230,15 @@ struct BridgeCall: Equatable, Sendable {
         return BridgeCall("paletteShortcut", [json(Shortcut(name: name, state: state.rawValue, message: message))])
     }
 
-    static func spaceEvent(spaceId: String, phase: SpacePhase, message: String) -> BridgeCall {
-        struct Event: Encodable { let spaceId: String; let phase: String; let message: String }
-        return BridgeCall("spaceEvent", [json(Event(spaceId: spaceId, phase: phase.rawValue, message: message))])
+    /// The user moved a window onto a Space's desktop: the page offers Undo.
+    static func spaceWindowAdded(spaceId: String, wid: Int, title: String, app: String) -> BridgeCall {
+        struct Added: Encodable { let spaceId: String; let wid: Int; let title: String; let app: String }
+        return BridgeCall("spaceWindowAdded", [json(Added(spaceId: spaceId, wid: wid, title: title, app: app))])
+    }
+
+    static func spaceEvent(spaceId: String, phase: SpacePhase, message: String, action: String? = nil) -> BridgeCall {
+        struct Event: Encodable { let spaceId: String; let phase: String; let message: String; let action: String? }
+        return BridgeCall("spaceEvent", [json(Event(spaceId: spaceId, phase: phase.rawValue, message: message, action: action))])
     }
 }
 
@@ -290,17 +329,27 @@ final class WebBridge {
     /// page gets no pagehide when the app quits) and waits for its answer `{saved, failed}`, at most `timeout`
     /// seconds. Nil when the page is not ready, has no saveAll, fails or is too slow: Quit goes on either way.
     func saveAll(timeout: TimeInterval) async -> [String: Any]? {
+        await ask("saveAll", timeout: timeout)
+    }
+
+    /// Help → Report a Problem…: the bug form's address from the page (`orbitApp.problemReportUrl()`), or nil.
+    func problemReportURL(timeout: TimeInterval) async -> String? {
+        await ask("problemReportUrl", timeout: timeout)
+    }
+
+    /// Calls a method of `orbitApp` that returns a value and waits for it, at most `timeout` seconds.
+    private func ask<Value>(_ method: String, timeout: TimeInterval) async -> Value? {
         guard isReady, let webView else { return nil }
-        let script = "return window.orbitApp && window.orbitApp.saveAll ? await window.orbitApp.saveAll() : null"
+        let script = "return window.orbitApp && window.orbitApp.\(method) ? await window.orbitApp.\(method)() : null"
         let once = Once()
-        return await withCheckedContinuation { (continuation: CheckedContinuation<[String: Any]?, Never>) in
-            let finish: @MainActor ([String: Any]?) -> Void = { value in
+        return await withCheckedContinuation { (continuation: CheckedContinuation<Value?, Never>) in
+            let finish: @MainActor (Value?) -> Void = { value in
                 guard !once.done else { return }
                 once.done = true
                 continuation.resume(returning: value)
             }
             webView.callAsyncJavaScript(script, arguments: [:], in: nil, in: .page) { result in
-                MainActor.assumeIsolated { finish((try? result.get()) as? [String: Any]) }
+                MainActor.assumeIsolated { finish((try? result.get()) as? Value) }
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + timeout) {
                 MainActor.assumeIsolated { finish(nil) }
@@ -317,7 +366,7 @@ final class WebBridge {
     }
 }
 
-/// Whether a wait (saveAll) has been answered: by the page or by its timeout, whichever comes first.
+/// Whether a wait (`ask`) has been answered: by the page or by its timeout, whichever comes first.
 @MainActor
 private final class Once {
     var done = false

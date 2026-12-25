@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { REPORT_LABEL, NO_GITHUB_LABEL, loadAbout, openReport, openSupport } from '../report.js';
 import Icon from '../icons.jsx';
 import { api, RELAY_MODE } from '../api.js';
 import {
@@ -6,10 +7,10 @@ import {
   setRemote, setTheme, refresh, closeActiveTab, closeAllTabs, closeOtherTabs, newAgentHere, openNewForm, selectSpace, toggleCollapsed,
   agentById, rememberHistoryAgent, activeAgent, createAgent, newChatKind, sendToAgent, deliverText, toast, errorToast, visibleSpaces,
   openMapAt, openBoard, createBoard, syncTheme, openSettings, openUsage, openQuickPick, switchLayout, openSpaceBeside, spacesSideBySide, closeSpaceSide,
-  openNewSpace, openRenameSpace, openNewProject, removeSpace, openAddAccount,
-  focusedSpaceId, activeTabKey, wallOf, wallPresets, fillWall, openWall, addToWall, loadWallLayout, toggleWallZoom, clearWall, nextNeedsInput,
+  openNewSpace, openRenameSpace, openNewProject, removeSpace, openAddAccount, featureOn,
   openConnectServer,
   openConnectPhone,
+  focusedSpaceId, activeTabKey, wallOf, wallPresets, fillWall, openWall, addToWall, loadWallLayout, toggleWallZoom, clearWall, nextNeedsInput,
 } from '../state.js';
 import { queueInput, peekSession, jumpToAgent } from '../terminals.js';
 import { post, panelHooks, enterSpace, closeSpace, saveSpace, isBusyOp } from '../app.js';
@@ -246,6 +247,8 @@ function buildCommands(s) {
     { id: 'settings', label: 'Open Settings', kbd: `${MOD},`, run: () => openSettings() },
     { id: 'usage', label: 'Open Usage (Limits and Cost)', run: () => openUsage() },
     { id: 'add-account', label: 'Add Account… (Claude, Codex or Antigravity)', run: () => openAddAccount('claude') },
+    { id: 'report', label: REPORT_LABEL, run: openReport },
+    { id: 'support', label: NO_GITHUB_LABEL, run: openSupport },
     { id: 'refresh', label: 'Reload Chats', run: () => refresh().catch((e) => errorToast(e)) },
   );
   return cmds;
@@ -265,6 +268,7 @@ const isWholeName = (query, label) => label.toLowerCase().replace(/…$/, '') ==
 function PaletteInner({ initial, panel = false, onDone }) {
   const [text, setText] = useState(initial);
   useTourExample('palette', setText);
+  useEffect(() => { if (!panel) loadAbout(); }, [panel]); // for Report a Problem
   const [picked, setPicked] = useState(null); // the row chosen with the keys or the mouse, until you type on
   const first = useRef({}); // the first row found by its name when this was typed: { query, item }
   const [found, setFound] = useState(null); // the chat search's answer: { key, text, results, indexing, error }
@@ -280,6 +284,8 @@ function PaletteInner({ initial, panel = false, onDone }) {
   const showOther = useApp((s) => s.settings.showOther);
   const spaceId = useApp((s) => s.selectedSpaceId);
   const remote = useApp((s) => s.remote);
+  // On hold: the chat search runs only with config.json "features": {"sessionSearch": true}; off, names only.
+  const searchOn = useApp((s) => featureOn('sessionSearch', s));
 
   const trimmed = text.trim();
   const isCommand = trimmed.startsWith('>');
@@ -289,7 +295,7 @@ function PaletteInner({ initial, panel = false, onDone }) {
   // a command's whole name is that command, however many words it has: it comes first and nothing is routed
   const exact = !isCommand && !!query && commandsNow().some((c) => isWholeName(query, c.label));
   // "who needs me?", "what was done today?", "open the last chat about X": answered here, never routed
-  const question = useMemo(() => (isCommand || exact ? null : parseQuestion(query)), [isCommand, exact, query]);
+  const question = useMemo(() => (isCommand || exact ? null : parseQuestion(query, { history: searchOn })), [isCommand, exact, query, searchOn]);
   const routeEligible = !isCommand && !exact && !question && (words.length >= 3 || query.length >= 24);
   const routeKey = `${spaceId}|${query}`;
   // Whatever is typed searches chat names and conversations ("the last chat about X" too, newest first); the last
@@ -298,7 +304,7 @@ function PaletteInner({ initial, panel = false, onDone }) {
   const searchText = isCommand || (question && !about) ? '' : about ? question.topic : query;
   const searchLatest = !!(about && question.latest);
   const searchPrefix = !about && !/\s$/.test(text);
-  const searchKey = searchText ? `${showOther ? 1 : 0}${searchLatest ? 1 : 0}${searchPrefix ? 1 : 0}|${searchText}` : '';
+  const searchKey = searchOn && searchText ? `${showOther ? 1 : 0}${searchLatest ? 1 : 0}${searchPrefix ? 1 : 0}|${searchText}` : '';
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -308,8 +314,8 @@ function PaletteInner({ initial, panel = false, onDone }) {
 
   // Opening the palette brings the search index up to date, so the first search finds it ready.
   useEffect(() => {
-    api.searchChats({ q: '' }).catch(() => {});
-  }, []);
+    if (searchOn) api.searchChats({ q: '' }).catch(() => {});
+  }, [searchOn]);
 
   useEffect(() => {
     if (!searchKey) return undefined;
@@ -385,20 +391,20 @@ function PaletteInner({ initial, panel = false, onDone }) {
       });
 
     if (question) {
-      const ans = about
+      const ans = about && searchOn
         ? {
             title: question.latest ? `Last chat about “${question.topic}”` : `Chats about “${question.topic}”`,
             items: foundItems(shown),
             empty: hits ? hits.error || `No chat mentions “${question.topic}”.` : 'Searching chats…',
           }
-        : answerQuestion(question, live);
+        : answerQuestion(question, live, { spaceTitle });
       out.push({
         title: ans.title,
         empty: ans.empty,
         answer: true,
-        loading: about && !hits,
+        loading: about && searchOn && !hits,
         hint: about ? searchHint : null,
-        items: about ? ans.items : ans.items.map(({ agent: a, detail }) => ({ type: 'agent', agent: a, key: `q:${a.id}`, sub: spaceTitle(a.spaceId), detail })),
+        items: about && searchOn ? ans.items : ans.items.map(({ agent: a, detail }) => ({ type: 'agent', agent: a, key: `q:${a.id}`, sub: spaceTitle(a.spaceId), detail })),
       });
       return out;
     }
@@ -480,7 +486,8 @@ function PaletteInner({ initial, panel = false, onDone }) {
       .filter((item) => !seen.has(item.agent.id) && seen.add(item.agent.id))
       .slice(0, most);
     if (held?.type === 'agent' && !ag.some((item) => item.key === held.key)) ag.splice(most - 1, 1, held); // it keeps its row
-    if (ag.length || !hits) out.push({ title: 'Chats', items: ag, loading: !hits, hint: searchHint, empty: 'Searching chats…' });
+    const waiting = searchOn && !hits;
+    if (ag.length || waiting) out.push({ title: 'Chats', items: ag, loading: waiting, hint: searchHint, empty: 'Searching chats…' });
 
     const projects = [];
     for (const sp of spaces) {
@@ -512,7 +519,7 @@ function PaletteInner({ initial, panel = false, onDone }) {
       .map(({ c }) => ({ type: 'command', cmd: c, key: `c:${c.id}` }));
     if (cmds.length) out[exact ? 'unshift' : 'push']({ title: 'Commands', items: cmds });
     return out;
-  }, [agents, spaces, showOther, route, routeEligible, isCommand, exact, query, question, spaceId, remote, panel, found, searchKey, held]);
+  }, [agents, spaces, showOther, route, routeEligible, isCommand, exact, query, question, spaceId, remote, panel, found, searchKey, searchOn, held]);
 
   const flat = useMemo(() => sections.flatMap((s) => s.items), [sections]);
   if (first.current.query !== query) first.current = { query, item: flat.find((item) => !item.said) };

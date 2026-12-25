@@ -10,7 +10,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import { isMac, modClick } from './lib.js';
 import '@xterm/xterm/css/xterm.css';
 import { openAcceptSocket, openTermSocket, uploadFile } from './api.js';
-import { openContextMenu, setState, getState, subscribeState, setOnTabClosed, setOnAgentRenamed, setOnServerBack, refresh, agentById, openAgent, resumeAgent, takeOverAgent, toast, errorToast, activeAgent, mobileChatId, captureQuote } from './state.js';
+import { featureOn, openContextMenu, setState, getState, subscribeState, setOnTabClosed, setOnAgentRenamed, setOnServerBack, refresh, agentById, openAgent, resumeAgent, takeOverAgent, toast, errorToast, activeAgent, mobileChatId, captureQuote } from './state.js';
 
 import { MONO, termFontFamily } from './settings.js';
 import { findPaths, checkLinks, namedFolders, pickHits, openFileLink, localHtmlPath, openChatPage, showFileLinkMenu } from './filelinks.js';
@@ -412,7 +412,7 @@ class TermSession {
     this.term.onScroll(() => this.scheduleChips());
     this.host.addEventListener('keydown', (e) => {
       const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
-      if (e.code === 'KeyJ' && mod && e.shiftKey && !e.altKey && !e.isComposing) {
+      if (e.code === 'KeyJ' && mod && e.shiftKey && !e.altKey && !e.isComposing && featureOn('journalActions')) {
         e.preventDefault();
         e.stopPropagation();
         if (e.repeat) return;
@@ -423,8 +423,6 @@ class TermSession {
         this.mouseQuote = '';
       }
     }, true);
-    this.term.onRender(() => this.scheduleChips());
-    this.term.onScroll(() => this.scheduleChips());
     // File paths on screen become links (filelinks.js): click = Quick Look, ⌘-click = open, right-click = the menu.
     this.hoverLink = null;
     this.term.registerLinkProvider({ provideLinks: (y, done) => this.fileLinks(y, done) });
@@ -433,7 +431,7 @@ class TermSession {
       'contextmenu',
       (e) => {
         const quote = this.term.getSelection() || this.mouseQuote;
-        if (quote?.trim()) {
+        if (quote?.trim() && featureOn('journalActions')) {
           e.preventDefault();
           e.stopPropagation();
           openContextMenu(e.clientX, e.clientY, [
