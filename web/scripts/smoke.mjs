@@ -5211,9 +5211,9 @@ try {
       await p.click('.guide-modal-foot .btn:has-text("Report Without GitHub…")');
       same(await last(6), SUPPORT);
       // The server does not answer: the form opens all the same, with what the page knows.
+      await ctx.addInitScript(() => { window.__orbitFixtureAbout = null; });
       await p.reload();
-      await p.waitForSelector('.home');
-      await p.evaluate(() => { window.__orbitFixtureAbout = null; });
+      await p.waitForSelector('.sp-about-btns');
       await palette('>report a problem', 'Report a Problem…');
       same(await last(1), 'https://github.com/RazinAleksandr/real-app/issues/new?template=bug_report.yml&version=browser&system=macOS');
     } finally {
