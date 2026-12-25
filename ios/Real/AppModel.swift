@@ -68,7 +68,23 @@ final class AppModel {
   /// The demo's other machines (`-RealFixtureMachines YES`): their Spaces and chats carry their suffix.
   private(set) var demoMachines: [(suffix: String, info: MachineInfo)] = []
 
+  /// Something of yours is about to go to an agent or another AI: true when that is allowed, asking first when it was
+  /// not yet. The demo sends nothing, so it never asks.
+  func maySend() async -> Bool { isDemo ? true : await AIConsent.shared.ask() }
+
+  /// The same for a tap: does it now, or once Allow is tapped.
+  func sending(_ action: @escaping @MainActor () -> Void) {
+    if isDemo || AIConsent.shared.allowed { return action() }
+    Task { if await maySend() { action() } }
+  }
+
   init() {
+    AIConsent.shared.onAsk = { ConsentWindow.shared.show() }
+    // notes kept here until then
+    AIConsent.shared.onAllowed = { [weak self] in
+      guard let self else { return }
+      Task { await self.journal.flush(self.api) }
+    }
     #if DEBUG
       if Fixtures.enabled {
         startDemo()

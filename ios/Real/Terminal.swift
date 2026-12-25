@@ -31,6 +31,8 @@ final class TerminalSession: NSObject {
   /// The last output, for `waking` (web Session.tail).
   @ObservationIgnored private var tail = ""
   @ObservationIgnored private var fixture = false
+  /// Typed while the app asks for permission to send: it goes once that is given.
+  @ObservationIgnored private var held: String?
 
   init(agentId: String) { self.agentId = agentId }
 
@@ -222,8 +224,19 @@ extension TerminalSession: @preconcurrency TerminalViewDelegate {
   }
 
   func send(source: TerminalView, data: ArraySlice<UInt8>) {
-    guard phase == .open else { return }
-    send(String(decoding: data, as: UTF8.self))
+    guard phase == .open, socket != nil else { return }
+    let text = String(decoding: data, as: UTF8.self)
+    if AIConsent.shared.allowed || AISharing.isPassive(text) { return send(text) }
+    if held != nil {
+      held? += text
+      return
+    }
+    held = text
+    Task {
+      let yes = await AIConsent.shared.ask()
+      if yes, let held { send(held) }
+      held = nil
+    }
   }
 
   func requestOpenLink(source: TerminalView, link: String, params: [String: String]) {

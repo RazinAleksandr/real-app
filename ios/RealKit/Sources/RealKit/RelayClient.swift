@@ -38,12 +38,15 @@ public enum RelayError: Error, LocalizedError, Equatable {
   case notReachable(String?)
   case timeout
   case connectionLost
+  /// Held back: sending to the agents' AI services is not allowed on this iPhone (`AIConsent`).
+  case notAllowed
 
   public var errorDescription: String? {
     switch self {
     case .notReachable(let why): why.map { "The Mac is not reachable (\($0))" } ?? "The Mac is not reachable"
     case .timeout: "The Mac did not answer"
     case .connectionLost: "The connection to the Mac was lost"
+    case .notAllowed: "Not sent. Allow sending in About Real → AI Services."
     }
   }
 }
@@ -67,6 +70,8 @@ public final class RelayClient {
   @ObservationIgnored public var onPaired: ((Pairing) -> Void)?
   /// Every state change (after `state` and `error` are set).
   @ObservationIgnored public var onStateChange: ((State) -> Void)?
+  /// Permission for what goes on to an AI: without it `send` holds that back.
+  @ObservationIgnored public var consent: AIConsent = .shared
 
   @ObservationIgnored private let base: URL
   @ObservationIgnored private let hostId: String
@@ -148,12 +153,7 @@ public final class RelayClient {
   public func request(_ method: String, _ path: String, body: Data? = nil, contentType: String = "application/json") async throws
     -> RelayResponse
   {
-    if state != .ready { await whenSettled(timeout: Self.requestTimeout) }
-    guard state == .ready else { throw RelayError.notReachable(error) }
-    nextId += 1
-    let id = nextId
     var msg = WireMessage(t: "req")
-    msg.id = id
     msg.m = method
     msg.p = path
     if let body {
@@ -161,6 +161,12 @@ public final class RelayClient {
       let isText = contentType.hasPrefix("application/json") || contentType.hasPrefix("text/")
       if isText, let text = String(data: body, encoding: .utf8) { msg.b = text } else { msg.b64 = body.base64EncodedString() }
     }
+    guard allows(msg) else { throw RelayError.notAllowed }
+    if state != .ready { await whenSettled(timeout: Self.requestTimeout) }
+    guard state == .ready else { throw RelayError.notReachable(error) }
+    nextId += 1
+    let id = nextId
+    msg.id = id
     return try await withCheckedThrowingContinuation { (c: CheckedContinuation<RelayResponse, Error>) in
       pending[id] = c
       guard send(msg) else {
@@ -346,9 +352,12 @@ public final class RelayClient {
     task?.cancel(with: .protocolError, reason: nil)
   }
 
+  private func allows(_ msg: WireMessage) -> Bool { consent.allowed || !AISharing.needsConsent(msg) }
+
+  /// The one way out of the phone: every request, key and answer is encrypted and sent here.
   @discardableResult
   func send(_ msg: WireMessage) -> Bool {
-    guard let task, tx != nil else { return false }
+    guard allows(msg), let task, tx != nil else { return false }
     do {
       for chunk in try Wire.encode(msg) {
         let ct = try tx!.encrypt(chunk)
