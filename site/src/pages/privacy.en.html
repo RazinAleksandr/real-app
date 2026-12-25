@@ -34,7 +34,8 @@
   <h2 id="iphone">Real for iPhone</h2>
   <ul>
     <li><b>No account, no analytics, no ads, no tracking.</b> The app has no analytics or advertising code. Its App Store privacy label is “Data Not Collected”.</li>
-    <li><b>It talks only to your Mac</b>, through the relay address in the QR code you scan. Everything it sends and receives is end-to-end encrypted with the Mac (Noise protocol, <code>Noise_NK_25519_ChaChaPoly_SHA256</code>, on Apple’s CryptoKit).</li>
+    <li><b>It connects only to your Mac</b>, through the relay address in the QR code you scan. Everything it sends and receives is end-to-end encrypted with the Mac (Noise protocol, <code>Noise_NK_25519_ChaChaPoly_SHA256</code>, on Apple’s CryptoKit).</li>
+    <li><b>Notifications</b> (only if you allow them) come through the Real relay and Apple’s push service. The Mac encrypts the chat’s name and text for your iPhone first, so the relay and Apple see only “A chat is waiting for you”, the iPhone’s push token and the app’s id.</li>
     <li><b>On the iPhone it keeps</b> the pairing (the relay address, the Mac’s public key, and the iPhone’s token, in the Keychain) and AJournal notes written while the Mac was away, with their photos and voice memos, until the Mac takes them, and your view settings (Chat or Terminal, the Map’s range). Chats and notes from the Mac are shown, not stored.</li>
     <li><b>Camera:</b> only to scan the Mac’s QR code. No picture is taken or kept. If you don’t allow it, paste the pairing link instead.</li>
     <li><b>Microphone:</b> only while you record a voice memo for a note. The recording goes to your Mac with the note.</li>
