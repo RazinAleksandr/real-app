@@ -663,35 +663,33 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   never mentions Git.
 - **First start** (no Space): the sidebar shows *Start with a Space* (what a Space is, New Space…, the suggestions, "See all
   N chats first" → Other); the main screen's first row is New Space…; ⌘N opens New Space.
-- **Getting started** (`tour.js`, `components/Tour.jsx`): one record of the steps done and how they are shown, two
-  views of it. Steps in the window: **Space** (New Space… and the suggestions, then the New Space dialog; done when a
-  Space exists), **Project** (the project rows; done when New chat opens), **Chat** (the New chat form; done when a chat
-  is made; a signed-out Claude account shows Sign In… in the card), **Map** (the activity bar's Map with the status
-  colours; done when the Map opens), and **⌥Space** (optional; the shortcut set in Settings, and left out when it is
-  turned off; ⌘K in a browser and on Windows; done when the palette or the ⌥Space panel opens, which the panel reports
-  through `localStorage`). The phone's page has three: Space, Chat, Map. The
-  mobile layout on a computer has the five, pointing into its list; a narrow window's New chat form and open chat hide the
-  card. A step
-  is checked off by doing it, whichever view is on (or none).
-  - **Tour**: starts by itself once, on the first load of a Real with no Space (a Real that has Spaces never starts it
-    on its own). A spotlight on the real control and a card beside it (kicker, "n of 5" — "5 of 5 · optional" on ⌥Space —, one or two lines, a bar per step, Skip Tour; Done on the last);
-    no Next button. The dim does not block: a click outside the spotlight and the card, Esc (when no dialog, form,
-    terminal or field wants it) or Skip Tour hands over to the checklist. Dialogs, menus and the palette hide it while
-    open. Spotlight and card move with a short transition, none with Reduce Motion.
-  - **Checklist** *Get started*: after the tour is cut short or ends with steps left. At the foot of the sidebar (next to
-    the activity bar when the sidebar is hidden; at the foot of the mobile layout's list; over the bottom on the phone and
-    in a narrow window): "N of 5" with a bar, every step,
-    the next one with its line, its button (New Space…, New Chat, Sign In…, Open Map, Try It) and Show Me (the
-    spotlight from that step). The header folds it; × closes it. It stays until every step but the optional one is
-    done (the count still has it: "4 of 5"), or until it is closed. It hides while New Space or New chat is open. The
-    tour, its bars and the list count the same steps.
-  - **Again**: *How Real works* (on the start screen and Home, and in Help) has **Take the tour** (the spotlight from the
-    start; a Space that exists stays checked off) and **Show checklist**. Nothing else opens them. Show checklist always
-    shows the list, unfolded: after ×, after the tour, or with every step done ("5 of 5", nothing left to do). A list
-    opened with its steps done already stays until ×; it goes by itself only when its last step is done while it is on
-    screen.
-  - Kept in `localStorage` (`orbit.gettingStarted`: `{view: tour|list|closed|done|off, done: [...], collapsed}`; the
-    fixture worlds use `orbit.gettingStartedFixtures`, so a demo never marks the real one).
+- **Getting started** (`tour.js`, `components/Tour.jsx`). The spotlight and the **Get started** checklist share one
+  record. Real starts the tour once on a first load without a Space. Existing Spaces and dismissed or completed tours
+  stay quiet. **How Real works** on Start, Home and in Help offers **Take the tour** (reset progress, keep an existing
+  Space checked) and **Show checklist** (unfold the saved list even if it is complete).
+  - The desktop and its mobile layout have six steps, seven when a chat needs an answer. The progress bar and count
+    follow the same list. A narrow window hides the card over the New chat form and the open session.
+    The phone page keeps three steps — create a Space, create a chat and open the Map.
+  - **Space** checks off when a Space exists. **Project** highlights the project + even without hover, then Project
+    and Run in when needed. Choose a project folder or copy, or General for work across the Space (a project's chat
+    run in the Space root does not count).
+    **Chat** follows the first prompt and Create. A blank session waits for its first message.
+  - **Map** follows the highlighted chat as the canvas moves. A single click previews a chat and counts the step.
+    If no chat is in view, the user can continue without a preview. **Reply** appears for a waiting chat and checks
+    off on a successful send from its preview. **Inbox** checks off when visible, even when empty.
+  - **Search** highlights the palette, query and matching result. Open the previewed chat from a search, or any
+    matching chat if the previous one is unavailable. The Mac panel reports a result through local storage. The step uses the shortcut
+    from Settings (⌥Space by default) and is left out when that shortcut is turned off.
+    Reply and search can be skipped. The last card links to AJournal (including Remind Me), Board and Wall.
+    A link opens that tool and ends the tour. **Done** closes the card.
+  - The spotlight lets clicks through. A click outside, Esc when no field or dialog needs it, or **Skip Tour** hands
+    unfinished work to the checklist. The list sits at the foot of the sidebar or mobile list, folds via its header
+    and closes with ×. Each step can be completed outside the tour. **Show Me** resumes the spotlight.
+    The checklist closes when its last required step is completed while it is open. An already complete list stays open.
+  - `orbit.gettingStarted` stores the view, completed and skipped steps, fold state, and ids of the preview and empty chat.
+    Fixtures have their own `orbit.gettingStartedFixtures`. Use `?fixtures=1&demo=tour&proactive=off` for the first-run
+    sample with a waiting chat and example text buttons, or `?fixtures=1&demo=new` for the route with no waiting chat.
+    Each example fills a field. Create and Send always require a separate user action.
   - **Try the Demo** (Real for Windows only: `canTryDemo()`), on the first screen while there are no Spaces and in Settings →
     About, loads `?fixtures=1&demo=app`: the sample world in the app's own window, with its own `localStorage` keys
     (`orbit.demo.*`). A bar above every layout says "Sample chats, not yours" and has

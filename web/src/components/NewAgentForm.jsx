@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { getState, accountById, createFromForm, openChatDraft, closeNewForm, openAgent, errorToast, defaultRunIn, rememberRunIn, defaultRunInCopy, rememberRunInCopy, newChatKind, rememberAgentKind } from '../state.js';
 import { MOD, cx, isSignedOut, rootLabel, projectFolderLabel, shortPath, spaceAccount, notInstalled, claudeInstall, AGENT_KINDS, AGENT_NAMES, AGENT_INSTALL } from '../lib.js';
+import { inProjectFolder, markStep, useTourExample } from '../tour.js';
 import { Spinner } from './common.jsx';
 import { useFocusReturn } from '../focus.js';
 import { AcceptPermissions, AgentMark, InstallClaude, NewChatAccount } from './Accounts.jsx';
@@ -55,6 +56,12 @@ export default function NewAgentForm({ form, space }) {
   const checkout = effectiveRunIn === 'checkout' ? pick : undefined;
   const choose = (value) => (copies.length ? setCopyPick({ ...copyPick, [projectId]: value }) : setRunIn(value));
   const outside = copies.length > 0 && effectiveRunIn !== 'checkout';
+
+  const inProject = inProjectFolder(space, projectId, effectiveRunIn);
+  useEffect(() => {
+    if (inProject) markStep('project');
+  }, [inProject]);
+  useTourExample('chat', setPrompt);
 
   const submit = async () => {
     if (busy || missingCli(agentKind)) return;
@@ -195,6 +202,7 @@ export default function NewAgentForm({ form, space }) {
           <button
             type="button"
             role="radio"
+            data-root="true"
             aria-checked={effectiveRunIn === 'root'}
             className={cx('ri-opt', effectiveRunIn === 'root' && 'on')}
             onClick={() => choose('root')}

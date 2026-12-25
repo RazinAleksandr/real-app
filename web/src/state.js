@@ -8,7 +8,7 @@ import { noteFinishedTurn } from './star.js';
 import { dropTake, eachLeftTake, fileKey } from './takes.js';
 import { ALT_CLICK, setHostCaps, hostCaps, MOD, store as ls, PROJECT_SORTS, runsInOf, projectTitle, stateOf, isOpenState, STATUS_ORDER, accountLabel, accountWho, isSignedOut, notInstalled, spaceAccount, AGENT_KINDS, AGENT_SHORT, shortPath, IN_DEMO, relTime } from './lib.js';
 import { DEFAULTS as SETTING_DEFAULTS } from './settings.js';
-import { markStep } from './tour.js';
+import { markStep, createdChat, inProjectFolder } from './tour.js';
 
 const mq = (q) => (typeof matchMedia === 'function' ? matchMedia(q) : { matches: false, addEventListener() {} });
 const darkMq = mq('(prefers-color-scheme: dark)');
@@ -1677,7 +1677,6 @@ export function openTab(key, { group, focus = true } = {}) {
 
 // Open (or focus) the Map, optionally zoomed to a Space or a project region.
 export function openMapAt(spaceId = null, projectId = null) {
-  markStep('map');
   if (state.isMobile) {
     setState({ mobile: { ...state.mobile, screen: 'map' }, mapFocus: spaceId ? { spaceId, projectId, nonce: Date.now() } : null });
     return;
@@ -2181,7 +2180,6 @@ export function openUsage() {
 // ------------------------------------------------------------------ overlays
 
 export function openPalette(text = '') {
-  markStep('palette');
   setState({ palette: { text, nonce: Date.now() }, contextMenu: null, quickPick: null });
 }
 export function closePalette() {
@@ -2205,7 +2203,6 @@ export function closeContextMenu() {
 }
 
 export function openNewForm(form) {
-  markStep('project');
   const spaceId = form.spaceId || state.selectedSpaceId;
   // the mobile layout and the phone show the form as a screen of its own (MobileCreate.jsx NewChatScreen)
   if (state.isMobile || state.simple) return setState({ newForm: { projectId: null, ...form, spaceId, nonce: Date.now() } });
@@ -2491,8 +2488,12 @@ export async function createAgent({ spaceId, projectId = null, name, prompt, run
   if (account) body.account = account;
   const agent = await withTrust(() => api.createAgent(body), spaceId, account);
   upsertAgent(agent);
-  markStep('project');
-  markStep('chat');
+  if (state.isMobile) markStep('chat');
+  // The tour offers General for work across the Space, so a chat there counts as one in a project folder.
+  else if (!projectId || inProjectFolder(state.spaces.find((s) => s.id === spaceId), projectId, runIn)) {
+    markStep('project');
+    createdChat(agent, prompt);
+  }
   return agent;
 }
 
