@@ -1,0 +1,29 @@
+/* ================================================================== New Year (newyear.js)
+   Snow behind the first screen, warm lights along the agent's thread, a line at the foot. Nothing here takes room above
+   the foot. To take it away: "newYear": false in site.config.json, or delete newyear.* and their line in build.mjs. */
+.ny-snow { position: absolute; z-index: 0; pointer-events: none; opacity: 0; transition: opacity 1.6s; }
+.ny-snow.on { opacity: 1; }
+
+/* the thread's own layer (world.css .thread), right after it: over the windows, under the agent's dot and words */
+.ny-lights { position: absolute; z-index: 6; left: 0; top: 0; width: 0; height: 0; pointer-events: none; }
+.ny-lights i { position: absolute; width: 5px; height: 5px; margin: -2.5px; border-radius: 50%; background: #ffe2b0; box-shadow: 0 0 7px 1.5px rgba(255, 190, 105, 0.5); opacity: 0; transform: scale(0.4); transition: opacity 0.6s, transform 0.6s; }
+.ny-lights i.on { opacity: 1; transform: none; }
+/* every third one breathes: its glow goes down to an ember and comes back */
+.ny-lights .tw { background: #a9783f; box-shadow: none; }
+.ny-lights .tw::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: #ffe2b0; box-shadow: 0 0 7px 1.5px rgba(255, 190, 105, 0.5); opacity: var(--glow, 1); }
+.is-whole .ny-lights, html.text-only .ny-lights, html.text-only .ny-snow { display: none; }
+
+.foot-in { position: relative; }
+.ny-wish { position: absolute; right: 0; bottom: 0; color: #d9c3a0; }
+.ny-wish i { display: inline-block; width: 5px; height: 5px; margin-right: 9px; border-radius: 50%; background: #ffe2b0; box-shadow: 0 0 7px 1.5px rgba(255, 190, 105, 0.5); vertical-align: 2px; }
+
+@media (max-width: 899px) {
+  .ny-lights { z-index: 0; }
+}
+@media (max-width: 767.98px) {
+  .ny-wish { position: static; margin-top: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ny-lights i, .ny-snow { transition: none; }
+  .ny-lights .tw::after { opacity: 1; }
+}

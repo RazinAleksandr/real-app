@@ -6,6 +6,7 @@
   "iosBetaUrl": "https://testflight.apple.com/join/J3vRyPaR",
   "downloadLink": "https://dl.real-agents.dev/",
   "nextVersion": false,
+  "newYear": true,
   "guideSeconds": 40,
   "clipSeconds": 15,
   "downloadCounter": false,
