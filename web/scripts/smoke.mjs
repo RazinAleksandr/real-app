@@ -4883,6 +4883,31 @@ try {
     }
   });
 
+  await check('a server slow to answer at the start is waited for: the sample chats never show in place of the user\'s own', async () => {
+    const ctx = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 1280, height: 800 } });
+    let probes = 0;
+    try {
+      await ctx.routeWebSocket(/\/ws\/events/, (ws) => ws.send(JSON.stringify({ type: 'agents', agents: [] })));
+      await ctx.route('**/api/**', (route) => {
+        const u = new URL(route.request().url());
+        const json = (body) => route.fulfill({ json: body });
+        // the first question gets no answer (the page gives up on it), the second fails, the third is answered
+        if (u.pathname === '/api/health') return ++probes === 1 ? undefined : probes === 2 ? route.abort() : json({ ok: true });
+        if (u.pathname === '/api/spaces') return json([{ id: 'home', title: 'Home', root: '/Users/dev/home', projects: [] }]);
+        if (u.pathname === '/api/accounts') return json({ accounts: [], loginChanges: [] });
+        return json(u.pathname === '/api/agents' || u.pathname === '/api/notes' ? [] : {});
+      });
+      const p = await ctx.newPage();
+      await p.goto(`http://127.0.0.1:${PORT}/`);
+      await p.waitForSelector('.splash:has-text("Connecting to Real…")');
+      await p.waitForSelector('.statusbar');
+      const text = await p.locator('body').innerText();
+      expect(!/Northwind|Fixtures/.test(text) && /Home/i.test(text) && probes === 3, `after ${probes} questions: ${text.slice(0, 300)}`);
+    } finally {
+      await ctx.close();
+    }
+  });
+
   await check('a sign-in state found while the page loads, before its events connect, shows without a reload', async () => {
     const ctx = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 1280, height: 800 } });
     const account = (agent, st) => ({ id: agent === 'claude' ? 'default' : agent, agent, configDir: null, isDefault: true, label: 'Default', loggedIn: null, email: null, orgName: null, problem: null, spaces: ['home'], ...st });
@@ -7251,7 +7276,7 @@ try {
     });
     const p = await ctx.newPage();
     watch(p);
-    await p.route('**/api/health', (r) => r.fulfill({ contentType: 'application/json', body: '{}' })); // no server: leaving the demo shows the fixtures
+    await p.route('**/api/health', (r) => r.fulfill({ contentType: 'application/json', body: '{}' })); // no server: the page waits for one
     // what the user's own Real remembers: everything but the demo's keys
     const own = () => p.evaluate(() => JSON.stringify(Object.entries(localStorage).filter(([k]) => !k.startsWith('orbit.demo.')).sort()));
     try {
