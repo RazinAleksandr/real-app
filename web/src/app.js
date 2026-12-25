@@ -10,6 +10,7 @@ import {
 import { jumpToAgent, dropPaths } from './terminals.js';
 import { setChatDraft } from './components/Chat.jsx';
 import { windowsOpen, releaseSummary, hostCaps, IN_DEMO } from './lib.js';
+import { problemReportUrl } from './report.js';
 
 // Real.app on the Mac (WKWebView) or Real for Windows (WebView2, windows/): the same messages either way.
 const handler = () => window.webkit?.messageHandlers?.orbit || window.chrome?.webview || null;
@@ -419,6 +420,10 @@ export function initBridge({ page = 'main' } = {}) {
   window.orbitApp = {
     openAgent(agentId, opts) {
       whenBooted(() => openAgentFromApp(agentId, opts));
+    },
+    // Help → Report a Problem…: the address for the app to open.
+    problemReportUrl() {
+      return problemReportUrl();
     },
     openSettings() {
       whenBooted(() => openSettings());

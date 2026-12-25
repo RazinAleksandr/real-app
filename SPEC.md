@@ -317,6 +317,7 @@ regardless.
 | POST | `/api/proactive/moments/:id/seen` | | The card was on screen (an unanswered seen moment is a weak no when it expires) |
 | POST | `/api/proactive/moments/:id/closed` | | Its notification was closed unopened (a weak "not now") |
 | POST | `/api/proactive/moments/:id/feedback` | `{rating?: 0–5, comment?}` | 400 `bad_rating`. Kept on the moment and in the log; a comment goes to the Space's profile |
+| GET | `/api/about` | | `{version, system: {os: "macos"\|"windows"\|"linux", version, arch, distro?}, agents: [{agent, version\|null}]}` for Report a Problem: read from files (`lib/about.js`), no agent is started; an agent's version is null when its install does not show it |
 | GET | `/api/star` | | `{starred: true\|false\|null, url}`: `gh api user/starred/RazinAleksandr/real-app` with the user's own GitHub CLI (`ORBIT_GH_BIN`); null when gh is missing or signed out. The UI asks only right before it would show the "Enjoying Real?" card, and when What's New opens (for its star line) |
 | POST | `/api/star` | | `{ok, url}`: `gh api -X PUT user/starred/…`, only on the user's click (the card, What's New's star line, or Settings → About) |
 | GET | `/api/accounts` | | `{accounts: Account[], loginChanges: LoginChange[]}`: Claude and Codex accounts plus the shared Google account when `agy` is installed. Claude and Codex use cached `claude auth status` / `codex login status` (refreshed in the background every 5 min, and as soon as the login named in a Claude folder's `.claude.json`, its `oauthAccount` e-mail and organization, is another one: a stat per folder, no `claude` run). `loginChanges`: Claude account folders now signed in to another login than the one Real knows (below) |
@@ -1090,6 +1091,14 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   `/api/star` when it opens). The counters are in localStorage `orbit.starAsk` (`{v: 2, turns, firstAt, next, until,
   asks, done, never}`); counters from before version 2 (`step`, doubled by each Later) move over: a Later pressed then
   counts as a showing and is followed by the new rhythm, `done` and `never` stay.
+- **Report a Problem** (`report.js`): Settings → About, ⌘K, Help (**?**) and Real.app's Help menu open GitHub's bug form
+  (`.github/ISSUE_TEMPLATE/bug_report.yml`) in the browser, filled in through the address: `version` (Real's, and where
+  the page runs: Mac app, Windows app, browser, phone browser, the demo; "on a server" for a headless one), `system` and
+  `agents` of the computer the server runs on (GET `/api/about`, asked when Settings, ⌘K or Help opens). Real sends
+  nothing. `report-url.js` puts only names from its own lists and numbers there, never a path, a name or a log, so the
+  address stays under 1,000 characters. Without an answer the form opens with the version and system the page knows.
+  The field ids are used by released apps and do not change. **Report Without GitHub…** next to it opens the support
+  page, which has the email address.
 - **Orbit.app**: one native window; Spaces switch in place (an earlier per-Space window mode was removed at the user's request).
 - **Keys**: Cmd+K palette · Cmd+1..9 tabs (on the Wall: its tiles) · Cmd+W close tab · Cmd+N new chat in the current project · Cmd+G map · Cmd+E Wall · Cmd+Shift+I next chat that needs input · Cmd+I inbox.
 - **Mobile** (a phone's browser: under 768 px with touch and no mouse; a computer and a tablet have *The mobile layout*

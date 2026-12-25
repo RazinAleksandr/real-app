@@ -3018,7 +3018,7 @@ try {
       await check('app: registers window.orbitApp and posts ready after boot', async () => {
         await a.waitForFunction(() => window.__posted.some((m) => m.type === 'ready'));
         const api = await a.evaluate(() => Object.keys(window.orbitApp || {}).sort().join(','));
-        expect(api === 'dropFiles,folderPicked,openAgent,openMap,openNote,openPalette,openSettings,openSuggestion,paletteShortcut,saveAll,selectSpace,spaceEvent,switchLayout,updateState,zoomChanged', `orbitApp: ${api}`);
+        expect(api === 'dropFiles,folderPicked,openAgent,openMap,openNote,openPalette,openSettings,openSuggestion,paletteShortcut,problemReportUrl,saveAll,selectSpace,spaceEvent,switchLayout,updateState,zoomChanged', `orbitApp: ${api}`);
       });
 
       await check('app: Spaces switch in place (no Space windows)', async () => {
@@ -5157,6 +5157,65 @@ try {
       await p.click('.sp-nav button:has-text("About")');
       await p.click('.sp-star');
       await p.waitForSelector('.toast:has-text("Real is starred on GitHub")');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('Report a Problem: Settings, ⌘K and Help open the bug form with versions and no names; offline and without GitHub too', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+    const p = await ctx.newPage();
+    watch(p);
+    await ctx.addInitScript(() => {
+      window.__opened = [];
+      window.open = (url) => (window.__opened.push(url), null);
+      const dirty = 'Northwind /Users/dev/work dev@northwind.example';
+      window.__orbitFixtureAbout = {
+        version: '0.12.0', user: dirty, home: '/Users/dev', spaces: ['Northwind'], system: { os: 'macos', version: '15.6', arch: 'arm64', host: dirty },
+        agents: [{ agent: 'claude', version: '2.1.300', path: dirty }, { agent: 'codex', version: dirty }, { agent: dirty, version: '1.0.0' }],
+      };
+    });
+    const last = async (n) => {
+      await p.waitForFunction((n) => window.__opened.length === n, n, { timeout: 5000 });
+      return p.evaluate(() => window.__opened.at(-1));
+    };
+    const FULL = 'https://github.com/RazinAleksandr/real-app/issues/new?template=bug_report.yml&version=0.12.0%2C%20browser&system=macOS%2015.6%2C%20arm64&agents=Claude%20Code%202.1.300%2C%20Codex';
+    const SUPPORT = 'https://real-agents.dev/support/';
+    const same = (got, want) => expect(got === want, `opened ${got}`);
+    const palette = async (words, label) => {
+      await p.keyboard.press('Meta+k');
+      await p.waitForSelector('.palette input');
+      await p.keyboard.type(words);
+      await p.waitForSelector(`.palette .pal-item:has-text("${label}")`);
+      await wait(200);
+      await p.keyboard.press('Enter');
+    };
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.home');
+      await palette('>report a problem', 'Report a Problem…');
+      same(await last(1), FULL);
+      await palette('>report without', 'Report Without GitHub…');
+      same(await last(2), SUPPORT);
+      await p.keyboard.press('Meta+Comma');
+      await p.click('.sp-nav button:has-text("About")');
+      await wait(200);
+      await p.click('.sp-about-btns .btn:has-text("Report a Problem…")');
+      same(await last(3), FULL);
+      await p.click('.sp-about-btns .btn:has-text("Report Without GitHub…")');
+      same(await last(4), SUPPORT);
+      await p.click('.titlebar .help-btn');
+      await wait(200);
+      await p.click('.guide-modal-foot .btn:has-text("Report a Problem…")');
+      same(await last(5), FULL);
+      await p.click('.guide-modal-foot .btn:has-text("Report Without GitHub…")');
+      same(await last(6), SUPPORT);
+      // The server does not answer: the form opens all the same, with what the page knows.
+      await p.reload();
+      await p.waitForSelector('.home');
+      await p.evaluate(() => { window.__orbitFixtureAbout = null; });
+      await palette('>report a problem', 'Report a Problem…');
+      same(await last(1), 'https://github.com/RazinAleksandr/real-app/issues/new?template=bug_report.yml&version=browser&system=macOS');
     } finally {
       await ctx.close();
     }

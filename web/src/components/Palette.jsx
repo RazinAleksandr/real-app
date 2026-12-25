@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { REPORT_LABEL, NO_GITHUB_LABEL, loadAbout, openReport, openSupport } from '../report.js';
 import Icon from '../icons.jsx';
 import { api, RELAY_MODE } from '../api.js';
 import {
@@ -246,6 +247,8 @@ function buildCommands(s) {
     { id: 'settings', label: 'Open Settings', kbd: `${MOD},`, run: () => openSettings() },
     { id: 'usage', label: 'Open Usage (Limits and Cost)', run: () => openUsage() },
     { id: 'add-account', label: 'Add Account… (Claude, Codex or Antigravity)', run: () => openAddAccount('claude') },
+    { id: 'report', label: REPORT_LABEL, run: openReport },
+    { id: 'support', label: NO_GITHUB_LABEL, run: openSupport },
     { id: 'refresh', label: 'Reload Chats', run: () => refresh().catch((e) => errorToast(e)) },
   );
   return cmds;
@@ -265,6 +268,7 @@ const isWholeName = (query, label) => label.toLowerCase().replace(/…$/, '') ==
 function PaletteInner({ initial, panel = false, onDone }) {
   const [text, setText] = useState(initial);
   useTourExample('palette', setText);
+  useEffect(() => { if (!panel) loadAbout(); }, [panel]); // for Report a Problem
   const [picked, setPicked] = useState(null); // the row chosen with the keys or the mouse, until you type on
   const first = useRef({}); // the first row found by its name when this was typed: { query, item }
   const [found, setFound] = useState(null); // the chat search's answer: { key, text, results, indexing, error }

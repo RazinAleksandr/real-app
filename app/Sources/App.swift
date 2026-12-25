@@ -72,7 +72,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         NSApp.mainMenu = MainMenu.build(MainMenu.Actions(
             settings: #selector(openSettings(_:)), checkForUpdates: #selector(checkForUpdates(_:)), reload: #selector(reloadPage),
             zoomIn: #selector(zoomIn(_:)), zoomOut: #selector(zoomOut(_:)), actualSize: #selector(actualSize(_:)),
-            switchLayout: #selector(switchLayout(_:))))
+            switchLayout: #selector(switchLayout(_:)), reportProblem: #selector(reportProblem(_:)),
+            openSupport: #selector(openSupport(_:))))
         wire()
         statusMenu = makeStatusMenu()
         paletteShortcut = PaletteShortcut { [weak self] in self?.palette.toggle() }
@@ -416,6 +417,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         mainWindow.bridge.call(.switchLayout())
     }
 
+    @objc private func reportProblem(_ sender: Any?) {
+        Task {
+            let page = await mainWindow.bridge.problemReportURL(timeout: 1.5)
+            NSWorkspace.shared.open(ProblemReport.url(fromPage: page))
+        }
+    }
+
+    @objc private func openSupport(_ sender: Any?) { NSWorkspace.shared.open(ProblemReport.support) }
+
     @objc private func zoomIn(_ sender: Any?) { zoom.apply(.zoomIn) }
     @objc private func zoomOut(_ sender: Any?) { zoom.apply(.zoomOut) }
     @objc private func actualSize(_ sender: Any?) { zoom.apply(.reset) }
@@ -480,6 +490,8 @@ enum MainMenu {
         let zoomOut: Selector
         let actualSize: Selector
         let switchLayout: Selector
+        let reportProblem: Selector
+        let openSupport: Selector
     }
 
     @MainActor
@@ -544,6 +556,10 @@ enum MainMenu {
             item("Bring All to Front", #selector(NSApplication.arrangeInFront(_:))),
         ])
         NSApp.windowsMenu = window
+        NSApp.helpMenu = submenu("Help", [
+            item("Report a Problem…", actions.reportProblem),
+            item("Report Without GitHub…", actions.openSupport),
+        ])
         return main
     }
 }

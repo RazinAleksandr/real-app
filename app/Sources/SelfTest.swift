@@ -42,6 +42,7 @@ final class SelfTest {
         testModels()
         testBridgeEncoding()
         testZoom()
+        testProblemReport()
         await testPageZoom()
         await testWindowBar()
         await testBridgeRoundTrip()
@@ -192,6 +193,25 @@ final class SelfTest {
     // MARK: Bridge
 
     private static let trickyText = "fix \"it\" \\ now\n</script><b>✓ ünï</b>\u{2028}end"
+
+    private func testProblemReport() {
+        section("Help menu and Report a Problem")
+        let none = Selector(("selfTest:"))
+        let report = Selector(("report:")), support = Selector(("support:"))
+        let main = MainMenu.build(MainMenu.Actions(settings: none, checkForUpdates: none, reload: none, zoomIn: none, zoomOut: none,
+                                                   actualSize: none, switchLayout: none, reportProblem: report, openSupport: support))
+        let help = main.items.last?.submenu
+        check("the last menu is Help, with both ways to report", help?.title == "Help"
+              && help?.items.map(\.title) == ["Report a Problem…", "Report Without GitHub…"]
+              && help?.items.map(\.action) == [report, support], "\(help?.items.map(\.title) ?? [])")
+        let system = OperatingSystemVersion(majorVersion: 15, minorVersion: 6, patchVersion: 0)
+        let own = ProblemReport.form + "&version=0.12.0,%20Mac%20app&system=macOS%2015.6,%20arm64"
+        let url = { (page: String?) in ProblemReport.url(fromPage: page, version: "0.12.0", system: system).absoluteString }
+        check("without the page: Real's version and macOS", url(nil) == own, url(nil))
+        check("the page's address is opened as it is", url(ProblemReport.form + "&version=1.2.3") == ProblemReport.form + "&version=1.2.3")
+        check("an address that is not the bug form is not opened", url("https://example.com/") == own && url("file:///etc/hosts") == own
+              && url(ProblemReport.form + ".example") == own)
+    }
 
     private func testZoom() {
         section("Interface zoom")
@@ -518,6 +538,8 @@ final class SelfTest {
         let answer = await bridge.saveAll(timeout: 2)
         check("Quit asks the page to save first: saveAll waits for its Promise and reads {saved, failed}",
               (answer?["saved"] as? Int) == 2 && (answer?["failed"] as? Int) == 0, "\(String(describing: answer))")
+        let report = await bridge.problemReportURL(timeout: 2)
+        check("Report a Problem asks the page for the form's address", report == "https://form.example/", report ?? "nil")
         _ = await Self.evaluate(webView, "window.orbitApp.saveAll = () => new Promise(() => {}); 'hung'")
         let hangStarted = Date()
         let none = await bridge.saveAll(timeout: 0.5)
@@ -562,6 +584,7 @@ final class SelfTest {
     const rec = (name) => (...args) => { window.__calls.push([name, args, window.__readyPosted]); };
     window.orbitApp = { openAgent: rec('openAgent'), selectSpace: rec('selectSpace'), openMap: rec('openMap'),
                         openPalette: rec('openPalette'), spaceEvent: rec('spaceEvent'),
+                        problemReportUrl: () => Promise.resolve('https://form.example/'),
                         saveAll: () => new Promise((r) => setTimeout(() => r({ saved: 2, failed: 0 }), 200)) };
     const h = window.webkit.messageHandlers.orbit;
     h.postMessage({type: 'enterSpace', spaceId: 'nw'});

@@ -1823,6 +1823,16 @@ export async function fixtureRequest(method, rawPath, body, { keepalive = false 
   }
 
   if (method === 'GET' && path === '/api/health') return { ok: true, version: 'fixtures', capabilities: { ...hostCaps } };
+  // Report a Problem. The sample world says nothing about a computer; in Real's own demo the real server answers. The
+  // smoke test sets globalThis.__orbitFixtureAbout (null: the request fails).
+  if (method === 'GET' && path === '/api/about') {
+    if (globalThis.__orbitFixtureAbout !== undefined) {
+      if (!globalThis.__orbitFixtureAbout) throw new FixtureHttpError(0, { message: 'Network error: Failed to fetch' });
+      return globalThis.__orbitFixtureAbout;
+    }
+    if (IN_DEMO) return (await fetch('/api/about')).json();
+    return { version: null, system: null, agents: [] };
+  }
   if (path === '/api/proactive' || path.startsWith('/api/proactive/')) return proactiveRequest(method, path, body);
   // "Star Real on GitHub": the smoke test sets globalThis.__orbitFixtureStar = { starred, ok } to play gh's answers,
   // and counts the GETs in __orbitFixtureStarGets (What's New asks once per opening)
