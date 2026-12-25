@@ -531,7 +531,8 @@ if (cfg.newYear) await part('newyear', async () => {
   await p.waitForFunction(() => document.documentElement.classList.contains('thread-done'), null, { timeout: 30000 });
   await p.waitForTimeout(800);
   const look = await p.evaluate(() => {
-    const r = (e) => e.getBoundingClientRect();
+    const words = (e) => { const l = document.createRange(); l.selectNodeContents(e); return l; }; // a line of text ends where its words end
+    const r = (e) => (e.matches('p') ? words(e) : e).getBoundingClientRect();
     const c = document.querySelector('.ny-snow');
     const k = c.width / r(c).width;
     const g = c.getContext('2d');
