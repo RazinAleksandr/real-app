@@ -2,7 +2,7 @@
 // at once and is saved. A changed row shows a mark and a reset button, as in VS Code.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
-import { useApp, setTheme, updateSettings, resetSettings, toast, openWhatsNew, openAddAccount, openUsage, openConnectServer, openConnectPhone, renameMachine, removeMachine, machineStatus } from '../state.js';
+import { useApp, setTheme, updateSettings, resetSettings, setDefaultPermissions, toast, openWhatsNew, openAddAccount, openUsage, openConnectServer, openConnectPhone, renameMachine, removeMachine, machineStatus } from '../state.js';
 import { RELAY_MODE } from '../api.js';
 import { DEFAULTS, LIMITS, FONT_PRESETS, fontLabel, clampSetting, isFontInstalled, termFontFamily } from '../settings.js';
 import {
@@ -10,7 +10,8 @@ import {
 } from '../app.js';
 import { setGuideLang, useGuideLang, openGuide, openDemo } from './Guide.jsx';
 import { Kbd } from './common.jsx';
-import { cx, isMac, MOD, IN_DEMO } from '../lib.js';
+import { PERMISSIONS, usePermissions } from './Permissions.jsx';
+import { AGENT_KINDS, AGENT_NAMES, cx, isMac, MOD, IN_DEMO } from '../lib.js';
 import { starNow, openRepo } from '../star.js';
 import { REPORT_LABEL, NO_GITHUB_LABEL, loadAbout, openReport, openSupport } from '../report.js';
 
@@ -306,6 +307,8 @@ function useRows() {
   const paletteKeys = useApp((st) => st.paletteShortcut);
   const app = isApp();
   const mac = appHost() === 'mac';
+  const permissions = usePermissions();
+  const customArgs = AGENT_KINDS.filter((k) => permissions?.agents[k]?.custom).map((k) => AGENT_NAMES[k]);
 
   return useMemo(() => {
     const setting = (key, extra) => ({
@@ -494,6 +497,15 @@ function useRows() {
       })] : []),
       { section: 'terminal', id: 'preview', label: 'Preview', wide: true, control: <TerminalPreview settings={s} /> },
       // chats
+      {
+        section: 'chats',
+        id: 'permissions',
+        label: 'Permissions of new chats',
+        desc: `Ask: the agent asks before edits and commands. Auto: it does routine actions itself and asks about risky ones; where the agent or account has no Auto, it asks. Full Access: it never asks. New Chat can choose another for one chat.${
+          customArgs.length ? ` ${customArgs.join(' and ')} use${customArgs.length > 1 ? '' : 's'} the arguments in config.json instead.` : ''}`,
+        keywords: 'permissions ask auto full access approve sandbox yolo dangerously skip bypass',
+        control: <Segmented label="Permissions of new chats" value={permissions?.mode} options={PERMISSIONS} onChange={setDefaultPermissions} />,
+      },
       setting('showAll', {
         section: 'chats',
         id: 'showAll',
@@ -629,7 +641,7 @@ function useRows() {
         ),
       },
     ];
-  }, [s, theme, zoom, version, fixtures, reason, events, machines, lang, app, paletteKeys]);
+  }, [s, theme, zoom, version, fixtures, reason, events, machines, lang, app, paletteKeys, permissions]);
 }
 
 // Real.app's own update (Updater.swift): where it is, and the one button that moves it on. The version from the

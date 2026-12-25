@@ -6,7 +6,8 @@
 // A turn: task_started, the user message, a command, the reply "PONG: <text>", task_complete (FAKE_CODEX_TURN_MS).
 // $CODEX_HOME/expired makes it print Codex's "sign in again" error instead of working.
 // $CODEX_HOME/managed-policy stands for an admin policy that allows only read-only and workspace-write: asked for full
-// access (--dangerously-bypass-approvals-and-sandbox), it refuses and exits, as Codex does.
+// access (--dangerously-bypass-approvals-and-sandbox), it refuses and exits, as Codex does. $CODEX_HOME/no-reviewer: one
+// that does not allow --approve-for-me.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -132,6 +133,11 @@ function composer() {
 
 if (fs.existsSync(path.join(HOME, 'managed-policy')) && args.includes('--dangerously-bypass-approvals-and-sandbox')) {
   console.error('Error: sandbox mode danger-full-access is not allowed by your organization (allowed: read-only, workspace-write)');
+  process.exit(1);
+}
+
+if (fs.existsSync(path.join(HOME, 'no-reviewer')) && args.includes('--approve-for-me')) {
+  console.error('Error: approvals_reviewer auto_review is not allowed by your organization (allowed: user)');
   process.exit(1);
 }
 

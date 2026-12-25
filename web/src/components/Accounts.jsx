@@ -136,13 +136,13 @@ export function InstallClaude({ machine = null }) {
   );
 }
 
-// Claude Code has not been told yet that it may run without permission questions (409 permissions_not_accepted): what to
-// run, as above. The user accepts its warning there; Real does not do it for them.
+// Claude Code has not been told yet that it may run with Full Access (409 permissions_not_accepted from a server that
+// cannot show its warning in Real): what to run, as above. The user accepts it there; Real does not do it for them.
 export function AcceptPermissions({ machine = null, where, command }) {
   return (
     <p className="install-cli accept-cli" role="alert">
-      <b>Claude Code has a warning for you to accept first.</b> Real starts it without permission questions: it edits files and
-      runs commands on its own. On {machine ? machine.name : 'the computer with Real'}, run this in {where}, accept if you agree, then press Create again:
+      <b>Claude Code has a warning for you to accept first.</b> With Full Access it edits files and
+      runs commands without asking. On {machine ? machine.name : 'the computer with Real'}, run this in {where}, accept if you agree, then press Create again:
       <button type="button" title="Copy" onClick={() => copy(command, 'Copied')}>
         <code>{command}</code>
       </button>

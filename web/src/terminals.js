@@ -9,7 +9,7 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { isMac, modClick } from './lib.js';
 import '@xterm/xterm/css/xterm.css';
-import { openTermSocket, uploadFile } from './api.js';
+import { openAcceptSocket, openTermSocket, uploadFile } from './api.js';
 import { featureOn, openContextMenu, setState, getState, subscribeState, setOnTabClosed, setOnAgentRenamed, setOnServerBack, refresh, agentById, openAgent, resumeAgent, takeOverAgent, toast, errorToast, activeAgent, mobileChatId, captureQuote } from './state.js';
 
 import { MONO, termFontFamily } from './settings.js';
@@ -74,6 +74,35 @@ function termOptions() {
     scrollback: Number(t.termScrollback) || 5000,
     macOptionIsMeta: !!t.termOptionMeta,
   };
+}
+
+// A terminal that is no chat: Claude Code's warning about Full Access (AcceptDialog). done(accepted) once it is over.
+// Esc and Tab are the window's own: Cancel, and its button. Returns { send, end }.
+export function openAcceptTerminal(host, key, spaceId, done) {
+  const term = new Terminal({ ...termOptions(), theme: THEMES[getState().resolvedTheme] || THEMES.dark });
+  const fit = new FitAddon();
+  term.loadAddon(fit);
+  term.open(host);
+  fit.fit();
+  term.attachCustomKeyEventHandler((e) => e.key !== 'Escape' && e.key !== 'Tab');
+  const ws = openAcceptSocket(key, spaceId, term.cols, term.rows);
+  const send = (d) => ws.readyState === 1 && ws.send(d);
+  ws.onmessage = (ev) => term.write(typeof ev.data === 'string' ? ev.data : new Uint8Array(ev.data));
+  ws.onclose = (ev) => done(ev.code === 4200);
+  term.onData(send);
+  const sized = new ResizeObserver(() => {
+    fit.fit();
+    send(JSON.stringify({ type: 'resize', cols: term.cols, rows: term.rows }));
+  });
+  sized.observe(host);
+  term.focus();
+  const end = () => {
+    ws.onclose = null;
+    ws.close();
+    sized.disconnect();
+    term.dispose();
+  };
+  return { send, end };
 }
 
 const sessions = new Map();

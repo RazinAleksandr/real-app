@@ -178,6 +178,7 @@ let state = {
   windowForm: null, // the field in a Space's Windows list (openWindowForm)
   projectForm: null, // New Project, the name field at the top of a Space's Projects: { spaceId, nonce }
   quickPick: null, // { title, placeholder, items: [{ id, label, detail, current }], onPick }
+  permissionsRev: 0, // the default permissions of new chats changed (components/Permissions.jsx reads them again)
   paletteShortcut: null, // Real.app on the Mac: the palette's shortcut over any app, { name, state: registered | off | taken, message } (app.js)
   appUpdate: null, // Real.app's own update: { phase, current, version, notesUrl, notes, message, canInstall, store } (app.js)
   whatsNew: false, // What's New: the notes of the update on offer (WhatsNew.jsx)
@@ -702,6 +703,8 @@ function startEvents() {
         renameAgent(msg.from, msg.to, msg.reuse);
       } else if (msg.type === 'notify') {
         onNotify(msg);
+      } else if (msg.type === 'permissions') {
+        setState((s) => ({ permissionsRev: s.permissionsRev + 1 }));
       } else if (msg.type === 'spaces') {
         refreshAccounts(); // a Space switched an account, or a sign-in state changed
       } else if (msg.type === 'account_login_changed') {
@@ -2416,16 +2419,24 @@ export const isNotSignedIn = (e) => e instanceof ApiError && e.status === 401 &&
 
 // Wraps requests that start or resume a chat. They may fail with
 // - 409 {error:"untrusted", path}: asks the user, trusts the folder, retries;
+// - 409 {error:"permissions_not_accepted", accept}: Claude Code's warning about Full Access opens in a window of its own;
+//   once the user has accepted it there, retries once;
 // - 401 {error:"not_signed_in", agent, account}: that account is signed out: opens the sign-in dialog and
 //   retries once it is done. spaceId names the Space (the dialog title); cancelling throws a `cancelled` error.
 // account: the chat runs on that account, not the Space's: the folder is trusted for it.
 async function withTrust(fn, spaceId, account) {
+  let accepted = false;
   for (let attempt = 0; ; attempt++) {
     try {
       return await fn();
     } catch (e) {
       if (attempt >= 3) throw e;
-      if (e instanceof ApiError && e.status === 409 && e.code === 'untrusted') {
+      // not in the palette panel (no room), and not from a server without `accept`: its message says what to run
+      if (e?.code === 'permissions_not_accepted' && e.body.accept && !accepted && !state.paletteMode) {
+        accepted = await new Promise((resolve) => setState({ dialog: { kind: 'accept', key: e.body.accept, spaceId, resolve } }));
+        setState({ dialog: null });
+        if (!accepted) throw cancelledError();
+      } else if (e instanceof ApiError && e.status === 409 && e.code === 'untrusted') {
         const ok = await new Promise((resolve) => {
           setState({ dialog: { kind: 'trust', path: e.body.path || '', message: e.body.message || '', resolve } });
         });
@@ -2444,6 +2455,11 @@ async function withTrust(fn, spaceId, account) {
       } else throw e;
     }
   }
+}
+
+// The default for new chats (Settings); every open window reads it again.
+export function setDefaultPermissions(mode) {
+  api.setPermissions(mode).catch((e) => errorToast(e, 'Could not save'));
 }
 
 // A yes/no question in the modal. → true when the user confirms.
@@ -2507,9 +2523,10 @@ export async function sendChatDraft(key) {
 
 // `account`: run on that account instead of the Space's (the New chat form's Account list).
 // runIn: 'root', 'project' or 'checkout' (with `checkout`, a copy's path); none for a project: the server's default
-// (its main copy when it is in Git, else its folder).
-export async function createAgent({ spaceId, projectId = null, name, prompt, runIn, checkout, agentKind = 'claude', account, persistEmpty }) {
+// (its main copy when it is in Git, else its folder). permissions: 'ask', 'auto' or 'full'; none: the default in Settings.
+export async function createAgent({ spaceId, projectId = null, name, prompt, runIn, checkout, agentKind = 'claude', account, persistEmpty, permissions }) {
   const body = { spaceId, projectId };
+  if (permissions) body.permissions = permissions;
   if (!projectId || runIn === 'root') body.runIn = 'root';
   else if (runIn === 'checkout' && checkout) Object.assign(body, { runIn, checkout });
   else if (runIn) body.runIn = 'project';

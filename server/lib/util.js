@@ -167,8 +167,6 @@ export function renameReplacing(from, to) {
 
 const CONFIG_DEFAULTS = {
   port: 47800,
-  claudeArgs: ['--dangerously-skip-permissions'],
-  codexArgs: ['--dangerously-bypass-approvals-and-sandbox'],
   activeDays: 21,
   autosaveSeconds: 15, // ctx autosave interval for Spaces with open windows; 0 turns it off
   remote: { enabled: false, token: null },
@@ -184,8 +182,9 @@ export function loadConfig() {
   const cfg = { ...CONFIG_DEFAULTS, ...file, remote: { ...CONFIG_DEFAULTS.remote, ...(file.remote || {}) } };
   cfg.features = Object.fromEntries(Object.entries(CONFIG_DEFAULTS.features).map(([k, on]) => [k, typeof file.features?.[k] === 'boolean' ? file.features[k] : on]));
   if (process.env.ORBIT_PORT) cfg.port = Number(process.env.ORBIT_PORT);
-  if (!Array.isArray(cfg.claudeArgs)) cfg.claudeArgs = CONFIG_DEFAULTS.claudeArgs;
-  if (!Array.isArray(cfg.codexArgs)) cfg.codexArgs = CONFIG_DEFAULTS.codexArgs;
+  // the user's own arguments for an agent, or null: what the chat's permissions say (lib/permissions.js)
+  if (!Array.isArray(cfg.claudeArgs)) cfg.claudeArgs = null;
+  if (!Array.isArray(cfg.codexArgs)) cfg.codexArgs = null;
   return cfg;
 }
 

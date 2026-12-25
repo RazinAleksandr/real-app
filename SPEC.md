@@ -59,7 +59,7 @@ which the existing `ctx` tool already handles.
   - `{"type":"last-prompt", ...}` holds the user's last prompt (inspect the field name).
   - `user`/`assistant` lines carry `cwd` and `timestamp`.
 - `claude -p --model haiku --output-format json --json-schema '<schema>' --no-session-persistence "<prompt>"` gives structured output and writes no transcript.
-- The user normally runs Claude with `--dangerously-skip-permissions`. Agents Orbit creates get the args from `config.claudeArgs`.
+- What a new chat may do without asking is its **permissions**: Ask, Auto or Full Access ([Permissions](#permissions-of-new-chats)).
 
 ## Files
 
@@ -92,8 +92,8 @@ which the existing `ctx` tool already handles.
   stays. A cwd outside every Space whose repository is a project's (a worktree of the Codex app or Conductor) belongs
   to that project, not to Other. Folders not in Git stay one project each.
 - `~/.config/orbit/state.json` (server-owned):
-  `{ agents: { [sessionId]: { pinned?, archived?, parent?: sessionId, name? /* Codex */ } }, settings: {...}, routerExamples: [...], proactive: { spaces: {[spaceId]: level}, projects: {["space/project"]: level}, muted: {[spaceId]: [kind]}, quiet: {from, to} \| null } }`
-- `~/.config/orbit/config.json` (optional): `{ port: 47800, claudeArgs: ["--dangerously-skip-permissions"], codexArgs: ["--dangerously-bypass-approvals-and-sandbox"], activeDays: 21, remote: {enabled:false, token:"...", pushWhen:"away"|"always"}, features: {journalActions: true, sessionSearch: true, proactive: true} }`
+  `{ agents: { [sessionId]: { pinned?, archived?, parent?: sessionId, name? /* Codex */, permissions? /* what it was created with */ } }, settings: {...}, routerExamples: [...], proactive: { spaces: {[spaceId]: level}, projects: {["space/project"]: level}, muted: {[spaceId]: [kind]}, quiet: {from, to} \| null } }`
+- `~/.config/orbit/config.json` (optional): `{ port: 47800, permissions: "ask"|"auto"|"full", claudeArgs?: [...], codexArgs?: [...], activeDays: 21, remote: {enabled:false, token:"...", pushWhen:"away"|"always"}, features: {journalActions: true, sessionSearch: true, proactive: true} }`
 - **Features with a switch** (`features` in config.json, `CONFIG_DEFAULTS.features` in `lib/util.js`): on by default;
   `false` turns one off (restart the server, or Real.app); `GET /api/health` tells the pages and the iPhone app which are on, and they show only those.
   - `journalActions`: AJournal captures from chats (⇧⌘J, Remember This…), the entry actions (Work on this, Open
@@ -259,9 +259,9 @@ itself. Both while remote or the relay is on, if nobody has touched the Mac for 
 | GET | `/api/dirs?path=&hidden=1` | | `{path, home, parent, dirs, truncated}`: the folder picker of a page without Real.app. The names of the folders in `path` (empty: the home folder; `~/…` or a full path), never files; hidden ones only with `hidden=1`; at most 2000. Only the home folder of the user Real runs as and the Spaces' folders: the path is resolved to its real path first, so `..` and links cannot lead outside, and a link inside that points outside is left out. `parent` is null at the top of what may be shown. 400 `bad_path` (relative), `not_a_folder`; 403 `outside_home`, `unreadable`; 404 `not_found` With `&machine=<short>`: the same on that other computer, through it ([Machines](#machines)). |
 | GET | `/api/agents` | `?space=&all=1` | `Agent[]` |
 | GET | `/api/graph` | `?space=` | `{nodes:[{id,type:"space"|"project"|"agent",label,spaceId,projectId,status}], edges:[{source,target,type:"contains"|"delegates"|"branches"}]}`. A `branches` edge points from `branchOf` to the new chat when both are in the result. |
-| POST | `/api/agents` | `{spaceId, projectId|null, name?, prompt?, runIn?: "checkout"\|"project"\|"root", checkout?, agentKind?: "claude"\|"codex"\|"antigravity"\|"qwen"\|"kimi"\|"opencode", account?, persistEmpty?}` | `Agent`: creates a background session in the project folder. `runIn`: `checkout` runs in `checkout`, one of the project's `checkouts` (else 400 `bad_checkout`), the default for a project with copies (its main copy); `project` its folder; `root` the Space root (the chat still belongs to the project, `projectSet`). A Claude chat outside the copies (the Space root, the folder that holds them) starts with `--add-dir <main copy> --settings '{"env":{"CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD":"1"}}'`, so it loads the repository's CLAUDE.md (an environment variable on `claude --bg` does not reach the session; the flags stay in the job's `respawnFlags`, so resume and Branch… keep them; checked live with Claude Code 2.1.346); the prompt then follows `--` (`--add-dir` takes several folders). A copy Claude has not trusted ("Added folder not trusted") starts it without them. Codex has no such option. A chat from history resumed outside its project's copies gets the same flags. `agentKind:"codex"` starts `codex` in a PTY of the server with the Space's Codex account. `prompt` is optional for both agents. Codex 0.172.0+ uses a Real-owned app-server per account and the native remote TUI. A new chat receives its real ID before the first message, even without a rollout. Closing an empty chat drops it unless `persistEmpty:true` named and persisted it. `name` is optional: without one the agent names the chat (Claude Code from its first prompt, `claude --bg` without `-n`; Codex its thread name, else its first message, else `codex`), and only a given name is checked (409 `name_taken`). `persistEmpty` needs a name (400 `bad_name`). `account`: an account id of that agent (`GET /api/accounts`) to run this chat on instead of the Space's; unknown or another agent's → 400 `bad_account`. 409 `untrusted` is then answered with `POST /api/trust {path, account}`, which trusts the folder for that account |
+| POST | `/api/agents` | `{spaceId, projectId|null, name?, prompt?, runIn?: "checkout"\|"project"\|"root", checkout?, agentKind?: "claude"\|"codex"\|"antigravity"\|"qwen"\|"kimi"\|"opencode", account?, persistEmpty?, permissions?: "ask"\|"auto"\|"full"}` | `Agent`: creates a background session in the project folder. `runIn`: `checkout` runs in `checkout`, one of the project's `checkouts` (else 400 `bad_checkout`), the default for a project with copies (its main copy); `project` its folder; `root` the Space root (the chat still belongs to the project, `projectSet`). A Claude chat outside the copies (the Space root, the folder that holds them) starts with `--add-dir <main copy> --settings '{"env":{"CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD":"1"}}'`, so it loads the repository's CLAUDE.md (an environment variable on `claude --bg` does not reach the session; the flags stay in the job's `respawnFlags`, so resume and Branch… keep them; checked live with Claude Code 2.1.346); the prompt then follows `--` (`--add-dir` takes several folders). A copy Claude has not trusted ("Added folder not trusted") starts it without them. Codex has no such option. A chat from history resumed outside its project's copies gets the same flags. `agentKind:"codex"` starts `codex` in a PTY of the server with the Space's Codex account. `prompt` is optional for both agents. Codex 0.172.0+ uses a Real-owned app-server per account and the native remote TUI. A new chat receives its real ID before the first message, even without a rollout. Closing an empty chat drops it unless `persistEmpty:true` named and persisted it. `name` is optional: without one the agent names the chat (Claude Code from its first prompt, `claude --bg` without `-n`; Codex its thread name, else its first message, else `codex`), and only a given name is checked (409 `name_taken`). `persistEmpty` needs a name (400 `bad_name`). `account`: an account id of that agent (`GET /api/accounts`) to run this chat on instead of the Space's; unknown or another agent's → 400 `bad_account`. 409 `untrusted` is then answered with `POST /api/trust {path, account}`, which trusts the folder for that account |
 | POST | `/api/agents/:id/branch` | `{name?}` | `Agent`: Branch…, a new running chat with this chat's conversation so far, in the same folder, Space, project and account; the first chat goes on as it was. Claude: `claude --resume <id> --fork-session --bg [-n name]` with the chat's options (a new session id and a new job). Codex: `thread/fork` (`codex app-server`), then `thread/name/set` when named, and the fork runs in a PTY like a resumed chat; Codex keeps the history in the first chat's rollout (`history_base`), so the branch's `/messages` start at the fork (its terminal shows all). No name: the agent's (both keep the first chat's name; a Codex chat without a thread name shows its first message). Its `branchOf` names the first chat. 409 `name_taken`, 409 `nothing_to_branch` (no message yet), 400 `bad_root` (its folder is gone), 409 `untrusted`, 401 `not_signed_in`, 500 `branch_failed` with the agent's own first line, 504 `create_timeout` |
-| POST | `/api/agents/:id/resume` | `{free?: true}` | `Agent`: `claude --resume <id> --bg` (`-n <name>` and `claudeArgs` when no background service knows it). 409 `job_taken` (`other`: the chat its job runs now, `running`) when its job runs another session after `/branch` or `/clear`; with `free: true` (the user confirmed) Real stops and removes that job and starts both under their own ids (SPEC above); 409 `job_not_removed` when Claude refuses to remove the job. 409 `live_elsewhere` (with `pid` for Codex) while it runs in another terminal; 500 `resume_failed` with Claude's own first line in `message` and its output in `output` |
+| POST | `/api/agents/:id/resume` | `{free?: true}` | `Agent`: `claude --resume <id> --bg` (`-n <name>`, and the flag of Full Access for a chat that has it, when no background service knows it). 409 `job_taken` (`other`: the chat its job runs now, `running`) when its job runs another session after `/branch` or `/clear`; with `free: true` (the user confirmed) Real stops and removes that job and starts both under their own ids (SPEC above); 409 `job_not_removed` when Claude refuses to remove the job. 409 `live_elsewhere` (with `pid` for Codex) while it runs in another terminal; 500 `resume_failed` with Claude's own first line in `message` and its output in `output` |
 | POST | `/api/agents/:id/take-over` | | `Agent`: "Move here", only when the user explicitly picks it and confirms. Opening a chat (list, Map, palette, notification) leaves it running in its other terminal. Ends the chat in the terminal it runs in (SIGHUP, then SIGTERM; never SIGKILL) and resumes it in Real under the same id. Claude: the pid in its session file, if its start time still matches (Claude Code records it in UTC). Codex: the `codex` process that holds its rollout open (`lsof`); Codex does not restore its terminal, so the server then writes a reset to that tty (keyboard protocol, focus events, synchronized output off; cursor on). 409 `not_found` (no process to end), `still_running` (it ignored both signals) |
 | POST | `/api/agents/:id/stop` | | `{ok}` |
 | POST | `/api/agents/:id/seen` | | `{ok, proactiveAt}`: the user has the chat on screen. Its Proactive mark (`proactiveAt`) goes once its turn is over: not while it works, and not before it started working (a Yes sends while the user looks at the chat), unless it did not start within 2 minutes. 404 `not_found` |
@@ -364,9 +364,44 @@ Claude Code and Codex create and resume requests return `401 {error:"not_signed_
 the account counts as signed out (`problem:"expired"`, `{type:"spaces"}` is broadcast) until auth.json is written again.
 Without the agent's CLI they return `400 {error:"not_installed", agent, message}`; the message has the install command.
 Claude Code refuses `--dangerously-skip-permissions` in the background until the user has accepted its warning in its own
-window (kept in the account's `settings.json`, which Real's accounts share). A start, a branch and a resume then return `409
-{error:"permissions_not_accepted", agent, where, command, message}`: `command` shows the warning, with `CLAUDE_CONFIG_DIR`
+window (`skipDangerousModePermissionPrompt` in the account's `settings.json`). A start, a branch and a resume then return `409
+{error:"permissions_not_accepted", agent, where, command, accept, message}`: `accept` is the key of a terminal with the
+warning, below; `command` shows the warning, with `CLAUDE_CONFIG_DIR`
 for an account of its own, and `where` is "a terminal" or "PowerShell". Real never accepts it for the user.
+
+### Permissions of new chats
+
+`lib/permissions.js`. A chat starts with `ask`, `auto` or `full`: the one in `POST /api/agents`, else the default in
+config.json (`permissions`), so ⌘K, ⌥Space, the `orbit` CLI, notes, the proactive layer, the iPhone app and other clients
+that name none use the default of the computer the chat runs on. A mode the agent does not have here is 400
+`bad_permissions`.
+
+| Agent | `ask` | `auto` | `full` |
+|---|---|---|---|
+| Claude Code | `--permission-mode default` | `--permission-mode auto` | `--dangerously-skip-permissions` |
+| Codex | `-s read-only -a on-request -c approvals_reviewer="user"` | `--approve-for-me` | `--dangerously-bypass-approvals-and-sandbox` |
+| Antigravity | `--settings` `agentMode:""`, `toolPermission:"request-review"` | the same with `agentMode:"auto"` | `--dangerously-skip-permissions` |
+| Qwen Code | `--approval-mode default` | `--approval-mode auto` | `--approval-mode yolo` |
+| Kimi Code | none (not offered when its config.toml has another `default_permission_mode`) | `--yolo` | `--auto` |
+| OpenCode | no choice at its start: nothing is passed | | |
+
+- **Auto that is not available** (account, plan, model, policy): Claude Code and Antigravity start in their asking mode by
+  themselves. Codex refuses; Real starts it again with `ask`.
+- **First start of a version with this choice**, before the server writes anything: a Real that was used before (anything
+  but logs in `ORBIT_HOME`, or a Space in contexts.json) gets `permissions: "kept"`: Claude Code and Codex start with
+  Full Access as before, the other agents with nothing passed. Otherwise it is `"auto"`. Choosing a default replaces it.
+- **`claudeArgs` and `codexArgs`** in config.json are used as they are instead, and that agent offers no choice.
+- **Later starts.** A Claude job keeps its options (resume, Branch…). A Claude chat no job knows gets the flag of Full
+  Access when it was created with it (or the default is Full Access and nothing is recorded); otherwise no flag, and
+  Claude Code restores the mode from the transcript. A Codex thread and a Kimi session keep theirs. Qwen Code and
+  Antigravity get the recorded one again. Nothing in Real shows a chat's current mode: Shift+Tab changes it in the terminal.
+- `GET /api/permissions` → `{mode, agents: {[kind]: {modes, mode, custom?}}}` (`?space=`: of that Space's computer).
+  `modes` is empty for an agent without a choice; `mode: null`: it starts as it is set up itself; `custom`: config.json has
+  its arguments. `PUT` `{mode}` sets the default and broadcasts `{type:"permissions"}`.
+- **`/ws/term?accept=<key>&cols=&rows=`** (`&space=` for another computer): Claude Code's warning, `claude
+  --dangerously-skip-permissions` for the refused chat's account in its folder (`lib/accept.js`). The user answers it; Real
+  only watches the account's settings and then ends that Claude. Closes with 4200 when accepted, 1000 when not, 4404 for
+  an unknown key. A key works until the warning is accepted, for an hour at most.
 
 **Google Antigravity** uses the same server PTY and terminal WebSocket as Codex. The local `agy` executable
 (`ORBIT_AGY_BIN` overrides it) reports sign-in through `agy login --status`. All Spaces use one Google account.
@@ -439,7 +474,7 @@ be open in several OpenCode terminals at once, so there is no `live_elsewhere` f
 programmatic trust return `not_supported`.
 
 Codex sessions: Codex has no background service, so the server runs each Codex chat it opens as a `codex` TUI in a PTY
-of its own (`lib/codex.js`), with `config.codexArgs` (default `--dangerously-bypass-approvals-and-sandbox`) and
+of its own (`lib/codex.js`), with the chat's [permissions](#permissions-of-new-chats) and
 `check_for_update_on_startup=false`. An admin policy for Codex may allow only read-only and workspace-write; Codex then
 refuses full access and exits at once. Real then starts it once more without that flag (Codex's own settings apply) and,
 when that works, keeps doing so for that Codex account until the server restarts. A new Codex chat that exits before it
@@ -754,9 +789,12 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   changes while it is open), and for Claude Code a line gives the official install command for the computer the
   Space is on (Real's, or another machine by its `host`). With no agent installed Create is off. Nothing else offers to sign in to it: no chip in the Space header, no tab in Accounts…
   and Add Account…, no Sign In in the tour or the checklist, and Usage says it is not installed.
-- **New chat form**, `permissions_not_accepted`: the form stays as typed, with a line that says why and the command to run (a
-  click copies it); Create tries again. Elsewhere (Resume, Branch…, a message to a dormant chat) the error notice stays until
-  closed and has Copy Command.
+- **New chat form**, **Permissions**: the modes the agent has, the default picked; hidden for an agent without a choice. "As
+  set in Qwen Code" is first while nobody has chosen a default. Settings → Chats has the default.
+- `permissions_not_accepted` (Create, Resume, Branch…, a message to a dormant chat): a window with Claude Code's warning in a
+  terminal. Accepted, the request is sent again once; Cancel, Esc or No leaves the form as typed. In the palette panel, or
+  from a server without `accept`, the form shows the command to run (a click copies it), elsewhere a notice that stays
+  until closed has Copy Command.
 - **New chat form**: name, project (or General), **Run in**: the Space root or the project folder, shown as real paths. Sends
   `runIn`. Default: the last choice in this Space, else where most of the Space's chats run. A project with
   `checkouts` lists them first (the folder from the project's folder, or the Space root's, else the full path; the

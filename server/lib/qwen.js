@@ -95,7 +95,7 @@ class QwenRuntime extends PtyRuntime {
 
   // A new chat (`id` unset: Real picks it) or one to continue (`id`). Qwen submits the first prompt itself once it is
   // ready; a resumed chat gets one through send().
-  async start({ cwd, id, prompt, startedAt }) {
+  async start({ cwd, id, prompt, startedAt, args: extra = [] }) {
     if (id && this.get(id)) return this.get(id);
     if (id && !qwenSessionId.test(id)) throw new HttpError(400, { error: 'bad_agent', message: 'Invalid Qwen Code session ID.' });
     if (!cwd || !fs.existsSync(cwd)) throw new HttpError(400, { error: 'bad_root', message: 'This chat’s folder no longer exists.' });
@@ -103,7 +103,7 @@ class QwenRuntime extends PtyRuntime {
     if (status?.problem === 'not_installed') throw new HttpError(400, { error: 'not_installed', agent: 'qwen', message: 'Install Qwen Code to open this chat (npm i -g @qwen-code/qwen-code).' });
     if (id && this.get(id)) return this.get(id);
     const sessionId = id ? id.toLowerCase() : randomUUID();
-    const args = id ? ['--resume', sessionId] : ['--session-id', sessionId];
+    const args = id ? ['--resume', sessionId, ...extra] : ['--session-id', sessionId, ...extra];
     // One argument with '=', so a prompt that starts with a dash (--yolo) stays the prompt, not one of qwen's flags.
     if (!id && prompt?.trim()) args.push(`--prompt-interactive=${prompt}`);
     let proc;

@@ -351,6 +351,7 @@ function buildState() {
     relay: { enabled: false, offer: null, devices: [{ id: 'dev1', label: 'iPhone', created: Date.now() - 5 * 86400000, lastSeen: Date.now() - 3 * 3600000 }] },
     machines: MACHINE_DEFS.map((m) => ({ ...m })),
     trusted: new Set(),
+    permissions: 'auto', // the default of new chats
     pushSubs: new Set(['https://web.push.apple.com/fixture-iphone']), // one phone already subscribed
     feedback: [],
     inferred,
@@ -2069,6 +2070,14 @@ export async function fixtureRequest(method, rawPath, body, { keepalive = false 
     return { ok: true };
   }
   if (method === 'POST' && path === '/api/push/test') return { sent: body?.endpoint ? 1 : d.pushSubs.size, failed: 0 };
+  if (path === '/api/permissions') {
+    if (method === 'PUT') {
+      d.permissions = body?.mode;
+      emit({ type: 'permissions' });
+    }
+    const modes = ['ask', 'auto', 'full'];
+    return { mode: d.permissions, agents: Object.fromEntries(['claude', 'codex', 'antigravity', 'qwen', 'kimi', 'opencode'].map((k) => [k, k === 'opencode' ? { modes: [], mode: null } : { modes, mode: d.permissions }])) };
+  }
   if (method === 'POST' && path === '/api/trust') {
     // the smoke test: Claude Code has a question of its own first
     if (globalThis.__orbitTrustFails) return { ok: false, alreadyTrusted: false, message: `Real could not get Claude Code to trust ${body?.path}: it has a question of its own first. Then try again: claude` };
@@ -2307,7 +2316,8 @@ export async function fixtureRequest(method, rawPath, body, { keepalive = false 
     requireSignedIn(spaceId, kind, acc);
     const inRoot = !projectId || runIn === 'root';
     const cwd = inRoot ? s.root : copy ? copy.path : `${s.root}/${projectId}`;
-    if (kind === 'claude') requireAccepted();
+    globalThis.__orbitFixtureCreated = body; // test hook: what the last new chat asked for
+    if (kind === 'claude' && (body.permissions || d.permissions) === 'full') requireAccepted();
     // Demo of the trust flow: the "blog" project folder is untrusted until POST /api/trust.
     if (kind === 'claude' && projectId === 'blog' && !inRoot && !d.trusted.has(cwd)) {
       throw new FixtureHttpError(409, { error: 'untrusted', path: cwd, message: `Claude has not trusted ${cwd} yet` });
@@ -2894,6 +2904,35 @@ export class FakeTermSocket {
   }
 }
 
+// Claude Code's warning about Full Access, as it shows it: arrows and Enter.
+export class FakeAcceptSocket {
+  constructor() {
+    this.readyState = 0;
+    this.yes = false;
+    this._t = setTimeout(() => {
+      this.readyState = 1;
+      this.onopen && this.onopen({});
+      this.draw();
+    }, 120);
+  }
+  draw() {
+    const opt = (text, on) => ` ${on ? `${ORANGE}❯ ${text}${RESET}` : `  ${text}`}\r\n`;
+    this.onmessage && this.onmessage({ data: `${ESC}?25l${ESC}H${ESC}2J\r\n${ORANGE} WARNING: Claude Code running in Bypass Permissions mode${RESET}\r\n\r\n In Bypass Permissions mode, Claude Code will not ask for your approval\r\n before running potentially dangerous commands.\r\n\r\n By proceeding, you accept all responsibility for actions taken while\r\n running in Bypass Permissions mode.\r\n\r\n${opt('No, exit', !this.yes)}${opt('Yes, I accept', this.yes)}\r\n${GREY} enter to confirm · esc to cancel${RESET}` });
+  }
+  send(d) {
+    if (/^\x1b[[O][AB]$/.test(d)) this.yes = d.endsWith('B');
+    if (d !== '\r') return this.draw();
+    if (this.yes) accepted = true;
+    return this.close(this.yes ? 4200 : 1000);
+  }
+  close(code = 1000) {
+    clearTimeout(this._t);
+    if (this.readyState === 3) return;
+    this.readyState = 3;
+    this.onclose && this.onclose({ code });
+  }
+}
+
 export function fixtureAgent(id) {
   return getDb().agents.find((a) => a.id === id) || null;
 }
@@ -2956,13 +2995,14 @@ globalThis.__orbitFixtureInstalled = (kind, installed) => {
 
 // Test hook: Claude Code's warning about running without permission questions was never accepted on this computer.
 let accepted = true;
-globalThis.__orbitFixtureAccepted = (yes) => { accepted = yes; };
+let acceptInReal = true; // false: an older server, which cannot show it in Real
+globalThis.__orbitFixtureAccepted = (yes, inReal = true) => { accepted = yes; acceptInReal = inReal; };
 function requireAccepted() {
   if (accepted) return;
   const command = 'claude --dangerously-skip-permissions';
   throw new FixtureHttpError(409, {
-    error: 'permissions_not_accepted', agent: 'claude', where: 'a terminal', command,
-    message: `Claude Code has a warning for you to accept first. Real starts it without permission questions: it edits files and runs commands on its own. On the computer with Real, run this in a terminal, accept if you agree, then try again: ${command}`,
+    error: 'permissions_not_accepted', agent: 'claude', where: 'a terminal', command, ...(acceptInReal && { accept: 'fixture' }),
+    message: `Claude Code has a warning for you to accept first. With Full Access it edits files and runs commands without asking. On the computer with Real, run this in a terminal, accept if you agree, then try again: ${command}`,
   });
 }
 
