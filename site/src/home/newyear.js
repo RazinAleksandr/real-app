@@ -1,4 +1,4 @@
-// A little New Year: light snow behind the first screen, small warm lights on the agent's thread as it is drawn, and a
+// A little New Year: light snow behind the first screen of a wide page, small warm lights on the agent's thread as it is drawn, and a
 // line at the foot. It shows from 20 December 2026 through 7 January 2027 by the visitor's own date and takes itself
 // away after that. The link pictures (tools/home-media.mjs) are taken with the clock at 5 December, so they never have it.
 // It only reads the page: the thread's paths come from world.js and phone.js, which know nothing about it.
@@ -26,72 +26,90 @@
   d.querySelector('.foot-in').append(wish);
 
   // ---------------------------------------------------------------- the snow
-  // Behind the words and the windows: the first child of .world. A flake goes out before it reaches small text or a
-  // button, and is only a hint behind the headline: a bright one between two words would read as a full stop.
+  // Behind the words and the windows: the first child of .world. Soft round flakes of three sizes, the large ones blurred
+  // and slow. A flake goes out before it reaches small text or a button, and is only a hint behind the headline: a bright
+  // one between two words would read as a full stop. A narrow page is all words and one window, so it has no snow.
+  const WIDE = matchMedia('(min-width: 900px) and (min-height: 500.02px), (min-width: 900px) and (pointer: fine)');
+  const KINDS = [ // of 20: how many, radius, how much of it is solid, brightness, px a second, sway in px
+    { n: 11, r: 3, solid: 0.5, a: 0.85, v: 26, s: 10 },
+    { n: 7, r: 5.2, solid: 0.4, a: 0.7, v: 19, s: 15 },
+    { n: 2, r: 11, solid: 0.2, a: 0.42, v: 12, s: 22 },
+  ];
   const snow = make('canvas', 'ny-snow');
   const g = snow.getContext('2d');
   world.prepend(snow);
   let W = 0;
   let H = 0;
-  let k = 1;
   let clear = []; // [left, top, right, bottom, how much of a flake stays there]
-  let room = 22; // px over which a flake goes out before what must stay clear
+  let hides = []; // the windows: a flake behind one is not drawn
   let flakes = [];
   const rnd = (a, b) => a + Math.random() * (b - a);
+  for (const kind of KINDS) { // each is drawn once, then stamped
+    const c = (kind.img = d.createElement('canvas'));
+    c.width = c.height = 48;
+    const x = c.getContext('2d');
+    const soft = x.createRadialGradient(24, 24, 24 * kind.solid, 24, 24, 24);
+    soft.addColorStop(0, '#e8eff9');
+    soft.addColorStop(0.5, 'rgba(232, 239, 249, 0.5)');
+    soft.addColorStop(1, 'rgba(232, 239, 249, 0)');
+    x.fillStyle = soft;
+    x.fillRect(0, 0, 48, 48);
+  }
   function place() {
+    if (!WIDE.matches) return;
     const w = world.getBoundingClientRect();
     const top = w.top + scrollY;
     const width = h.clientWidth;
-    const phone = world.querySelector('#pw').getBoundingClientRect(); // a phone's window fills the rest of its screen
-    const height = Math.round(phone.width && phone.left < 1 ? phone.top + scrollY : Math.min(top + w.height, Math.max(innerHeight, 480)));
-    room = width < 900 ? 10 : 22;
-    clear = [...world.querySelectorAll('h1 > span, .say > :not(h1), .p-pro figcaption')].map((el) => [el.getBoundingClientRect(), el.parentNode.id === 'h1' ? 0.25 : 0]).filter(([r]) => r.width)
-      .map(([r, keep]) => [r.left, r.top + scrollY, r.right, r.bottom + scrollY, keep]);
-    if (width === W && Math.abs(height - H) < 60) return; // a phone's address bar comes and goes
-    W = width;
-    H = height;
-    k = Math.min(devicePixelRatio || 1, W < 900 ? 1.5 : 1); // soft dots need no more
-    snow.width = W * k;
-    snow.height = H * k;
+    const height = Math.round(Math.min(top + w.height, innerHeight));
+    const box = (el, words) => {
+      const line = d.createRange();
+      line.selectNodeContents(el);
+      const q = (words ? line : el).getBoundingClientRect();
+      return [q.left, q.top + scrollY, q.right, q.bottom + scrollY];
+    };
+    clear = [...world.querySelectorAll('h1 > span, .say > p, .say button, .say .btn, .p-pro figcaption')].filter((el) => el.getClientRects().length).map((el) => [...box(el, !el.matches('button, .btn')), el.parentNode.id === 'h1' ? 0.15 : 0]);
+    hides = [...world.querySelectorAll('.pane')].map((el) => box(el));
+    if (width === W && height === H) return;
+    W = snow.width = width; // one dot a pixel: soft flakes need no more
+    H = snow.height = height;
     Object.assign(snow.style, { left: `${-w.left}px`, top: `${-top}px`, width: `${W}px`, height: `${H}px` });
-    const n = Math.round(Math.min(80, Math.max(28, (W * H) / 16000)));
-    flakes = Array.from({ length: n }, () => {
-      const near = Math.random() ** 2; // most are far: small, slow and dim
-      return { x: rnd(0, W), y: rnd(50, H), r: 1 + near * 1.5, v: 11 + near * 17, a: 0.4 + near * 0.45, s: rnd(5, 14), p: rnd(0, 7), w: rnd(0.25, 0.6) };
+    flakes = Array.from({ length: Math.round(Math.min(420, (W * H) / 4300)) }, (_, i) => {
+      const kind = KINDS[i % 20 < 11 ? 0 : i % 20 < 18 ? 1 : 2];
+      const f = rnd(0.8, 1.2);
+      return { kind, x: rnd(0, W), y: rnd(50, H), r: kind.r * f, v: kind.v * f, a: kind.a * rnd(0.75, 1.1), p: rnd(0, 7), w: rnd(0.3, 0.7) };
     });
   }
   function paint(dt, t) {
-    g.setTransform(k, 0, 0, k, 0, 0);
     g.clearRect(0, 0, W, H);
-    g.fillStyle = '#e4ecf7';
     for (const f of flakes) {
       f.y += f.v * dt;
-      if (f.y > H + 4) {
-        f.y = 50;
+      if (f.y > H + 10) {
+        f.y = 46;
         f.x = rnd(0, W);
       }
-      const x = f.x + Math.sin(t * f.w + f.p) * f.s;
-      let a = Math.min(1, (H - f.y) / 90, (f.y - 52) / 30); // out at the lower edge, in from under the bar
-      for (const [l, u, r, b, keep] of clear) a = Math.min(a, keep + Math.max(0, Math.hypot(Math.max(l - x, 0, x - r), Math.max(u - f.y, 0, f.y - b)) - 4) / room);
-      if (a <= 0) continue;
-      g.globalAlpha = f.a * a;
-      g.beginPath();
-      g.arc(x, f.y, f.r, 0, 7);
-      g.fill();
+      const { r } = f;
+      const x = f.x + Math.sin(t * f.w + f.p) * f.kind.s;
+      if (hides.some(([l, u, e, b]) => x > l + r && x < e - r && f.y > u + r && f.y < b - r)) continue;
+      let a = Math.min(1, (H - f.y) / 70, (f.y - 52) / 30); // out at the lower edge, in from under the bar
+      for (const [l, u, e, b, keep] of clear) a = Math.min(a, keep + Math.max(0, Math.hypot(Math.max(l - x, 0, x - e), Math.max(u - f.y, 0, f.y - b)) - r - 2) / 14);
+      if (a <= 0.02) continue;
+      g.globalAlpha = Math.min(1, f.a * a);
+      g.drawImage(f.kind.img, x - r, f.y - r, 2 * r, 2 * r);
     }
   }
-  // One clock for all that moves, about 20 pictures a second: enough for something this slow, and between them the page
-  // and its processor rest. (A CSS animation of the lights would ask for a picture at every refresh of the screen.)
+  // One clock for all that moves: about 17 pictures a second with the snow, 3 with the lights alone. Between them the page
+  // and its processor rest. (A CSS animation would ask for a picture at every refresh of the screen.)
   let timer = 0;
   let raf = 0;
   let last = 0;
   let beat = 0;
   function tick(now) {
-    timer = setTimeout(() => (raf = requestAnimationFrame(tick)), 40);
+    const snows = WIDE.matches && scrollY < H;
+    timer = setTimeout(() => (raf = requestAnimationFrame(tick)), snows ? 50 : 300);
     if (h.matches('.is-whole, .text-only')) return;
-    paint(Math.min(0.1, (now - last) / 1000), now / 1000);
+    if (snows) paint(Math.min(0.1, (now - last) / 1000), now / 1000);
     last = now;
-    if (beat++ % 3 === 0) for (const { el, i } of lights) if (i % 3 === 1) el.style.setProperty('--glow', (0.5 + 0.5 * Math.cos(now / 800 + i * 1.7)).toFixed(2));
+    if (!snows || beat++ % 3 === 0) for (const { el, i } of lights) if (i % 3 === 1) el.style.setProperty('--glow', (0.5 + 0.5 * Math.cos(now / 800 + i * 1.7)).toFixed(2));
   }
   const rest = () => (clearTimeout(timer), cancelAnimationFrame(raf));
 
@@ -174,7 +192,8 @@
     place();
     watch();
     size.observe(world);
-    eyes.observe(snow);
+    for (const el of world.querySelectorAll('.pane')) size.observe(el); // Proactive's card grows with its words
+    eyes.observe(world);
     d.addEventListener('visibilitychange', sync);
     reduce.addEventListener('change', sync);
     setTimeout(sync, TO - Date.now() + 1000); // a page left open over the last midnight

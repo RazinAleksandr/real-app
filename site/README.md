@@ -21,7 +21,7 @@ data in the pictures and the windows is made up.
 | Path | What |
 |---|---|
 | `src/home/` | The home page: one day along an agent's thread. `index.html` has both languages in place (two texts in double brackets); `home.*` the windows that answer (09:20, 13:10, the notes), `world.*` the first screen and its thread, `day.*` the scroll agent, the board and Proactive, `phone.*` the phone's own composition. The build joins them into `css/home.css` and `js/home.js`. `stage/` is the page inside the live windows, built by `tools/live-app.mjs`. |
-| `src/home/newyear.*` | A little New Year on the home page: snow behind the first screen, lights on the thread, a line at the foot. It shows from 20 December 2026 through 7 January 2027 by the visitor's date and then takes itself away. `newYear` in `site.config.json` turns it off (`false`: it is not in the build at all). |
+| `src/home/newyear.*` | A little New Year on the home page: snow behind the first screen (not on a narrow page), lights on the thread, a line at the foot. It shows from 20 December 2026 through 7 January 2027 by the visitor's date and then takes itself away. `newYear` in `site.config.json` turns it off (`false`: it is not in the build at all). |
 | `src/bar.html`, `foot.html`, `frame.css`, `frame.js` | Every page's bar, menu, footer and the question about analytics. |
 | `src/layout.html` | The other pages' frame. They follow the system's light or dark look; the home page is dark. |
 | `src/iphone.html` | Real for iPhone, in the app's order: Spaces → projects → chat → Map → AJournal → pairing → privacy. `{{phone <screen> <alt key>}}` is a phone with `media/iphone-<screen>-*.webp`. |

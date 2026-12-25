@@ -563,8 +563,8 @@ if (cfg.newYear) await part('newyear', async () => {
   t('less motion: no snow, and the lights are still', calm.snow === '0' && calm.on > 15 && !calm.runs && !(await moves(q)), calm);
   await q.context().close();
   const f = await at('2026, 11, 26, 12', PHONE, { wait: 14000 });
-  const small = await f.evaluate(() => ({ on: document.querySelectorAll('.ny-lights i.on').length, over: document.documentElement.scrollWidth - innerWidth, cls: window.__cls || 0 }));
-  t('a phone: the lights are on its thread, nothing sideways, nothing moves', small.on > 5 && small.over <= 0 && small.cls < 0.001 && await moves(f), small);
+  const small = await f.evaluate(() => ({ on: document.querySelectorAll('.ny-lights i.on').length, over: document.documentElement.scrollWidth - innerWidth, cls: window.__cls || 0, snow: getComputedStyle(document.querySelector('.ny-snow')).display }));
+  t('a phone: the lights are on its thread, no snow, nothing sideways, nothing moves', small.on > 5 && small.over <= 0 && small.cls < 0.001 && small.snow === 'none' && !(await moves(f)), small);
   await f.context().close();
 });
 
