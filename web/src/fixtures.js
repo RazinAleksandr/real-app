@@ -1407,7 +1407,7 @@ function stickNote(d, title, text, to) {
     list = bindEnd(bindEnd([...list, a], a.id, 'start', target), a.id, 'end', container);
     list = reroute(list, new Set([a.id]));
   }
-  b.scene = { ...b.scene, elements: list };
+  b.scene = { ...b.scene, elements: indexed(list) }; // drawn in the order of their index: the words over the note
   b.updatedAt = Date.now();
   b.rev += 1;
   emit({ type: 'board', board: { ...boardView(b), by: 'agent', sceneChanged: true } });
