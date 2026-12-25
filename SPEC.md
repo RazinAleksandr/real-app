@@ -77,6 +77,8 @@ which the existing `ctx` tool already handles.
   Only changes to the discovered list (ids, titles or paths) or its Space send an event, not edits inside a project.
   An agent's project is the first path segment of its cwd under `root`. An agent whose cwd is the root itself is a
   Space-level agent (`projectId: null`). Agents outside every root go to a virtual Space `other` (hidden by default).
+  A root or a project may be a link (`~/work` → `/Volumes/Disk/work`, a junction on Windows): agents record the resolved
+  cwd, which counts as the folder the link stands for.
 
   **Copies of one repository are one project** (`spaces.js` `groupCopies`), read from Git's files, never by running
   `git` (discovery runs on every refresh): a folder's `.git` folder is its repository; a worktree's `.git` file says `gitdir: X`, and
@@ -467,8 +469,12 @@ WebSocket:
   anew: the terminals on screen whose chat still runs, the one with the keyboard first, three at a time, up to five
   tries in a row. What was typed meanwhile is sent once the chat has drawn itself. After any other code it waits for
   **Reconnect**.
-- `/ws/events[?token=]` pushes `{"type":"agents","agents":Agent[]}` whenever anything changes (poll `claude agents --json` every 2 s
-  and diff), and `{"type":"notify","agentId","kind":"needs_input"|"done","name"}` on transitions working→needs_input and working→idle/done for Claude. Codex notifications follow protocol events and include `turnId`.
+- When the page opens and `/api/health` does not answer, the UI stays on "Connecting to Real…" and asks again every
+  second until it does. The sample world opens by itself only under `npm run dev` with no server; a built page shows it
+  only with `?fixtures=1`.
+- `/ws/events[?token=]` pushes `{"type":"agents","agents":Agent[]}` whenever anything changes (a scan every 2 s and
+  diff; an account's `claude agents --json` runs again only when its `sessions/*.json` or `jobs/*/state.json` change, a
+  process it listed ends, its list is 30 s old, or after the user's own action: each run costs a tenth of a CPU second), and `{"type":"notify","agentId","kind":"needs_input"|"done","name"}` on transitions working→needs_input and working→idle/done for Claude. Codex notifications follow protocol events and include `turnId`.
   `{"type":"note","note":Note}` when a note is made, changed or placed; `{"type":"note","id","deleted":true}` when one is deleted;
   `{"type":"reminder","note":Note}` when a note's reminder comes (the page shows a toast, Real.app a notification).
   `{"type":"board","board":Board & {by, sceneChanged, elements?, files?}}` when a board is made, renamed, moved or saved
@@ -955,8 +961,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   Status: open (idle and attachable) = steady green with a halo, `live_elsewhere` = the same with an outline, working = blue
   blinking on a 1.2 s cycle, needs input = amber blinking faster, failed = red, not running = grey ring;
   dashed `delegates` edges show delegation. A solid `branches` arrow points from each visible source to its branch.
-  The tooltip names the source and the card opens it through *Branched from*. One shared clock drives every blinking dot (sidebar, tabs, status bar, mobile, Map); it stops while
-  the page is hidden and with reduced motion. Click a region to zoom (breadcrumb, Esc
+  The tooltip names the source and the card opens it through *Branched from*. One shared clock drives every blinking dot (sidebar, tabs, status bar, mobile, Map); it runs only while
+  some chat works or waits for input, and stops while the page is hidden and with reduced motion. Click a region to zoom (breadcrumb, Esc
   steps out), hover for a tooltip, click a chat for a card (Open, Open to the Side, Open in VS Code, Move to project, Pin,
   Send), double-click opens. Search and Today/Week/Month/All chips filter (the phone page and a narrow window: one
   menu, Today / 7 days / 30 days / All time, as on the iPhone; no legend and no hints there). Dragging a root chat onto a project reassigns it.
@@ -1504,6 +1510,6 @@ with the first version's answer (`{levels, suggestions}`), the same way.
 Machines in a Mac's Real beyond the [MVP](#machines): Journal, Usage, Map and search across machines, a phone that
 reaches an always-on machine without the Mac (the iPhone app pairs with each machine itself, [above](#iphone-machines)). The phone chat view reads transcripts and types into the real session, it is not a separate chat backend; Codex rollouts go through their own parser into the same message shape.
 
-Claude folder trust (`POST /api/trust`) runs interactive `claude` in a PTY in the folder and answers its trust prompt: "Trust this folder?", or "Trust this repository?" (Claude Code 2.1.353+) for a folder inside a git repository, where the trust is recorded for the repository root. Real finds the option list by its text and moves to the "Yes, I trust this folder" / "Yes, I trust this repository" option wherever it stands (the default is "No, exit"), then checks the account's `.claude.json`.
+Claude folder trust (`POST /api/trust`) runs interactive `claude` in a PTY in the folder and answers its trust prompt: "Trust this folder?", or "Trust this repository?" (Claude Code 2.1.353+) for a folder inside a git repository, where the trust is recorded for the repository root. Real finds the option list by its text and moves to the "Yes, I trust this folder" / "Yes, I trust this repository" option wherever it stands (the default is "No, exit"), then checks the account's `.claude.json` (the folder as given, or the one a link leads to). `ok: false` comes with a `message`: Claude Code showed another question first (its first-run screens, an API key), which only the user can answer, so it says what to run and where. The web UI shows it once and does not ask for trust again; the New chat form stays as typed.
 
 Codex folder trust uses the same explicit confirmation as Claude. A pre-thread trust prompt returns 409 `untrusted` with `agent:"codex"`; `POST /api/trust` with `agentKind:"codex"` writes trust through Codex config/value/write for the selected account.

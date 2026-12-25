@@ -963,7 +963,9 @@
         await openDark(e); // the recording with three ideas, open in AJournal beside the chat
         $('.ab-journal', e.doc).click();
         await sleep(600);
-        $$('.jn-note-row', e.doc).find((el) => /On the way home/.test(el.textContent)).click();
+        $$('.jh-place', e.doc).find((el) => /^website/.test(el.textContent.trim())).click();
+        await sleep(600);
+        $$('.jn-entry .jh-note-title', e.doc).find((el) => /On the way home/.test(el.textContent)).click();
         await sleep(900);
       } else if (kind === 'usage') {
         e.app.showSidebar(false);

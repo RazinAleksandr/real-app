@@ -366,7 +366,14 @@ export async function boot({ palette = false } = {}) {
   let reason = fixtures ? (IN_DEMO ? 'the demo' : 'requested with ?fixtures=1') : '';
   let version = '';
   if (!fixtures) {
-    const probe = await probeServer();
+    let probe = await probeServer();
+    // This page came from Real's server, so a server that is slow to answer (a busy computer, a sleeping one, a phone on
+    // a weak network) is waited for: the sample world would pass for the user's own chats. Only `vite` has a page
+    // without a server.
+    while (!probe.ok && !import.meta.env.DEV) {
+      await new Promise((r) => setTimeout(r, 1000));
+      probe = await probeServer(10000);
+    }
     if (!probe.ok) {
       fixtures = true;
       reason = `server unreachable (${probe.reason})`;
@@ -2401,7 +2408,9 @@ async function withTrust(fn, spaceId, account) {
         });
         setState({ dialog: null });
         if (!ok) throw cancelledError();
-        await api.trust(e.body.path, account, e.body.agent);
+        const r = await api.trust(e.body.path, account, e.body.agent);
+        // not trusted after all: say what to do, instead of asking the same question again
+        if (r?.ok === false) throw new ApiError(409, { error: 'trust_failed', message: r.message || `${shortPath(e.body.path)} is still not trusted. Run claude in that folder, choose Yes, then try again.` });
       } else if (isNotSignedIn(e)) {
         const kind = Object.hasOwn(AGENT_SHORT, e.body.agent) ? e.body.agent : 'claude';
         const space = state.spaces.find((s) => s.id === spaceId) || state.spaces.find((s) => spaceAccount(s, kind)?.id === e.body.account);

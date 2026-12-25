@@ -1,8 +1,8 @@
 // The page's live windows: the real web UI (web/) on its sample data (the `?fixtures=1&demo=simple` world: Acme, Side
 // project, Personal), built for the static site as site/static/live/ and shown on the home page in same-origin iframes.
 //   node site/tools/live-app.mjs [--web <web folder>]   → rebuilds site/static/live/ and its README.md, prints its size
-// What is in static/live/ is committed: GitHub builds the site without web/node_modules, and main's web/ may be older
-// than what the page shows. --web takes another checkout's web/ (with its node_modules), as make-media.mjs does.
+// What is in static/live/ is committed: GitHub builds the site without web/node_modules, and main's web/ does not have
+// the page's sample world. --web takes another checkout's web/ (with its node_modules), as make-media.mjs does.
 // What ships: index.html (the app itself), stage.html (its pieces, src/home/stage/), assets/ (the JS and CSS Vite
 // makes), icon.svg and driver.js. Not shipped: the video guide (web/public/demo, 16 MB), the service worker, the web
 // app manifest and the home-screen icons.
@@ -384,16 +384,17 @@ Made by \`site/tools/live-app.mjs\`; do not edit these files by hand.
 - **site/src/home/stage/ and site/tools/live-app.mjs from:** the commit that last changed this folder
 - **Built on:** ${new Date().toISOString().slice(0, 10)}
 
-It is a copy because GitHub builds the site without \`web/node_modules\`, and because the page shows Board and Proactive,
-which \`main\` does not have yet. That branch also carries the sample world the page uses (boards, the shared journal,
-moments to answer; no Antigravity and no Wall, which the page does not name).
+It is a copy because GitHub builds the site without \`web/node_modules\`. The branch above is \`main\`'s web UI plus the
+sample world the page uses in \`web/src/fixtures.js\` (\`?demo=simple\`: a journal, a board per Space, moments to answer, a
+reply for every task), which \`main\` does not have.
 
-## After the release that has Board and Proactive
+## After a release that changes what the windows show
 
-1. Bring the sample world (\`web/src/fixtures.js\` of the branch above) into \`main\` through its own pull request.
-2. In a checkout of \`main\` with \`web/node_modules\`: \`node site/tools/live-app.mjs\`, then \`node site/build.mjs\`,
-   \`node site/tools/home-media.mjs\` (the pictures) and \`node site/tools/home-check.mjs <url>\`.
-3. Set \`nextVersion\` to \`false\` in \`site/site.config.json\`: every "In the next version" goes.
+1. In a checkout of that branch, merge \`main\` and push. (Or bring the sample world into \`main\` through its own pull
+   request, and build from \`main\`.)
+2. \`LIVE_FROM='<sha> (<branch>)' node site/tools/live-app.mjs --web <that checkout>/web\`, then
+   \`node site/build.mjs\`, \`node site/tools/home-media.mjs\` (the pictures), \`node site/build.mjs\` again and
+   \`node site/tools/home-check.mjs <url>\`.
 `;
 }
 

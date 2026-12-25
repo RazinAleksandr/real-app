@@ -460,6 +460,24 @@ try {
     expect(seen.size === 2 && body.size === 2, `no blinking: map ${[...seen]}, body ${[...body]}`);
   });
 
+  await check('the blink clock rests while no chat works or waits: an idle window does no work', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    try {
+      const p = await ctx.newPage();
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&demo=new`);
+      await p.waitForSelector('.tour-card');
+      const flips = await p.evaluate(() => new Promise((resolve) => {
+        let n = 0;
+        const mo = new MutationObserver(() => n++);
+        mo.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+        setTimeout(() => { mo.disconnect(); resolve(n); }, 1500);
+      }));
+      expect(flips === 0, `the body's blink classes changed ${flips} times with nothing working`);
+    } finally {
+      await ctx.close();
+    }
+  });
+
   await check('Map: the newest chats are labelled chips in reading order, older ones are dots', async () => {
     await mapIdle();
     const b = await page.evaluate(() => window.__orbitMap.block('P:northwind/atlas'));
@@ -1165,6 +1183,40 @@ try {
       await p.evaluate(() => { globalThis.__orbitServer(false); globalThis.__orbitServer(true); });
       await p.waitForTimeout(2500);
       expect((await opens()) === '' && (await p.locator('.term-overlay').count()) === 1, 'a detached chat was attached again');
+    } finally {
+      await p.close();
+    }
+  });
+
+  await check('text without key presses (dictation, the emoji panel) reaches the terminal after a shortcut took the keyboard away and a click brought it back; the shortcut keeps the keyboard', async () => {
+    const p = await browser.newPage({ viewport: { width: 1280, height: 820 } });
+    p.on('pageerror', (e) => errors.push(e.message));
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.click('.row-agent:has-text("atlas-main")');
+      const inTerminal = () => p.waitForFunction(() => document.activeElement?.matches('.xterm-helper-textarea') && !document.querySelector('.term-status'));
+      const dictate = (text) => p.evaluate((data) => document.activeElement.dispatchEvent(new InputEvent('input', { data, inputType: 'insertText', bubbles: true, composed: true })), text);
+      await inTerminal();
+      await p.waitForFunction(() => document.querySelector('.term-container .xterm-rows')?.innerText.trim().length > 20);
+      await dictate('one ');
+      // ⌘K: the palette takes the keyboard while the keys are still down, so the terminal never sees them go up
+      await p.keyboard.down('Meta');
+      await p.keyboard.down('k');
+      await p.waitForFunction(() => document.activeElement?.matches('.pal-input'));
+      await p.keyboard.up('k');
+      await p.keyboard.up('Meta');
+      expect(await p.evaluate(() => document.activeElement.matches('.pal-input')), 'the terminal took the keyboard back');
+      // back with the mouse: a key let go in the terminal would have hidden the bug
+      await p.mouse.click(8, 700);
+      await p.waitForSelector('.pal-input', { state: 'detached' });
+      await p.click('.term-container');
+      await inTerminal();
+      await dictate('two');
+      await p.evaluate(() => (globalThis.__orbitFakeKills = []));
+      await p.keyboard.press('Control+KeyU');
+      await p.waitForFunction(() => globalThis.__orbitFakeKills.length);
+      const got = await p.evaluate(() => globalThis.__orbitFakeKills.map((k) => k.text).join());
+      expect(got === 'one two', `the terminal got: ${got || 'nothing'}`);
     } finally {
       await p.close();
     }
@@ -4883,6 +4935,31 @@ try {
     }
   });
 
+  await check('a server slow to answer at the start is waited for: the sample chats never show in place of the user\'s own', async () => {
+    const ctx = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 1280, height: 800 } });
+    let probes = 0;
+    try {
+      await ctx.routeWebSocket(/\/ws\/events/, (ws) => ws.send(JSON.stringify({ type: 'agents', agents: [] })));
+      await ctx.route('**/api/**', (route) => {
+        const u = new URL(route.request().url());
+        const json = (body) => route.fulfill({ json: body });
+        // the first question gets no answer (the page gives up on it), the second fails, the third is answered
+        if (u.pathname === '/api/health') return ++probes === 1 ? undefined : probes === 2 ? route.abort() : json({ ok: true });
+        if (u.pathname === '/api/spaces') return json([{ id: 'home', title: 'Home', root: '/Users/dev/home', projects: [] }]);
+        if (u.pathname === '/api/accounts') return json({ accounts: [], loginChanges: [] });
+        return json(u.pathname === '/api/agents' || u.pathname === '/api/notes' ? [] : {});
+      });
+      const p = await ctx.newPage();
+      await p.goto(`http://127.0.0.1:${PORT}/`);
+      await p.waitForSelector('.splash:has-text("Connecting to Real…")');
+      await p.waitForSelector('.statusbar');
+      const text = await p.locator('body').innerText();
+      expect(!/Northwind|Fixtures/.test(text) && /Home/i.test(text) && probes === 3, `after ${probes} questions: ${text.slice(0, 300)}`);
+    } finally {
+      await ctx.close();
+    }
+  });
+
   await check('a sign-in state found while the page loads, before its events connect, shows without a reload', async () => {
     const ctx = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 1280, height: 800 } });
     const account = (agent, st) => ({ id: agent === 'claude' ? 'default' : agent, agent, configDir: null, isDefault: true, label: 'Default', loggedIn: null, email: null, orgName: null, problem: null, spaces: ['home'], ...st });
@@ -4910,6 +4987,33 @@ try {
       expect((await p.locator('.acct-chip.unchecked').count()) === 0, 'an account still counts as not checked');
     } finally {
       await ctx.close();
+    }
+  });
+
+  await check('Trust folder and retry: when the agent still does not trust the folder, it says what to do once and keeps the form', async () => {
+    const p = await browser.newPage({ viewport: { width: 1280, height: 820 } });
+    p.on('pageerror', (e) => errors.push(e.message));
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.evaluate(() => (globalThis.__orbitTrustFails = true));
+      await p.click('.ab-space[data-space="personal"]');
+      await p.waitForSelector('.space-view .pane-title:has-text("Personal")');
+      await p.keyboard.press('Meta+n');
+      await p.waitForSelector('.new-form [data-agent="claude"][aria-checked="true"]');
+      await p.selectOption('.new-form .nf-project', 'blog');
+      await p.click('.new-form .nf-prompt');
+      await p.keyboard.type('Write the first post');
+      await p.click('.new-form .btn.primary');
+      await p.click('.modal .btn.primary:has-text("Trust folder and retry")');
+      await p.waitForSelector('.toast-error:has-text("a question of its own first")');
+      expect((await p.locator('.modal').count()) === 0, 'it asks the same question again');
+      expect((await p.locator('.new-form .nf-prompt').inputValue()) === 'Write the first post', 'the prompt is gone');
+      await p.evaluate(() => (globalThis.__orbitTrustFails = false));
+      await p.click('.new-form .btn.primary');
+      await p.click('.modal .btn.primary:has-text("Trust folder and retry")');
+      await p.waitForSelector('.new-form', { state: 'detached' });
+    } finally {
+      await p.close();
     }
   });
 
@@ -7251,7 +7355,7 @@ try {
     });
     const p = await ctx.newPage();
     watch(p);
-    await p.route('**/api/health', (r) => r.fulfill({ contentType: 'application/json', body: '{}' })); // no server: leaving the demo shows the fixtures
+    await p.route('**/api/health', (r) => r.fulfill({ contentType: 'application/json', body: '{}' })); // no server: the page waits for one
     // what the user's own Real remembers: everything but the demo's keys
     const own = () => p.evaluate(() => JSON.stringify(Object.entries(localStorage).filter(([k]) => !k.startsWith('orbit.demo.')).sort()));
     try {

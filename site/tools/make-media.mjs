@@ -134,7 +134,7 @@ if (part('shots') || part('phone')) {
       await page.waitForFunction(() => window.__orbitMap && window.__orbitMap.idOf('dark-mode'));
       await page.screenshot({ path: path.join(tmp, 'hero.png') });
       await page.click('.space-menu-btn');
-      await page.click('.context-menu >> text=Claude Account…');
+      await page.click('.context-menu >> text=Accounts…');
       const dlg = await page.waitForSelector('.modal');
       await wait(400);
       const box = await dlg.boundingBox();

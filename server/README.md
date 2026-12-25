@@ -88,7 +88,7 @@ or same-origin). Other requests need the token: header `x-orbit-token`, `?token=
 | POST | `/api/route/feedback` | `{text, chosenId}` | `{ok}` |
 | POST | `/api/spaces/:id/windows/:action` | `open`/`close`/`save` | `{ok, output}` (runs `ctx <action> <id>`) |
 | GET/POST | `/api/remote` | `{enabled}` | `{enabled, urls, token, qrSvg}` |
-| POST | `/api/trust` | `{path}` | `{ok, alreadyTrusted}`: accepts Claude Code's workspace trust prompt for that folder |
+| POST | `/api/trust` | `{path}` | `{ok, alreadyTrusted, message?}` (`message`: what to do when `ok` is false): accepts Claude Code's workspace trust prompt for that folder |
 
 Errors are `{error, message, ...}` with a 4xx/5xx status. Notable ones:
 
