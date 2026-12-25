@@ -6,7 +6,7 @@ import { loadPairing, savePairing, forgetPairing, readOffer, moveOfferToQuery, c
 import { deviceLabel } from './push.js';
 import { noteFinishedTurn } from './star.js';
 import { dropTake, eachLeftTake, fileKey } from './takes.js';
-import { ALT_CLICK, setHostCaps, hostCaps, MOD, store as ls, PROJECT_SORTS, runsInOf, projectTitle, stateOf, isOpenState, STATUS_ORDER, accountLabel, accountWho, isSignedOut, notInstalled, spaceAccount, AGENT_KINDS, AGENT_SHORT, shortPath, IN_DEMO, relTime } from './lib.js';
+import { ALT_CLICK, setHostCaps, MOD, store as ls, PROJECT_SORTS, runsInOf, projectTitle, stateOf, isOpenState, STATUS_ORDER, accountLabel, accountWho, isSignedOut, notInstalled, spaceAccount, AGENT_KINDS, AGENT_SHORT, shortPath, relTime, hostCaps, IN_DEMO } from './lib.js';
 import { DEFAULTS as SETTING_DEFAULTS } from './settings.js';
 import { markStep, createdChat, inProjectFolder } from './tour.js';
 
@@ -126,6 +126,8 @@ let state = {
   fixtures: false,
   fixturesReason: '',
   version: '',
+  // The features on hold that the server has on (GET /api/health → features; config.json "features"); off until it says.
+  features: {},
   // The proactive layer as the server sees it: {spaces: {id: level}, projects: {"space/project": level}, muted, quiet,
   // moments, today: {spaces: {id: {looks, costUsd}}}, looking: [spaceId]}; null until loaded or when the server has it
   // off. proactivePanel: the orb's panel is open (proactiveFocus: the moment to show first).
@@ -173,6 +175,7 @@ let state = {
   spaceDialog: null, // New Space: { root, title, machine, nonce } (machine: Where, another computer's short id); Rename Space also has id
   serverDialog: null, // Add Computer…: { nonce, back } (back: the New Space it came from, reopened after)
   phoneDialog: null, // Connect iPhone…: { nonce }
+  windowForm: null, // the field in a Space's Windows list (openWindowForm)
   projectForm: null, // New Project, the name field at the top of a Space's Projects: { spaceId, nonce }
   quickPick: null, // { title, placeholder, items: [{ id, label, detail, current }], onPick }
   paletteShortcut: null, // Real.app on the Mac: the palette's shortcut over any app, { name, state: registered | off | taken, message } (app.js)
@@ -246,6 +249,10 @@ export function subscribeState(fn) {
 export function visibleSpaces(s = state) {
   return s.spaces.filter((sp) => sp.id !== 'other' || s.settings.showOther);
 }
+// A feature on hold (journalActions, sessionSearch, proactive): only when the server has it on.
+export function featureOn(name, s = state) {
+  return s.features?.[name] === true;
+}
 // A branch's first chat (Branch…, Claude's /branch, Codex's fork), by its id: null when it is not listed (gone).
 export function branchSource(a, s = state) {
   return a?.branchOf ? s.agents.find((x) => x.id === a.branchOf) || null : null;
@@ -280,9 +287,13 @@ export function inboxItems(s = state, now = Date.now()) {
   for (const n of s.notes || []) if (isDue(n, now)) items.push({ note: n, kind: 'reminder', ts: n.remindAt });
   return items.sort((x, y) => y.ts - x.ts);
 }
-// A note's reminder has come: it is back in Needs you.
-// A reminder that came: its time has passed, or the server said so (reminded): pages that tick every 30 s show it at once.
-export const isDue = (n, now = Date.now()) => !!n.remindAt && (n.reminded === n.remindAt || n.remindAt <= now);
+// A note's reminder has come: it is back in Needs you. Reminders are on hold (features.journalActions). Come: its time
+// has passed, or the server said so (reminded), so pages that tick every 30 s show it at once.
+export const isDue = (n, now = Date.now()) => featureOn('journalActions') && !!n.remindAt && (n.reminded === n.remindAt || n.remindAt <= now);
+// The notes whose reminders can count, for a component's selector: none while reminders are on hold (journalActions),
+// so the Inbox counts and Needs you redraw when the server's features arrive after the notes.
+const NO_NOTES = [];
+export const reminderNotes = (s) => (featureOn('journalActions', s) ? s.notes : NO_NOTES);
 // open = the process runs and waits (idle background session, or another terminal); see stateOf()
 export function counts(list) {
   const c = { working: 0, needs_input: 0, idle: 0, failed: 0, live_elsewhere: 0, dormant: 0, unknown: 0, open: 0, total: 0 };
@@ -347,8 +358,8 @@ export function syncTheme() {
 // ------------------------------------------------------------------ boot
 
 let stopEvents = null;
-const SERVER_CAPS = { host: 'server', windows: false, vscode: false, lan: false };
 const WINDOWS_CAPS = { host: 'windows', windows: false, vscode: false, lan: true };
+const SERVER_CAPS = { host: 'server', windows: false, vscode: false, lan: false };
 
 // palette: the palette panel page loads only Spaces and chats (no events socket, no remote, never mobile);
 // it refreshes them each time the panel is shown.
@@ -365,22 +376,31 @@ export async function boot({ palette = false } = {}) {
   let fixtures = params.get('fixtures') === '1';
   let reason = fixtures ? (IN_DEMO ? 'the demo' : 'requested with ?fixtures=1') : '';
   let version = '';
+  let features;
   if (!fixtures) {
-    const probe = await probeServer();
+    let probe = await probeServer();
+    // This page came from Real's server, so a server that is slow to answer (a busy computer, a sleeping one, a phone on
+    // a weak network) is waited for: the sample world would pass for the user's own chats. Only `vite` has a page
+    // without a server.
+    while (!probe.ok && !import.meta.env.DEV) {
+      await new Promise((r) => setTimeout(r, 1000));
+      probe = await probeServer(10000);
+    }
     if (!probe.ok) {
       fixtures = true;
       reason = `server unreachable (${probe.reason})`;
     } else {
       version = probe.version || '';
+      features = probe.features;
       setHostCaps(probe.capabilities);
     }
   }
-  // ?fixtures=1&host=server: the fixture world as a browser sees Real on a server
+  // ?fixtures=1&host=server: the fixture world as a browser sees Real on a server; host=windows: as Real for Windows
   if (fixtures && params.get('host') === 'server') setHostCaps(SERVER_CAPS);
-  // ?fixtures=1&host=windows: the fixture world as Real for Windows shows it
   if (fixtures && params.get('host') === 'windows') setHostCaps(WINDOWS_CAPS);
   setFixtures(fixtures);
-  setState({ fixtures, fixturesReason: reason, version: fixtures ? 'fixtures' : version });
+  if (fixtures) features = (await api.health().catch(() => null))?.features;
+  setState({ fixtures, fixturesReason: reason, version: fixtures ? 'fixtures' : version, features: features || {} });
   await loadAll(palette);
 }
 
@@ -433,7 +453,7 @@ function onRelayState(st, error) {
       relayLoaded = true;
       api.health().then((h) => {
         setHostCaps(h?.capabilities);
-        setState({ version: h?.version || '' });
+        setState({ version: h?.version || '', features: h?.features || {} });
       }, () => {});
       loadAll(false);
     }
@@ -692,11 +712,11 @@ function startEvents() {
       } else if (msg.type === 'note') {
         if (msg.deleted) dropNote(msg.id);
         else if (msg.note) upsertNote(msg.note);
-      } else if (msg.type === 'machines') {
-        loadMachines(); // another machine came online, went offline, was added or removed
       } else if (msg.type === 'reminder' && msg.note) {
         upsertNote(msg.note);
         onReminder(msg.note);
+      } else if (msg.type === 'machines') {
+        loadMachines(); // another machine came online, went offline, was added or removed
       } else if (msg.type === 'proactive' && msg.proactive) {
         setState({ proactive: msg.proactive });
       } else if (msg.type === 'suggestion' && msg.suggestion) {
@@ -2298,6 +2318,16 @@ export function openNewProject(spaceId = state.selectedSpaceId) {
     ...(state.simple ? { mobile: { ...state.mobile, screen: 'space', spaceId, projectId: null } } : {}),
   });
 }
+// Windows list: a field for a web page, a tab or (in a browser, which has no folder picker) a folder.
+// form: { kind: 'chrome'|'tab'|'code'|'cursor'|'finder', desktop, key? }
+export function openWindowForm(spaceId, form) {
+  toggleCollapsed(`sec:${spaceId}:windows`, false);
+  toggleCollapsed(`desk:${spaceId}:${form.desktop}`, false);
+  setState({ windowForm: { ...form, spaceId, nonce: Date.now() }, contextMenu: null });
+}
+export function closeWindowForm() {
+  if (state.windowForm) setState({ windowForm: null });
+}
 export function closeNewProject() {
   if (state.projectForm) setState({ projectForm: null });
 }
@@ -2726,10 +2756,10 @@ export async function windowAction(spaceId, action) {
 }
 
 // Remote access by either way, the local network or Use from anywhere (the relay): 'on', 'off', or '?' before the
-// server has said. In the relay web app `relay` is its own connection, without `devices`.
+// server has said. In the relay web app `relay` is its own connection, without `devices`. On a server the network is
+// always on (the only way in), so there it says whether the relay is.
 export function remoteAccess(s = state) {
   const relayOn = !!s.relay?.enabled && Array.isArray(s.relay.devices);
-  // On a server remote access is always on (it is the only way in): only the phone relay counts there.
   if ((hostCaps.lan && s.remote?.enabled) || relayOn) return 'on';
   return s.remote ? 'off' : '?';
 }

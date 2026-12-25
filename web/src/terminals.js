@@ -10,7 +10,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import { isMac, modClick } from './lib.js';
 import '@xterm/xterm/css/xterm.css';
 import { openTermSocket, uploadFile } from './api.js';
-import { openContextMenu, setState, getState, subscribeState, setOnTabClosed, setOnAgentRenamed, setOnServerBack, refresh, agentById, openAgent, resumeAgent, takeOverAgent, toast, errorToast, activeAgent, mobileChatId, captureQuote } from './state.js';
+import { featureOn, openContextMenu, setState, getState, subscribeState, setOnTabClosed, setOnAgentRenamed, setOnServerBack, refresh, agentById, openAgent, resumeAgent, takeOverAgent, toast, errorToast, activeAgent, mobileChatId, captureQuote } from './state.js';
 
 import { MONO, termFontFamily } from './settings.js';
 import { findPaths, checkLinks, namedFolders, pickHits, openFileLink, localHtmlPath, openChatPage, showFileLinkMenu } from './filelinks.js';
@@ -383,7 +383,7 @@ class TermSession {
     this.term.onScroll(() => this.scheduleChips());
     this.host.addEventListener('keydown', (e) => {
       const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
-      if (e.code === 'KeyJ' && mod && e.shiftKey && !e.altKey && !e.isComposing) {
+      if (e.code === 'KeyJ' && mod && e.shiftKey && !e.altKey && !e.isComposing && featureOn('journalActions')) {
         e.preventDefault();
         e.stopPropagation();
         if (e.repeat) return;
@@ -394,8 +394,6 @@ class TermSession {
         this.mouseQuote = '';
       }
     }, true);
-    this.term.onRender(() => this.scheduleChips());
-    this.term.onScroll(() => this.scheduleChips());
     // File paths on screen become links (filelinks.js): click = Quick Look, ⌘-click = open, right-click = the menu.
     this.hoverLink = null;
     this.term.registerLinkProvider({ provideLinks: (y, done) => this.fileLinks(y, done) });
@@ -404,7 +402,7 @@ class TermSession {
       'contextmenu',
       (e) => {
         const quote = this.term.getSelection() || this.mouseQuote;
-        if (quote?.trim()) {
+        if (quote?.trim() && featureOn('journalActions')) {
           e.preventDefault();
           e.stopPropagation();
           openContextMenu(e.clientX, e.clientY, [
@@ -445,6 +443,16 @@ class TermSession {
       return true;
     });
 
+    // Text that comes without key presses (dictation, the emoji panel, a text expander) xterm takes only while it
+    // thinks no key is down. A shortcut that moves the keyboard away (⌘K, ⌘Tab) takes the key's release with it, and
+    // everything dictated later was dropped. So the key is let go when the keyboard leaves: a bare Shift, the one kind
+    // of release after which xterm does not take the focus back.
+    this.host.addEventListener('focusout', (e) => {
+      if (!e.target.matches?.('.xterm-helper-textarea')) return;
+      const up = new KeyboardEvent('keyup', { key: 'Shift' });
+      Object.defineProperty(up, 'keyCode', { value: 16 });
+      e.target.dispatchEvent(up);
+    });
     // Capture phase: ahead of xterm's own paste and drop handling on its textarea.
     this.host.addEventListener('paste', (e) => this.onPaste(e), true);
     this.host.addEventListener('dragover', (e) => {

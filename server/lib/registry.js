@@ -12,7 +12,7 @@ import { qwenElsewhere, qwenRuntime, scanQwen } from './qwen.js';
 import { kimiElsewhere, kimiRuntime, scanKimi } from './kimi.js';
 import { opencodeRuntime, scanOpenCode } from './opencode.js';
 import { transcriptSummary } from './chat.js';
-import { discoverProjects, getSpace, loadSpaces, locate, projectIdIn } from './spaces.js';
+import { discoverProjects, getSpace, loadSpaces, locate, OTHER_SPACE, projectIdIn } from './spaces.js';
 import { guessProject, updateTopics } from './topics.js';
 import { HOME, ORBIT_HOME, REAL_ORBIT_HOME, SMOKE_TEST_HOMES, isUnder, pidAlive, saveState } from './util.js';
 
@@ -57,6 +57,7 @@ export class Registry extends EventEmitter {
     this.prev = new Map(); // sessionId -> {status, workingSince}
     this.snapshot = '';
     this.inflight = null;
+    this.freshNext = false; // the next cycle runs `claude agents` even if its files did not change
     this.timer = null;
     this.lastScanMs = 0;
   }
@@ -73,8 +74,10 @@ export class Registry extends EventEmitter {
     clearTimeout(this.timer);
   }
 
-  // Coalesces concurrent calls; `force` waits for a cycle that starts after this call.
+  // Coalesces concurrent calls; `force` waits for a cycle that starts after this call, and that cycle asks Claude
+  // afresh instead of keeping a list whose files did not change (a forced refresh follows the user's own action).
   async refresh(force = false) {
+    if (force) this.freshNext = true;
     if (this.inflight) {
       if (!force) return this.inflight;
       await this.inflight.catch(() => {});
@@ -82,9 +85,11 @@ export class Registry extends EventEmitter {
     }
     this.inflight = (async () => {
       const t0 = Date.now();
+      const fresh = !!this.freshNext;
+      this.freshNext = false;
       const dirs = accountDirs();
       const [lists, transcripts, codex, antigravity, qwen, kimi, opencode] = await Promise.all([
-        Promise.all(dirs.map((d) => listAgents(d))), scanTranscripts(), scanCodex(accountDirs('codex')), scanAntigravity(this.state.agents),
+        Promise.all(dirs.map((d) => listAgents(d, { fresh }))), scanTranscripts(dirs), scanCodex(accountDirs('codex')), scanAntigravity(this.state.agents),
         scanQwen(), scanKimi(), scanOpenCode(),
       ]);
       const keep = new Map();
@@ -135,12 +140,12 @@ export class Registry extends EventEmitter {
       const f = flags[id] || {};
       // The Space: the folder's, unless the user moved the chat to another one (Move to Space, from any folder).
       const folderLoc = locate(cwd);
-      const moved = typeof f.spaceSet === 'string' && f.spaceSet !== folderLoc.spaceId && !!getSpace(f.spaceSet);
+      const moved = typeof f.spaceSet === 'string' && f.spaceSet !== folderLoc.spaceId && (f.spaceSet === OTHER_SPACE || !!getSpace(f.spaceSet));
       const loc = moved ? { spaceId: f.spaceSet, projectId: null } : folderLoc;
       const short = isCodex ? codexShort(id) : agentShort(kind, id);
       // The account whose service knows the session; plain transcripts belong to none (null).
       const known = kind !== 'transcript';
-      const dir = known ? (configDir !== undefined ? configDir : s?.configDir ?? null) : null;
+      const dir = known ? (configDir !== undefined ? configDir : s?.configDir ?? null) : f.sharedAccount || null;
       // Claude resumed interactively while its id belongs to a job that runs a branch of it names it after that job, and
       // writes the branch's name into its transcript: a branch's name is never this chat's, the one before it counts.
       const own = t?.prevName && branchNames.get(id)?.has(t.name) ? { ...t, name: t.prevName } : t;

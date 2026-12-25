@@ -9,7 +9,7 @@ import { registerMap, previewChat, markStep, useTourExample } from '../tour.js';
 import { api } from '../api.js';
 import {
   useApp, getState, openAgent, openContextMenu, agentById, patchAgent, openInVscode, sendToAgent, takeOverAgent,
-  updateSettings, counts, inboxItems, openPalette, newAgentHere, showSidebarView, toast, assignProject, getFixtures,
+  updateSettings, counts, inboxItems, reminderNotes, openPalette, newAgentHere, showSidebarView, toast, assignProject, getFixtures,
   openNewForm, scopeSpaces, accountNameOf, openAccountDialog, branchedFrom, branchSource, proactiveMarked,
 } from '../state.js';
 import { agentMenuItems, pickProject, pickSpace, canMoveProject } from '../menus.js';
@@ -150,7 +150,7 @@ export default function MapView({ visible, mobile = false }) {
   const mapFocus = useApp((s) => s.mapFocus);
   const fixtures = useApp((s) => s.fixtures);
   const done = useApp((s) => s.done);
-  const notes = useApp((s) => s.notes); // a note whose reminder has come counts too
+  const notes = useApp(reminderNotes); // a note whose reminder has come counts too
   const spaceOps = useApp((s) => s.spaceOps);
   const menuOpen = useApp((s) => !!s.contextMenu); // the tooltip steps aside while a menu is open
 
