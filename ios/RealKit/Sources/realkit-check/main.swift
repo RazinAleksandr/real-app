@@ -192,6 +192,22 @@ func offline() throws {
   check("a Space by chats: the most chats first, empty ones after, General last", byChats == ["a", "b", "z", "api", "docs", nil], "\(byChats)")
   check("project order: Recent activity on the phone by default, three choices",
     ChatOrder.ProjectSort.phoneDefault == .recent && ChatOrder.ProjectSort.allCases.map(\.label) == ["Recent activity", "Name", "Chats"])
+  // a Space on the phone: two weeks of quiet send a project behind "Show N older"; General stays, last
+  let day = 86_400_000.0, t = 100 * day
+  let lively = [inProject("w1", "web", t - day), inProject("o1", "old", t - 20 * day), inProject("g2", nil, t - 30 * day),
+                inProject("m1", "mid", t - 13 * day)]
+  let rows = ChatOrder.spaceRows(["web", "mid", "old", "empty", nil], chats: lively, now: t)
+  check("a Space on the phone: projects quiet for two weeks and empty ones go to Older, General stays, the section says Active",
+    rows.shown == ["web", "mid"] && rows.older == ["old", "empty"] && rows.general && !rows.quiet, "\(rows)")
+  let made = ChatOrder.spaceRows(["web", "fresh"], chats: lively, now: t, keep: ["fresh"])
+  check("a project made on this screen stays out though it has no chats yet", made.shown == ["web", "fresh"] && made.older.isEmpty, "\(made)")
+  let sleepy = (1...5).map { inProject("s\($0)", "p\($0)", t - Double(20 + $0) * day) }
+  let still = ChatOrder.spaceRows(["p5", "p1", "p3", "p2", "p4", "none"], chats: sleepy, now: t)
+  check("a Space where nothing moved lately still shows its newest three projects, in their order, as Recent",
+    still.shown == ["p1", "p3", "p2"] && still.older == ["p5", "p4", "none"] && !still.general && still.quiet, "\(still)")
+  let bare = ChatOrder.spaceRows(["a", "b"], chats: [], now: t)
+  check("a Space without chats: its projects are all Older, nothing is Recent",
+    bare.shown.isEmpty && bare.older == ["a", "b"] && !bare.quiet, "\(bare)")
   check("an empty project starts folded, a new one opens",
     ChatOrder.folded("n/docs", empty: true, collapsed: [], opened: []) && !ChatOrder.folded("n/api", empty: true, collapsed: [], opened: ["n/api"])
       && !ChatOrder.folded("n/b", empty: false, collapsed: [], opened: []) && ChatOrder.folded("n/b", empty: false, collapsed: ["n/b"], opened: []))
@@ -464,21 +480,27 @@ func e2e(_ link: String, second: String? = nil) async {
   await consentE2E(api, c)
   let allowed = c.consent
   do {
-    let health = try await api.call("GET", "/api/health")
+    let health = try await api.health()
     // At the same time, as the app asks on every start.
     async let agentsCall = api.agents()
     async let spacesCall = api.spaces()
     let (agents, spaces) = try await (agentsCall, spacesCall)
     check(
       "HTTP through the encrypted session: /api/health, /api/agents, /api/spaces decode",
-      String(data: health, encoding: .utf8)?.contains("\"ok\":true") == true, "\(agents.count) chats, \(spaces.count) spaces")
+      health.ok, "\(agents.count) chats, \(spaces.count) spaces")
+    // The scratch Mac turns on journalActions only (e2e.mjs): the phone shows what the Mac's config.json says.
+    check("the Mac's features on hold reach the phone (journalActions on, sessionSearch off)",
+      health.features.map { $0.journalActions && !$0.sessionSearch } == true)
   } catch {
     check("HTTP through the encrypted session", false, "\(error)")
   }
+  // The chat search is on hold and off on this Mac (as above): the phone's search is refused and it keeps its own matches.
   do {
-    let hits = try await api.searchChats("e2e-te", includeOther: true) // as the app asks: its chat is outside every Space
-    check("chat search through the session: a chat found by the start of its name", hits.first?.agent.name == "e2e-term",
-      "\(hits.map { $0.agent.name ?? $0.agent.id })")
+    let hits = try await api.searchChats("e2e-te", includeOther: true)
+    check("chat search through the session: on hold, refused while off", false, "\(hits.count) hits")
+  } catch let e as APIError {
+    check("chat search through the session: on hold, refused while off (404 feature_off)", e.status == 404 && e.code == "feature_off",
+      "\(e.status) \(e.code ?? "")")
   } catch {
     check("chat search through the session", false, "\(error)")
   }
@@ -653,7 +675,7 @@ func e2e(_ link: String, second: String? = nil) async {
     }
     await fileLinksE2E(api, chat)
     // the stand-in chat's folder as a Space
-    if let root = chat.cwd { await proactiveE2E(api, c, chat, root: root) }
+    if let root = chat.cwd { await proactiveE2E(c, chat, root: root) }
   } else {
     check("a chat's terminal through the session", false, "the stand-in chat e2e-term is not listed")
   }

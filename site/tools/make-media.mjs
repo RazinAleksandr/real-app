@@ -7,11 +7,12 @@
 //   node site/tools/make-media.mjs --web ../real-deploy/web   → screenshots from another checkout's web build
 //   node site/tools/make-media.mjs --record              → re-render the captionless guide first
 // Needs a built web (cd web && npm run build), its node_modules (Playwright, Vite), ffmpeg and python3 with Pillow.
-// Writes site/static/media/*, site/static/readme/demo-*.webp and site/static/{social-preview.png,apple-touch-icon.png,favicon.ico,icon.svg}.
+// Writes site/static/media/*, site/static/readme/demo-*.webp and site/static/social-preview.png (the icons are
+// app/tools/make-icon.mjs's).
 // Commit the results: the Pages build only copies them.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { mkdir, copyFile, rm } from 'node:fs/promises';
+import { mkdir, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
@@ -203,16 +204,8 @@ if (part('shots') || part('phone')) {
 
 // ------------------------------------------------------------------ icons and the share card
 if (part('icons')) {
+  // The icons themselves (icon.svg, favicon.ico, apple-touch-icon.png, media/app-icon-512.png) are app/tools/make-icon.mjs's.
   const appIcon = path.join(repo, 'app', 'Resources', 'AppIcon.png');
-  run('python3', ['-c', `
-import sys
-from PIL import Image
-im = Image.open(sys.argv[1]).convert('RGBA')
-im.resize((180, 180), Image.LANCZOS).save(sys.argv[2] + '/apple-touch-icon.png', optimize=True)
-im.resize((512, 512), Image.LANCZOS).save(sys.argv[2] + '/media/app-icon-512.png', optimize=True)
-im.save(sys.argv[2] + '/favicon.ico', sizes=[(16, 16), (32, 32), (48, 48)])
-`, appIcon, out]);
-  await copyFile(path.join(repo, 'web', 'public', 'icon.svg'), path.join(out, 'icon.svg'));
   const b = await chromium.launch();
   // social-preview.png: uploaded by hand in the repository's Settings → Social preview, for links to the repository
   const [w, h] = [1280, 640];
@@ -241,7 +234,7 @@ im.save(sys.argv[2] + '/favicon.ico', sizes=[(16, 16), (32, 32), (48, 48)])
   await wait(500);
   await page.screenshot({ path: path.join(out, 'social-preview.png') });
   await b.close();
-  log('icons + social-preview.png');
+  log('social-preview.png');
 }
 // ------------------------------------------------------------------ the README's demo card (links to the video guide)
 if (part('readme')) {

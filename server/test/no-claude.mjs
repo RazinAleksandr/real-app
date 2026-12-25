@@ -57,7 +57,8 @@ const child = spawn(process.execPath, ['index.js'], {
   env: {
     ...process.env, HOME: home, USERPROFILE: home, ORBIT_HOME: path.join(tmp, 'orbit'), ORBIT_CONTEXTS_FILE: path.join(tmp, 'contexts.json'),
     ORBIT_PORT: String(port), ORBIT_PARENT_PID: '', ORBIT_NO_AUTOSAVE: '1', ORBIT_NO_OSNOTIFY: '1',
-    ORBIT_CLAUDE_BIN: CLI, ORBIT_CODEX_BIN: path.join(tmp, 'none'), ORBIT_CTX_BIN: path.join(tmp, 'none'),
+    ORBIT_CLAUDE_BIN: CLI, ORBIT_OPENCODE_BIN: 'opencode-standin', ORBIT_KIMI_BIN: 'kimi-standin', LOCALAPPDATA: path.join(home, 'AppData', 'Local'),
+    ...(WINDOWS && { ORBIT_AGY_BIN: 'agy-standin' }), ORBIT_CODEX_BIN: path.join(tmp, 'none'), ORBIT_CTX_BIN: path.join(tmp, 'none'),
     ORBIT_CLAUDE_ACCOUNTS_DIR: path.join(home, '.claude-accounts'), ORBIT_CODEX_ACCOUNTS_DIR: path.join(home, '.codex-accounts'),
   },
 });
@@ -129,6 +130,21 @@ try {
     assert.equal((await claude()).problem, null);
     assert.equal((await space()).accounts.claude.email, 'dev@personal.example');
     await until(() => spacesEvents > before, 'a {type:"spaces"} event', 2000);
+  });
+  // Each agent's own installer has a folder of its own and adds it to the PATH of new terminals, not to a running Real's.
+  const own = { opencode: ['.opencode', 'bin'], kimi: ['.kimi-code', 'bin'], ...(WINDOWS && { antigravity: ['AppData', 'Local', 'agy', 'bin'] }) };
+  await test(`installed by its own installer while the server runs: ${Object.keys(own).join(', ')} found too`, async () => {
+    const problems = async () => {
+      const { body } = await call('GET', '/api/accounts');
+      const s = body.accounts.filter((a) => own[a.agent]);
+      return Object.keys(own).filter((k) => !s.some((a) => a.agent === k && a.problem !== 'not_installed'));
+    };
+    assert.deepEqual(await problems(), Object.keys(own));
+    for (const [k, dir] of Object.entries(own)) {
+      fs.mkdirSync(path.join(home, ...dir), { recursive: true });
+      fs.writeFileSync(path.join(home, ...dir, `${k === 'antigravity' ? 'agy' : k}-standin`), "#!/usr/bin/env node\nconsole.log('2.6.7');\n", { mode: 0o755 });
+    }
+    await until(async () => !(await problems()).length, 'the agents were not found', 15000);
   });
   // Installed, but its warning was never accepted on this computer.
   const COMMAND = 'claude --dangerously-skip-permissions';
