@@ -555,6 +555,7 @@ function SpaceView() {
                 ref={ref}
                 role="treeitem"
                 aria-expanded={!r.collapsed}
+                data-project={r.project.id}
                 className={cx('row row-project', isCursor && 'cursor', !r.count && 'dim', dropOn === r.key && 'chat-drop')}
                 style={{ paddingLeft: 6 + r.depth * 10 }}
                 onClick={(e) => activate(r, e)}

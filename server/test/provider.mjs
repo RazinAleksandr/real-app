@@ -99,7 +99,9 @@ const { Usage } = await import('../lib/usage.js');
   const limits = await usage.claudeLimits(listed, true);
   assert.equal(limits.source, 'provider');
   assert.equal(limits.available, false);
-  assert.ok(!fs.readFileSync(RUNS, 'utf8').trim(), 'no probe of Anthropic limits ran');
+  // The sign-in checks listAccounts started in the background may still be writing here; a probe is any other run.
+  const probes = fs.readFileSync(RUNS, 'utf8').split('\n').filter((l) => l && l !== 'auth status --json');
+  assert.deepEqual(probes, [], 'no probe of Anthropic limits ran');
   console.log('PASS Usage asks a provider account for no Anthropic limits');
 }
 fs.rmSync(tmp, { recursive: true, force: true });

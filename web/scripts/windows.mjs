@@ -122,7 +122,7 @@ export async function keepsKeyboard(url, open, box, { narrow = false, phone = fa
 }
 
 // The phone's page: ⌘K over a note being written, or a file, a chat picked in Go to Chat. The chat shows, the note is in
-// the list.
+// the list. A failure names the engine and the step, with a picture of the page when SMOKE_SHOTS is set.
 export async function picksOverNote(url) {
   const toJournal = async (p) => {
     const button = p.locator('.m-journal-btn, [data-tab="journal"]');
@@ -136,37 +136,49 @@ export async function picksOverNote(url) {
     const ctx = await (await launch(name)).newContext({ viewport: { width: 700, height: 820 }, ...PHONE });
     const p = await ctx.newPage();
     p.setDefaultTimeout(6000);
+    let at = 'open the page';
     try {
       await p.goto(url);
       await p.waitForSelector('.m-row-name');
+      at = 'a new note in AJournal';
       await toJournal(p);
       await p.locator('.m-journal button[aria-label="New Note"]').first().click();
       await p.waitForSelector('.jn-sheet');
+      at = '⌘K over the note';
       await p.keyboard.type('Ask about the cache');
       await p.keyboard.press('Meta+k');
       await p.waitForFunction(() => document.activeElement?.closest('.m-switcher'));
+      at = 'atlas-main in Go to Chat';
       await p.keyboard.type('atlas-main');
       await p.waitForFunction(() => document.querySelector('.m-switcher .m-row-name')?.innerText.includes('atlas-main'));
+      at = 'Enter: Go to Chat closes';
       await p.keyboard.press('Enter');
       await p.waitForSelector('.m-switcher', { state: 'detached' });
-      await p.waitForFunction(() => !document.querySelector('.jn-sheet'), null, { timeout: 1500 }).catch(() => { throw new Error(`${name}: the chat opened under the note`); });
+      await p.waitForFunction(() => !document.querySelector('.jn-sheet'), null, { timeout: 1500 }).catch(() => { throw new Error('the chat opened under the note'); });
       const title = await p.locator('.m-top').first().innerText();
-      if (!title.includes('atlas-main')) throw new Error(`${name}: the screen shows ${title}`);
+      if (!title.includes('atlas-main')) throw new Error(`the screen shows ${title}`);
+      at = 'the note in AJournal';
       await toJournal(p);
-      await p.waitForSelector('.m-journal :text("Ask about the cache")').catch(() => { throw new Error(`${name}: the note lost its words`); });
+      await p.waitForSelector('.m-journal :text("Ask about the cache")').catch(() => { throw new Error('the note lost its words'); });
       // over a file, with the mouse: Enter would press the file's own Close as the keyboard goes back to it
+      at = 'atlas-evals opens';
       await p.goto(url);
       await p.click('.m-row-name:has-text("atlas-evals")');
       const seg = p.locator('.m-seg-btn:has-text("Chat")');
       await p.waitForSelector('.m-seg-btn, .c-md');
+      at = 'README.md opens from its Chat view';
       if (await seg.count()) await seg.click();
       await p.click('.c-md a.file-link:text-is("README.md")');
       await p.waitForSelector('.fv');
+      at = '⌘K over the file';
       await p.keyboard.press('Meta+k');
       await p.waitForFunction(() => document.activeElement?.closest('.m-switcher'));
       await p.keyboard.type('atlas-main');
       await p.click('.m-switcher .m-row-name:has-text("atlas-main")');
-      await p.waitForFunction(() => !document.querySelector('.fv'), null, { timeout: 1500 }).catch(() => { throw new Error(`${name}: the chat opened under the file`); });
+      await p.waitForFunction(() => !document.querySelector('.fv'), null, { timeout: 1500 }).catch(() => { throw new Error('the chat opened under the file'); });
+    } catch (e) {
+      if (process.env.SMOKE_SHOTS) await p.screenshot({ path: `${process.env.SMOKE_SHOTS}/picks-over-note-${name}.png` }).catch(() => {});
+      throw new Error(`${name}: ${at}: ${e.message.split('\n')[0]}`);
     } finally {
       await ctx.close();
     }
