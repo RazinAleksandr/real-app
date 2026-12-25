@@ -1985,6 +1985,8 @@ export async function fixtureRequest(method, rawPath, body, { keepalive = false 
   }
   if (method === 'POST' && path === '/api/push/test') return { sent: body?.endpoint ? 1 : d.pushSubs.size, failed: 0 };
   if (method === 'POST' && path === '/api/trust') {
+    // the smoke test: Claude Code has a question of its own first
+    if (globalThis.__orbitTrustFails) return { ok: false, alreadyTrusted: false, message: `Real could not get Claude Code to trust ${body?.path}: it has a question of its own first. Then try again: claude` };
     d.trusted.add(body?.path);
     return { ok: true };
   }
