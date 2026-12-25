@@ -848,7 +848,7 @@ what happened, change or delete anything you like, and submit it yourself: Real 
 leave out private code and names. On a phone or in a browser, the form has the version and system of the computer Real
 runs on.
 
-No GitHub account? **Report Without GitHub…** next to it opens the [support page](https://real-agents.dev/support/),
+No GitHub account? **Report by Email…** next to it opens the [support page](https://real-agents.dev/support/),
 which has an email address.
 
 ## Permissions of the agents

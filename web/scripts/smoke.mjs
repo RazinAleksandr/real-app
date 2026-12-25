@@ -5213,20 +5213,20 @@ try {
       await p.waitForSelector('.home');
       await palette('>report a problem', 'Report a Problem…');
       same(await last(1), FULL);
-      await palette('>report without', 'Report Without GitHub…');
+      await palette('>report by email', 'Report by Email…');
       same(await last(2), SUPPORT);
       await p.keyboard.press('Meta+Comma');
       await p.click('.sp-nav button:has-text("About")');
       await wait(200);
       await p.click('.sp-about-btns .btn:has-text("Report a Problem…")');
       same(await last(3), FULL);
-      await p.click('.sp-about-btns .btn:has-text("Report Without GitHub…")');
+      await p.click('.sp-about-btns .btn:has-text("Report by Email…")');
       same(await last(4), SUPPORT);
       await p.click('.titlebar .help-btn');
       await wait(200);
       await p.click('.guide-modal-foot .btn:has-text("Report a Problem…")');
       same(await last(5), FULL);
-      await p.click('.guide-modal-foot .btn:has-text("Report Without GitHub…")');
+      await p.click('.guide-modal-foot .btn:has-text("Report by Email…")');
       same(await last(6), SUPPORT);
       // The server does not answer: the form opens all the same, with what the page knows.
       await ctx.addInitScript(() => { window.__orbitFixtureAbout = null; });

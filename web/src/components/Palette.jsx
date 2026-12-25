@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { REPORT_LABEL, NO_GITHUB_LABEL, loadAbout, openReport, openSupport } from '../report.js';
+import { REPORT_LABEL, BY_EMAIL_LABEL, loadAbout, openReport, openSupport } from '../report.js';
 import Icon from '../icons.jsx';
 import { api, RELAY_MODE } from '../api.js';
 import {
@@ -248,7 +248,7 @@ function buildCommands(s) {
     { id: 'usage', label: 'Open Usage (Limits and Cost)', run: () => openUsage() },
     { id: 'add-account', label: 'Add Account… (Claude, Codex or Antigravity)', run: () => openAddAccount('claude') },
     { id: 'report', label: REPORT_LABEL, run: openReport },
-    { id: 'support', label: NO_GITHUB_LABEL, run: openSupport },
+    { id: 'support', label: BY_EMAIL_LABEL, run: openSupport },
     { id: 'refresh', label: 'Reload Chats', run: () => refresh().catch((e) => errorToast(e)) },
   );
   return cmds;

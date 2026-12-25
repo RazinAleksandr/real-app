@@ -202,7 +202,7 @@ final class SelfTest {
                                                    actualSize: none, switchLayout: none, reportProblem: report, openSupport: support))
         let help = main.items.last?.submenu
         check("the last menu is Help, with both ways to report", help?.title == "Help"
-              && help?.items.map(\.title) == ["Report a Problem…", "Report Without GitHub…"]
+              && help?.items.map(\.title) == ["Report a Problem…", "Report by Email…"]
               && help?.items.map(\.action) == [report, support], "\(help?.items.map(\.title) ?? [])")
         let system = OperatingSystemVersion(majorVersion: 15, minorVersion: 6, patchVersion: 0)
         let own = ProblemReport.form + "&version=0.12.0,%20Mac%20app&system=macOS%2015.6,%20arm64"
