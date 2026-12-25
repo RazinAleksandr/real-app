@@ -7,7 +7,7 @@ import { takeTour, showChecklist } from '../tour.js';
 import { isApp } from '../app.js';
 import { MOD, cx, hostCaps } from '../lib.js';
 import { useFocusReturn } from '../focus.js';
-import { REPORT_LABEL, NO_GITHUB_LABEL, loadAbout, openReport, openSupport } from '../report.js';
+import { REPORT_LABEL, BY_EMAIL_LABEL, loadAbout, openReport, openSupport } from '../report.js';
 
 const BASE = import.meta.env.BASE_URL;
 const LANG_KEY = 'real.guideLang';
@@ -31,7 +31,7 @@ const TEXT = {
     help: 'Guide',
     close: 'Close',
     report: REPORT_LABEL,
-    noGithub: NO_GITHUB_LABEL,
+    byEmail: BY_EMAIL_LABEL,
     keysInBrowser: `In a browser: ${MOD}K instead of ⌥Space`,
     keysOnWindows: `${MOD}K anywhere in Real`,
   },
@@ -53,7 +53,7 @@ const TEXT = {
     help: 'Гайд',
     close: 'Закрыть',
     report: 'Сообщить о проблеме…',
-    noGithub: 'Написать без GitHub…',
+    byEmail: 'Сообщить по почте…',
     keysInBrowser: `В браузере: ${MOD}K вместо ⌥Space`,
     keysOnWindows: `${MOD}K в любом месте Real`,
   },
@@ -203,7 +203,7 @@ export function HelpLayer() {
             <GuideCard />
             <div className="guide-modal-foot">
               <button type="button" className="btn" onClick={openReport}>{TEXT[lang].report}</button>
-              <button type="button" className="btn" onClick={openSupport}>{TEXT[lang].noGithub}</button>
+              <button type="button" className="btn" onClick={openSupport}>{TEXT[lang].byEmail}</button>
               <span className="spacer" />
               <button type="button" className="btn" ref={close} onClick={closeGuide}>{TEXT[lang].close}</button>
             </div>

@@ -8,7 +8,7 @@ import { getState } from './state.js';
 import { reportUrl } from './report-url.js';
 
 export const REPORT_LABEL = 'Report a Problem…';
-export const NO_GITHUB_LABEL = 'Report Without GitHub…';
+export const BY_EMAIL_LABEL = 'Report by Email…';
 
 let known = null;
 /** Asked when a place with the command opens: the click opens a window at once, which browsers allow only then. */

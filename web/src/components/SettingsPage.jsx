@@ -13,7 +13,7 @@ import { Kbd } from './common.jsx';
 import { PERMISSIONS, usePermissions } from './Permissions.jsx';
 import { AGENT_KINDS, AGENT_NAMES, cx, isMac, MOD, IN_DEMO } from '../lib.js';
 import { starNow, openRepo } from '../star.js';
-import { REPORT_LABEL, NO_GITHUB_LABEL, loadAbout, openReport, openSupport } from '../report.js';
+import { REPORT_LABEL, BY_EMAIL_LABEL, loadAbout, openReport, openSupport } from '../report.js';
 
 const SECTIONS = [
   ['general', 'General', 'settings'],
@@ -632,7 +632,7 @@ function useRows() {
               {canTryDemo() && <button type="button" className="btn small" onClick={tryDemo} title="A sample Real to look around in, without an agent signed in">Try the Demo</button>}
               {IN_DEMO && <button type="button" className="btn small" onClick={() => leaveDemo()}>Leave the Demo</button>}
               <button type="button" className="btn small" onClick={openReport} title="Opens GitHub's bug form in the browser, with the versions filled in. You send it.">{REPORT_LABEL}</button>
-              <button type="button" className="btn small" onClick={openSupport} title="Opens the support page, with an email address">{NO_GITHUB_LABEL}</button>
+              <button type="button" className="btn small" onClick={openSupport} title="Opens the support page, with an email address">{BY_EMAIL_LABEL}</button>
               <button type="button" className="btn small sp-star" onClick={starFromSettings}>
                 <Icon name="star" size={12} /> Star on GitHub
               </button>

@@ -614,7 +614,7 @@ enum MainMenu {
         NSApp.windowsMenu = window
         NSApp.helpMenu = submenu("Help", [
             item("Report a Problem…", actions.reportProblem),
-            item("Report Without GitHub…", actions.openSupport),
+            item("Report by Email…", actions.openSupport),
         ])
         return main
     }

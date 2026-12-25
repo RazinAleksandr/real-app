@@ -100,5 +100,5 @@ network. The questions change from time to time; answer them from these facts:
 - The description and the notes say that the agents work without permission questions unless the user changes it. It is true
   of every Real, and neither a customer nor a tester should find it out alone.
 - Search terms carry no other product's name (10.1.3).
-- Report Without GitHub (the support page, no account needed) stays in Settings → About, next to Report a Problem (11.16), and Try the Demo on the first screen (10.3): the notes send the
-  tester there.
+- Report by Email (the support page, no account needed) stays in Settings → About, next to Report a Problem
+  (11.16), and Try the Demo on the first screen (10.3): the notes send the tester there.
