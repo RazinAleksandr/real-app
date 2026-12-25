@@ -61,7 +61,7 @@ function folderPicked({ requestId, path } = {}) {
 // Try the Demo: the sample world (fixtures.js) in this window, to look around without an agent signed in. The real
 // chats go on in the server meanwhile.
 export const canTryDemo = () => appHost() === 'windows' && !IN_DEMO;
-export const tryDemo = () => location.assign(`${import.meta.env.BASE_URL}?fixtures=1&demo=app&host=${hostCaps.host}`);
+export const tryDemo = () => location.assign(`${import.meta.env.BASE_URL}?fixtures=1&demo=app&host=${hostCaps.host}&version=${encodeURIComponent(getState().version)}`);
 export const leaveDemo = (params = {}) => {
   const q = new URLSearchParams(params).toString();
   location.assign(`${import.meta.env.BASE_URL}${q && `?${q}`}`);

@@ -1096,8 +1096,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   the page runs: Mac app, Windows app, browser, phone browser, the demo; "on a server" for a headless one), `system` and
   `agents` of the computer the server runs on (GET `/api/about`, asked when Settings, ⌘K or Help opens). Real sends
   nothing. `report-url.js` puts only names from its own lists and numbers there, never a path, a name or a log, so the
-  address stays under 1,000 characters. Without an answer the form opens with the version and system the page knows.
-  The field ids are used by released apps and do not change. **Report Without GitHub…** next to it opens the support
+  address stays under 1,000 characters. Without an answer the form opens with the version and system the page knows; the
+  demo asks nothing and has them from its own address (`&version=`, `&host=`). The field ids are used by released apps and do not change. **Report Without GitHub…** next to it opens the support
   page, which has the email address.
 - **Orbit.app**: one native window; Spaces switch in place (an earlier per-Space window mode was removed at the user's request).
 - **Keys**: Cmd+K palette · Cmd+1..9 tabs (on the Wall: its tiles) · Cmd+W close tab · Cmd+N new chat in the current project · Cmd+G map · Cmd+E Wall · Cmd+Shift+I next chat that needs input · Cmd+I inbox.

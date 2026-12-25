@@ -1823,14 +1823,15 @@ export async function fixtureRequest(method, rawPath, body, { keepalive = false 
   }
 
   if (method === 'GET' && path === '/api/health') return { ok: true, version: 'fixtures', capabilities: { ...hostCaps } };
-  // Report a Problem. The sample world says nothing about a computer; in Real's own demo the real server answers. The
-  // smoke test sets globalThis.__orbitFixtureAbout (null: the request fails).
+  // Report a Problem. The sample world says nothing about a computer; Real's own demo knows Real's version and the kind
+  // of system from its address (app.js tryDemo). The smoke test sets globalThis.__orbitFixtureAbout (null: the request fails).
   if (method === 'GET' && path === '/api/about') {
     if (globalThis.__orbitFixtureAbout !== undefined) {
       if (!globalThis.__orbitFixtureAbout) throw new FixtureHttpError(0, { message: 'Network error: Failed to fetch' });
       return globalThis.__orbitFixtureAbout;
     }
-    if (IN_DEMO) return (await fetch('/api/about')).json();
+    const os = { mac: 'macos', windows: 'windows' }[hostCaps.host];
+    if (IN_DEMO) return { version: new URLSearchParams(location.search).get('version'), system: { os }, agents: [] };
     return { version: null, system: null, agents: [] };
   }
   if (path === '/api/proactive' || path.startsWith('/api/proactive/')) return proactiveRequest(method, path, body);

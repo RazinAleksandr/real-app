@@ -7431,7 +7431,7 @@ try {
       // A notification of a real chat, clicked while the demo is open: back to Real, at that chat.
       await p.evaluate(() => window.orbitApp.openAgent('0f0f0f0f-real-chat'));
       await p.waitForURL((u) => !u.search.includes('demo') && !u.search.includes('fixtures'));
-      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&demo=app&host=windows`);
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&demo=app&host=windows&version=0.12.0`);
       // The way out, above every view: the desktop layout, the mobile one, and the window at its narrowest (640 px)
       const bar = async (where) => {
         const inView = await p.locator('.demo-bar button').evaluate((el) => {
@@ -7445,6 +7445,12 @@ try {
       await p.keyboard.press('Meta+,');
       await p.waitForSelector('.settings-page');
       await bar('Settings');
+      // Report a Problem from the demo: Real's own version, from the address, and nothing asked of the server
+      await p.evaluate(() => { window.open = (url) => { window.__opened = url; return null; }; });
+      await wait(200);
+      await p.click('.sp-about-btns .btn:has-text("Report a Problem…")');
+      const report = await p.evaluate(() => window.__opened);
+      expect(report.endsWith('?template=bug_report.yml&version=0.12.0%2C%20the%20demo&system=Windows'), `the demo's report: ${report}`);
       await p.click('.titlebar .layout-switch');
       await p.waitForSelector('.app.simple .s-list .m-row:has-text("dark-mode")');
       await bar('the mobile layout');
