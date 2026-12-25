@@ -169,7 +169,7 @@ function cardContent(step, st, spot, steps) {
   const mobile = st.isMobile;
   const mode = spot?.mode;
   const demo = sample(st);
-  const example = (value) => demo ? { label: 'Use example', run: () => fillExample(step, value) } : null;
+  const example = (value) => demo ? { label: 'Use Example', run: () => fillExample(step, value) } : null;
   if (step === 'extras') {
     return {
       kicker: 'Tour complete', title: 'Three more tools to try',
@@ -252,7 +252,7 @@ function cardContent(step, st, spot, steps) {
     if (mode === 'emptyMap' || mode === 'fit') return {
       kicker: 'Map', title: 'Find your chats',
       body: <p>Clear any filters or zoom out to see your chats. Click one to preview it.</p>,
-      action: step === 'map' ? { label: 'Continue without a preview', run: () => skipStep('map') } : null,
+      action: step === 'map' ? { label: 'Continue Without a Preview', run: () => skipStep('map') } : null,
     };
     if (mode === 'waiting' || mode === 'preview') return {
       kicker: 'Map', title: mode === 'waiting' ? 'See what needs a decision' : 'Preview a chat',
@@ -520,7 +520,7 @@ function Spotlight({ step, steps, st, helpOpen, deps }) {
           <span className="tour-segs" aria-hidden="true">
             {steps.map((s) => <i key={s} className={cx((done.includes(s) || s === step) && 'on')} />)}
           </span>
-          {optional && <button type="button" className="tour-skip" onClick={() => { if (st.palette) closePalette(); skipStep(step); }}>Skip step</button>}
+          {optional && <button type="button" className="tour-skip" onClick={() => { if (st.palette) closePalette(); skipStep(step); }}>Skip Step</button>}
           <button type="button" className={extras ? 'btn primary tour-done' : 'tour-skip'} onClick={() => leaveTour(steps)}>
             {extras ? 'Done' : 'Skip Tour'}
           </button>

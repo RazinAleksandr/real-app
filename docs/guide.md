@@ -23,10 +23,10 @@ Everything the app does, screen by screen. For a short tour, see the [README](..
 The first time you open Real without a Space, the tour highlights the controls as you use them.
 
 1. Choose a folder to make a **Space**. Its folders become projects. Existing chats in those folders move into the Space.
-2. Click **+** beside a project. Check **Run in** to see where the agent will work. If the Space has no project folders, use **General**.
+2. Click **+** beside a project. Check **Run in** to see where the agent will work. For work across the whole Space, use **General**.
 3. Choose an agent, write a first prompt and click **Create**. You can also start an empty chat and send its first message later.
 4. Open **Map**. Click a chat once to preview it or twice to open it. Amber means the agent needs you.
-5. If a chat is waiting, read the question in its preview. Send an answer there or choose **Skip step** to continue without sending anything.
+5. If a chat is waiting, read the question in its preview. Send an answer there or choose **Skip Step** to continue without sending anything.
 6. Open **Inbox** to check questions, finished work and due reminders across your Spaces. An empty Inbox counts too.
 7. Open the command palette with ⌘K on Mac or Ctrl+K on Windows. Search for the chat you previewed and open the result.
    On Mac, you can also use your shortcut from another app (⌥Space by default). Turning it off in Settings

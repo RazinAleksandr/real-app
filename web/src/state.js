@@ -2512,7 +2512,8 @@ export async function createAgent({ spaceId, projectId = null, name, prompt, run
   const agent = await withTrust(() => api.createAgent(body), spaceId, account);
   upsertAgent(agent);
   if (state.isMobile) markStep('chat');
-  else if (inProjectFolder(state.spaces.find((s) => s.id === spaceId), projectId, runIn)) {
+  // The tour offers General for work across the Space, so a chat there counts as one in a project folder.
+  else if (!projectId || inProjectFolder(state.spaces.find((s) => s.id === spaceId), projectId, runIn)) {
     markStep('project');
     createdChat(agent, prompt);
   }
