@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { getState, accountById, createFromForm, openChatDraft, closeNewForm, openAgent, errorToast, defaultRunIn, rememberRunIn, defaultRunInCopy, rememberRunInCopy, newChatKind, rememberAgentKind } from '../state.js';
+import { useApp, getState, machineFor, accountById, createFromForm, openChatDraft, closeNewForm, openAgent, errorToast, defaultRunIn, rememberRunIn, defaultRunInCopy, rememberRunInCopy, newChatKind, rememberAgentKind } from '../state.js';
 import { MOD, cx, isSignedOut, rootLabel, projectFolderLabel, shortPath, spaceAccount, notInstalled, claudeInstall, AGENT_KINDS, AGENT_NAMES, AGENT_INSTALL } from '../lib.js';
 import { inProjectFolder, markStep, useTourExample } from '../tour.js';
 import { Spinner } from './common.jsx';
@@ -27,6 +27,7 @@ export default function NewAgentForm({ form, space }) {
   const missingCli = k => notInstalled(spaceAccount(space, k));
   const [pickedKind, setPickedKind] = useState(null);
   const agentKind = newChatKind(space, pickedKind); // follows an install while the form is open
+  const machine = useApp((s) => machineFor(space, s)); // where its agents run, when not here
   const isCodex = agentKind === 'codex';
   // The account picked for this chat, per agent; unset = the Space's.
   const [picked, setPicked] = useState({});
@@ -153,7 +154,7 @@ export default function NewAgentForm({ form, space }) {
                   className={cx('ri-opt', agentKind === k && 'on')}
                   disabled={missing}
                   onClick={() => setPickedKind(k)}
-                  title={missing ? (k === 'claude' ? `Install Claude Code to use it here (${claudeInstall().command})` : `Install ${AGENT_NAMES[k]} to use it here (${AGENT_INSTALL[k]})`) : `Run this chat with ${AGENT_NAMES[k]}`}
+                  title={missing ? (k === 'claude' ? `Install Claude Code to use it here (${claudeInstall(machine).command})` : `Install ${AGENT_NAMES[k]} to use it here (${AGENT_INSTALL[k]})`) : `Run this chat with ${AGENT_NAMES[k]}`}
                 >
                   <span className="ri-agent">
                     <AgentMark kind={k} /> {AGENT_NAMES[k]}
@@ -167,7 +168,7 @@ export default function NewAgentForm({ form, space }) {
       {missingCli('claude') && (
         <div className="nf-field">
           <span />
-          <InstallClaude />
+          <InstallClaude machine={machine} />
         </div>
       )}
       <label className="nf-field">
@@ -228,7 +229,7 @@ export default function NewAgentForm({ form, space }) {
         onChange={(e) => setPrompt(e.target.value)}
       />
       <NewChatAccount space={space} kind={agentKind} value={account} onChange={(id) => setPicked({ ...picked, [agentKind]: id })} />
-      {toAccept && agentKind === 'claude' && toAccept.account === account && <AcceptPermissions where={toAccept.where} command={toAccept.command} />}
+      {toAccept && agentKind === 'claude' && toAccept.account === account && <AcceptPermissions machine={machine} where={toAccept.where} command={toAccept.command} />}
       <div className="new-form-actions" ref={endRef}>
         <span className="muted small" title={`Enter in the name field, or ${MOD}Enter in the prompt`}>Enter to create</span>
         {!getState().isMobile && !getState().simple && ( // on a screen of its own Cancel is at its top

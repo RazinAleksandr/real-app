@@ -15,6 +15,7 @@ import Mobile from './components/Mobile.jsx';
 import { SimpleList } from './components/Simple.jsx';
 import { NewChatScreen } from './components/MobileCreate.jsx';
 import { TitleBar, StatusBar, DemoBar } from './components/Chrome.jsx';
+import { ShareDialog } from './components/ShareChat.jsx';
 import { ContextMenu, Toasts, Dialog, QuickPick } from './components/Overlays.jsx';
 import { FileViewer } from './components/FileViewer.jsx';
 import { AccountDialog, SignInDialog } from './components/Accounts.jsx';
@@ -157,6 +158,7 @@ export default function App() {
       <QuickPick />
       <Toasts />
       <Dialog />
+      <ShareDialog />
       <AccountDialog />
       <SpaceDialog />
       <ServerDialog />
