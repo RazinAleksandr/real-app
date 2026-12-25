@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { sharedCodexOptions, sharedLaunchArgs } from './share-settings.js';
-import { createBackground, forkBackground, jobActivity, jobArgs, removeSession, resumeBackground, stopSession } from './claude.js';
+import { claudeByHand, createBackground, forkBackground, jobActivity, jobArgs, removeSession, resumeBackground, stopSession } from './claude.js';
 import { findProject, getSpace, loadSpaces, locate, OTHER_SPACE, spaceBrief } from './spaces.js';
 import { AGENT_TITLES, SHARED_KINDS, accountDirs, agentChoices, getAccount, requireSignedIn } from './accounts.js';
 import { claudeProcess, codexHolder, endProcess } from './takeover.js';
@@ -20,7 +20,7 @@ import { GENERAL } from './registry.js';
 import { readMessages } from './chat.js';
 import { deliverToTerminal, terminalClients } from './deliver.js';
 import { hasCtx } from './host.js';
-import { CLAUDE_BIN, CLAUDE_DIR, CLI_COMMAND, CODEX_DIR, CTX_BIN, HOME, HttpError, claudeEnv, isUnder, readJson, run, sleep, stripAnsi } from './util.js';
+import { CLAUDE_BIN, CLAUDE_DIR, CLI_COMMAND, CODEX_DIR, CTX_BIN, HOME, HttpError, claudeEnv, isUnder, readJson, realPath, run, sleep, stripAnsi } from './util.js';
 
 export function terminalRuntime(kind) {
   return { codex: codexRuntime, antigravity: antigravityRuntime, qwen: qwenRuntime, kimi: kimiRuntime, opencode: opencodeRuntime }[kind] || null;
@@ -501,7 +501,9 @@ function isTrusted(dir, configDir) {
   const file = configDir && path.resolve(configDir) !== CLAUDE_DIR ? path.join(configDir, '.claude.json') : path.join(HOME, '.claude.json');
   const cfg = readJson(file, {});
   const projects = cfg.projects || {};
-  return Object.entries(projects).some(([p, v]) => v && v.hasTrustDialogAccepted && isUnder(dir, p) && (p === dir || isGitRootOf(p, dir)));
+  let real = dir; // Claude records the resolved folder
+  try { real = realPath(dir); } catch {}
+  return [...new Set([dir, real])].some((d) => Object.entries(projects).some(([p, v]) => v && v.hasTrustDialogAccepted && isUnder(d, p) && (p === d || isGitRootOf(p, d))));
 }
 
 function isGitRootOf(root, dir) {
@@ -574,7 +576,14 @@ export async function trustFolder(dir, account = null, agentKind = 'claude') {
     try { p.kill(); } catch {}
   }
   const ok = isTrusted(dir, configDir) || already;
-  return { ok, alreadyTrusted: already && !accepted, output: ok ? undefined : stripAnsi(buf).replace(/\s+/g, ' ').trim().slice(-500) };
+  if (ok) return { ok, alreadyTrusted: already && !accepted };
+  // Claude asked something else first (its first-run questions, an API key to confirm): only the user can answer that.
+  const { command, where } = claudeByHand(configDir);
+  return {
+    ok, alreadyTrusted: false,
+    message: `Real could not get Claude Code to trust ${dir}: it has a question of its own first. On the computer with Real, open ${where} in that folder, run this, answer and choose Yes for the folder, then try again: ${command}`,
+    output: stripAnsi(buf).replace(/\s+/g, ' ').trim().slice(-500),
+  };
 }
 
 // ---- the Space brief (spaces.js spaceBrief) --------------------------------------------------------------------------

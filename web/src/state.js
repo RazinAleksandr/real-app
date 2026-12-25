@@ -2431,7 +2431,9 @@ async function withTrust(fn, spaceId, account) {
         });
         setState({ dialog: null });
         if (!ok) throw cancelledError();
-        await api.trust(e.body.path, account, e.body.agent);
+        const r = await api.trust(e.body.path, account, e.body.agent);
+        // not trusted after all: say what to do, instead of asking the same question again
+        if (r?.ok === false) throw new ApiError(409, { error: 'trust_failed', message: r.message || `${shortPath(e.body.path)} is still not trusted. Run claude in that folder, choose Yes, then try again.` });
       } else if (isNotSignedIn(e)) {
         const kind = Object.hasOwn(AGENT_SHORT, e.body.agent) ? e.body.agent : 'claude';
         const space = state.spaces.find((s) => s.id === spaceId) || state.spaces.find((s) => spaceAccount(s, kind)?.id === e.body.account);
