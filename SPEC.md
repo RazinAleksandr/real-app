@@ -1366,6 +1366,22 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   off. A file outside every Space says to open it on the Mac; the Mac's refusals (`outside_space`, `not_found`,
   `too_large`) show in its words. The demo has its own files (`Fixtures.fileLinks`, `Fixtures.file`: the
   atlas-streaming chat).
+- <a id="iphone-consent"></a>**iPhone app: permission to send** (`ios/RealKit/Sources/RealKit/Consent.swift`,
+  `ios/Real/Consent.swift`): nothing the user writes, picks or records leaves the iPhone before they allow it once.
+  `RelayClient.send`, which every request and socket message goes through, drops what `AISharing.needsConsent` names
+  (`request` throws `RelayError.notAllowed`): any non-GET call that is not on its list of harmless ones, and any `/ws/term`
+  text that is not a resize, a mouse-wheel tick or the terminal's own reply. Harmless: reading, chat search (the computer
+  does it), pairing, `/api/push/*`, trust, seen, resume, paths, pin and archive, a chat or branch with neither message
+  nor name, a note's reminder, place, hand-off and file for a chat, deletes, Proactive Off, quiet hours, unmute, Later,
+  No, rating and Edit first. Held back though it carries no new words: Transcribe, Split, Keep One Note, Place
+  Automatically, Look Now, a Proactive level and Yes, as the computer then calls an AI. Names (chat, project, Space) are
+  held back too: the computer lists them to the model that files notes.
+  The screens ask first (`AppModel.sending`, `maySend`, `JournalStore`, `TerminalSession`): *Send to AI Services?* with
+  **Allow** and **Not Now**, in a window over whatever is open. Allow goes on with the action that asked, once; Not Now
+  keeps the draft, and a new note stays in the outbox, which goes after Allow. Photos and files ask before their picker,
+  as they upload when picked. One answer for all machines, in `UserDefaults` `aiConsentVersion`; it counts only while it
+  equals `AIConsent.version`, raised when the text's services or data change. **About Real → AI Services** shows the same
+  text and turns it on or off, in the demo too; the demo itself never asks.
 - <a id="iphone-machines"></a>**iPhone app: several machines** (`ios/Real/Machines.swift`, `MachinesView.swift`,
   `RealKit/Machines.swift`): the app keeps one pairing per machine (a Mac, Real on a server, a Coder workspace), each
   its own relay session, in the Keychain (`app.real.pairing`/`machines`: `[{pairing, nickname}]`; the single pairing

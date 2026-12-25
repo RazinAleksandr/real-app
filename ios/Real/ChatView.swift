@@ -364,8 +364,10 @@ struct ChatView: View {
             QuestionCard(
               message: m, answered: answered, chosen: chat.chosen[m.id], enabled: chat.keysAllowed
             ) { n in
-              sent += 1
-              Task { await chat.pick(m, option: n, api: chatAPI) }
+              model.sending {
+                sent += 1
+                Task { await chat.pick(m, option: n, api: chatAPI) }
+              }
             }
           }
         }
@@ -472,9 +474,11 @@ struct ChatView: View {
       // the keys a phone keyboard lacks are the terminal's; Chat answers with its own buttons, as chat apps do
       if mode == .terminal && (keysAllowed || focused) {
         KeyRow(keys: keysAllowed, hides: focused) { seq in
-          sent += 1
-          if termOpen, term.key(seq) { return }
-          Task { await chat.key(seq, api: chatAPI) }
+          model.sending {
+            sent += 1
+            if termOpen, term.key(seq) { return }
+            Task { await chat.key(seq, api: chatAPI) }
+          }
         } hide: {
           focused = false
         }
@@ -483,9 +487,10 @@ struct ChatView: View {
       Composer(
         text: $draft, focused: $focused, enabled: termOpen || chat.canSend, busy: trusting,
         attached: attached.count, attachedReady: attached.allSatisfy { $0.path != nil },
-        pickPhotos: { pickingPhotos = true }, pickFiles: { pickingFiles = true }, pickSkill: pickSkill,
+        // a photo or file goes to the Mac as it is picked, so this asks before the picker
+        pickPhotos: { model.sending { pickingPhotos = true } }, pickFiles: { model.sending { pickingFiles = true } }, pickSkill: pickSkill,
         placeholder: chat.loaded && !chat.canSend && !termOpen ? (chat.reason ?? "Read-only") : "Message"
-      ) { send() }
+      ) { model.sending { send() } }
     }
     .animation(.snappy(duration: 0.2), value: slashQuery == nil && !browsing)
     .animation(.snappy(duration: 0.2), value: attached.isEmpty)
@@ -748,6 +753,7 @@ struct ChatView: View {
   }
 
   private func branch() async {
+    if !branchName.trimmingCharacters(in: .whitespaces).isEmpty, !(await model.maySend()) { return branching = true }
     do {
       openChat(try await model.branchChat(agentId, name: branchName))
     } catch {
