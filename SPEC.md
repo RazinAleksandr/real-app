@@ -77,6 +77,8 @@ which the existing `ctx` tool already handles.
   Only changes to the discovered list (ids, titles or paths) or its Space send an event, not edits inside a project.
   An agent's project is the first path segment of its cwd under `root`. An agent whose cwd is the root itself is a
   Space-level agent (`projectId: null`). Agents outside every root go to a virtual Space `other` (hidden by default).
+  A root or a project may be a link (`~/work` → `/Volumes/Disk/work`, a junction on Windows): agents record the resolved
+  cwd, which counts as the folder the link stands for.
 
   **Copies of one repository are one project** (`spaces.js` `groupCopies`), read from Git's files, never by running
   `git` (the 2 s scan): a folder's `.git` folder is its repository; a worktree's `.git` file says `gitdir: X`, and
