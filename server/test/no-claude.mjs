@@ -38,6 +38,10 @@ else if (argv.includes('--bg') && argv.includes('--dangerously-skip-permissions'
   console.error(${JSON.stringify(REFUSAL)});
   process.exitCode = 1;
 }
+else if (!argv.length) { // its own window, in a folder it does not trust yet
+  if (!process.cwd().endsWith('asks-nothing')) console.log('Choose the text style that looks best with your terminal');
+  else fs.writeFileSync(${JSON.stringify(path.join(home, '.claude.json'))}, JSON.stringify({ projects: { [process.cwd()]: { hasTrustDialogAccepted: true } } }));
+}
 else if (argv[0] === '-p') { console.error('Invalid API key · Please run /login'); process.exit(1); }
 else if (argv[0] === '--bg') {
   const id = '5555eeee';
@@ -169,6 +173,17 @@ try {
   await test('… accepted: the new chat starts', async () => {
     const r = await create();
     assert.equal(r.status, 200, JSON.stringify(r.body));
+  });
+  await test('trusting a folder while Claude Code has its first-run questions open: says what to do by hand', async () => {
+    const r = await call('POST', '/api/trust', { path: work });
+    assert.equal(r.body.ok, false, JSON.stringify(r.body));
+    assert.ok(r.body.message?.includes(work) && r.body.message.endsWith('try again: claude'), JSON.stringify(r.body));
+  });
+  await test('a folder behind a link counts as trusted when Claude Code recorded the folder it leads to', async () => {
+    fs.mkdirSync(path.join(tmp, 'asks-nothing'));
+    fs.symlinkSync(path.join(tmp, 'asks-nothing'), path.join(work, 'linked'), WINDOWS ? 'junction' : 'dir');
+    const r = await call('POST', '/api/trust', { path: path.join(work, 'linked') });
+    assert.equal(r.body.ok, true, JSON.stringify(r.body));
   });
   // On Windows a found CLI is remembered for a minute (launch.js).
   if (!WINDOWS) {

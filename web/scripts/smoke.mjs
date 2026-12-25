@@ -1170,6 +1170,33 @@ try {
     }
   });
 
+  await check('Trust folder and retry: when the agent still does not trust the folder, it says what to do once and keeps the form', async () => {
+    const p = await browser.newPage({ viewport: { width: 1280, height: 820 } });
+    p.on('pageerror', (e) => errors.push(e.message));
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.evaluate(() => (globalThis.__orbitTrustFails = true));
+      await p.click('.ab-space[data-space="personal"]');
+      await p.waitForSelector('.space-view .pane-title:has-text("Personal")');
+      await p.keyboard.press('Meta+n');
+      await p.waitForSelector('.new-form [data-agent="claude"][aria-checked="true"]');
+      await p.selectOption('.new-form .nf-project', 'blog');
+      await p.click('.new-form .nf-prompt');
+      await p.keyboard.type('Write the first post');
+      await p.click('.new-form .btn.primary');
+      await p.click('.modal .btn.primary:has-text("Trust folder and retry")');
+      await p.waitForSelector('.toast-error:has-text("a question of its own first")');
+      expect((await p.locator('.modal').count()) === 0, 'it asks the same question again');
+      expect((await p.locator('.new-form .nf-prompt').inputValue()) === 'Write the first post', 'the prompt is gone');
+      await p.evaluate(() => (globalThis.__orbitTrustFails = false));
+      await p.click('.new-form .btn.primary');
+      await p.click('.modal .btn.primary:has-text("Trust folder and retry")');
+      await p.waitForSelector('.new-form', { state: 'detached' });
+    } finally {
+      await p.close();
+    }
+  });
+
   await check('Cmd+Backspace in the terminal deletes the typed line (Ctrl+U) and keeps the tab open', async () => {
     await page.click('.term-container');
     await page.keyboard.type('draft to delete');
