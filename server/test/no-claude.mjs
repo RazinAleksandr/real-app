@@ -39,8 +39,9 @@ else if (argv.includes('--bg') && argv.includes('--dangerously-skip-permissions'
   process.exitCode = 1;
 }
 else if (!argv.length) { // its own window, in a folder it does not trust yet
-  if (!process.cwd().endsWith('asks-nothing')) console.log('Choose the text style that looks best with your terminal');
-  else fs.writeFileSync(${JSON.stringify(path.join(home, '.claude.json'))}, JSON.stringify({ projects: { [process.cwd()]: { hasTrustDialogAccepted: true } } }));
+  const dir = fs.realpathSync(process.cwd()); // Windows keeps the link's own path as the cwd
+  if (!dir.endsWith('asks-nothing')) console.log('Choose the text style that looks best with your terminal');
+  else fs.writeFileSync(${JSON.stringify(path.join(home, '.claude.json'))}, JSON.stringify({ projects: { [dir]: { hasTrustDialogAccepted: true } } }));
 }
 else if (argv[0] === '-p') { console.error('Invalid API key · Please run /login'); process.exit(1); }
 else if (argv[0] === '--bg') {
