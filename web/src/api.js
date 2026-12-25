@@ -199,6 +199,7 @@ export async function fileBlob(path, machine) {
 
 export const api = {
   health: () => request('GET', '/api/health'),
+  about: () => request('GET', '/api/about'),
   // The proactive layer: levels, quiet hours, moments and the answers to them (server lib/brain.js)
   proactive: () => request('GET', '/api/proactive'),
   setProactiveLevel: (spaceId, projectId, level) => request('PUT', '/api/proactive/level', { spaceId, projectId, level }),

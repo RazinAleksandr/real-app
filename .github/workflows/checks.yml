@@ -44,7 +44,7 @@ jobs:
         working-directory: server
         run: |
           failed=""
-          for t in launch brain chat commands codex-events antigravity qwen kimi opencode history-search history-memory registry topics usage provider journal boards voice-providers dirs files term-size trust-prompt branch noise relay spaces headless machines ssh shares no-claude send; do
+          for t in launch about brain chat commands codex-events antigravity qwen kimi opencode history-search history-memory registry topics usage provider journal boards voice-providers dirs files term-size trust-prompt branch noise relay spaces headless machines ssh shares no-claude send; do
             echo "::group::$t"
             node test/$t.mjs || failed="$failed $t"
             echo "::endgroup::"

@@ -7,6 +7,7 @@ import { takeTour, showChecklist } from '../tour.js';
 import { isApp } from '../app.js';
 import { MOD, cx, hostCaps } from '../lib.js';
 import { useFocusReturn } from '../focus.js';
+import { REPORT_LABEL, NO_GITHUB_LABEL, loadAbout, openReport, openSupport } from '../report.js';
 
 const BASE = import.meta.env.BASE_URL;
 const LANG_KEY = 'real.guideLang';
@@ -29,6 +30,8 @@ const TEXT = {
     secs: '40 s',
     help: 'Guide',
     close: 'Close',
+    report: REPORT_LABEL,
+    noGithub: NO_GITHUB_LABEL,
     keysInBrowser: `In a browser: ${MOD}K instead of ⌥Space`,
     keysOnWindows: `${MOD}K anywhere in Real`,
   },
@@ -49,6 +52,8 @@ const TEXT = {
     secs: '40 с',
     help: 'Гайд',
     close: 'Закрыть',
+    report: 'Сообщить о проблеме…',
+    noGithub: 'Написать без GitHub…',
     keysInBrowser: `В браузере: ${MOD}K вместо ⌥Space`,
     keysOnWindows: `${MOD}K в любом месте Real`,
   },
@@ -185,6 +190,7 @@ export function HelpLayer() {
   useEsc(demo, closeDemo);
   useFocusReturn(box, guide && !demo);
   useFocusReturn(box, demo);
+  useEffect(() => { if (guide) loadAbout(); }, [guide]); // for Report a Problem
   useEffect(() => close.current?.focus({ preventScroll: true }), [guide, demo]);
   useEffect(() => {
     if (demo) video.current?.play?.().catch(() => { /* autoplay may be blocked: controls are shown */ });
@@ -196,6 +202,9 @@ export function HelpLayer() {
           <div ref={box} className="modal guide-modal" role="dialog" aria-label={TEXT[lang].title}>
             <GuideCard />
             <div className="guide-modal-foot">
+              <button type="button" className="btn" onClick={openReport}>{TEXT[lang].report}</button>
+              <button type="button" className="btn" onClick={openSupport}>{TEXT[lang].noGithub}</button>
+              <span className="spacer" />
               <button type="button" className="btn" ref={close} onClick={closeGuide}>{TEXT[lang].close}</button>
             </div>
           </div>

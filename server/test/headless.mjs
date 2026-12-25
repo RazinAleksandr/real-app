@@ -113,6 +113,7 @@ async function main() {
   // The token on every request, loopback included
   const noTok = await api('GET', '/api/spaces');
   check('loopback without the token → 401 token_required', noTok.status === 401 && noTok.data.error === 'token_required', `${noTok.status} ${noTok.data.error}`);
+  check('the system and the agents are not public: /api/about without the token → 401', (await api('GET', '/api/about')).status === 401);
   const badTok = await api('GET', '/api/spaces', null, { 'x-orbit-token': 'f'.repeat(64) });
   check('a wrong token → 401', badTok.status === 401);
   token = cfg.remote.token;
