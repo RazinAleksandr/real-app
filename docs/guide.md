@@ -157,9 +157,7 @@ In a narrow window the Wall shows as many columns as fit, at least one. On the p
   writing in the chat. An agent that is not installed on the computer cannot be picked; for Claude Code the form shows
   the install command. Real offers an agent a few seconds after you install it, without a restart. If you put its
   command in a folder of your own, restart Real once: it reads your terminal's `PATH` when it starts.
-  Real starts Claude Code without permission questions (`--dangerously-skip-permissions`): it edits files and runs
-  commands on its own. Claude Code asks you to accept that once on each computer. Until you do, the form shows the
-  command to run in a terminal: read its warning, accept it if you agree, leave Claude Code and press Create again.
+  **Permissions** says what the chat may do without asking (see [Permissions of the agents](#permissions-of-the-agents)).
   Codex, Antigravity, Qwen Code and Kimi Code open their regular terminals in a new Real tab, ready for your first message. A signed-out Claude account keeps a draft until you send. On a phone, Create asks you to sign in first and then opens the chat. The choice is remembered per Space. With no Space yet, ⌘N
   opens New Space.
 - **Google Antigravity** uses the [Antigravity CLI](https://antigravity.google/docs/cli/) on the computer running Real.
@@ -842,19 +840,42 @@ does a star.
 
 ## Permissions of the agents
 
-Real starts its chats with the agents' permission questions off: Claude Code with `--dangerously-skip-permissions`,
-Codex with `--dangerously-bypass-approvals-and-sandbox`. They edit files and run commands in the project without asking
-first. In a Claude Code chat, the line at the bottom shows the mode and Shift+Tab changes it for that chat.
+**Permissions** in New Chat says what a new chat may do without asking you:
 
-To start new chats with the agents' own questions, put this into `~/.config/orbit/config.json` (on Windows
-`%USERPROFILE%\.config\orbit\config.json`), next to what is there, then quit Real and open it again:
+- **Ask**: the agent asks before it edits files or runs commands. The chat then shows that it needs your input. Answer in
+  its terminal, or with the keys in Chat view and on the phone.
+- **Auto**: the agent does routine actions itself and asks about risky ones.
+- **Full Access**: the agent never asks.
+
+Settings → Chats → **Permissions of new chats** sets the default. Chats from ⌘K, ⌥Space, the `orbit` command, AJournal and
+the phone start with it too. In a new Real it is Auto. If you used Real before this choice came, it is Full Access for
+Claude Code and Codex, as it was. The other agents then start as you set them up yourself, until you pick a default.
+
+The choice is for the chat's start. In a Claude Code chat, the line at the bottom shows the mode it is in now, and
+Shift+Tab changes it.
+
+| Agent | Ask | Auto | Full Access |
+|---|---|---|---|
+| Claude Code | `--permission-mode default` | `--permission-mode auto` | `--dangerously-skip-permissions` |
+| Codex | read-only, asks for the rest | `--approve-for-me`: writes in the project; a reviewer model decides on the rest, such as network access and Git commits | `--dangerously-bypass-approvals-and-sandbox` |
+| Antigravity | requests a review | its auto mode | `--dangerously-skip-permissions` |
+| Qwen Code | `--approval-mode default` | `--approval-mode auto` | `--approval-mode yolo` |
+| Kimi Code | its default mode | `--yolo` (Kimi's "Ask When Needed") | `--auto` (Kimi's "Never Ask") |
+
+OpenCode has no such choice when it starts: its rules are in its own config, so the form shows none. Where Auto is not
+available (your account, plan, model or company policy), Claude Code, Codex and Antigravity start with Ask.
+
+**Claude Code's warning.** Claude Code runs with Full Access only after you have accepted its warning, once per account.
+When you create such a chat, Real opens the warning in a window. Read it and answer it there; if you accept, the chat
+starts as you typed it. Real never accepts it for you.
+
+To start Claude Code or Codex with arguments of your own, put them into `~/.config/orbit/config.json` (on Windows
+`%USERPROFILE%\.config\orbit\config.json`), next to what is there, then quit Real and open it again. They are used
+instead of the choice, and New Chat does not show it for that agent:
 
 ```json
-{ "claudeArgs": [], "codexArgs": [] }
+{ "claudeArgs": ["--permission-mode", "acceptEdits"], "codexArgs": [] }
 ```
-
-Claude Code asks once on each computer to accept this mode. If a first chat does not start, run
-`claude --dangerously-skip-permissions` in a terminal, accept, and try again.
 
 ## Limits
 

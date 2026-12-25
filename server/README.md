@@ -43,7 +43,7 @@ project and status. `send` says what happened: `Sent to «X» (Personal · site)
 | Path | What |
 |---|---|
 | `~/.config/contexts/contexts.json` | Spaces (shared with `ctx`). Read only. |
-| `~/.config/orbit/config.json` | `{port, claudeArgs, activeDays, remote:{enabled, token}}`, all optional |
+| `~/.config/orbit/config.json` | `{port, permissions, claudeArgs, codexArgs, activeDays, remote:{enabled, token}}`, all optional |
 | `~/.config/orbit/state.json` | per-agent flags (`pinned`, `archived`, `parent`), router examples |
 | `~/.config/orbit/cache/transcripts.json` | transcript scan cache (path + mtime + size) |
 | `~/.config/orbit/router/` | cwd of the router's `claude -p` calls |
@@ -128,7 +128,8 @@ file, or typed prompts in `~/.claude/history.jsonl`) and sessions under `~/.conf
 
 Resume: a session the background supervisor still knows (listed by `claude agents --all`, e.g. stopped) is resumed
 with plain `claude --resume <id> --bg`, because it keeps its saved options and extra flags would start a copy under a
-new id. Plain transcripts get `-n <name>` and `config.claudeArgs`. If
+new id. Plain transcripts get `-n <name>` and, for a chat with Full Access, its flag (or
+`config.claudeArgs`). If
 Claude still starts a copy (right after a stop), the copy is stopped and removed and the resume is retried.
 
 ## Test

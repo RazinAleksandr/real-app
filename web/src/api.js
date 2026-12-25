@@ -1,6 +1,6 @@
 // Transport: HTTP + WebSocket against the Orbit server, or the in-memory fixtures.
 
-import { fixtureRequest, subscribeFixtureEvents, fixtureServer, FakeTermSocket, fixtureAgent, FixtureHttpError } from './fixtures.js';
+import { fixtureRequest, subscribeFixtureEvents, fixtureServer, FakeAcceptSocket, FakeTermSocket, fixtureAgent, FixtureHttpError } from './fixtures.js';
 import { relayFetch, relayClient } from './relay.js';
 
 // The phone web app served by the Real relay (relay/build.mjs builds web with --mode relay): every request and
@@ -306,6 +306,9 @@ export const api = {
   star: () => request('POST', '/api/star'),
   // Accounts (one per Space and coding agent) and their sign-in (`claude auth login` / `codex login` in a server PTY)
   accounts: () => request('GET', '/api/accounts'),
+  // what new chats may do without asking; spaceId: on the computer of that Space
+  permissions: (spaceId) => request('GET', `/api/permissions${spaceId ? `?space=${encodeURIComponent(spaceId)}` : ''}`),
+  setPermissions: (mode) => request('PUT', '/api/permissions', { mode }),
   keepLoginChange: (id) => request('POST', `/api/accounts/login-changes/${encodeURIComponent(id)}/keep`),
   setSpaceAccount: (spaceId, account, agent = 'claude') => request('PUT', `/api/spaces/${encodeURIComponent(spaceId)}/account`, { account, agent }),
   login: (accountId, body) => request('POST', `/api/accounts/${encodeURIComponent(accountId)}/login`, body),
@@ -354,6 +357,16 @@ export function openTermSocket(agentId, cols, rows) {
     return new FakeTermSocket(a || { id: agentId, name: agentId, cwd: '~', status: 'idle', lastPrompt: null }, cols, rows);
   }
   const ws = RELAY_MODE ? relaySocket('/ws/term', { agent: agentId, cols, rows }) : new WebSocket(wsUrl('/ws/term', { agent: agentId, cols, rows }));
+  ws.binaryType = 'arraybuffer';
+  return ws;
+}
+
+// Claude Code's warning about Full Access, in its own window (the `accept` of a 409 permissions_not_accepted). Closes with
+// 4200 once the user accepted it.
+export function openAcceptSocket(key, spaceId, cols, rows) {
+  if (fixtures) return new FakeAcceptSocket();
+  const params = { accept: key, space: spaceId || '', cols, rows };
+  const ws = RELAY_MODE ? relaySocket('/ws/term', params) : new WebSocket(wsUrl('/ws/term', params));
   ws.binaryType = 'arraybuffer';
   return ws;
 }

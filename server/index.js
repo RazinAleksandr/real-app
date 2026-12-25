@@ -46,9 +46,12 @@ import { Usage } from './lib/usage.js';
 import { machines } from './lib/machines.js';
 import { sshHosts, fetchInvite } from './lib/ssh.js';
 import { Brain } from './lib/brain.js';
+import { initPermissions, permissionsPayload, setDefaultMode } from './lib/permissions.js';
+import { acceptTerminal } from './lib/accept.js';
 import { judge as brainJudge, makeContext as brainContext } from './lib/brain-io.js';
 
 const config = loadConfig();
+initPermissions(config);
 // A headless server is used only from other machines: the token is always on and remote access cannot be turned off.
 if (HEADLESS) {
   if (!config.remote.enabled || !config.remote.token) {
@@ -409,7 +412,7 @@ async function api(req, res, url, auth = {}) {
     if (r) return r.machine.call('POST', '/api/agents', b);
     return agents.create({
       spaceId: b.spaceId, projectId: b.projectId ?? null, name: b.name, prompt: b.prompt, parent: b.parent, from: b.from, runIn: b.runIn, checkout: b.checkout,
-      agentKind: b.agentKind || 'claude', account: b.account || null, persistEmpty: b.persistEmpty === true,
+      agentKind: b.agentKind || 'claude', account: b.account || null, persistEmpty: b.persistEmpty === true, permissions: b.permissions,
     });
   }
   if ((mm = p.match(/^\/api\/agents\/([^/]+)$/))) {
@@ -571,6 +574,19 @@ async function api(req, res, url, auth = {}) {
   }
   // The folder picker of a page without Real.app: folder names in one folder of the home folder or a Space.
   if (m === 'GET' && p === '/api/dirs') return listDirs(q.get('path') || '', { hidden: q.get('hidden') === '1' });
+  // What new chats may do without asking (lib/permissions.js): the default and each agent's modes. ?space= of another
+  // machine: that machine's.
+  if (p === '/api/permissions') {
+    if (m === 'GET') {
+      const r = machines.route(q.get('space'));
+      return r ? r.machine.call('GET', p) : permissionsPayload(config);
+    }
+    if (m === 'PUT') {
+      setDefaultMode(config, (await readBody(req)).mode);
+      broadcast({ type: 'permissions' });
+      return permissionsPayload(config);
+    }
+  }
   if (m === 'GET' && p === '/api/accounts') {
     await Promise.all([...SHARED_KINDS].map((k) => refreshStatus(null, k)));
     return { accounts: listAccounts(), loginChanges: loginChanges() };
@@ -798,8 +814,10 @@ function onUpgrade(req, socket, head) {
     if (url.pathname === '/ws/events' && url.searchParams.get('client') === 'vscode' && !ws.isExternal) addTerminalClient(ws);
     else if (url.pathname === '/ws/events') eventsSocket(ws);
     else {
-      const r = machines.route(url.searchParams.get('agent'));
+      const accept = url.searchParams.get('accept'); // not a chat: Claude Code's warning (lib/accept.js)
+      const r = machines.route(url.searchParams.get(accept ? 'space' : 'agent'));
       if (r) remoteTermSocket(ws, url, r);
+      else if (accept) acceptSocket(ws, url, accept);
       else termSocket(ws, url);
     }
   });
@@ -989,7 +1007,7 @@ const CLOSE = { 404: 4404, 409: 4409, 400: 4400, 504: 4504 };
 // are (text stays text, bytes stay bytes).
 function remoteTermSocket(ws, url, { machine, id }) {
   const q = new URLSearchParams(url.search);
-  q.set('agent', id);
+  q.set(q.has('accept') ? 'space' : 'agent', id);
   const queue = [];
   const r = machine.status === 'online' ? machine.client.socket(`/ws/term?${q}`) : null;
   if (!r) return ws.close(4503, 'offline');
@@ -1002,6 +1020,35 @@ function remoteTermSocket(ws, url, { machine, id }) {
     else queue.push(data);
   });
   ws.on('close', () => r.close());
+  ws.on('error', () => {});
+}
+
+// Claude Code's warning in a terminal of its own. Closes with 4200 once the user accepted it, 1000 when Claude ended
+// without that; closing the socket ends that Claude.
+function acceptSocket(ws, url, key) {
+  const num = (k, or) => Math.max(5, Math.min(500, Number(url.searchParams.get(k)) || or));
+  let p;
+  try {
+    p = acceptTerminal(key, { cols: num('cols', 100), rows: num('rows', 30) }, (yes) => {
+      termPtys.delete(p);
+      if (ws.readyState === 1) ws.close(yes ? 4200 : 1000, yes ? 'accepted' : 'ended');
+    });
+  } catch (e) {
+    return ws.close(4500, String(e.message).slice(0, 100));
+  }
+  if (!p) return ws.close(4404, 'not_found');
+  termPtys.add(p);
+  p.onData((d) => { if (ws.readyState === 1) ws.send(d); });
+  ws.on('message', (data, isBinary) => {
+    const s = data.toString('utf8');
+    let size = null;
+    if (!isBinary && s.startsWith('{"type":"resize"')) try { size = JSON.parse(s); } catch {}
+    try {
+      if (size) p.resize(Math.max(10, Math.min(500, size.cols | 0)), Math.max(5, Math.min(200, size.rows | 0)));
+      else p.write(s);
+    } catch { /* it has just ended */ }
+  });
+  ws.on('close', () => { try { p.kill(); } catch {} });
   ws.on('error', () => {});
 }
 

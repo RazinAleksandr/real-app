@@ -2651,6 +2651,20 @@ mark.match {
   width: 100%;
   margin-bottom: 12px;
 }
+.modal.accept {
+  width: min(760px, calc(100vw - 32px));
+}
+.accept-term {
+  height: min(400px, 50vh);
+  margin-bottom: 12px;
+  background: var(--bg-editor);
+  border: 1px solid var(--border-widget);
+  border-radius: 4px;
+}
+.accept-term .xterm {
+  height: 100%;
+  padding: 8px;
+}
 .modal h3 {
   margin: 0 0 8px;
   font-size: 14px;
@@ -5550,7 +5564,7 @@ button.c-branch-chip:hover {
 /* new chat form */
 .nf-field {
   display: grid;
-  grid-template-columns: 52px 1fr;
+  grid-template-columns: 62px 1fr;
   align-items: center;
   gap: 6px;
   min-width: 0;
@@ -5560,6 +5574,7 @@ button.c-branch-chip:hover {
   color: var(--fg-muted);
 }
 .nf-project,
+.nf-permissions,
 .nf-account-pick {
   min-width: 0;
   height: 24px;

@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { claudeGone } from './accounts.js';
+import { offerAccept } from './accept.js';
 import { IS_WINDOWS, notFound } from './launch.js';
 import { CLAUDE_BIN, CLAUDE_DIR, HOME, HttpError, claudeEnv, pidAlive, run, sleep } from './util.js';
 
@@ -17,13 +18,14 @@ async function start(args, opts) {
   const r = await claude(args, { ...opts, timeout: 30000 });
   if (notFound(r) && fs.existsSync(opts.cwd)) throw claudeGone(opts.configDir);
   const output = r.stdout + r.stderr;
-  if (!parseBackgrounded(output) && /disclaimer/i.test(output) && output.includes(SKIP_PERMISSIONS)) throw notAccepted(opts.configDir, output);
+  if (!parseBackgrounded(output) && /disclaimer/i.test(output) && output.includes(SKIP_PERMISSIONS)) throw notAccepted(opts, output);
   return r;
 }
 
-// Claude Code starts without permission questions (Real's default, `claudeArgs`) only after the user has accepted its
-// warning about it, once per settings file and only in its own window. Real never accepts it for them: the error has the
-// command that shows the warning, for the account the chat runs on.
+// Claude Code starts without permission questions (Full Access, permissions.js) only after the user has accepted its
+// warning about it, once per settings file and only in its own window. Real never accepts it for them: the error has
+// `accept`, the key of a terminal in Real that shows the warning (accept.js), and the command that shows it elsewhere,
+// both for the account the chat runs on.
 const SKIP_PERMISSIONS = '--dangerously-skip-permissions';
 // `claude` as the user types it, on the account of `configDir`; `where`: the program to type it in.
 export function claudeByHand(configDir, args = '') {
@@ -31,11 +33,11 @@ export function claudeByHand(configDir, args = '') {
   const env = !dir ? '' : IS_WINDOWS ? `$env:CLAUDE_CONFIG_DIR = '${dir.replace(/'/g, "''")}'; ` : `CLAUDE_CONFIG_DIR='${dir.replace(/'/g, "'\\''")}' `;
   return { command: `${env}claude${args && ` ${args}`}`, where: IS_WINDOWS ? 'PowerShell' : 'a terminal' };
 }
-function notAccepted(configDir, output) {
+function notAccepted({ configDir, cwd }, output) {
   const { command, where } = claudeByHand(configDir, SKIP_PERMISSIONS);
   return new HttpError(409, {
-    error: 'permissions_not_accepted', agent: 'claude', where, command,
-    message: `Claude Code has a warning for you to accept first. Real starts it without permission questions: it edits files and runs commands on its own. On the computer with Real, run this in ${where}, accept if you agree, then try again: ${command}`,
+    error: 'permissions_not_accepted', agent: 'claude', where, command, accept: offerAccept(configDir, cwd),
+    message: `Claude Code has a warning for you to accept first. With Full Access it edits files and runs commands without asking. On the computer with Real, run this in ${where}, accept if you agree, then try again: ${command}`,
     output: output.trim().slice(0, 500),
   });
 }
@@ -197,7 +199,7 @@ export async function forkBackground({ sessionId, cwd, name, args = [], configDi
 }
 
 // A session the background supervisor already knows keeps its saved options: it must be resumed with no
-// extra flags, or Claude starts a copy under a new id. Plain transcripts get -n, claudeArgs and the prompt file.
+// extra flags, or Claude starts a copy under a new id. Plain transcripts get -n, the arguments and the prompt file.
 //   known:   claude --resume <sessionId> --bg
 //   unknown: claude --resume <sessionId> --bg -n <name> [...args] [--append-system-prompt-file F]
 // Right after `claude stop` the supervisor may still count the session as running and start a copy instead;

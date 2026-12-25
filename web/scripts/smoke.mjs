@@ -4797,9 +4797,9 @@ try {
     }
   });
 
-  await check('Claude Code\'s warning was never accepted: New Chat says what to run and keeps what was typed, on the desktop, in the mobile layout and in a narrow window; a resume says it in a notice that stays; accepted, Create works', async () => {
+  await check('Claude Code\'s warning about Full Access was never accepted, on a server that cannot show it: New Chat says what to run and keeps what was typed, on the desktop, in the mobile layout and in a narrow window; a resume says it in a notice that stays; accepted, Create works', async () => {
     const COMMAND = 'claude --dangerously-skip-permissions';
-    const accepted = (p, yes) => p.evaluate((v) => globalThis.__orbitFixtureAccepted(v), yes);
+    const accepted = (p, yes) => p.evaluate((v) => globalThis.__orbitFixtureAccepted(v, false), yes);
     for (const [viewport, layout] of [[{ width: 1440, height: 900 }], [{ width: 1280, height: 760 }, 'mobile'], [{ width: 390, height: 760 }]]) {
       const narrow = viewport.width < 500 || !!layout; // the form is a sheet, over the list of chats
       const ctx = await browser.newContext({ viewport, colorScheme: 'dark' });
@@ -4824,6 +4824,7 @@ try {
         await p.selectOption(`${form} .nf-project`, ''); // General: no question about trusting a project's folder
         await p.click(`${form} .nf-prompt`);
         await p.keyboard.type('Write the first test');
+        await p.selectOption(`${form} .nf-permissions`, 'full');
         expect((await p.locator('.install-cli').count()) === 0, 'it is said before Claude Code refused');
         await p.click(`${form} .btn.primary`);
         await p.waitForSelector(`${form} .install-cli[role="alert"]`);
@@ -4969,6 +4970,84 @@ try {
       expect((await p.locator('.acct-chip.unchecked').count()) === 0, 'an account still counts as not checked');
     } finally {
       await ctx.close();
+    }
+  });
+
+  await check('Permissions of a new chat: the default from Settings, another for one chat, only for agents that have them; Full Access shows Claude Code\'s warning in Real, and the chat starts once, as typed, after the user accepts it', async () => {
+    for (const viewport of [{ width: 1280, height: 820 }, { width: 390, height: 760 }]) {
+      const narrow = viewport.width < 500;
+      const ctx = await browser.newContext({ viewport, colorScheme: narrow ? 'light' : 'dark' });
+      const p = await ctx.newPage();
+      watch(p);
+      const shot = (name) => process.env.SMOKE_SHOTS && p.screenshot({ path: path.join(process.env.SMOKE_SHOTS, `permissions-${name}-${viewport.width}.png`) });
+      const created = () => p.evaluate(() => globalThis.__orbitFixtureCreated);
+      const form = narrow ? '.m-new-chat' : '.new-form';
+      const open = async () => {
+        if (narrow) await p.click('.m-space .m-compose');
+        else await p.keyboard.press('Meta+n');
+        await p.waitForSelector(`${form} .nf-permissions`);
+        await p.selectOption(`${form} .nf-project`, '');
+      };
+      try {
+        await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+        if (narrow) await p.click('.m-space-row:has-text("Personal")');
+        else {
+          await p.click('.ab-space[data-space="research"]');
+          await p.waitForSelector('.space-view .pane-title:has-text("Research")');
+        }
+        await p.evaluate(() => globalThis.__orbitFixtureAccepted(false));
+        await open();
+        const select = p.locator(`${form} .nf-permissions`);
+        expect((await select.inputValue()) === 'auto', `the default: ${await select.inputValue()}`);
+        const options = await select.locator('option').allInnerTexts();
+        expect(options.join('|') === 'Ask · edits and commands|Auto · asks when risky|Full Access · never asks', options.join('|'));
+        if (!narrow) {
+          await p.click(`${form} [data-agent="opencode"]`);
+          expect((await select.count()) === 0, 'OpenCode shows a choice it does not have');
+          await p.click(`${form} [data-agent="claude"]`);
+        }
+        await p.click(`${form} .nf-prompt`);
+        await p.keyboard.type('Write the first test');
+        await select.selectOption('full');
+        await shot('form');
+        await p.click(`${form} .btn.primary`);
+        await p.waitForSelector('.modal.accept .xterm-rows:has-text("Bypass Permissions mode")');
+        expect((await created()) == null || (await p.locator(form).count()) === 1, 'the form closed before the chat started');
+        await shot('accept');
+        // No, exit: nothing starts, the form stays as typed
+        await p.keyboard.press('Enter');
+        await p.waitForSelector('.modal', { state: 'detached' });
+        expect((await p.locator(`${form} .nf-prompt`).inputValue()) === 'Write the first test', 'the prompt is gone');
+        expect((await p.locator('.toast-error').count()) === 0, 'an error for the user\'s own No');
+        // Yes, I accept
+        await p.click(`${form} .btn.primary`);
+        await p.waitForSelector('.modal.accept .xterm-rows:has-text("Yes, I accept")');
+        if (narrow) for (const key of ['Down', 'Enter']) await p.click(`.modal.accept .btn[aria-label="${key}"]`);
+        else {
+          await p.keyboard.press('ArrowDown');
+          await p.keyboard.press('Enter');
+        }
+        await p.waitForSelector(form, { state: 'detached' });
+        const c = await created();
+        expect(c.permissions === 'full' && c.prompt === 'Write the first test', JSON.stringify(c));
+        expect((await p.locator('.modal').count()) === 0, 'the window stays');
+        if (narrow) continue;
+        // Settings: the default, which an open form follows
+        await p.keyboard.press('Meta+Comma');
+        const row = p.locator('.sp-seg[aria-label="Permissions of new chats"]');
+        await row.waitFor();
+        expect((await row.locator('.on').innerText()) === 'Auto', await row.innerText());
+        await row.scrollIntoViewIfNeeded();
+        await shot('settings');
+        await open();
+        await row.locator('button:has-text("Ask")').click();
+        await p.waitForFunction((f) => document.querySelector(`${f} .nf-permissions`).value === 'ask', form);
+        await p.click(`${form} .btn.primary`);
+        await p.waitForSelector(form, { state: 'detached' });
+        expect((await created()).permissions === 'ask', JSON.stringify(await created()));
+      } finally {
+        await ctx.close();
+      }
     }
   });
 
@@ -10670,6 +10749,13 @@ try {
         await p.locator('.new-form select').first().selectOption('blog');
         await press(p, '.new-form .btn.primary');
       }, '[role="alertdialog"]', { back: '.new-form' }],
+      ["Claude Code's warning about Full Access", async (p) => {
+        await p.evaluate(() => globalThis.__orbitFixtureAccepted(false));
+        await p.keyboard.press('Meta+n');
+        await p.locator('.new-form .nf-project').selectOption('');
+        await p.locator('.new-form .nf-permissions').selectOption('full');
+        await press(p, '.new-form .btn.primary');
+      }, '.modal.accept', { back: '.new-form' }],
       ['Open a Space Beside', command('space beside', 'Open a Space Beside…'), '.quick-pick'],
       ['the palette', (p) => p.keyboard.press('Meta+k'), '.palette', { keys: false }],
       ['Accounts', async (p) => {

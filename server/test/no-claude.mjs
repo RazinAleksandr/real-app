@@ -26,17 +26,27 @@ fs.writeFileSync(path.join(tmp, 'contexts.json'), JSON.stringify({ contexts: { d
 // Signed in; `--bg` starts a session that `agents` lists (its pid: this test's, so it counts as running). Until the
 // warning is accepted it refuses, in Claude Code 2.1.348's words.
 const jobs = path.join(tmp, 'jobs.json');
-const accepted = path.join(tmp, 'accepted');
+const argvLog = path.join(tmp, 'argv.log');
 const REFUSAL = '--bg with bypassPermissions requires accepting the disclaimer first. Run `claude --dangerously-skip-permissions` once interactively.';
 const standIn = `#!/usr/bin/env node
 const fs = require('fs');
 const argv = process.argv.slice(2);
+const settings = require('path').join(process.env.CLAUDE_CONFIG_DIR || ${JSON.stringify(path.join(home, '.claude'))}, 'settings.json');
+const accepted = () => { try { return JSON.parse(fs.readFileSync(settings, 'utf8')).skipDangerousModePermissionPrompt === true; } catch { return false; } };
 const list = () => { try { return JSON.parse(fs.readFileSync(${JSON.stringify(jobs)}, 'utf8')); } catch { return []; } };
 if (argv[0] === 'auth') console.log(JSON.stringify({ loggedIn: true, email: 'dev@personal.example', orgName: 'Northwind', authMethod: 'claude.ai' }));
 else if (argv[0] === 'agents') console.log(JSON.stringify(list()));
-else if (argv.includes('--bg') && argv.includes('--dangerously-skip-permissions') && !fs.existsSync(${JSON.stringify(accepted)})) {
+else if (argv.includes('--bg') && argv.includes('--dangerously-skip-permissions') && !accepted()) {
   console.error(${JSON.stringify(REFUSAL)});
   process.exitCode = 1;
+}
+else if (argv.join() === '--dangerously-skip-permissions') { // the warning: 2 accepts it, for this account
+  console.log('WARNING: Claude Code running in Bypass Permissions mode in ' + process.cwd());
+  process.stdin.setRawMode(true);
+  process.stdin.on('data', (d) => {
+    if (String(d) === '1') process.exit(1);
+    if (String(d) === '2') fs.writeFileSync(settings, JSON.stringify({ skipDangerousModePermissionPrompt: true }));
+  });
 }
 else if (!argv.length) { // its own window, in a folder it does not trust yet
   const dir = fs.realpathSync(process.cwd()); // Windows keeps the link's own path as the cwd
@@ -45,8 +55,9 @@ else if (!argv.length) { // its own window, in a folder it does not trust yet
 }
 else if (argv[0] === '-p') { console.error('Invalid API key · Please run /login'); process.exit(1); }
 else if (argv[0] === '--bg') {
-  const id = '5555eeee';
-  fs.writeFileSync(${JSON.stringify(jobs)}, JSON.stringify([...list(), { id, sessionId: id + '-0000-4000-8000-000000000001', kind: 'background', pid: ${process.pid}, cwd: process.cwd(), name: 'first-task', status: 'idle', startedAt: Date.now() }]));
+  const id = (5555 + list().length) + 'eeee';
+  fs.appendFileSync(${JSON.stringify(argvLog)}, JSON.stringify(argv) + '\\n');
+  fs.writeFileSync(${JSON.stringify(jobs)}, JSON.stringify([...list(), { id, sessionId: id + '-0000-4000-8000-000000000001', kind: 'background', pid: ${process.pid}, cwd: process.cwd(), name: argv[argv.indexOf('-n') + 1], status: 'idle', startedAt: Date.now() }]));
   console.log('backgrounded · ' + id);
 }
 `;
@@ -185,11 +196,63 @@ try {
   await test('⌘K with a Claude that gives no answer (here: signed out): its raw error is not shown either', async () => {
     assert.equal((await routed()).reason, 'No suggestion from Claude: it did not answer.');
   });
-  fs.writeFileSync(accepted, ''); // the user did, in their own terminal
-
+  // Real shows the warning in a terminal of its own; `answer` is what the user types there.
+  const warning = async (key, answer) => {
+    const t = new WebSocket(`ws://127.0.0.1:${port}/ws/term?accept=${key}&cols=90&rows=24`);
+    let text = '';
+    t.on('message', (d) => { text += d; });
+    const closed = once(t, 'close');
+    if (answer) {
+      await until(() => text.includes('Bypass Permissions mode in'), `the warning (${text})`);
+      await sleep(600);
+      assert.equal(t.readyState, 1, 'it ended before the user answered');
+      t.send(answer);
+    }
+    return { code: (await closed)[0], text };
+  };
+  const started = () => (fs.existsSync(argvLog) ? fs.readFileSync(argvLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []);
+  await test('Ask and Auto need no warning accepted: the chat starts with that mode', async () => {
+    for (const [permissions, word] of [['ask', 'default'], ['auto', 'auto']]) {
+      const r = await call('POST', '/api/agents', { spaceId: 'demo', name: `task-${permissions}`, prompt: 'hello', permissions });
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      const argv = started().at(-1);
+      assert.equal(argv[argv.indexOf('--permission-mode') + 1], word, argv.join(' '));
+      assert.ok(!argv.includes('--dangerously-skip-permissions'));
+    }
+    const bad = await call('POST', '/api/agents', { spaceId: 'demo', name: 'task-plan', prompt: 'hello', permissions: 'plan' });
+    assert.deepEqual([bad.status, bad.body.error], [400, 'bad_permissions']);
+  });
+  await test('Full Access: the warning opens in the chat\'s folder; the user closes it without accepting: nothing starts', async () => {
+    const r = await create();
+    const w = await warning(r.body.accept, '1');
+    assert.equal(w.code, 1000);
+    assert.ok(w.text.replace(/\s+/g, '').includes(path.basename(work)), w.text);
+    saysRun(await create(), COMMAND);
+    assert.equal((await warning('nothing-like-it')).code, 4404);
+  });
+  await test('… accepted for another account: only that account starts chats with Full Access', async () => {
+    const other = { spaceId: 'demo', name: 'other-account', prompt: 'hello', account: "north's" };
+    const r = await call('POST', '/api/agents', other);
+    assert.equal((await warning(r.body.accept, '2')).code, 4200);
+    assert.equal((await warning(r.body.accept)).code, 4404, 'the key works twice');
+    assert.equal((await call('POST', '/api/agents', other)).status, 200);
+    saysRun(await create(), COMMAND);
+  });
   await test('… accepted: the new chat starts', async () => {
+    assert.equal((await warning((await create()).body.accept, '2')).code, 4200);
     const r = await create();
     assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.ok(started().at(-1).includes('--dangerously-skip-permissions'));
+  });
+  await test('the default for new chats: read, changed for every client, used by a chat that names none', async () => {
+    assert.equal((await call('GET', '/api/permissions')).body.mode, 'full');
+    const told = once(ws, 'message');
+    const r = await call('PUT', '/api/permissions', { mode: 'auto' });
+    assert.deepEqual([r.body.mode, r.body.agents.claude], ['auto', { modes: ['ask', 'auto', 'full'], mode: 'auto' }]);
+    await told;
+    assert.equal((await call('POST', '/api/agents', { spaceId: 'demo', name: 'by-default', prompt: 'hello' })).status, 200);
+    assert.ok(started().at(-1).includes('--permission-mode'), started().at(-1).join(' '));
+    assert.equal((await call('PUT', '/api/permissions', { mode: 'all' })).status, 400);
   });
   await test('trusting a folder while Claude Code has its first-run questions open: says what to do by hand', async () => {
     const r = await call('POST', '/api/trust', { path: work });

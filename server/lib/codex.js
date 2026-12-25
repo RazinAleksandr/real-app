@@ -4,6 +4,7 @@ import path from 'node:path';
 import { CODEX_BIN, CODEX_DIR, HttpError, codexEnv, sleep } from './util.js';
 import { PtyRuntime } from './pty.js';
 import { CodexActivity, acquireBackend, terminalGateway, closeCodexBackends } from './codex-protocol.js';
+import { modeArgs } from './permissions.js';
 import { HEAD_MAX, indexPrefix, prunePrefixes, readRange, rolloutFiles, rolloutId, rolloutPrefix, rolloutSegment } from './rollouts.js';
 
 const HEAD_MORE = 64 * 1024; // read after it, for the first prompt
@@ -328,6 +329,11 @@ class CodexRuntime extends PtyRuntime {
       } finally { clearTimeout(timer); }
     };
     try { return await attempt(args); } catch (e) {
+      const auto = modeArgs('codex', 'auto')[0];
+      if (args.includes(auto) && /not allowed|policy|unexpected argument/i.test(e.body?.output || '')) {
+        console.log(`[orbit] codex: ${auto} is not available here; it asks instead`);
+        return attempt(args.flatMap(a => a === auto ? modeArgs('codex', 'ask') : [a]));
+      }
       if (args.includes(FULL_ACCESS) && /not allowed|policy|sandbox mode/i.test(e.body?.output || '')) {
         const proc = await attempt(args.filter(a => a !== FULL_ACCESS)); this.limited.add(home || ''); console.log('[orbit] codex: its policy refused --dangerously-bypass-approvals-and-sandbox; running Codex with its own settings'); return proc;
       }
