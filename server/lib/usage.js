@@ -469,6 +469,8 @@ export class Usage {
   async claudeLimits(a, force) {
     if (a.problem === 'not_installed') return { source: 'claude', available: false, notInstalled: true, fiveHour: null, week: null, more: [] };
     if (a.loggedIn === false) return { source: 'claude', available: false, signedOut: true, fiveHour: null, week: null, more: [] };
+    // Another provider's limits are its own: Claude Code's /usage knows only Anthropic's.
+    if (a.provider) return { source: 'provider', available: false, fiveHour: null, week: null, more: [] };
     const login = loginKey(a);
     const hit = this.limits.get(a.id);
     if (hit && hit.login === login && !force && Date.now() - hit.at < LIMITS_TTL_MS) return hit.value;
@@ -545,11 +547,12 @@ export class Usage {
         const lead = leadOf(group);
         const files = (a) => byAccount.get(a.id) || [];
         const all = group.flatMap(files);
-        const totals = (entries, from) => (agent === 'claude' ? claudeTotals(sumRows(entries, from, 6), prices) : codexTotals(sumRows(entries, from, 4)));
+        // Another provider's models are not priced at Anthropic's prices, even under a Claude model's name.
+        const totals = (entries, from) => (agent === 'claude' ? claudeTotals(sumRows(entries, from, 6), lead.provider ? {} : prices) : codexTotals(sumRows(entries, from, 4)));
         const limits = agent === 'claude' ? claude.limits.get(lead.id)
           : parseCodexLimits(all.map((e) => e.limits).filter(Boolean).sort((x, y) => y.ts - x.ts)[0] || null, now);
         const card = {
-          id: lead.id, agent, label: lead.label, plan: limits.plan || lead.plan || null,
+          id: lead.id, agent, label: lead.label, plan: limits.plan || lead.plan || null, ...(lead.provider && { provider: lead.provider }),
           spaces: [...new Set(group.flatMap((a) => a.spaces || []))], loggedIn: lead.loggedIn,
           limits,
           today: totals(all, today),

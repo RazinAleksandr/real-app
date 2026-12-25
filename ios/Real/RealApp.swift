@@ -5,7 +5,7 @@ import SwiftUI
 struct RealApp: App {
   @UIApplicationDelegateAdaptor(JournalNotificationDelegate.self) private var notifications
   @State private var model = AppModel()
-  @State private var tour = GettingStarted(paired: Keychain.load() != nil)
+  @State private var tour = GettingStarted(paired: !MachineStore.load().isEmpty)
   @Environment(\.scenePhase) private var phase
 
   var body: some Scene {
@@ -27,7 +27,7 @@ struct RootView: View {
 
   var body: some View {
     Group {
-      if model.pairing == nil {
+      if !model.hasMachines {
         PairView()
           .transition(.opacity)
       } else {
@@ -35,9 +35,9 @@ struct RootView: View {
           .transition(.opacity)
       }
     }
-    .animation(.smooth, value: model.pairing == nil)
+    .animation(.smooth, value: model.hasMachines)
     // the first pairing (or the demo) starts the tour once
-    .onChange(of: model.pairing == nil) { _, none in if !none { tour.paired() } }
+    .onChange(of: model.hasMachines) { _, has in if has { tour.paired() } }
   }
 }
 
@@ -67,10 +67,11 @@ struct MainView: View {
     .onChange(of: PushInbox.shared.chat, initial: true) { _, chat in
       guard let chat else { return }
       PushInbox.shared.chat = nil
-      if PushInbox.shared.kind == "moment" { model.proactive.ask(chat) }
+      let id = model.chatId(chat.id, host: chat.host)
+      if PushInbox.shared.kind == "moment" { model.proactive.ask(id) }
       model.proactive.showing = false  // its sheet would stay over the chat
       model.tab = .spaces
-      if model.opening != chat { model.opening = chat }
+      if model.opening != id { model.opening = id }
     }
     .onChange(of: PushInbox.shared.idea, initial: true) { _, idea in
       guard idea else { return }
@@ -98,7 +99,7 @@ struct MainView: View {
     #if DEBUG
       .onAppear {
         if let t = AppTab.launch { model.tab = t }
-        if let p = Fixtures.push { _ = PushInbox.shared.tapped(chat: p == "idea" ? nil : p, kind: "moment") }
+        if let p = Fixtures.push { _ = PushInbox.shared.tapped(chat: p == "idea" ? nil : .init(id: p, host: nil), kind: "moment") }
       }
     #endif
   }

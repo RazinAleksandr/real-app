@@ -133,6 +133,27 @@ cases.push(
   cases.push(['PATCH pinned:false clears it', await agents.patch(SID, { pinned: false }), { pinned: false, pinnedAt: null }]);
 }
 
+// Proactive's mark: set when its Yes sent a message; a look before the turn started keeps it, so does one while it
+// works; a look after the turn clears it; a chat that never started clears after 2 minutes.
+{
+  const reg = new Registry({ config: {}, state: { agents: {}, links: {} } });
+  const busy = entry({ pid: LIVE1, id: '2222bbbb', status: 'busy', configDir: A });
+  reg.build([idle], [], new Map());
+  const t0 = Date.now();
+  reg.markProactive(SID, t0);
+  const marked = { proactiveAt: reg.get(SID).proactiveAt, listed: reg.list()[0]?.proactiveAt };
+  const early = reg.seenProactive(SID)?.proactiveAt;
+  reg.build([busy], [], new Map());
+  const working = reg.seenProactive(SID)?.proactiveAt;
+  reg.build([idle], [], new Map());
+  const after = { ...reg.seenProactive(SID) };
+  reg.markProactive(SID, t0);
+  const never = { early: reg.seenProactive(SID, t0 + 60e3)?.proactiveAt, late: reg.seenProactive(SID, t0 + 121e3)?.proactiveAt };
+  cases.push(['Proactive mark: set by its send, kept while the turn has not started or still works, cleared by a look after it',
+    { marked: marked.proactiveAt === t0 && marked.listed === t0, early, working, after: after.proactiveAt, never: `${never.early}/${never.late}` },
+    { marked: true, early: t0, working: t0, after: null, never: `${t0}/null` }]);
+}
+
 let failed = 0;
 for (const [name, got, want] of cases) {
   const bad = Object.entries(want).filter(([k, v]) => got?.[k] !== v);

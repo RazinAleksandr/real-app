@@ -25,22 +25,14 @@ struct NewChatSheet: View {
 
   private var spaces: [Space] { model.spaces.filter { !$0.isOther } }
   private var space: Space? { spaces.first { $0.id == spaceId } }
-  private var kind: String {
-    if agentKind == "antigravity", space?.offersAntigravity == true { return agentKind }
-    if agentKind == "codex", space?.offersCodex == true { return agentKind }
-    return "claude"
-  }
+  /// The remembered agent when this Space's Mac offers it, else Claude Code.
+  private var kind: String { space?.offers(agentKind) == true ? agentKind : "claude" }
+  private var kinds: [String] { space?.agentKinds ?? ["claude"] }
   private var trimmedPrompt: String { prompt.trimmingCharacters(in: .whitespacesAndNewlines) }
   private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
-  private var agentName: String { kind == "antigravity" ? "Antigravity" : kind == "codex" ? "Codex" : "Claude Code" }
-  private var account: Space.Account? {
-    switch kind {
-    case "antigravity": space?.accounts?.antigravity
-    case "codex": space?.accounts?.codex
-    default: space?.accounts?.claude
-    }
-  }
-  private var canStart: Bool { space != nil && !busy }
+  private var agentName: String { AgentKind.name(kind) }
+  private var account: Space.Account? { space?.accounts?[kind] }
+  private var canStart: Bool { space != nil && !busy && model.isReady(for: spaceId) }
   private var project: Project? { space?.projects?.first { $0.id == projectId } }
   private var copies: [Project.Checkout] { project?.checkouts ?? [] }
   private var copyKey: String { "newChatRunIn.\(spaceId ?? "")/\(projectId ?? "")" }
@@ -53,7 +45,7 @@ struct NewChatSheet: View {
   private var footer: String {
     guard projectId != nil else { return "A General chat runs in the Space folder." }
     if copies.isEmpty { return runIn == "root" ? "Runs in the Space folder and belongs to the project." : "Runs inside the project’s folder." }
-    if kind == "antigravity" { return runsIn == "checkout" ? "Antigravity runs in this copy." : "Antigravity runs outside the copies." }
+    if kind != "claude" && kind != "codex" { return runsIn == "checkout" ? "\(agentName) runs in this copy." : "\(agentName) runs outside the copies." }
     if runsIn == "checkout" { return "Runs in this copy: the agent reads its AGENTS.md and CLAUDE.md." }
     return kind == "codex"
       ? "Codex won’t read the repository’s AGENTS.md here. Run it in a copy."
@@ -87,21 +79,36 @@ struct NewChatSheet: View {
           if name.isEmpty { Text("Left empty, \(agentName) names it. You can rename it later.") }
         }
 
-        if space?.offersCodex == true || space?.offersAntigravity == true {
+        if kinds.count > 1 {
           Section {
-            Picker("Agent", selection: Binding(get: { kind }, set: { agentKind = $0 })) {
-              Text("Claude Code").tag("claude")
-              if space?.offersCodex == true { Text("Codex").tag("codex") }
-              if space?.offersAntigravity == true { Text("Antigravity").tag("antigravity") }
+            let pick = Binding(get: { kind }, set: { agentKind = $0 })
+            if kinds.count <= 3 {
+              // a few fit side by side; more are a list, as names like Antigravity and Qwen Code don't fit in thirds
+              Picker("Agent", selection: pick) {
+                ForEach(kinds, id: \.self) { Text(AgentKind.name($0)).tag($0) }
+              }
+              .pickerStyle(.segmented)
+              .listRowBackground(Color.clear)
+              .listRowInsets(EdgeInsets())
+            } else {
+              Picker("Agent", selection: pick) {
+                ForEach(kinds, id: \.self) { Text(AgentKind.name($0)).tag($0) }
+              }
+              .pickerStyle(.inline)
+              .labelsHidden()
             }
-            .pickerStyle(.segmented)
-            .listRowBackground(Color.clear)
-            .listRowInsets(EdgeInsets())
           } header: {
             Text("Agent")
           } footer: {
             if let account {
-              if account.problem == "unavailable" {
+              if account.signIn == "terminal" {
+                // it signs in inside its chat: nothing to sign in to here (web NewAgentForm)
+                if account.loggedIn == false {
+                  Text("Not set up: type \(AgentKind.signInCommand(kind)) in a \(agentName) chat.")
+                } else if let model = account.label {
+                  Text("Model: \(model)")
+                }
+              } else if account.problem == "unavailable" {
                 Text("Sign-in status unavailable.")
               } else if account.loggedIn == false {
                 Text("Sign in to \(agentName) on your computer.")
@@ -114,7 +121,7 @@ struct NewChatSheet: View {
 
         Section {
           Picker("Space", selection: $spaceId) {
-            ForEach(spaces) { sp in Text(sp.title).tag(Optional(sp.id)) }
+            ForEach(spaces) { sp in Text(model.spaceLabel(sp)).tag(Optional(sp.id)) }
           }
           Picker("Project", selection: $projectId) {
             Text("General").tag(String?.none)
@@ -192,6 +199,8 @@ struct NewChatSheet: View {
     guard trusted || canStart, let spaceId else { return }
     busy = true
     error = nil
+    // an empty chat sends nothing; a message, a note or a name does
+    if !trimmedPrompt.isEmpty || !trimmedName.isEmpty || start.note != nil, !(await model.maySend()) { return busy = false }
     var body: [String: Any] = ["spaceId": spaceId, "runIn": runsIn, "agentKind": kind]
     if let projectId { body["projectId"] = projectId }
     if runsIn == "checkout", let copy = copyPick ?? copies.first?.path { body["checkout"] = copy }
@@ -241,7 +250,7 @@ struct NewChatSheet: View {
 extension NewChatSheet {
   /// The note as a chat names it: `@~/…/note.md` for Claude Code, its path for Codex.
   fileprivate func noteWord(_ note: Note) async throws -> String {
-    let codex = kind != "claude"
+    let codex = AgentKind.typesPaths(kind)
     if model.isDemo {
       let path = "/Users/dev/.config/orbit/journal/\(note.id)/note.md"
       return MessageAttachments.noteWord(chatPath: "~/.config/orbit/journal/\(note.id)/note.md", path: path, codex: codex)

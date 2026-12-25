@@ -25,10 +25,14 @@ async function start(args, opts) {
 // warning about it, once per settings file and only in its own window. Real never accepts it for them: the error has the
 // command that shows the warning, for the account the chat runs on.
 const SKIP_PERMISSIONS = '--dangerously-skip-permissions';
-function notAccepted(configDir, output) {
+// `claude` as the user types it, on the account of `configDir`; `where`: the program to type it in.
+export function claudeByHand(configDir, args = '') {
   const dir = claudeEnv(configDir, {}).CLAUDE_CONFIG_DIR;
-  const command = `${dir ? (IS_WINDOWS ? `$env:CLAUDE_CONFIG_DIR = '${dir.replace(/'/g, "''")}'; ` : `CLAUDE_CONFIG_DIR='${dir.replace(/'/g, "'\\''")}' `) : ''}claude ${SKIP_PERMISSIONS}`;
-  const where = IS_WINDOWS ? 'PowerShell' : 'a terminal';
+  const env = !dir ? '' : IS_WINDOWS ? `$env:CLAUDE_CONFIG_DIR = '${dir.replace(/'/g, "''")}'; ` : `CLAUDE_CONFIG_DIR='${dir.replace(/'/g, "'\\''")}' `;
+  return { command: `${env}claude${args && ` ${args}`}`, where: IS_WINDOWS ? 'PowerShell' : 'a terminal' };
+}
+function notAccepted(configDir, output) {
+  const { command, where } = claudeByHand(configDir, SKIP_PERMISSIONS);
   return new HttpError(409, {
     error: 'permissions_not_accepted', agent: 'claude', where, command,
     message: `Claude Code has a warning for you to accept first. Real starts it without permission questions: it edits files and runs commands on its own. On the computer with Real, run this in ${where}, accept if you agree, then try again: ${command}`,
@@ -151,7 +155,7 @@ function untrustedError(cwd, output) {
   return new HttpError(409, {
     error: 'untrusted',
     path: cwd,
-    message: `Claude Code does not trust ${cwd} yet. Confirm with the user, then POST /api/trust {path}.`,
+    message: `Claude Code does not trust ${cwd} yet. Start the chat in Real and choose Trust there, or run claude in that folder once and choose Yes.`,
     output: output.trim().slice(0, 500),
   });
 }

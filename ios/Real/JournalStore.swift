@@ -123,7 +123,7 @@ final class JournalStore {
     (notes + outbox.map(\.note)).filter { $0.isDue(now) }.sorted { ($0.remindAt ?? 0) < ($1.remindAt ?? 0) }
   }
 
-  private var host: String? { demo ? Fixtures.pairing.hostId : Keychain.load()?.hostId }
+  private var host: String? { demo ? Fixtures.pairing.hostId : MachineStore.load().first?.pairing.hostId }
 
   /// The reminders to come, scheduled on this iPhone (with Later and Done from a notification not sent yet); a note
   /// with one is kept here too, so its notification opens it while the Mac is away.
@@ -162,7 +162,8 @@ final class JournalStore {
       for f in files where f.kind == "audio" { Fixtures.transcribe(id: id, name: f.name, store: self) }
       return nil
     }
-    if ready, let api {
+    // Not Now: the note stays on this iPhone, as when the Mac is away
+    if await AIConsent.shared.ask(), ready, let api {
       var created: Note?
       do {
         var body = place.createBody
@@ -234,6 +235,7 @@ final class JournalStore {
       for f in add where f.kind == "audio" { Fixtures.transcribe(id: n.id, name: f.name, store: self) }
       return nil
     }
+    guard await AIConsent.shared.ask() else { return "Your change was not sent. It stays here until you allow sending or close the note." }
     guard let api else { return "Your Mac is not reachable. Try again when it is." }
     do {
       var body: [String: Any] = [:]
@@ -300,7 +302,7 @@ final class JournalStore {
   }
 
   func placeAutomatically(_ note: Note, api: RealAPI?) async {
-    guard let api, let n = try? await api.placeNote(note.id) else { return }
+    guard !demo, await AIConsent.shared.ask(), let api, let n = try? await api.placeNote(note.id) else { return }
     apply(note: n, deletedId: nil)
   }
 
@@ -309,6 +311,7 @@ final class JournalStore {
   /// Transcribe a recording again (one stopped, failed or never transcribed).
   func transcribe(_ note: Note, _ file: Note.Attachment, api: RealAPI?) async -> String? {
     if demo { Fixtures.transcribe(id: note.id, name: file.name, store: self); return nil }
+    guard await AIConsent.shared.ask() else { return nil }
     return await voice(api) { try await $0.voiceTopics(note.id, name: file.name) }
   }
 
@@ -320,12 +323,14 @@ final class JournalStore {
   /// Split: each chosen idea a note with its part of the audio (the one with this note's id fills it).
   func split(_ note: Note, _ file: Note.Attachment, _ ideas: [Note.VoiceEntry], api: RealAPI?) async -> String? {
     if demo { Fixtures.split(ideas, file: file, note: note, store: self); return nil }
+    guard await AIConsent.shared.ask() else { return nil }
     return await voice(api) { try await $0.voiceTopics(note.id, name: file.name, entries: ideas) }
   }
 
   /// Keep One Note: the recording stays whole.
   func keepOne(_ note: Note, _ file: Note.Attachment, api: RealAPI?) async -> String? {
     if demo { Fixtures.keepOne(file: file, note: note, store: self); return nil }
+    guard await AIConsent.shared.ask() else { return nil }
     return await voice(api) { try await $0.keepRecording(note.id, name: file.name) }
   }
 
@@ -378,16 +383,16 @@ final class JournalStore {
   static func waitingFile(_ noteId: String, _ name: String) -> URL { dir.appending(path: noteId).appending(path: name) }
 
   func discard(_ kept: Kept, synced: Bool = false) {
-    if !synced { JournalNotificationInbox.clear(kept.id, host: Keychain.load()?.hostId) }
+    if !synced { JournalNotificationInbox.clear(kept.id, host: MachineStore.load().first?.pairing.hostId) }
     try? FileManager.default.removeItem(at: Self.dir.appending(path: kept.id))
     outbox.removeAll { $0.id == kept.id }
     saveOutbox()
     if !synced { syncReminders() }
   }
 
-  /// Sends the kept notes, oldest first, with the time they were written.
+  /// Sends the kept notes, oldest first, with the time they were written; without permission they stay, unasked.
   func flush(_ api: RealAPI?) async {
-    guard !demo, let api, !sending, !outbox.isEmpty else { return }
+    guard !demo, AIConsent.shared.allowed, let api, !sending, !outbox.isEmpty else { return }
     sending = true
     defer { sending = false }
     while let k = outbox.last {

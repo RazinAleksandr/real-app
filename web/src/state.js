@@ -6,9 +6,9 @@ import { loadPairing, savePairing, forgetPairing, readOffer, moveOfferToQuery, c
 import { deviceLabel } from './push.js';
 import { noteFinishedTurn } from './star.js';
 import { dropTake, eachLeftTake, fileKey } from './takes.js';
-import { ALT_CLICK, setHostCaps, MOD, store as ls, PROJECT_SORTS, runsInOf, projectTitle, stateOf, isOpenState, STATUS_ORDER, accountLabel, accountWho, isSignedOut, notInstalled, spaceAccount, AGENT_KINDS, AGENT_SHORT, shortPath, IN_DEMO } from './lib.js';
+import { ALT_CLICK, setHostCaps, hostCaps, MOD, store as ls, PROJECT_SORTS, runsInOf, projectTitle, stateOf, isOpenState, STATUS_ORDER, accountLabel, accountWho, isSignedOut, notInstalled, spaceAccount, AGENT_KINDS, AGENT_SHORT, shortPath, IN_DEMO, relTime } from './lib.js';
 import { DEFAULTS as SETTING_DEFAULTS } from './settings.js';
-import { markStep } from './tour.js';
+import { markStep, createdChat, inProjectFolder } from './tour.js';
 
 const mq = (q) => (typeof matchMedia === 'function' ? matchMedia(q) : { matches: false, addEventListener() {} });
 const darkMq = mq('(prefers-color-scheme: dark)');
@@ -170,9 +170,12 @@ let state = {
   chatDrafts: wls.get('chatDrafts', {}),
   startingDrafts: {},
   newForm: null, // { spaceId, projectId, role }
-  spaceDialog: null, // New Space: { root, title, nonce }; Rename Space also has id
+  spaceDialog: null, // New Space: { root, title, machine, nonce } (machine: Where, another computer's short id); Rename Space also has id
+  serverDialog: null, // Add Computer…: { nonce, back } (back: the New Space it came from, reopened after)
+  phoneDialog: null, // Connect iPhone…: { nonce }
   projectForm: null, // New Project, the name field at the top of a Space's Projects: { spaceId, nonce }
   quickPick: null, // { title, placeholder, items: [{ id, label, detail, current }], onPick }
+  paletteShortcut: null, // Real.app on the Mac: the palette's shortcut over any app, { name, state: registered | off | taken, message } (app.js)
   appUpdate: null, // Real.app's own update: { phase, current, version, notesUrl, notes, message, canInstall, store } (app.js)
   whatsNew: false, // What's New: the notes of the update on offer (WhatsNew.jsx)
   dialog: null, // { kind: 'trust', path, message, resolve } | { kind: 'confirm', title, body, ok, resolve }
@@ -185,6 +188,7 @@ let state = {
   done: {}, // agentId -> ts of the last "done" notify
   toasts: [],
   remote: null,
+  machines: [], // other machines in this Real: GET /api/machines (their Spaces and chats carry `machine`: the short id)
   relay: null, // the Mac: GET /api/relay. The relay web app: { state, error, mac } of its connection (relay.js)
   theme: ls.get('theme', 'system'),
   resolvedTheme: 'dark',
@@ -343,6 +347,7 @@ export function syncTheme() {
 // ------------------------------------------------------------------ boot
 
 let stopEvents = null;
+const SERVER_CAPS = { host: 'server', windows: false, vscode: false, lan: false };
 const WINDOWS_CAPS = { host: 'windows', windows: false, vscode: false, lan: true };
 
 // palette: the palette panel page loads only Spaces and chats (no events socket, no remote, never mobile);
@@ -361,7 +366,14 @@ export async function boot({ palette = false } = {}) {
   let reason = fixtures ? (IN_DEMO ? 'the demo' : 'requested with ?fixtures=1') : '';
   let version = '';
   if (!fixtures) {
-    const probe = await probeServer();
+    let probe = await probeServer();
+    // This page came from Real's server, so a server that is slow to answer (a busy computer, a sleeping one, a phone on
+    // a weak network) is waited for: the sample world would pass for the user's own chats. Only `vite` has a page
+    // without a server.
+    while (!probe.ok && !import.meta.env.DEV) {
+      await new Promise((r) => setTimeout(r, 1000));
+      probe = await probeServer(10000);
+    }
     if (!probe.ok) {
       fixtures = true;
       reason = `server unreachable (${probe.reason})`;
@@ -370,6 +382,8 @@ export async function boot({ palette = false } = {}) {
       setHostCaps(probe.capabilities);
     }
   }
+  // ?fixtures=1&host=server: the fixture world as a browser sees Real on a server
+  if (fixtures && params.get('host') === 'server') setHostCaps(SERVER_CAPS);
   // ?fixtures=1&host=windows: the fixture world as Real for Windows shows it
   if (fixtures && params.get('host') === 'windows') setHostCaps(WINDOWS_CAPS);
   setFixtures(fixtures);
@@ -449,6 +463,105 @@ export function forgetRelayMac() {
 }
 
 // The Mac's Remote panel: GET /api/relay (refreshed on the events stream's {type:'relay'}).
+export async function loadMachines() {
+  try {
+    setState({ machines: await api.machines() });
+  } catch {
+    setState({ machines: [] }); // an older server
+  }
+}
+// → the machine an item (a Space or chat with `machine`) is on, or null for this one
+// (one object per unknown machine, so a component that selects it does not render again and again)
+const unknownMachines = new Map();
+export function machineFor(item, s = state) {
+  const m = item?.machine;
+  if (!m) return null;
+  const mc = s.machines.find((x) => x.short === m);
+  if (mc) return mc;
+  if (!unknownMachines.has(m)) unknownMachines.set(m, { short: m, name: m, status: 'connecting' });
+  return unknownMachines.get(m);
+}
+// "Offline, last seen 5m ago"
+export function machineStatus(mc) {
+  if (!mc) return '';
+  if (mc.status === 'online') return 'Online';
+  if (mc.status === 'connecting') return 'Connecting…';
+  if (mc.status === 'failed') return 'Removed there: pair it again';
+  const ago = mc.lastSeen ? relTime(mc.lastSeen) : '';
+  return ago ? `Offline, last seen ${ago === 'now' ? 'just now' : `${ago} ago`}` : 'Offline';
+}
+// "Lab box" or "Lab box · Offline, last seen 5m ago": what a Space of another machine shows
+export const machineLine = (mc) => (!mc ? '' : mc.status === 'online' ? mc.name : `${mc.name} · ${machineStatus(mc)}`);
+export async function addMachine(link) {
+  const mc = await api.addMachine(link.trim());
+  await machineAdded(mc);
+  return mc;
+}
+// The dialog closes. A computer with Spaces opens its first one; one without (or Add Computer… from New Space's Where)
+// opens New Space with Where set to it, so the next step is right there.
+async function machineAdded(mc) {
+  await Promise.all([loadMachines(), refresh().catch(() => {})]);
+  const back = state.serverDialog?.back;
+  setState({ serverDialog: null });
+  const first = state.spaces.find((sp) => sp.machine === mc.short && !sp.virtual);
+  if (back || (!first && mc.status === 'online')) return openNewSpace({ ...back, machine: mc.short });
+  if (first) selectSpace(first.id);
+  const body = mc.status !== 'online' ? 'It is offline now: its Spaces show when it is back.' : 'Its Spaces and chats are in the list now.';
+  toast({ title: `${mc.name} connected`, body, timeout: 4000 });
+}
+// Add Computer…: Real signs in to the host over SSH with the user's keys, takes a one-time pairing link from Real
+// there and pairs through the relay (server lib/ssh.js). Errors come back to the dialog. `back`: the New Space dialog
+// it was opened from (Where → Add Computer…), opened again when this one closes.
+export function openConnectServer(back = null) {
+  if (state.isMobile || RELAY_MODE) return;
+  setState({ serverDialog: { nonce: Date.now(), back }, spaceDialog: null, contextMenu: null, palette: null, quickPick: null });
+}
+export function closeConnectServer() {
+  const back = state.serverDialog?.back;
+  if (state.serverDialog) setState({ serverDialog: null });
+  if (back) openNewSpace(back);
+}
+// Connect iPhone…: the pairing QR of Real for iPhone in one dialog. It needs the relay, so opening it turns the relay
+// on (Remote access → Use from anywhere, the same switch).
+export async function openConnectPhone() {
+  if (state.isMobile || RELAY_MODE) return;
+  setState({ phoneDialog: { nonce: Date.now() }, contextMenu: null, palette: null, quickPick: null });
+  await loadRelay();
+  if (state.phoneDialog && state.relay && !state.relay.enabled) await setRelayOn(true);
+}
+export function closeConnectPhone() {
+  if (state.phoneDialog) setState({ phoneDialog: null });
+}
+export const sshHosts = () => api.machineHosts();
+// New Space → Where: a host of ~/.ssh/config picked there joins over SSH (as Add Computer… does) and the dialog stays,
+// with that computer to pick. Errors go back to its row.
+export async function connectFromWhere(host) {
+  const mc = await api.connectMachine(host.trim());
+  await Promise.all([loadMachines(), refresh().catch(() => {})]);
+  return mc;
+}
+export async function connectServer(host) {
+  const mc = await api.connectMachine(host.trim());
+  await machineAdded(mc);
+  return mc;
+}
+export async function renameMachine(id, name) {
+  try {
+    await api.renameMachine(id, name);
+    await loadMachines();
+  } catch (e) {
+    errorToast(e, 'Could not rename the computer');
+  }
+}
+export async function removeMachine(id) {
+  try {
+    await api.removeMachine(id);
+    await Promise.all([loadMachines(), refresh().catch(() => {})]);
+  } catch (e) {
+    errorToast(e, 'Could not remove the computer');
+  }
+}
+
 export async function loadRelay() {
   try {
     setState({ relay: await api.relay() });
@@ -481,6 +594,7 @@ async function loadAll(palette) {
   if (palette) return;
   loadProactive();
   loadRemote();
+  loadMachines();
   if (!RELAY_MODE) loadRelay();
   startEvents();
   openLastChat();
@@ -585,6 +699,8 @@ function startEvents() {
       } else if (msg.type === 'note') {
         if (msg.deleted) dropNote(msg.id);
         else if (msg.note) upsertNote(msg.note);
+      } else if (msg.type === 'machines') {
+        loadMachines(); // another machine came online, went offline, was added or removed
       } else if (msg.type === 'reminder' && msg.note) {
         upsertNote(msg.note);
         onReminder(msg.note);
@@ -746,6 +862,34 @@ export function dayTime(t, now = Date.now()) {
   if (days === 0) return `today at ${hm}`;
   if (days === 1) return `tomorrow at ${hm}`;
   return `${d.toLocaleDateString([], { weekday: 'short' })} at ${hm}`;
+}
+
+// Chats Proactive sent a message to (`proactiveAt`, from the server, so every window and the phone agree) wear a violet
+// ring while they work on it and until the user looks at them after the turn. Looking: the chat is on screen in a
+// window that has the focus (a tab of either group, the Wall's focused tile, the phone's chat screen); the server
+// decides whether the turn is over and clears the mark for everyone.
+export const proactiveMarked = (a) => !!a?.proactiveAt;
+export function chatsOnScreen(s = state) {
+  if (s.isMobile) return mobileChatId(s) ? [mobileChatId(s)] : [];
+  const ids = [];
+  s.groups.forEach((g, gi) => {
+    if (g.active?.startsWith('agent:')) ids.push(g.active.slice(6));
+    else if (g.active === 'wall' && wallOf(wallSpaceOf(gi, s), s).focus) ids.push(wallOf(wallSpaceOf(gi, s), s).focus);
+  });
+  return ids;
+}
+const seenAsked = new Map(); // agentId -> what was last reported (its mark and status), so a look is said once
+export function noteProactiveSeen(s = state) {
+  if (typeof document === 'undefined' || document.visibilityState !== 'visible' || !document.hasFocus()) return;
+  for (const id of chatsOnScreen(s)) {
+    const a = agentById(id, s);
+    if (a?.status === 'working') seenAsked.delete(id); // its turn: the look after it counts
+    if (!proactiveMarked(a) || a.status === 'working') continue;
+    const key = `${a.proactiveAt}|${a.status}`;
+    if (seenAsked.get(id) === key) continue;
+    seenAsked.set(id, key);
+    api.agentSeen(id).catch(() => {});
+  }
 }
 
 // A notification of a moment was clicked (macOS, a push, the browser): open its chat, where the card is; an idea has
@@ -1540,7 +1684,6 @@ export function openTab(key, { group, focus = true } = {}) {
 
 // Open (or focus) the Map, optionally zoomed to a Space or a project region.
 export function openMapAt(spaceId = null, projectId = null) {
-  markStep('map');
   if (state.isMobile) {
     setState({ mobile: { ...state.mobile, screen: 'map' }, mapFocus: spaceId ? { spaceId, projectId, nonce: Date.now() } : null });
     return;
@@ -2044,7 +2187,6 @@ export function openUsage() {
 // ------------------------------------------------------------------ overlays
 
 export function openPalette(text = '') {
-  markStep('palette');
   setState({ palette: { text, nonce: Date.now() }, contextMenu: null, quickPick: null });
 }
 export function closePalette() {
@@ -2068,7 +2210,6 @@ export function closeContextMenu() {
 }
 
 export function openNewForm(form) {
-  markStep('project');
   const spaceId = form.spaceId || state.selectedSpaceId;
   // the mobile layout and the phone show the form as a screen of its own (MobileCreate.jsx NewChatScreen)
   if (state.isMobile || state.simple) return setState({ newForm: { projectId: null, ...form, spaceId, nonce: Date.now() } });
@@ -2110,8 +2251,9 @@ export async function renameSpace(id, title) {
 
 // A Space is a folder: the server writes it to contexts.json (shared with ctx) and creates the folder if needed.
 // The chats that ran in it leave Other for it. Errors are thrown to the dialog.
-export async function createSpace({ title, root }) {
-  const { space } = await api.createSpace(title, root);
+// machine: Where, another computer's short id; its server makes the Space there.
+export async function createSpace({ title, root, machine = null }) {
+  const { space } = await api.createSpace(title, root, machine);
   setState({ spaceDialog: null });
   await refresh();
   selectSpace(space.id);
@@ -2201,7 +2343,7 @@ export function defaultRunInCopy(space, project) {
   return last === 'root' || last === 'project' || copies.some((c) => c.path === last) ? last : copies[0].path;
 }
 // New Space's folder check (GET /api/folder): is it a repository, or a folder of one repository's copies?
-export const inspectFolder = (path) => api.inspectFolder(path);
+export const inspectFolder = (path, machine = null) => api.inspectFolder(path, machine);
 export function rememberRunInCopy(space, project, value) {
   ls.set('runInCopy', { ...ls.get('runInCopy', {}), [`${space.id}/${project.id}`]: value });
 }
@@ -2266,7 +2408,9 @@ async function withTrust(fn, spaceId, account) {
         });
         setState({ dialog: null });
         if (!ok) throw cancelledError();
-        await api.trust(e.body.path, account, e.body.agent);
+        const r = await api.trust(e.body.path, account, e.body.agent);
+        // not trusted after all: say what to do, instead of asking the same question again
+        if (r?.ok === false) throw new ApiError(409, { error: 'trust_failed', message: r.message || `${shortPath(e.body.path)} is still not trusted. Run claude in that folder, choose Yes, then try again.` });
       } else if (isNotSignedIn(e)) {
         const kind = Object.hasOwn(AGENT_SHORT, e.body.agent) ? e.body.agent : 'claude';
         const space = state.spaces.find((s) => s.id === spaceId) || state.spaces.find((s) => spaceAccount(s, kind)?.id === e.body.account);
@@ -2353,8 +2497,12 @@ export async function createAgent({ spaceId, projectId = null, name, prompt, run
   if (account) body.account = account;
   const agent = await withTrust(() => api.createAgent(body), spaceId, account);
   upsertAgent(agent);
-  markStep('project');
-  markStep('chat');
+  if (state.isMobile) markStep('chat');
+  // The tour offers General for work across the Space, so a chat there counts as one in a project folder.
+  else if (!projectId || inProjectFolder(state.spaces.find((s) => s.id === spaceId), projectId, runIn)) {
+    markStep('project');
+    createdChat(agent, prompt);
+  }
   return agent;
 }
 
@@ -2588,7 +2736,8 @@ export async function windowAction(spaceId, action) {
 // server has said. In the relay web app `relay` is its own connection, without `devices`.
 export function remoteAccess(s = state) {
   const relayOn = !!s.relay?.enabled && Array.isArray(s.relay.devices);
-  if (s.remote?.enabled || relayOn) return 'on';
+  // On a server remote access is always on (it is the only way in): only the phone relay counts there.
+  if ((hostCaps.lan && s.remote?.enabled) || relayOn) return 'on';
   return s.remote ? 'off' : '?';
 }
 export async function loadRemote() {
@@ -2657,7 +2806,7 @@ export function refreshAccounts() {
 export function accountById(id, s = state) {
   if (!id) return null;
   const fromSpace = (kind) => s.spaces.map((sp) => spaceAccount(sp, kind)).find((a) => a?.id === id);
-  return s.accounts?.find((a) => a.id === id) || fromSpace('claude') || fromSpace('codex') || fromSpace('antigravity') || null;
+  return s.accounts?.find((a) => a.id === id) || fromSpace('claude') || fromSpace('codex') || fromSpace('antigravity') || fromSpace('qwen') || fromSpace('kimi') || fromSpace('opencode') || null;
 }
 export function accountNameOf(id, s = state) {
   const acc = accountById(id, s);

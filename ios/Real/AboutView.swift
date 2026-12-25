@@ -1,3 +1,4 @@
+import RealKit
 import SwiftUI
 
 /// The website's pages the app links to: the privacy policy and support have to open from the app (App Review).
@@ -47,7 +48,7 @@ struct AboutView: View {
           .frame(maxWidth: .infinity)
           .listRowBackground(Color.clear)
         }
-        if model.pairing != nil {  // the steps are about a paired Mac (or the demo)
+        if model.hasMachines {  // the steps are about a paired Mac (or the demo)
           Section("Getting Started") {
             Button("Take the Tour", systemImage: "scope") {
               model.tab = .spaces
@@ -61,6 +62,14 @@ struct AboutView: View {
           }
         }
         Section {
+          NavigationLink { ConsentSettings() } label: {
+            LabeledContent {
+              Text(AIConsent.shared.allowed ? "Allowed" : "Not Allowed")
+            } label: {
+              Label("AI Services", systemImage: "sparkles")
+            }
+          }
+          .accessibilityIdentifier("ai-services")
           Link(destination: Links.privacy) { Label("Privacy Policy", systemImage: "hand.raised") }
           Link(destination: Links.support) { Label("Support", systemImage: "questionmark.circle") }
           Link(destination: Links.site) { Label("Real for Mac", systemImage: "laptopcomputer") }

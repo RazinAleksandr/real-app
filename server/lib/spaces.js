@@ -197,6 +197,20 @@ function repoOf(cwd) {
   return common;
 }
 
+// A Space's folder or a project in it can be a link (~/work → /Volumes/Disk/work): the agents record the resolved folder of
+// a chat, so it is put back under the folder Real knows. Links are read again every 10 s: a disk can come later.
+let linkCache = { at: 0, spaces: null, links: [] };
+function throughLink(cwd) {
+  const spaces = loadSpaces();
+  if (linkCache.spaces !== spaces || Date.now() - linkCache.at > 10000) {
+    const folders = new Set(spaces.flatMap((s) => [s.root, ...s.folders, ...discoverProjects(s).map((p) => p.path)]).filter(Boolean));
+    linkCache = { at: Date.now(), spaces, links: [...folders].map((folder) => ({ folder, real: real(folder) })).filter((l) => l.real !== l.folder) };
+  }
+  let best = null;
+  for (const l of linkCache.links) if (isUnder(cwd, l.real) && (!best || l.real.length > best.real.length)) best = l;
+  return best && path.join(best.folder, path.relative(best.real, cwd));
+}
+
 // A project id as saved before its copies were grouped (`real-feat-x`) → the project that has it now.
 export function projectIdIn(space, id) {
   if (!space || !id) return id;
@@ -209,6 +223,8 @@ export function locate(cwd) {
   if (!cwd) return { spaceId: OTHER_SPACE, projectId: null };
   const found = locateIn(cwd);
   if (found.spaceId !== OTHER_SPACE) return found;
+  const linked = throughLink(cwd);
+  if (linked) return locateIn(linked);
   const common = repoOf(cwd);
   if (common) {
     for (const s of loadSpaces()) {

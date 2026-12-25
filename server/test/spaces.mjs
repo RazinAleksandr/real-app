@@ -80,6 +80,24 @@ try {
     assert.equal(read().contexts.acme.title, 'Acme Team');
     assert.equal(read().contexts['acme-2'].title, 'Acme');
   });
+  check('a Space whose folder is a link keeps the chats that run in it: agents record the resolved folder', () => {
+    const disk = path.join(fs.realpathSync(tmp), 'disk', 'work');
+    const link = path.join(tmp, 'linked');
+    fs.mkdirSync(path.join(disk, 'shop', 'src'), { recursive: true });
+    fs.symlinkSync(disk, link, process.platform === 'win32' ? 'junction' : 'dir');
+    const { id } = createSpace({ title: 'Linked', root: link });
+    assert.deepEqual(locate(path.join(link, 'shop')), { spaceId: id, projectId: 'shop' });
+    assert.deepEqual(locate(path.join(disk, 'shop', 'src')), { spaceId: id, projectId: 'shop' });
+    assert.deepEqual(locate(disk), { spaceId: id, projectId: null });
+    assert.equal(locate(path.join(path.dirname(disk), 'elsewhere')).spaceId, 'other');
+  });
+  check('a project that is a link keeps the chats that run in it', () => {
+    const blog = path.join(fs.realpathSync(tmp), 'disk', 'blog');
+    fs.mkdirSync(blog, { recursive: true });
+    const { id } = createSpace({ title: 'Mixed', root: path.join(tmp, 'mixed') });
+    fs.symlinkSync(blog, path.join(tmp, 'mixed', 'blog'), process.platform === 'win32' ? 'junction' : 'dir');
+    assert.deepEqual(locate(path.join(blog, 'posts')), { spaceId: id, projectId: 'blog' });
+  });
   check('an API read cannot consume a project change; unchanged polls and stopped polling stay quiet', () => {
     const root = path.join(tmp, 'polling');
     const { id } = createSpace({ title: 'Polling', root });

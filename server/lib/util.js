@@ -43,6 +43,19 @@ export const CTX_BIN = process.env.ORBIT_CTX_BIN || path.join(HOME, '.local', 'b
 export const CLAUDE_BIN = process.env.ORBIT_CLAUDE_BIN || 'claude';
 export const CODEX_BIN = process.env.ORBIT_CODEX_BIN || 'codex';
 export const AGY_BIN = process.env.ORBIT_AGY_BIN || 'agy';
+export const QWEN_BIN = process.env.ORBIT_QWEN_BIN || 'qwen';
+// Qwen Code's own folder: settings, sign-in and chat history (QWEN_HOME moves it, as it does for qwen).
+export const QWEN_DIR = process.env.QWEN_HOME ? path.resolve(process.env.QWEN_HOME) : path.join(HOME, '.qwen');
+export const KIMI_BIN = process.env.ORBIT_KIMI_BIN || 'kimi';
+// Kimi Code's own folder: config.toml, sign-in, sessions and their locks (KIMI_CODE_HOME moves it, as it does for kimi).
+export const KIMI_DIR = process.env.KIMI_CODE_HOME ? path.resolve(process.env.KIMI_CODE_HOME) : path.join(HOME, '.kimi-code');
+export const OPENCODE_BIN = process.env.ORBIT_OPENCODE_BIN || 'opencode';
+// OpenCode's folders, which follow the XDG variables as opencode does: its database (chats, sign-ins) under data, the
+// shared OpenCode service's registration under state, its settings under config.
+const xdg = (name, fallback) => (process.env[name] ? path.resolve(process.env[name]) : path.join(HOME, fallback));
+export const OPENCODE_DATA_DIR = path.join(xdg('XDG_DATA_HOME', '.local/share'), 'opencode');
+export const OPENCODE_STATE_DIR = path.join(xdg('XDG_STATE_HOME', '.local/state'), 'opencode');
+export const OPENCODE_CONFIG_DIR = process.env.OPENCODE_CONFIG_DIR ? path.resolve(process.env.OPENCODE_CONFIG_DIR) : path.join(xdg('XDG_CONFIG_HOME', '.config'), 'opencode');
 // Separate Claude accounts live here, one config dir each (ctx reads the same CLAUDE_ACCOUNTS_DIR).
 export const CLAUDE_ACCOUNTS_DIR = path.resolve(process.env.ORBIT_CLAUDE_ACCOUNTS_DIR || process.env.CLAUDE_ACCOUNTS_DIR || path.join(HOME, '.claude-accounts'));
 // Separate Codex accounts are created here (one folder per Space), like ctx's ~/.claude-accounts.
@@ -52,16 +65,49 @@ export const CODEX_ACCOUNTS_DIR = process.env.ORBIT_CODEX_ACCOUNTS_DIR
 export const CONFIG_FILE = path.join(ORBIT_HOME, 'config.json');
 export const STATE_FILE = path.join(ORBIT_HOME, 'state.json');
 
-// A daemon started outside a login shell may lack these on PATH. On Windows: Claude Code's own installer
-// (%USERPROFILE%\.local\bin) and npm's global folder, where `codex` lives. process.env is case-insensitive on Windows,
-// so this sets the Path the system gave.
-const EXTRA_PATH = IS_WINDOWS
-  ? [path.join(HOME, '.local', 'bin'), path.join(HOME, '.gemini', 'bin'), process.env.APPDATA && path.join(process.env.APPDATA, 'npm')]
-  : [path.join(HOME, '.local', 'bin'), path.join(HOME, '.gemini', 'bin'), '/opt/homebrew/bin', '/usr/local/bin'];
-for (const dir of EXTRA_PATH.filter(Boolean)) {
+// Where the agents' own installers put their commands. A daemon started outside a login shell may lack them on PATH, and
+// the PATH Real.app and Real for Windows give it is read once, at the start: an agent installed while Real runs is found
+// only in a folder listed here. ~/.local/bin: Claude Code, Codex, Antigravity (and Claude Code on Windows). Also npm's
+// global folder on Windows, where `codex` lives. process.env is case-insensitive on Windows, so this sets the Path the
+// system gave.
+// Last: Real's own `orbit` (writeCliCommand), for the chats and terminals Real starts.
+export function extraPath({ windows = IS_WINDOWS, home = HOME, env = process.env } = {}) {
+  const { join } = windows ? path.win32 : path.posix;
+  const all = [join(home, '.local', 'bin'), join(home, '.gemini', 'bin'), join(home, '.opencode', 'bin'), join(home, '.kimi-code', 'bin')];
+  return windows
+    ? [...all, env.LOCALAPPDATA && join(env.LOCALAPPDATA, 'Programs', 'OpenAI', 'Codex', 'bin'), env.LOCALAPPDATA && join(env.LOCALAPPDATA, 'agy', 'bin'), env.APPDATA && join(env.APPDATA, 'npm')].filter(Boolean)
+    : [...all, '/opt/homebrew/bin', '/usr/local/bin'];
+}
+for (const dir of [...extraPath(), path.join(ORBIT_HOME, 'bin')]) {
   const parts = (process.env.PATH || '').split(path.delimiter);
   const has = IS_WINDOWS ? parts.some((p) => p.toLowerCase() === dir.toLowerCase()) : parts.includes(dir);
   if (!has) process.env.PATH = [...parts, dir].filter(Boolean).join(path.delimiter);
+}
+
+// `orbit` as a command of its own in ORBIT_HOME/bin, so a chat can run it without Node on PATH (Real.app bundles
+// Node) and without a link in ~/.local/bin. It runs this server's orbit.js with this Node and reaches this server's
+// address and its ORBIT_HOME (where a headless server's token is). Written at every start (index.js), so it follows
+// the app when it moves or updates. Chats find it on PATH (above) or by its path in their brief (agents.js chatBrief):
+// a chat Claude's background service starts gets the environment of whoever started that service, not Real's.
+export const CLI_COMMAND = path.join(ORBIT_HOME, 'bin', IS_WINDOWS ? 'orbit.cmd' : 'orbit');
+export function writeCliCommand(port, host = '127.0.0.1') {
+  const url = `http://${host.includes(':') ? `[${host}]` : host}:${port}`;
+  const script = path.join(SERVER_DIR, 'bin', 'orbit.js');
+  const sq = (s) => `'${s.replace(/'/g, `'\\''`)}'`;
+  const text = IS_WINDOWS
+    ? `@echo off\r\nrem Real's command line for chats (orbit help), written by the Real server at start.\r\nsetlocal\r\nif not defined ORBIT_URL set "ORBIT_URL=${url}"\r\nif not defined ORBIT_HOME set "ORBIT_HOME=${ORBIT_HOME}"\r\n"${process.execPath}" "${script}" %*\r\n`
+    : `#!/bin/sh\n# Real's command line for chats (orbit help), written by the Real server at start.\n[ -n "$ORBIT_URL" ] || ORBIT_URL=${sq(url)}\n[ -n "$ORBIT_HOME" ] || ORBIT_HOME=${sq(ORBIT_HOME)}\nexport ORBIT_URL ORBIT_HOME\nexec ${sq(process.execPath)} ${sq(script)} "$@"\n`;
+  try {
+    if (fs.readFileSync(CLI_COMMAND, 'utf8') === text) return;
+  } catch {}
+  try {
+    fs.mkdirSync(path.dirname(CLI_COMMAND), { recursive: true });
+    const tmp = `${CLI_COMMAND}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, text, { mode: 0o755 });
+    renameReplacing(tmp, CLI_COMMAND);
+  } catch (e) {
+    console.error(`[orbit] could not write ${CLI_COMMAND}: ${e.message}`);
+  }
 }
 
 export class HttpError extends Error {

@@ -4,18 +4,19 @@
 //
 // The tour starts by itself once, when Real has no Space yet; a Real that already has Spaces never starts it on its
 // own. "How Real works" (and Help, which shows the same card) has Take the Tour and Show Checklist.
-import { useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { store as ls } from './lib.js';
 
-// The Mac window's steps; the narrow window (and the phone's browser) has a shorter list.
-export const DESKTOP_STEPS = ['space', 'project', 'chat', 'map', 'palette'];
+// A waiting chat adds a practice reply. The phone keeps its shorter route.
+export const DESKTOP_STEPS = ['space', 'project', 'chat', 'map', 'reply', 'inbox', 'palette'];
 export const MOBILE_STEPS = ['space', 'chat', 'map'];
-export const OPTIONAL_STEPS = new Set(['palette']);
+export const OPTIONAL_STEPS = new Set(['reply', 'palette']);
+export const BASIC_STEPS = DESKTOP_STEPS.filter((s) => s !== 'reply');
 
 // view: tour (the spotlight) | list (the checklist) | closed (× on the checklist) | done (every step) | off (never shown)
 // done: the steps checked off; collapsed: the checklist folded to its header.
 let key = 'gettingStarted';
-let rec = { view: 'off', done: [], collapsed: false };
+let rec = { view: 'off', done: [], skipped: [], collapsed: false };
 let ready = false;
 const subs = new Set();
 
@@ -34,43 +35,82 @@ export function initTour({ fixtures, hasSpaces }) {
   const saved = ls.get(key, null);
   const early = rec.done; // steps done before the record was read (e.g. the Map restored with the layout)
   ready = true;
-  if (saved?.view) save({ view: saved.view, done: [...new Set([...(saved.done || []), ...early])], collapsed: !!saved.collapsed });
+  if (saved?.view) save({
+    view: saved.view,
+    done: [...new Set([...(saved.done || []), ...early])],
+    skipped: saved.skipped || [],
+    previewId: saved.previewId,
+    emptyId: saved.emptyId,
+    collapsed: !!saved.collapsed,
+  });
   else save({ view: hasSpaces ? 'off' : 'tour', done: early, collapsed: false });
 }
 
-// Every view counts all the steps, the optional one too ("n of 5"). The tour runs to its last step (the optional one
-// ends with Done); the checklist is finished once the steps that are not optional are done.
-const isFinished = (steps, done, view) =>
-  steps.filter((s) => view === 'tour' || !OPTIONAL_STEPS.has(s)).every((s) => done.includes(s));
-export const finished = (steps) => isFinished(steps, rec.done, rec.view);
+// The checklist can close after the required steps. The spotlight ends with a card even if an optional step was skipped.
+export const finished = (steps) => steps.every((s) => OPTIONAL_STEPS.has(s) || rec.done.includes(s) || rec.skipped.includes(s));
+export const nextStep = (steps) => steps.find((s) => !rec.done.includes(s) && !rec.skipped.includes(s)) || null;
 
-/** A step was done for real (anywhere: the tour, the checklist or on one's own). The view ends when this step finishes
- * it; a list opened again after its steps were done stays until ×. */
-export function markStep(id, steps = DESKTOP_STEPS) {
-  if (rec.done.includes(id)) return;
-  const done = [...rec.done, id];
-  const open = rec.view === 'tour' || rec.view === 'list';
-  const ends = open && !isFinished(steps, rec.done, rec.view) && isFinished(steps, done, rec.view);
-  save({ done, view: ends ? 'done' : rec.view });
+export function markStep(id) {
+  if (!rec.done.includes(id)) save({ done: [...rec.done, id] });
+}
+// The Map can also be skipped if there is no visible chat. Skips never earn a check mark.
+export function skipStep(id) {
+  if (id === 'map' || OPTIONAL_STEPS.has(id)) save({ skipped: [...rec.skipped, id] });
 }
 
-/** The first step of the list not done yet. */
-export const nextStep = (steps) => steps.find((s) => !rec.done.includes(s)) || null;
+export const inProjectFolder = (space, projectId, runIn) =>
+  space?.projects.length === 0 || (!!projectId && runIn !== 'root');
+
+// An empty session can receive its first prompt later in the terminal.
+export function createdChat(agent, prompt) {
+  if (rec.done.includes('chat')) return;
+  if (prompt?.trim()) markStep('chat');
+  else save({ emptyId: agent.id });
+}
+
+export function previewChat(id, waiting) {
+  if (waiting && rec.view === 'tour' && rec.done.includes('map') && !rec.done.includes('reply') && rec.previewId !== id) save({ previewId: id });
+  if (!rec.done.includes('map')) save({ previewId: id, done: [...rec.done, 'map'] });
+}
+
+// The tour returns to the previewed chat. Outside the tour a search for any chat counts.
+export function openedResult(id, previousExists) {
+  if (rec.view !== 'tour' || !previousExists || id === rec.previewId) markStep('palette');
+}
 
 // The tour cut short (a click outside, Esc, Skip Tour) or ended with steps left: the checklist takes over.
 export function leaveTour(steps) {
-  save({ view: isFinished(steps, rec.done, 'list') ? 'done' : 'list', collapsed: false });
+  save({ view: finished(steps) ? 'done' : 'list', collapsed: false });
 }
 /** Take the Tour: the spotlight again, from the start (only a Space that exists stays checked off). */
-export const takeTour = (hasSpaces) => save({ view: 'tour', done: hasSpaces ? ['space'] : [] });
+export const takeTour = (hasSpaces) => save({ view: 'tour', skipped: [], previewId: null, emptyId: null, done: hasSpaces ? ['space'] : [] });
 /** Show Me in the checklist: the spotlight from the step it is at. */
 export const showTour = () => save({ view: 'tour' });
-/** Show Checklist: always the list, even after × or with every step done (then "5 of 5"). */
-export const showChecklist = () => save({ view: 'list', collapsed: false });
+/** Show Checklist: always the list, even after × or with every step done. */
+export const showChecklist = () => save({ view: 'list', skipped: [], collapsed: false });
 export const closeChecklist = () => save({ view: 'closed' });
 export const foldChecklist = (collapsed) => save({ collapsed });
 
-// The ⌥Space panel is another page of the same origin: it notes the time it was shown, and the main window hears it.
+// The ⌥Space panel is another page of the same origin: it reports opening a search result, and the main window hears it.
 const PALETTE_KEY = 'tourPaletteAt';
-export const notePaletteShown = () => ls.set(PALETTE_KEY, Date.now());
+export const notePaletteResult = (id) => ls.set(PALETTE_KEY, { id, at: Date.now() });
+export const paletteResult = () => ls.get(PALETTE_KEY, null)?.id;
 export const PALETTE_STORAGE_KEY = `orbit.${PALETTE_KEY}`;
+
+// The Map uses a canvas. Read its current node bounds on demand, including pan, zoom and layout animation.
+let measureChat;
+export function registerMap(measure) {
+  measureChat = measure;
+  return () => { if (measureChat === measure) measureChat = null; };
+}
+export const chatBounds = (id) => measureChat?.(id);
+
+// Sample buttons fill the controlled input in the active form. They never submit it.
+const examples = new Map();
+export function useTourExample(step, setText) {
+  useEffect(() => {
+    examples.set(step, setText);
+    return () => { if (examples.get(step) === setText) examples.delete(step); };
+  }, [step, setText]);
+}
+export const fillExample = (step, text) => examples.get(step)?.(text);

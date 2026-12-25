@@ -1,15 +1,44 @@
 // Functional smoke test in fixtures mode (no server needed): npm run build && npm run smoke
+// SMOKE_GROUP=webkit|chromium, SMOKE_SHARD=k/N and SMOKE_ONLY=<words> run some of the checks (smoke-plan.mjs).
 import { preview } from 'vite';
 import { chromium, webkit, devices } from 'playwright';
 import { fileURLToPath } from 'node:url';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { journalInsights, notePlaces, spaceRows } from '../src/lib.js';
 import { chatMenu, closeEngines, command, keepsKeyboard, picksOverNote, press, typesAfterTabKeys } from './windows.mjs';
+import { smokePlan } from './smoke-plan.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const plan = smokePlan(path.join(root, 'scripts/smoke.mjs'));
+// Only some checks run here (SMOKE_SHARD, SMOKE_ONLY): run a copy of this file without the others' code.
+if (plan.source && !process.env.SMOKE_PART_COPY) {
+  const copy = path.join(root, `scripts/.smoke-part-${process.pid}.mjs`);
+  writeFileSync(copy, plan.source);
+  process.on('exit', () => unlinkSync(copy));
+  process.env.SMOKE_PART_COPY = '1';
+  await import(copy); // it ends the process
+}
 const PORT = Number(process.env.SMOKE_PORT) || 47811; // SMOKE_PORT: when another checkout runs its smoke at the same time
 const server = await preview({ root, preview: { host: '127.0.0.1', port: PORT, strictPort: true }, logLevel: 'warn' });
+// Off a Mac (CI runs the Chromium checks on Linux) Chromium is told it is on one, as in Real.app: its pages see a Mac
+// (navigator.platform, before their scripts run, gives the ⌘ shortcuts and the Mac's labels) and Playwright sends the
+// Mac's editing keys (⌘A selects all, ⌘Z undoes), which it picks by the browser's user agent.
+if (process.platform !== 'darwin') {
+  const launch = chromium.launch.bind(chromium);
+  const probe = await launch();
+  const agent = await (await probe.newPage()).evaluate(() => navigator.userAgent);
+  await probe.close();
+  const mac = agent.replace(/\([^)]*\)/, '(Macintosh; Intel Mac OS X 10_15_7)');
+  chromium.launch = (options = {}) => launch({ ...options, args: [...(options.args || []), `--user-agent=${mac}`] });
+  const Browser = Object.getPrototypeOf(probe);
+  const newContext = Browser.newContext;
+  Browser.newContext = async function (options) {
+    const ctx = await newContext.call(this, options);
+    await ctx.addInitScript(() => Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'MacIntel' }));
+    return ctx;
+  };
+}
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
 const errors = [];
@@ -18,6 +47,7 @@ page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 const results = [];
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 async function check(name, fn) {
+  const started = Date.now();
   try {
     await fn();
     results.push(`PASS ${name}`);
@@ -27,6 +57,7 @@ async function check(name, fn) {
     if (process.env.SMOKE_VERBOSE) console.log(results[results.length - 1]);
     if (process.env.SMOKE_SHOTS) await page.screenshot({ path: path.join(process.env.SMOKE_SHOTS, `fail-${results.length}.png`) });
   }
+  plan.took(Date.now() - started);
 }
 // The phone page (and the mobile layout's list on a computer), as a person walks it from Home: a chat's Space, then its
 // project's screen
@@ -58,6 +89,8 @@ const DOT = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwA
 try {
   await page.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
   await page.waitForSelector('.activity-bar');
+  const platform = await page.evaluate(() => navigator.platform);
+  if (platform !== 'MacIntel') throw new Error(`the page says it runs on ${platform}; the checks expect a Mac`);
 
   // the iPhone app's cases for AJournal's home (ios/RealKit realkit-check, JournalHome): the same answers here
   // AJournal's pane on the computer: its home, or a journal of the row there (All, This Chat, a Space).
@@ -1155,6 +1188,40 @@ try {
     }
   });
 
+  await check('text without key presses (dictation, the emoji panel) reaches the terminal after a shortcut took the keyboard away and a click brought it back; the shortcut keeps the keyboard', async () => {
+    const p = await browser.newPage({ viewport: { width: 1280, height: 820 } });
+    p.on('pageerror', (e) => errors.push(e.message));
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.click('.row-agent:has-text("atlas-main")');
+      const inTerminal = () => p.waitForFunction(() => document.activeElement?.matches('.xterm-helper-textarea') && !document.querySelector('.term-status'));
+      const dictate = (text) => p.evaluate((data) => document.activeElement.dispatchEvent(new InputEvent('input', { data, inputType: 'insertText', bubbles: true, composed: true })), text);
+      await inTerminal();
+      await p.waitForFunction(() => document.querySelector('.term-container .xterm-rows')?.innerText.trim().length > 20);
+      await dictate('one ');
+      // ⌘K: the palette takes the keyboard while the keys are still down, so the terminal never sees them go up
+      await p.keyboard.down('Meta');
+      await p.keyboard.down('k');
+      await p.waitForFunction(() => document.activeElement?.matches('.pal-input'));
+      await p.keyboard.up('k');
+      await p.keyboard.up('Meta');
+      expect(await p.evaluate(() => document.activeElement.matches('.pal-input')), 'the terminal took the keyboard back');
+      // back with the mouse: a key let go in the terminal would have hidden the bug
+      await p.mouse.click(8, 700);
+      await p.waitForSelector('.pal-input', { state: 'detached' });
+      await p.click('.term-container');
+      await inTerminal();
+      await dictate('two');
+      await p.evaluate(() => (globalThis.__orbitFakeKills = []));
+      await p.keyboard.press('Control+KeyU');
+      await p.waitForFunction(() => globalThis.__orbitFakeKills.length);
+      const got = await p.evaluate(() => globalThis.__orbitFakeKills.map((k) => k.text).join());
+      expect(got === 'one two', `the terminal got: ${got || 'nothing'}`);
+    } finally {
+      await p.close();
+    }
+  });
+
   await check('Cmd+Backspace in the terminal deletes the typed line (Ctrl+U) and keeps the tab open', async () => {
     await page.click('.term-container');
     await page.keyboard.type('draft to delete');
@@ -1512,6 +1579,31 @@ try {
     } finally { await p.close(); }
   });
 
+  await check('proactive: Yes sends even while the chat works; the chat wears a violet ring (row, tab, pane) until it is looked at after its turn', async () => {
+    const p = await proactivePage();
+    try {
+      const name = 'atlas-context-window';
+      const row = `.row-agent:has-text("${name}")`;
+      await p.evaluate((n) => window.__orbitFixtureWork(n), name);
+      await p.click(row);
+      await p.waitForSelector('.agent-view .chat-moment .moment-chat:has-text("Next step")');
+      expect(await p.locator('.chat-moment .moment-yes').isEnabled(), 'Yes is off while the chat works');
+      await p.click('.chat-moment .moment-yes:has-text("Yes, send")');
+      await p.waitForSelector(`${row}.proactive`);
+      expect((await p.locator('.tab.active.proactive').count()) === 1 && (await p.locator('.agent-view.proactive').count()) === 1, 'no ring on the tab or the pane');
+      const ring = await p.locator(`${row}.proactive`).evaluate((el) => getComputedStyle(el, '::after').boxShadow);
+      expect(/rgb\((162, 116, 255|125, 79, 224)\)/.test(ring), `the ring is not the orb's violet (dark or light): ${ring}`);
+      // looked at while it works, then elsewhere when it finishes: the ring stays until the chat is opened again
+      await p.click('.row-agent:has-text("ledger-flaky-tests")');
+      await p.evaluate((n) => window.__orbitFixtureFinish(n), name);
+      await p.waitForTimeout(400);
+      expect((await p.locator(`${row}.proactive`).count()) === 1, 'the ring went before the chat was looked at');
+      await p.click(row);
+      await p.waitForSelector(`${row}.proactive`, { state: 'detached' });
+      expect(!(await p.locator('.tab.proactive, .agent-view.proactive').count()), 'the ring stayed on the tab or pane');
+    } finally { await p.close(); }
+  });
+
   await check('proactive: in a low window the card stays clear of the chat\'s input at the bottom, and scrolls', async () => {
     const p = await proactivePage();
     try {
@@ -1525,7 +1617,7 @@ try {
     } finally { await p.close(); }
   });
 
-  await check('proactive: a moment that waits on the user only types its draft; Later and No take their reasons', async () => {
+  await check('proactive: a moment whose draft ends on a blank (…) only types it; Later and No take their reasons', async () => {
     const p = await proactivePage();
     try {
       await p.click('.row-agent:has-text("atlas-ui-polish")');
@@ -1624,6 +1716,9 @@ try {
       await q.click('.chat-moment.mobile .moment-yes');
       await q.waitForSelector('.chat-moment.mobile', { state: 'detached' });
       expect((await fixtureReq(q, 'POST', '/api/proactive/moments/mo-unfinished-ledger-flaky-tests/yes')).length === 1, 'no Yes from the phone');
+      // back in the list, the chat Proactive sent to wears the violet ring
+      await q.click('.m-top .m-back');
+      await q.waitForSelector('.m-row.proactive:has-text("ledger-flaky-tests")');
     } finally { await q.close(); }
   });
 
@@ -2214,6 +2309,12 @@ try {
     return { size: cs.fontSize, family: cs.fontFamily, lineHeight: cs.lineHeight };
   });
   const savedSettings = () => page.evaluate(() => JSON.parse(localStorage.getItem('orbit.settings') || '{}'));
+  // The first font of the list that is installed (Menlo on a Mac); the list shows the others disabled.
+  const listedFont = async () => {
+    const font = await page.$eval('[data-setting="termFont"] select', (s) => [...s.options].find((o) => o.value && !o.disabled)?.value);
+    expect(font, 'no font of the list is installed');
+    return font;
+  };
 
   await check('Usage tab: limits per account (words past 80%), cost or tokens, signed out offers sign-in; Refresh asks again', async () => {
     await page.click('.ab-usage');
@@ -2323,13 +2424,14 @@ try {
     expect(before?.size === '13px', `font size before: ${before?.size}`);
     await page.click('[data-setting="fontSize"] button[aria-label="Increase Font size"]');
     await page.waitForFunction(() => getComputedStyle(document.querySelector('.group .xterm-rows')).fontSize === '14px', null, { timeout: 3000 });
-    await page.selectOption('[data-setting="termFont"] select', 'Menlo');
-    await page.waitForFunction(() => /^"?Menlo"?,/.test(getComputedStyle(document.querySelector('.group .xterm-rows')).fontFamily), null, { timeout: 3000 });
+    const font = await listedFont();
+    await page.selectOption('[data-setting="termFont"] select', font);
+    await page.waitForFunction((f) => getComputedStyle(document.querySelector('.group .xterm-rows')).fontFamily.replace(/"/g, '').startsWith(`${f},`), font, { timeout: 3000 });
     await page.fill('[data-setting="termLineHeight"] input', '1.4');
     await page.keyboard.press('Enter');
-    await page.waitForFunction(() => /^"?Menlo/.test(getComputedStyle(document.querySelector('.sp-preview')).fontFamily));
+    await page.waitForFunction((f) => getComputedStyle(document.querySelector('.sp-preview')).fontFamily.replace(/"/g, '').startsWith(f), font);
     const saved = await savedSettings();
-    expect(saved.fontSize === 14 && saved.termFont === 'Menlo' && saved.termLineHeight === 1.4, `saved: ${JSON.stringify(saved)}`);
+    expect(saved.fontSize === 14 && saved.termFont === font && saved.termLineHeight === 1.4, `saved: ${JSON.stringify(saved)}`);
     expect((await page.locator('.sp-row.modified').count()) === 3, 'three rows should be marked as changed');
   });
 
@@ -2346,12 +2448,12 @@ try {
     await page.click('.sp-clear');
     await page.click('.sp-nav-foot button:has-text("Restore defaults")');
     await page.waitForSelector('.sp-nav-foot button:has-text("Click again")');
-    expect((await savedSettings()).termFont === 'Menlo', 'one click must not reset');
+    expect((await savedSettings()).termFont === (await listedFont()), 'one click must not reset');
     await page.click('.sp-nav-foot button:has-text("Click again")');
     await page.waitForFunction(() => !JSON.parse(localStorage.getItem('orbit.settings')).termFont);
     expect(!(await page.locator('.sp-row.modified').count()), 'rows still marked after restore');
     const after = await termStyle();
-    expect(!/^"?Menlo/.test(after.family), `font after restore: ${after.family}`);
+    expect(!after.family.replace(/"/g, '').startsWith(`${await listedFont()},`), `font after restore: ${after.family}`);
   });
 
   await check('Settings: browser shows browser zoom and the notifications toggle; the guide can be hidden', async () => {
@@ -2934,7 +3036,7 @@ try {
       await check('app: registers window.orbitApp and posts ready after boot', async () => {
         await a.waitForFunction(() => window.__posted.some((m) => m.type === 'ready'));
         const api = await a.evaluate(() => Object.keys(window.orbitApp || {}).sort().join(','));
-        expect(api === 'dropFiles,folderPicked,openAgent,openMap,openNote,openPalette,openSettings,openSuggestion,saveAll,selectSpace,spaceEvent,switchLayout,updateState,zoomChanged', `orbitApp: ${api}`);
+        expect(api === 'dropFiles,folderPicked,openAgent,openMap,openNote,openPalette,openSettings,openSuggestion,paletteShortcut,saveAll,selectSpace,spaceEvent,switchLayout,updateState,zoomChanged', `orbitApp: ${api}`);
       });
 
       await check('app: Spaces switch in place (no Space windows)', async () => {
@@ -3036,6 +3138,67 @@ try {
         expect((await lastPosted(a, 1))[0]?.action === 'reset', 'reset did not post zoom reset');
         await a.waitForSelector('[data-setting="notify"] a[href^="x-apple.systempreferences:"]');
         expect(!(await a.locator('[data-setting="desktopNotify"]').count()), 'the browser notification toggle shows in the app');
+      });
+
+      await check('app: Settings → the palette shortcut over any app: a click records the next keys (page.keyboard), Esc cancels, Turn Off, Reset, the app\'s answer and its refusals', async () => {
+        const row = '[data-setting="key:Palette from any app"]';
+        const key = `${row} .sp-shortcut-key`;
+        const shortcutPosts = async () => (await posted(a)).filter((m) => m.type === 'paletteShortcut');
+        await a.waitForSelector(`${row} .sp-shortcut-key kbd:has-text("Space")`); // ⌥Space until the app answers
+        expect(!(await a.locator(`${row}.modified`).count()), 'the default shows as changed');
+        await a.click(key);
+        await a.waitForSelector(`${key}.recording:has-text("Type a shortcut…")`);
+        expect(await a.evaluate(() => document.activeElement?.classList.contains('sp-shortcut-key')), 'the recording button has no focus');
+        await a.keyboard.press('Escape');
+        await a.waitForSelector(`${key}:not(.recording) kbd:has-text("Space")`);
+        expect(!(await shortcutPosts()).length, 'Esc posted a change');
+        expect(await a.locator('.tab.active:has-text("Settings")').count(), 'Esc closed Settings');
+
+        await a.click(key);
+        await a.keyboard.down('Shift'); // a modifier alone waits for the key
+        await a.keyboard.up('Shift');
+        await a.waitForSelector(`${key}.recording`);
+        await a.keyboard.press('Alt+Meta+KeyP');
+        let [m] = await shortcutPosts();
+        expect(JSON.stringify(m) === '{"type":"paletteShortcut","action":"set","code":"KeyP","meta":true,"alt":true,"ctrl":false,"shift":false}', `posted: ${JSON.stringify(m)}`);
+        await a.evaluate(() => window.orbitApp.paletteShortcut({ name: '⌥⌘P', state: 'registered' }));
+        await a.waitForSelector(`${row}.modified .sp-shortcut-key:not(.recording)`);
+        const keys = await a.locator(`${key} kbd`).allInnerTexts();
+        expect(keys.join(' ') === '⌥ ⌘ P', `keys: ${keys}`);
+        expect((await a.getAttribute(`${row} .sp-reset`, 'title')) === 'Reset to ⌥Space', 'the reset button does not name ⌥Space');
+
+        // ⌘K while recording is the shortcut asked for, not the in-window palette; the app's refusal shows under the row
+        await a.click(key);
+        await a.keyboard.press('Meta+KeyK');
+        expect(!(await a.locator('.palette').count()), '⌘K opened the palette while recording');
+        [m] = (await shortcutPosts()).slice(-1);
+        expect(m.code === 'KeyK' && m.meta && !m.alt, `posted: ${JSON.stringify(m)}`);
+        await a.evaluate(() => window.orbitApp.paletteShortcut({ name: '⌥⌘P', state: 'registered', message: 'Every app uses ⌘K. Pick another.' }));
+        await a.waitForSelector(`${row} .sp-warn:has-text("Every app uses ⌘K. Pick another.")`);
+        // ⌥Space by keyboard: recorded once, Space does not click the button into recording again
+        await a.click(key);
+        await a.waitForSelector(`${row} .sp-warn`, { state: 'detached' }); // the refusal goes while recording
+        await a.keyboard.press('Alt+Space');
+        [m] = (await shortcutPosts()).slice(-1);
+        expect(m.code === 'Space' && m.alt && !m.meta, `posted: ${JSON.stringify(m)}`);
+        await wait(100);
+        expect(!(await a.locator(`${key}.recording`).count()), 'Space started recording again');
+        await a.evaluate(() => window.orbitApp.paletteShortcut({ name: '⌥⌘P', state: 'registered', message: 'Another app uses ⌥Space. Pick another.' }));
+        await a.waitForSelector(`${row} .sp-warn:has-text("Another app uses ⌥Space. Pick another.")`);
+
+        await a.click(`${row} button:has-text("Turn Off")`);
+        [m] = (await shortcutPosts()).slice(-1);
+        expect(m.action === 'off', `posted: ${JSON.stringify(m)}`);
+        await a.evaluate(() => window.orbitApp.paletteShortcut({ state: 'off' }));
+        await a.waitForSelector(`${row}.modified .sp-shortcut-key.off:has-text("Off")`);
+        expect(!(await a.locator(`${row} button:has-text("Turn Off")`).count()), 'Turn Off shows while off');
+        await a.click(`${row} .sp-reset`);
+        [m] = (await shortcutPosts()).slice(-1);
+        expect(m.action === 'reset', `posted: ${JSON.stringify(m)}`);
+        await a.evaluate(() => window.orbitApp.paletteShortcut({ name: '⌥Space', state: 'taken', message: 'Another app uses ⌥Space. Pick another.' }));
+        await a.waitForSelector(`${row}:not(.modified) .sp-warn:has-text("Another app uses ⌥Space")`);
+        await a.evaluate(() => window.orbitApp.paletteShortcut({ name: '⌥Space', state: 'registered' }));
+        await a.waitForSelector(`${row} .sp-warn`, { state: 'detached' });
       });
 
       await check('app: View → Mobile Layout (orbitApp.switchLayout) goes there and back; the page tells the menu its layout, and that a narrow window has no other', async () => {
@@ -3173,6 +3336,57 @@ try {
     }
   }
 
+  await check('Computers: another computer\'s Space is labelled, Settings adds, renames and removes computers, its chats get no VS Code', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'dark' });
+    const p = await ctx.newPage();
+    watch(p);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&machines=1`);
+      const lab = p.locator('.ab-space[data-space="lab~Hm7kQ2xa"]');
+      await lab.waitFor();
+      // the machine's name comes with GET /api/machines, a moment after the Spaces
+      await p.waitForFunction(() => /Lab · Homelab/.test(document.querySelector('.ab-space[data-space="lab~Hm7kQ2xa"]')?.title || ''), null, { timeout: 4000 }).catch(() => {});
+      expect(/Lab · Homelab/.test(await lab.getAttribute('title')), `activity bar title: ${await lab.getAttribute('title')}`);
+      await lab.click();
+      await p.waitForSelector('.pane-title-machine:text-is("Homelab")');
+      // its chats: no Open in VS Code; a chat of this Mac has it
+      await p.click('.row-agent:has-text("nightly-import")', { button: 'right' });
+      await p.waitForSelector('.cm-item:has-text("Branch…")');
+      expect((await p.locator('.cm-item:has-text("Open in VS Code")').count()) === 0, 'a chat of another machine offers VS Code');
+      await p.keyboard.press('Escape');
+      await p.keyboard.press('Meta+,');
+      await p.waitForSelector('.sp-section[data-id="machines"] [data-setting^="machine:"]:has-text("Homelab")');
+      expect(/Online/.test(await p.locator('[data-setting^="machine:"]').first().innerText()), 'Homelab is not shown online');
+      // Add Computer… → Paste a link: a text that is no link → the error in the dialog; a pair link → the computer
+      await p.click('.mc-add');
+      await p.click('.cs-dialog .cs-paste');
+      await p.waitForSelector('#cs-link:focus');
+      await p.keyboard.type('hello');
+      await p.keyboard.press('Enter');
+      await p.waitForSelector('.cs-dialog .ns-error:has-text("Paste the whole link")');
+      await p.fill('#cs-link', '');
+      await p.keyboard.type('https://relay.example/#pair=v1.abc');
+      await p.keyboard.press('Enter');
+      await p.waitForSelector('.cs-dialog', { state: 'detached' });
+      await p.waitForSelector('[data-setting^="machine:"]:has-text("Build box")');
+      expect(/Offline, last seen 5m ago/.test(await p.locator('[data-setting^="machine:"]:has-text("Build box")').innerText()), 'Build box status');
+      // Rename… in place
+      await p.click('[data-setting^="machine:"]:has-text("Homelab") button:has-text("Rename…")');
+      await p.keyboard.press('Meta+a');
+      await p.keyboard.type('Lab box');
+      await p.keyboard.press('Enter');
+      await p.waitForSelector('[data-setting^="machine:"]:has-text("Lab box")');
+      await p.waitForSelector('.pane-title-machine:text-is("Lab box")');
+      // Remove: a second click confirms; its Space leaves
+      const remove = p.locator('[data-setting^="machine:"]:has-text("Lab box") button:has-text("Remove")');
+      await remove.click();
+      await p.click('[data-setting^="machine:"]:has-text("Lab box") button:has-text("Click again to remove")');
+      await p.waitForSelector('[data-setting^="machine:"]:has-text("Lab box")', { state: 'detached' });
+      await p.waitForSelector('.ab-space[data-space="lab~Hm7kQ2xa"]', { state: 'detached' });
+    } finally {
+      await ctx.close();
+    }
+  });
 
   await check('Home: a Space card\'s latest chat stays one line (a long Cyrillic name, a many-line prompt, a narrow window)', async () => {
     const ctx = await browser.newContext({ viewport: { width: 900, height: 800 }, colorScheme: 'dark' });
@@ -3196,9 +3410,267 @@ try {
     }
   });
 
+  await check('Add Computer: + offers New Space, Add Computer and Connect iPhone; hosts of ~/.ssh/config; no Real there → the docs; a computer with no Spaces opens New Space with Where set to it; Choose… browses its folders and Create makes the Space there', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'light' });
+    const p = await ctx.newPage();
+    watch(p);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&machines=1`);
+      await p.waitForSelector('.ab-space[data-space="lab~Hm7kQ2xa"] .ab-machine.online');
+      await p.click('.ab-add');
+      await p.waitForSelector('.cm-item:has-text("Add Computer…")');
+      const items = (await p.locator('.cm-item').allInnerTexts()).map((t) => t.trim()).join(' | ');
+      expect(items === 'New Space… | Add Computer… | Connect iPhone…', `+ menu: ${items}`);
+      await p.click('.cm-item:has-text("Add Computer…")');
+      await p.waitForSelector('.cs-dialog h3:text-is("Add Computer")');
+      await p.waitForSelector('.cs-host[data-host="build-box"]');
+      const hosts = await p.locator('.cs-host').evaluateAll((els) => els.map((e) => `${e.dataset.host}:${e.disabled ? 'off' : 'on'}:${e.querySelector('.ns-sugg-meta').textContent}`));
+      expect(hosts.join(' ; ') === 'homelab:off:Connected ; build-box:on:dev@build.example ; gpu:on:gpu.example ; nas:on:admin@nas.example', `hosts: ${hosts.join(' ; ')}`);
+      await p.click('.cs-host[data-host="gpu"]');
+      await p.waitForSelector('.cs-dialog .ns-error:has-text("gpu has no Real yet.")');
+      expect((await p.locator('.cs-dialog .ns-error button:has-text("How to set up Real on a server")').count()) === 1, 'no docs link for a host without Real');
+      // a typed user@host the key does not open: the error says keys only
+      await p.click('#cs-host');
+      await p.keyboard.type('dev@other.example');
+      await p.keyboard.press('Enter');
+      await p.waitForSelector('.cs-dialog .ns-error:has-text("never a password")');
+      await p.click('.cs-host[data-host="build-box"]');
+      await p.waitForSelector('.cs-host[data-host="build-box"]:has-text("Connecting…")');
+      await p.waitForSelector('.cs-dialog', { state: 'detached' });
+      // build-box has no Spaces: New Space opens on it, no "make one there" toast
+      await p.waitForSelector('.ns-dialog .ns-where button.on[data-machine="Cn5rT2vy"]:has-text("build-box")');
+      await p.waitForSelector('.ns-dialog label[for="ns-root"]:text-is("Folder on build-box")');
+      expect(!(await p.locator('.toast:has-text("make one in Real there")').count()), 'the old toast still shows');
+      // Choose… on another computer: its folders (its home), not this Mac's
+      await p.click('.ns-choose');
+      await p.waitForSelector('.fb .fb-dir:has-text("projects")');
+      expect((await p.locator('.fb-path-text').innerText()) === '~' && !(await p.locator('.fb .fb-dir:has-text("work")').count()), `browser at ${await p.locator('.fb-path-text').innerText()}`);
+      await p.click('.fb .fb-dir:has-text("projects")');
+      await p.click('.fb .fb-dir:has-text("api")');
+      await p.waitForSelector('.fb-path-text:text-is("~/projects/api")');
+      await p.click('.fb-use');
+      expect((await p.inputValue('#ns-root')) === '~/projects/api' && (await p.inputValue('#ns-title-input')) === 'Api', `fields: ${await p.inputValue('#ns-root')} / ${await p.inputValue('#ns-title-input')}`);
+      await p.click('.ns-create');
+      await p.waitForSelector('.ns-dialog', { state: 'detached' });
+      const made = await p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'POST' && r.path === '/api/spaces').pop());
+      expect(made?.body?.machine === 'Cn5rT2vy' && made.body.root === '~/projects/api', `POST /api/spaces: ${JSON.stringify(made?.body)}`);
+      await p.waitForSelector('.space-view .pane-title:has-text("Api") .pane-title-machine:text-is("build-box")');
+      await p.waitForSelector('.ab-space.selected[data-space="api~Cn5rT2vy"] .ab-machine.online');
+      // the host list now says Connected; Settings → Computers opens the same dialog
+      await p.keyboard.press('Meta+,');
+      await p.waitForSelector('.sp-section[data-id="machines"] :text-is("Computers")');
+      await p.click('.sp-section[data-id="machines"] .mc-add');
+      await p.waitForSelector('.cs-host[data-host="build-box"]:has-text("Connected")');
+      await p.keyboard.press('Escape');
+      await p.waitForSelector('.cs-dialog', { state: 'detached' });
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('Home: a long chat or reminder name in a Needs you card ends in "…" inside the card, also under Safari 18\'s own button style (WebKit, Chromium)', async () => {
+    for (const engine of [chromium, webkit]) {
+      const b = engine === chromium ? browser : await webkit.launch();
+      const ctx = await b.newContext({ viewport: { width: 1100, height: 800 }, colorScheme: 'dark' });
+      // Safari 18 (macOS 15's WKWebView, Real.app there) gives <button> align-items: flex-start of its own; Playwright's
+      // WebKit and Chromium do not. A zero-specificity rule plays that user-agent style.
+      await ctx.addInitScript(() => {
+        const s = document.createElement('style');
+        s.textContent = ':where(button) { align-items: flex-start; }';
+        addEventListener('DOMContentLoaded', () => document.head.append(s));
+      });
+      const p = await ctx.newPage();
+      watch(p);
+      try {
+        await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+        await p.waitForSelector('.home .hc-inbox.hc-reminder');
+        const cards = await p.locator('.home .hc-inbox').evaluateAll((els) => {
+          const long = 'Сократи этот текст, чтобы чтение было не больше десяти минут, и не теряй важной информации (Branch)';
+          for (const el of [els[0], els.find((e) => e.classList.contains('hc-reminder'))]) el.querySelector('.hc-name').textContent = long;
+          return els.map((el) => {
+            const right = el.getBoundingClientRect().right;
+            const name = el.querySelector('.hc-name');
+            const time = el.querySelector('.hc-time');
+            return {
+              long: name.textContent.length > 60,
+              over: Math.round(Math.max(name.getBoundingClientRect().right, time.getBoundingClientRect().right) - right),
+              cut: name.scrollWidth > name.clientWidth && getComputedStyle(name).textOverflow === 'ellipsis',
+            };
+          });
+        });
+        const bad = cards.filter((c) => c.over > 0 || (c.long && !c.cut));
+        expect(cards.filter((c) => c.long).length === 2 && !bad.length, `${engine.name()}: ${JSON.stringify(bad)}`);
+      } finally {
+        await ctx.close();
+        if (b !== browser) await b.close();
+      }
+    }
+  });
 
 
+  await check('New Space → Where: This Mac first, each computer, an offline one greyed and not pickable; Choose… and the suggestions follow it; Create sends the computer; Add Computer… comes back to New Space', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, colorScheme: 'dark' });
+    const p = await ctx.newPage();
+    watch(p);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&machines=1`);
+      await p.waitForSelector('.ab-space[data-space="lab~Hm7kQ2xa"] .ab-machine.online');
+      // an offline computer: a pairing link adds "Build box", offline
+      await p.keyboard.press('Meta+,');
+      await p.click('.sp-section[data-id="machines"] .mc-add');
+      await p.click('.cs-dialog .cs-paste');
+      await p.keyboard.type('https://relay.example/#pair=v1.abc');
+      await p.keyboard.press('Enter');
+      await p.waitForSelector('.cs-dialog', { state: 'detached' });
+      await p.waitForSelector('[data-setting^="machine:"]:has-text("Build box")');
+      await p.click('.ab-add');
+      await p.click('.cm-item:has-text("New Space…")');
+      await p.waitForSelector('.ns-dialog .ns-where');
+      const opts = await p.locator('.ns-where button[data-machine]').evaluateAll((els) => els.map((e) => `${[e.querySelector('.ns-where-name').textContent, e.querySelector('.ns-sugg-meta')?.textContent].filter(Boolean).join(' · ')}|${e.disabled ? 'off' : 'on'}|${e.getAttribute('aria-checked')}`));
+      expect(opts.join(' ; ') === 'This Mac|on|true ; Homelab|on|false ; Build box · offline|off|false', `Where: ${opts.join(' ; ')}`);
+      expect(/Offline, last seen/.test(await p.locator('.ns-where button[data-machine="Bx4nE8wq"]').getAttribute('title')), 'the offline one says its state');
+      await p.locator('.ns-where button[data-machine="Bx4nE8wq"]').click({ force: true });
+      expect((await p.locator('.ns-where button.on').getAttribute('data-machine')) === '', 'an offline computer was picked');
+      // this Mac: Choose… in a browser lists this Mac's home
+      await p.click('.ns-choose');
+      await p.waitForSelector('.fb .fb-dir:has-text("work")');
+      await p.click('.fb .btn:has-text("Cancel")');
+      // Homelab: the folder label, Choose… lists Homelab's folders
+      await p.click('.ns-where button[data-machine="Hm7kQ2xa"]');
+      await p.waitForSelector('.ns-dialog label[for="ns-root"]:text-is("Folder on Homelab")');
+      expect(!(await p.locator('.ns-dialog .ns-hint:text-is("From your chats")').count()), 'this Mac\'s suggestions show for Homelab');
+      await p.click('.ns-choose');
+      await p.waitForSelector('.fb .fb-dir:has-text("lab")');
+      await p.click('.fb .fb-dir:has-text("data")');
+      await p.waitForSelector('.fb-path-text:text-is("~/data")');
+      await p.click('.fb-use');
+      await p.click('.ns-create');
+      await p.waitForSelector('.ns-dialog', { state: 'detached' });
+      const made = await p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'POST' && r.path === '/api/spaces').pop());
+      expect(made?.body?.machine === 'Hm7kQ2xa' && made.body.root === '~/data', `POST /api/spaces: ${JSON.stringify(made?.body)}`);
+      await p.waitForSelector('.ab-space.selected[data-space="data~Hm7kQ2xa"]');
+      // Where → Add Computer…: the dialog, and Esc comes back to New Space
+      await p.click('.ab-add');
+      await p.click('.cm-item:has-text("New Space…")');
+      await p.click('#ns-title-input');
+      await p.keyboard.type('Later');
+      await p.click('.ns-where-add');
+      await p.waitForSelector('.cs-dialog');
+      expect(!(await p.locator('.ns-dialog:not(.cs-dialog)').count()), 'New Space stays open under Add Computer');
+      await p.keyboard.press('Escape');
+      await p.waitForSelector('.ns-dialog:not(.cs-dialog) .ns-where');
+      expect((await p.inputValue('#ns-title-input')) === 'Later', 'the name was lost');
+      await p.keyboard.press('Escape');
+    } finally {
+      await ctx.close();
+    }
+  });
 
+  await check('New Space → Where lists the hosts of ~/.ssh/config not added yet; picking one with the keyboard connects it in the dialog ("Connecting to build-box…"), then it is picked and Choose… lists its folders; a host that fails says why under its row and stays pickable; Add Computer… stays last', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, colorScheme: 'dark' });
+    const p = await ctx.newPage();
+    watch(p);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&machines=1`);
+      await p.waitForSelector('.ab-space[data-space="lab~Hm7kQ2xa"] .ab-machine.online');
+      await p.click('.ab-add');
+      await p.click('.cm-item:has-text("New Space…")');
+      await p.waitForSelector('.ns-where button[data-host="build-box"]');
+      // homelab is in the config but added already (Homelab): listed once, as the computer
+      const rows = await p.locator('.ns-where > button, .ns-where > div > button').evaluateAll((els) => els.map((e) => e.dataset.host ?? (e.dataset.machine !== undefined ? `m:${e.querySelector('.ns-where-name').textContent}` : e.textContent)));
+      expect(rows.join(' ; ') === 'm:This Mac ; m:Homelab ; build-box ; gpu ; nas ; Add Computer…', `Where: ${rows.join(' ; ')}`);
+      expect((await p.locator('.ns-where button[data-host="build-box"] .ns-sugg-meta').innerText()) === 'dev@build.example', 'the host\'s user@host');
+      // the keyboard: from This Mac, ↓ walks the rows, Enter picks
+      await p.focus('.ns-where button[data-machine=""]');
+      for (let i = 0; i < 4; i++) await p.keyboard.press('ArrowDown');
+      expect((await p.evaluate(() => document.activeElement?.dataset.host)) === 'nas', `focus on ${await p.evaluate(() => document.activeElement?.outerHTML.slice(0, 80))}`);
+      await p.keyboard.press('Enter');
+      await p.waitForSelector('.ns-where-err:has-text("nas did not accept your SSH key")');
+      expect(!(await p.locator('.ns-where button[data-host="nas"]').isDisabled()), 'a host that failed cannot be picked again');
+      expect((await p.locator('.ns-where button.on').getAttribute('data-machine')) === '', 'a failed host changed Where');
+      // gpu has no Real: the docs link under its row
+      await p.keyboard.press('ArrowUp');
+      await p.keyboard.press('Enter');
+      await p.waitForSelector('.ns-where-err:has-text("gpu has no Real yet.") button:has-text("How to set up Real on a server")');
+      await p.keyboard.press('ArrowUp');
+      expect((await p.evaluate(() => document.activeElement?.dataset.host)) === 'build-box', 'focus did not reach build-box');
+      await p.keyboard.press('Enter');
+      await p.waitForSelector('.ns-where button[data-host="build-box"]:has-text("Connecting to build-box…")');
+      expect(await p.locator('.ns-where button[data-host="gpu"]').isDisabled(), 'the other rows are pickable while one connects');
+      await p.waitForSelector('.ns-where button.on[data-machine="Cn5rT2vy"]:has-text("build-box")');
+      await p.waitForSelector('.ns-dialog label[for="ns-root"]:text-is("Folder on build-box")');
+      expect(!(await p.locator('.ns-where button[data-host="build-box"]').count()), 'build-box is still listed as a host');
+      expect((await p.evaluate(() => document.activeElement?.id)) === 'ns-root', 'the folder field did not get the keyboard');
+      await p.click('.ns-choose');
+      await p.waitForSelector('.fb .fb-dir:has-text("projects")');
+      await p.click('.fb .fb-dir:has-text("projects")');
+      await p.click('.fb .fb-dir:has-text("api")');
+      await p.waitForSelector('.fb-path-text:text-is("~/projects/api")');
+      await p.click('.fb-use');
+      await p.click('.ns-create');
+      await p.waitForSelector('.ns-dialog', { state: 'detached' });
+      const made = await p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'POST' && r.path === '/api/spaces').pop());
+      expect(made?.body?.machine === 'Cn5rT2vy' && made.body.root === '~/projects/api', `POST /api/spaces: ${JSON.stringify(made?.body)}`);
+      await p.waitForSelector('.ab-space.selected[data-space="api~Cn5rT2vy"]');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('Add Computer and Connect iPhone, opened over a chat: what is typed goes to the dialog, not to the chat; Esc or a click outside closes it and gives the keyboard back', async () => {
+    const p = await browser.newPage();
+    p.setDefaultTimeout(5000);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&machines=1`);
+      await p.click('.row-agent:has-text("atlas-evals")');
+      const inChat = () => p.waitForFunction(() => document.activeElement?.matches('.xterm-helper-textarea'));
+      const at = () => p.evaluate(() => `${document.activeElement?.tagName}.${document.activeElement?.className}`);
+      await inChat();
+      // The way back goes through the palette, which keeps the place since "Palette: Esc gives the keyboard back" (#146);
+      // a branch without it only has to keep the keys out of the chat.
+      await p.click('.sidebar input[placeholder="Filter chats"]');
+      await p.keyboard.press('Meta+k');
+      await p.waitForFunction(() => document.activeElement?.matches('.pal-input'));
+      await p.keyboard.press('Escape');
+      await p.waitForSelector('.pal-input', { state: 'detached' });
+      await wait(80);
+      const goesBack = await p.evaluate(() => !!document.activeElement?.closest('.sidebar'));
+      // what reaches the chat's terminal
+      await p.evaluate(() => {
+        window.__typedInChat = '';
+        document.querySelector('.xterm-helper-textarea').addEventListener('keydown', (e) => (window.__typedInChat += `${e.key} `), true);
+      });
+      for (const [words, label, box] of [['add computer', 'Add Computer…', '.cs-dialog'], ['connect iphone', 'Connect iPhone…', '.ph-dialog']]) {
+        for (const [way, leave] of [['Esc', () => p.keyboard.press('Escape')], ['a click outside', () => p.mouse.click(5, 400)]]) {
+          await p.locator('.xterm-helper-textarea').focus();
+          await p.keyboard.press('Meta+k');
+          await p.waitForFunction(() => document.activeElement?.matches('.pal-input'));
+          await p.keyboard.type(`>${words}`);
+          await p.waitForSelector(`.pal-item.sel:has-text("${label}")`);
+          await p.evaluate(() => (window.__typedInChat = ''));
+          await p.keyboard.press('Enter');
+          await p.waitForSelector(box);
+          await wait(80); // the palette gives the chat its keyboard back a moment after it closes
+          await p.keyboard.type('gpu');
+          expect(await p.evaluate((b) => !!document.activeElement?.closest(b), box), `${label}: the keyboard is in ${await at()}`);
+          if (box === '.cs-dialog') expect((await p.locator('#cs-host').inputValue()) === 'gpu', `typed into the host field: "${await p.locator('#cs-host').inputValue()}"`);
+          await leave();
+          await p.waitForSelector(box, { state: 'detached' });
+          const typed = await p.evaluate(() => window.__typedInChat);
+          expect(typed === '', `${label}, ${way}: the chat got "${typed}"`);
+          if (goesBack) await inChat().catch(async () => { throw new Error(`${label}, ${way}: the keyboard did not go back to the chat: ${await at()}`); });
+        }
+      }
+    } finally { await p.close(); }
+  });
+
+  for (const [name, box] of [['Add Computer', '.cs-dialog'], ['Connect iPhone', '.ph-dialog']]) {
+    await check(`${name} from "+": the window takes the keyboard, Tab and Shift+Tab stay in it, Esc gives it back (WebKit, Chromium)`, () =>
+      keepsKeyboard(`http://127.0.0.1:${PORT}/?fixtures=1&machines=1`, async (p) => {
+        await p.click('.ab-add');
+        await p.click(`.cm-item:has-text("${name}…")`);
+      }, box));
+  }
   await check('phone with a keyboard: ⌘K over a note being written opens Go to Chat where it shows; Esc goes back to the note, its words are there', async () => {
     const ctx = await browser.newContext({ viewport: { width: 700, height: 820 }, isMobile: true, hasTouch: true });
     const p = await ctx.newPage();
@@ -3222,6 +3694,46 @@ try {
     }
   });
 
+  await check('Connect iPhone…: from + and Settings → Computers; it turns the relay on by itself and shows the QR and the paired phones; on a server page too', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, colorScheme: 'light' });
+    const p = await ctx.newPage();
+    watch(p);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.ab-add');
+      await p.click('.ab-add');
+      await p.click('.cm-item:has-text("Connect iPhone…")');
+      await p.waitForSelector('.ph-dialog h3:text-is("Connect iPhone")');
+      await p.waitForSelector('.ph-dialog .relay-qr svg');
+      await p.waitForSelector('.ph-dialog .relay-section .switch.on');
+      await p.waitForSelector('.ph-dialog .relay-device:has-text("iPhone")');
+      expect(/Scan QR Code/.test(await p.locator('.ph-dialog').innerText()), 'the dialog does not say what to tap');
+      const calls = await p.evaluate(() => globalThis.__orbitFixtureRequests.filter((r) => r.path === '/api/relay').map((r) => `${r.method} ${JSON.stringify(r.body)}`));
+      expect(calls.join() === 'POST {"enabled":true}', `relay calls: ${calls.join()}`);
+      await p.keyboard.press('Escape');
+      await p.waitForSelector('.ph-dialog', { state: 'detached' });
+      // Settings → Computers → Connect iPhone…: the relay is on already, nothing more is asked
+      await p.keyboard.press('Meta+,');
+      await p.click('.sp-section[data-id="machines"] .mc-phone');
+      await p.waitForSelector('.ph-dialog .relay-qr svg');
+      await p.click('.ph-dialog .btn:has-text("Done")');
+      await p.waitForSelector('.ph-dialog', { state: 'detached' });
+      const after = await p.evaluate(() => globalThis.__orbitFixtureRequests.filter((r) => r.path === '/api/relay').length);
+      expect(after === 1, `relay POSTs: ${after}`);
+      // Real on a server: its own page has Connect iPhone… in Settings, and Where says This computer
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&host=server`);
+      await p.waitForSelector('.ab-add');
+      await p.keyboard.press('Meta+,');
+      await p.click('.sp-section[data-id="machines"] .mc-phone');
+      await p.waitForSelector('.ph-dialog .relay-qr svg');
+      await p.keyboard.press('Escape');
+      await p.click('.ab-add');
+      await p.click('.cm-item:has-text("New Space…")');
+      await p.waitForSelector('.ns-where button.on .ns-where-name:text-is("This computer")');
+    } finally {
+      await ctx.close();
+    }
+  });
 
   await check('A project in Git: Run in lists its copies (the main one first, picked), then its folder and the Space root; a plain clone has no folder row; the last copy is remembered per project; Codex outside the copies is told; New Space warns about a repository or a folder of copies; the texts say one folder per product', async () => {
     const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
@@ -3273,6 +3785,7 @@ try {
       await p.keyboard.press('Escape');
       // New Space: the hint, and the folder check
       await p.click('.ab-add');
+      await p.click('.cm-item:has-text("New Space…")'); // + offers New Space…, Add Computer… and Connect iPhone…
       await p.waitForSelector('.ns-dialog');
       expect(!/worktree|repositor/i.test(await p.locator('.ns-dialog p.muted').innerText()), 'the intro talks about Git');
       expect((await p.locator('.ns-dialog .ns-hint:has-text("The folder that holds your projects.")').count()) === 1, 'no folder hint');
@@ -3963,6 +4476,141 @@ try {
     } finally { await ctx.close(); }
   });
 
+  await check('Claude on another provider: Add Account with an address and a key, a Space picks it, Usage shows no Anthropic limits', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const p = await ctx.newPage();
+    watch(p);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.click('.ab-usage');
+      await p.click('.us-add');
+      await p.waitForSelector('.sign-in h3:has-text("Add a Claude account")');
+      await p.click('.si-methods .acct-opt:has-text("Another provider")');
+      expect(await p.locator('.si-methods .acct-opt.on .ao-label').evaluate((e) => e.clientWidth > 0 && e.scrollWidth <= e.clientWidth), 'the method name is not cut off by its hint');
+      expect((await p.locator('.si-email').count()) === 0 && (await p.locator('.si-start').innerText()).trim() === 'Add', 'the provider form');
+      await p.click('.si-provider-baseUrl');
+      await p.keyboard.type('api.deepseek.example');
+      await p.click('.si-provider-token');
+      await p.keyboard.type('sk-fixture');
+      await p.keyboard.press('Enter');
+      await p.waitForSelector('.sign-in .acct-error:has-text("address")');
+      await p.fill('.si-provider-baseUrl', '');
+      await p.click('.si-provider-baseUrl');
+      await p.keyboard.type('https://api.deepseek.example/anthropic');
+      await p.click('.si-provider-model');
+      await p.keyboard.type('deepseek-chat');
+      await p.click('.si-start');
+      await p.waitForSelector('.sign-in', { state: 'detached' });
+      // The toast says what was added and where to choose it.
+      const added = p.locator('.toast:has-text("Added")');
+      await added.waitFor();
+      expect((await added.locator('.toast-title').innerText()).trim() === 'Added deepseek-chat · api.deepseek.example' && /Accounts/.test(await added.innerText()), await added.innerText());
+      const sent = await p.evaluate(() => globalThis.__orbitFixtureRequests.filter((r) => r.path === '/api/accounts/provider').map((r) => r.body));
+      expect(sent.length === 2 && sent[1].baseUrl === 'https://api.deepseek.example/anthropic' && sent[1].token === 'sk-fixture' && sent[1].model === 'deepseek-chat', JSON.stringify(sent));
+      const card = p.locator('.us-card:has-text("deepseek-chat · api.deepseek.example")');
+      await card.waitFor();
+      expect((await card.innerText()).includes('limits and prices are the provider’s') && !(await card.innerText()).includes('5-hour window'), await card.innerText());
+      // A Space picks it in Accounts…
+      await p.click('.ab-space[data-space="research"]');
+      await p.click('.space-meta .acct-chip[data-agent="claude"]');
+      await p.click('.acct-dialog .acct-opt[data-acct="deepseek"]');
+      expect((await p.locator('.acct-dialog .acct-opt[data-acct="deepseek"]').innerText()).includes('Another provider'), 'the provider account in the list');
+      await p.click('.acct-dialog .acct-apply');
+      await p.waitForSelector('.space-meta .acct-chip[data-agent="claude"]:has-text("deepseek-chat")');
+    } finally { await ctx.close(); }
+  });
+
+  await check('Qwen Code: one setup for every Space, a chat from the new chat form, no Branch', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const p = await ctx.newPage();
+    watch(p);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.home');
+      const chip = p.locator('.space-meta .acct-chip[data-agent="qwen"]');
+      expect((await chip.innerText()).includes('qwen3-coder-plus') && !(await chip.getAttribute('class')).includes('signed-out'), `Qwen chip: ${await chip.innerText()}`);
+      await chip.click();
+      await p.waitForSelector('.acct-agents [data-agent="qwen"][aria-selected="true"]');
+      const dialog = p.locator('.acct-dialog');
+      const text = await dialog.innerText();
+      expect(text.includes('All Spaces') && text.includes('/auth') && !await dialog.locator('.acct-new').count(), 'one shared Qwen setup, changed with /auth');
+      await p.keyboard.press('Escape');
+      await p.keyboard.press('Meta+n');
+      await p.click('.nf-agent [data-agent="qwen"]');
+      await p.click('.new-form .nf-prompt');
+      await p.keyboard.type('Check the build');
+      await p.click('.new-form .btn.primary');
+      await p.waitForSelector('.row-agent .chat-agent.qwen');
+      await p.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('Qwen Code'));
+      const creates = await p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter(r => r.path === '/api/agents' && r.method === 'POST'));
+      expect(creates.length === 1 && creates[0].body.agentKind === 'qwen' && creates[0].body.prompt === 'Check the build', 'one Qwen chat with its prompt');
+      await p.click('.row-agent:has(.chat-agent.qwen)', { button: 'right' });
+      await p.waitForSelector('.cm-item:has-text("Copy Resume Command")');
+      expect(!await p.locator('.cm-item:has-text("Open in VS Code"), .cm-item:has-text("Branch…")').count(), 'no unsupported actions');
+      await p.keyboard.press('Escape');
+    } finally { await ctx.close(); }
+  });
+
+  await check('Kimi Code: not set up says /login, no sign-in to start, a chat from the new chat form', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const p = await ctx.newPage();
+    watch(p);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.home');
+      const chip = p.locator('.space-meta .acct-chip[data-agent="kimi"]');
+      expect((await chip.innerText()).includes('/login') && !(await chip.getAttribute('class')).includes('signed-out'), `Kimi chip: ${await chip.innerText()}`);
+      await chip.click();
+      await p.waitForSelector('.acct-agents [data-agent="kimi"][aria-selected="true"]');
+      const dialog = p.locator('.acct-dialog');
+      expect((await dialog.innerText()).includes('/login') && !await dialog.locator('.acct-new').count(), 'Kimi setup is made in its chat');
+      await p.keyboard.press('Escape');
+      await p.keyboard.press('Meta+n');
+      await p.click('.nf-agent [data-agent="kimi"]');
+      await p.click('.new-form .btn.primary');
+      await p.waitForSelector('.row-agent .chat-agent.kimi');
+      await p.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('Kimi Code'));
+      const creates = await p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter(r => r.path === '/api/agents' && r.method === 'POST'));
+      expect(creates.length === 1 && creates[0].body.agentKind === 'kimi', 'one Kimi chat');
+      await p.click('.row-agent:has(.chat-agent.kimi)', { button: 'right' });
+      await p.waitForSelector('.cm-item:has-text("Copy Resume Command")');
+      expect(!await p.locator('.cm-item:has-text("Branch…")').count(), 'no Branch for Kimi Code');
+      await p.keyboard.press('Escape');
+    } finally { await ctx.close(); }
+  });
+
+  await check('OpenCode: one setup for every Space, a chat from the new chat form, Copy Resume Command, no Branch', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const p = await ctx.newPage();
+    watch(p);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.home');
+      const chip = p.locator('.space-meta .acct-chip[data-agent="opencode"]');
+      expect((await chip.innerText()).includes('opencode/big-pickle') && !(await chip.getAttribute('class')).includes('signed-out'), `OpenCode chip: ${await chip.innerText()}`);
+      await chip.click();
+      await p.waitForSelector('.acct-agents [data-agent="opencode"][aria-selected="true"]');
+      const dialog = p.locator('.acct-dialog');
+      expect((await dialog.innerText()).includes('/connect') && !await dialog.locator('.acct-new').count(), 'OpenCode setup is made in its chat');
+      await p.keyboard.press('Escape');
+      await p.keyboard.press('Meta+n');
+      await p.click('.nf-agent [data-agent="opencode"]');
+      await p.click('.new-form .nf-prompt');
+      await p.keyboard.type('Check the build');
+      await p.click('.new-form .btn.primary');
+      await p.waitForSelector('.row-agent .chat-agent.opencode');
+      await p.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('OpenCode'));
+      const creates = await p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter(r => r.path === '/api/agents' && r.method === 'POST'));
+      expect(creates.length === 1 && creates[0].body.agentKind === 'opencode' && creates[0].body.prompt === 'Check the build', 'one OpenCode chat with its prompt');
+      await p.click('.row-agent:has(.chat-agent.opencode)', { button: 'right' });
+      await p.click('.cm-item:has-text("Copy Resume Command")');
+      await p.waitForSelector('.toast:has-text("opencode -s ")');
+      await p.click('.row-agent:has(.chat-agent.opencode)', { button: 'right' });
+      expect(!await p.locator('.cm-item:has-text("Branch…")').count(), 'no Branch for OpenCode');
+      await p.keyboard.press('Escape');
+    } finally { await ctx.close(); }
+  });
+
   await check('Codex: a second account per Space, sign-in, a Codex chat from the new chat form', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
     const p = await ctx.newPage();
@@ -4076,7 +4724,7 @@ try {
       await p.keyboard.press('Meta+n');
       await p.waitForSelector('.new-form [data-agent="antigravity"][aria-checked="true"]');
       await p.click('.new-form .btn:has-text("Cancel")');
-      await installed(p, 'antigravity', false);
+      for (const kind of ['antigravity', 'qwen', 'kimi', 'opencode']) await installed(p, kind, false);
       await p.keyboard.press('Meta+n');
       await p.waitForSelector('.new-form [data-agent="antigravity"]:disabled');
       expect(await agent(p, 'claude').isDisabled() && await agent(p, 'codex').isDisabled(), 'an agent that is not installed can be picked');
@@ -4123,8 +4771,7 @@ try {
         expect((await p.locator('.m-new-chat .install-cli').innerText()).includes(COMMAND), `${width} px: the form does not say how to install it`);
         const wide = await p.evaluate(() => Math.max(document.documentElement.scrollWidth - innerWidth, ...[...document.querySelectorAll('.m-create-body')].map((e) => e.scrollWidth - e.clientWidth)));
         expect(wide <= 0, `${width} px: the command makes the sheet ${wide}px too wide`);
-        await installed(p, 'codex', false);
-        await installed(p, 'antigravity', false);
+        for (const kind of ['codex', 'antigravity', 'qwen', 'kimi', 'opencode']) await installed(p, kind, false);
         await p.waitForSelector('.m-new-chat .btn.primary:disabled');
         await installed(p, 'claude', true);
         await p.waitForSelector('.m-new-chat [data-agent="claude"][aria-checked="true"]:enabled');
@@ -4138,12 +4785,12 @@ try {
     ({ ctx, p } = await world({ width: 1440, height: 900 }, '&demo=new'));
     try {
       await p.waitForSelector('.tour-card:has-text("Pick the folder you work in")');
-      for (const kind of ['claude', 'codex', 'antigravity']) await installed(p, kind, false);
+      for (const kind of ['claude', 'codex', 'antigravity', 'qwen', 'kimi', 'opencode']) await installed(p, kind, false);
       await p.click('.start-actions .ns-sugg:has-text("~/work/acme")');
       await p.click('.ns-create');
       await p.waitForSelector('.tour-card:has-text("Start a chat in a project")');
       await p.keyboard.press('Meta+n');
-      await p.waitForSelector('.tour-card:has-text("Give an agent its first task")');
+      await p.waitForSelector('.tour-card:has-text("Set up an agent")');
       await p.waitForSelector('.new-form .install-cli');
       expect((await p.locator('.tour-card button:has-text("Sign In…")').count()) === 0, 'the tour offers to sign in');
     } finally {
@@ -4288,6 +4935,31 @@ try {
     }
   });
 
+  await check('a server slow to answer at the start is waited for: the sample chats never show in place of the user\'s own', async () => {
+    const ctx = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 1280, height: 800 } });
+    let probes = 0;
+    try {
+      await ctx.routeWebSocket(/\/ws\/events/, (ws) => ws.send(JSON.stringify({ type: 'agents', agents: [] })));
+      await ctx.route('**/api/**', (route) => {
+        const u = new URL(route.request().url());
+        const json = (body) => route.fulfill({ json: body });
+        // the first question gets no answer (the page gives up on it), the second fails, the third is answered
+        if (u.pathname === '/api/health') return ++probes === 1 ? undefined : probes === 2 ? route.abort() : json({ ok: true });
+        if (u.pathname === '/api/spaces') return json([{ id: 'home', title: 'Home', root: '/Users/dev/home', projects: [] }]);
+        if (u.pathname === '/api/accounts') return json({ accounts: [], loginChanges: [] });
+        return json(u.pathname === '/api/agents' || u.pathname === '/api/notes' ? [] : {});
+      });
+      const p = await ctx.newPage();
+      await p.goto(`http://127.0.0.1:${PORT}/`);
+      await p.waitForSelector('.splash:has-text("Connecting to Real…")');
+      await p.waitForSelector('.statusbar');
+      const text = await p.locator('body').innerText();
+      expect(!/Northwind|Fixtures/.test(text) && /Home/i.test(text) && probes === 3, `after ${probes} questions: ${text.slice(0, 300)}`);
+    } finally {
+      await ctx.close();
+    }
+  });
+
   await check('a sign-in state found while the page loads, before its events connect, shows without a reload', async () => {
     const ctx = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 1280, height: 800 } });
     const account = (agent, st) => ({ id: agent === 'claude' ? 'default' : agent, agent, configDir: null, isDefault: true, label: 'Default', loggedIn: null, email: null, orgName: null, problem: null, spaces: ['home'], ...st });
@@ -4315,6 +4987,33 @@ try {
       expect((await p.locator('.acct-chip.unchecked').count()) === 0, 'an account still counts as not checked');
     } finally {
       await ctx.close();
+    }
+  });
+
+  await check('Trust folder and retry: when the agent still does not trust the folder, it says what to do once and keeps the form', async () => {
+    const p = await browser.newPage({ viewport: { width: 1280, height: 820 } });
+    p.on('pageerror', (e) => errors.push(e.message));
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.evaluate(() => (globalThis.__orbitTrustFails = true));
+      await p.click('.ab-space[data-space="personal"]');
+      await p.waitForSelector('.space-view .pane-title:has-text("Personal")');
+      await p.keyboard.press('Meta+n');
+      await p.waitForSelector('.new-form [data-agent="claude"][aria-checked="true"]');
+      await p.selectOption('.new-form .nf-project', 'blog');
+      await p.click('.new-form .nf-prompt');
+      await p.keyboard.type('Write the first post');
+      await p.click('.new-form .btn.primary');
+      await p.click('.modal .btn.primary:has-text("Trust folder and retry")');
+      await p.waitForSelector('.toast-error:has-text("a question of its own first")');
+      expect((await p.locator('.modal').count()) === 0, 'it asks the same question again');
+      expect((await p.locator('.new-form .nf-prompt').inputValue()) === 'Write the first post', 'the prompt is gone');
+      await p.evaluate(() => (globalThis.__orbitTrustFails = false));
+      await p.click('.new-form .btn.primary');
+      await p.click('.modal .btn.primary:has-text("Trust folder and retry")');
+      await p.waitForSelector('.new-form', { state: 'detached' });
+    } finally {
+      await p.close();
     }
   });
 
@@ -4631,7 +5330,8 @@ try {
   });
 
   await check('Sidebar: drag a chat onto a project (its header, folded or not, or one of its chats) or onto General: Move to Project; a chat run inside a project folder is not moved and nothing lights up', async () => {
-    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+    // Tall enough for the Space header's six agents and every project: a drag that scrolls the list is not delivered.
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, colorScheme: 'dark' });
     const p = await ctx.newPage();
     watch(p);
     try {
@@ -5282,16 +5982,19 @@ try {
     const m = await ctx.newPage();
     watch(m);
     const creates = () => m.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'POST' && r.path === '/api/agents').length);
+    let at = 'open the page'; // the step a failure names, with a picture of the page when SMOKE_SHOTS is set
     try {
       await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
       await m.evaluate(() => {
         window.__opened = [];
         window.open = (u) => (window.__opened.push(u), null);
       });
+      at = 'open New chat in ledger';
       await m.click('.m-space-row:has-text("Northwind")');
       await m.click('.m-project-row:has(.m-group-title:text-is("ledger"))');
       await m.click('.m-project .m-new-chat-row');
       await m.waitForSelector('.m-new-chat .nf-account.signed-out');
+      at = 'Start: the sign-in over the sheet';
       await m.click('.m-new-chat .btn.primary');
       await m.waitForSelector('.sign-in h3:has-text("Sign in to Claude for Northwind")', { timeout: 3000 });
       const onTop = await m.locator('.sign-in .si-email').evaluate((el) => {
@@ -5300,19 +6003,29 @@ try {
       });
       expect(onTop, 'the sign-in is under the New chat sheet');
       expect((await creates()) === 1, `POST /api/agents before the sign-in: ${await creates()}`);
+      at = 'start the sign-in';
       await m.fill('.si-email', 'me@northwind.example');
       await m.click('.si-start');
       await m.waitForSelector('.si-wait', { timeout: 3000 });
+      at = 'Open sign-in page';
       await m.click('.si-open');
+      at = 'the code field (.si-code input)';
       await m.waitForSelector('.si-code input', { timeout: 4000 });
+      at = 'send the code';
       await m.fill('.si-code input', 'fixture-code-123');
       await m.click('.si-code button[type="submit"]');
+      at = 'the sign-in closes';
       await m.waitForSelector('.sign-in', { state: 'detached', timeout: 6000 });
       // the create was retried after the sign-in, and the new chat is open
+      at = 'the new chat opens (.m-agent)';
       await m.waitForSelector('.m-agent', { timeout: 4000 });
       expect((await creates()) === 2, `POST /api/agents after the sign-in: ${await creates()}`);
       expect((await m.locator('.m-new-chat').count()) === 0, 'the New chat sheet is still open');
       expect((await m.locator('.m-agent .m-top').innerText()).includes('ledger'), 'the chat is not in ledger');
+    } catch (e) {
+      if (process.env.SMOKE_SHOTS) await m.screenshot({ path: path.join(process.env.SMOKE_SHOTS, 'narrow-sign-in.png') }).catch(() => {});
+      const seen = await m.evaluate(() => document.querySelector('.sign-in')?.innerText.replace(/\s+/g, ' ').slice(0, 200) || 'no sign-in').catch(() => '?');
+      throw new Error(`${at}: ${e.message.split('\n')[0]} (sign-in: ${seen}; POST /api/agents: ${await creates().catch(() => '?')})`);
     } finally {
       await ctx.close();
     }
@@ -6642,7 +7355,7 @@ try {
     });
     const p = await ctx.newPage();
     watch(p);
-    await p.route('**/api/health', (r) => r.fulfill({ contentType: 'application/json', body: '{}' })); // no server: leaving the demo shows the fixtures
+    await p.route('**/api/health', (r) => r.fulfill({ contentType: 'application/json', body: '{}' })); // no server: the page waits for one
     // what the user's own Real remembers: everything but the demo's keys
     const own = () => p.evaluate(() => JSON.stringify(Object.entries(localStorage).filter(([k]) => !k.startsWith('orbit.demo.')).sort()));
     try {
@@ -7197,6 +7910,7 @@ try {
         await p.waitForSelector('.ab-space.selected[data-space="northwind"]');
         await p.waitForSelector('.tab.active:has-text("atlas-main")');
         await p.click('.ab-add');
+        await p.click('.cm-item:has-text("New Space…")'); // + offers New Space…, Add Computer… and Connect iPhone…
         await p.fill('#ns-root', '~/work/duplicate-space');
         await name('  NORTHWIND STUDIO  ');
         await p.click('.ns-create');
@@ -7229,6 +7943,56 @@ try {
       await ctx.close();
     }
   });
+  // ---------------------------------------------------------------- Choose… in a browser: the server's folders
+  // No Real.app bridge: Choose… opens the folder browser (GET /api/dirs) inside the New Space dialog.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, colorScheme: 'dark' });
+    const b = await ctx.newPage();
+    b.on('pageerror', (e) => errors.push(e.message));
+    b.on('console', (msg) => msg.type() === 'error' && errors.push(msg.text()));
+    try {
+      await b.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await check('New Space in a browser: Choose… browses the server\'s folders (.. goes up, a click opens, hidden on request, Esc closes only the browser); Use This Folder fills the folder and the name', async () => {
+        await b.waitForSelector('.ab-add');
+        await b.click('.ab-add');
+        await b.click('.cm-item:has-text("New Space…")'); // + offers New Space…, Add Computer… and Connect iPhone…
+        await b.waitForSelector('.ns-dialog');
+        await b.click('.ns-choose');
+        await b.waitForSelector('.fb .fb-dir');
+        const at = async () => (await b.locator('.fb-path-text').innerText()).trim();
+        const dirs = async () => (await b.locator('.fb .fb-dir').allInnerTexts()).map((t) => t.trim());
+        expect((await at()) === '~' && (await b.locator('.fb-up').count()) === 0, `starts at ${await at()}, with an up row`);
+        expect(JSON.stringify(await dirs()) === JSON.stringify(['Documents', 'Downloads', 'work']), `home: ${await dirs()}`);
+        await b.click('.fb-dir:has-text("work")');
+        await b.waitForFunction(() => document.querySelector('.fb-path-text')?.textContent === '~/work');
+        expect((await dirs()).includes('northwind') && (await dirs()).includes('sandbox'), `work: ${await dirs()}`);
+        await b.click('.fb-up');
+        await b.waitForFunction(() => document.querySelector('.fb-path-text')?.textContent === '~');
+        await b.click('.fb-hidden input');
+        await b.waitForSelector('.fb-dir:has-text(".config")');
+        await b.keyboard.press('Escape');
+        await b.waitForSelector('.fb', { state: 'detached' });
+        expect(await b.locator('.ns-dialog').isVisible(), 'Esc closed the dialog too');
+        await b.click('.ns-choose');
+        await b.click('.fb-dir:has-text("work")');
+        await b.waitForFunction(() => document.querySelector('.fb-path-text')?.textContent === '~/work');
+        await b.click('.fb-dir:has-text("sandbox")');
+        await b.waitForFunction(() => document.querySelector('.fb-path-text')?.textContent === '~/work/sandbox');
+        await b.waitForSelector('.fb-empty:has-text("No folders here")');
+        await b.click('.fb-use');
+        await b.waitForSelector('.fb', { state: 'detached' });
+        expect((await b.inputValue('#ns-root')) === '~/work/sandbox' && (await b.inputValue('#ns-title-input')) === 'Sandbox',
+          `filled: ${await b.inputValue('#ns-root')} / ${await b.inputValue('#ns-title-input')}`);
+        await b.click('.ns-choose');
+        await b.waitForFunction(() => document.querySelector('.fb-path-text')?.textContent === '~/work/sandbox');
+        await b.keyboard.press('Escape');
+        await b.keyboard.press('Escape');
+        await b.waitForSelector('.ns-dialog', { state: 'detached' });
+      });
+    } finally {
+      await ctx.close();
+    }
+  }
 
   await check('sidebar: a long Space name ends in "…" before the header\'s buttons', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'dark' });
@@ -7319,6 +8083,7 @@ try {
 
       await check('New Space dialog: Choose… asks the Mac\'s folder picker; the server refuses / and a folder that is a Space already', async () => {
         await n.click('.ab-add');
+        await n.click('.cm-item:has-text("New Space…")'); // + offers New Space…, Add Computer… and Connect iPhone…
         await n.waitForSelector('.ns-dialog');
         await n.evaluate(() => { window.__pickAnswer = '/Users/dev/work/newco'; });
         await n.click('.ns-choose');
@@ -7383,6 +8148,77 @@ try {
       await ctx.close();
     }
   }
+  // ---------------------------------------------------------------- Real on a server (docs/self-hosting.md)
+  // /api/health says capabilities.host = "server": no Space windows, no VS Code, no LAN mode; the sign-in screen
+  // points to `orbit access`; Codex signs in with a device code.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, colorScheme: 'dark' });
+    await ctx.routeWebSocket(/\/ws\//, () => {});
+    await ctx.route('**/api/**', (r) => {
+      const u = new URL(r.request().url());
+      const json = (status, body) => r.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+      if (u.pathname === '/api/health') return json(200, { ok: true, version: 'test', authed: false, capabilities: { host: 'server', windows: false, vscode: false, lan: false } });
+      if (u.pathname === '/api/pair') return json(401, { error: 'bad_code' });
+      return json(401, { error: 'token_required' });
+    });
+    const pg = await ctx.newPage();
+    pg.on('pageerror', (e) => errors.push(e.message));
+    pg.on('console', (msg) => msg.type() === 'error' && !/Failed to load resource/.test(msg.text()) && errors.push(msg.text()));
+    try {
+      await check('server: the sign-in screen asks for the code from `orbit access`; a wrong code says to run it again', async () => {
+        await pg.goto(`http://127.0.0.1:${PORT}/`);
+        await pg.waitForSelector('.pair-screen h1:has-text("Sign in to Real")');
+        await pg.waitForSelector('.pair-hint code:text-is("orbit access")');
+        expect(!(await pg.locator('.pair-screen:has-text("Mac")').count()), 'the server sign-in mentions the Mac');
+        await pg.locator('.pair-input').pressSequentially('111111');
+        await pg.waitForSelector('.pair-error:has-text("Run orbit access on the server again")');
+      });
+    } finally {
+      await ctx.close();
+    }
+  }
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+    const t = await ctx.newPage();
+    t.on('pageerror', (e) => errors.push(e.message));
+    try {
+      await t.goto(`http://127.0.0.1:${PORT}/?fixtures=1&host=server`);
+      await t.waitForSelector('.home');
+      await check('server: no Space windows (header, menu), no Open in VS Code', async () => {
+        await t.waitForSelector('.space-view .space-meta .acct-chip');
+        expect(!(await t.locator('.space-meta .sw-dot, .space-meta .sw-text').count()), 'the Space header shows window state');
+        await t.click('.space-menu-btn');
+        await t.waitForSelector('.cm-item:has-text("Accounts…")');
+        expect(!(await t.locator('.cm-item:has-text("Enter Space"), .cm-item:has-text("Save Windows Now")').count()), 'the Space menu offers windows');
+        await t.keyboard.press('Escape');
+        await t.click('.row-agent:has(.row-label:text-is("atlas-main"))', { button: 'right' });
+        await t.waitForSelector('.cm-item:has-text("Open to the Side")');
+        expect(!(await t.locator('.cm-item:has-text("Open in VS Code")').count()), 'the chat menu offers VS Code');
+        await t.keyboard.press('Escape');
+      });
+      await check('server: Remote has the phone relay only, no local network mode; the status bar is not "Remote on"', async () => {
+        await t.click('.ab-item[title^="Remote"]');
+        await t.waitForSelector('.relay-section .switch-row:has-text("Use from anywhere")');
+        expect(!(await t.locator('.local-access').count()), 'the local network mode shows on a server');
+        expect(!(await t.locator('.sb-item.sb-remote-on').count()), 'the status bar says Remote on with the relay off');
+        expect(!(await t.locator('.ab-item[title^="Remote"] .ab-on').count()), 'the activity bar marks Remote as on with the relay off');
+      });
+      await check('server: Codex signs in with a device code shown in the dialog', async () => {
+        await t.click('.ab-space[data-space="northwind"]');
+        await t.click('.space-meta .acct-chip[data-agent="codex"]');
+        await t.waitForSelector('.acct-dialog h3:has-text("Accounts for Northwind")');
+        await t.click('.acct-dialog .acct-new');
+        await t.click('.acct-apply:has-text("Apply and sign in")');
+        await t.waitForSelector('.sign-in .si-codex:has-text("one-time code")');
+        await t.click('.si-start');
+        await t.waitForSelector('.si-device .si-device-code:text-is("FXTR-C0DE5")', { timeout: 4000 });
+        await t.waitForSelector('.si-url .si-open');
+        await t.waitForSelector('.si-done', { timeout: 8000 });
+      });
+    } finally {
+      await ctx.close();
+    }
+  }
   // ---------------------------------------------------------------- getting started: the tour, then the checklist
   // One record (tour.js): the spotlight on a first start, the "Get started" list when it is cut short, steps checked off
   // by doing them. Each context is a new browser profile, so a first start each time.
@@ -7397,13 +8233,27 @@ try {
     const record = (g) => g.evaluate(() => JSON.parse(localStorage.getItem('orbit.gettingStartedFixtures') || 'null'));
     const card = (g, text) => g.waitForSelector(`.tour-card:has-text("${text}")`);
 
+    const preview = async (g, name) => {
+      await g.waitForFunction((n) => {
+        const map = window.__orbitMap;
+        return map && map.idOf(n) && !map.busy();
+      }, name);
+      const point = await g.evaluate((n) => window.__orbitMap.point(window.__orbitMap.idOf(n)), name);
+      await g.mouse.click(point.x, point.y);
+      await g.waitForSelector('.map-card');
+    };
+    const chooseProject = async (g) => {
+      await g.waitForSelector('.nf-project');
+      await g.selectOption('.nf-project', { index: 1 });
+      await g.locator('.run-in .ri-opt:not([data-root])').first().click();
+    };
     let { ctx, g } = await open();
     try {
-      await g.goto(`http://127.0.0.1:${PORT}/?fixtures=1&demo=new`);
-      await check('tour: a first start spotlights the Space step; each step goes on by doing it, no Next buttons', async () => {
+      await g.goto(`http://127.0.0.1:${PORT}/?fixtures=1&demo=tour&proactive=off`);
+      await check('tour: the seven-step route follows the project, first task, Map preview, answer, Inbox and search result', async () => {
         await card(g, 'Pick the folder you work in');
-        expect(/^1 of 5$/.test(await g.locator('.tour-count').innerText()), 'not step 1 of 5');
-        expect((await g.locator('.tour-segs i').count()) === 5, 'not 5 segments');
+        expect(/^1 of 7$/.test(await g.locator('.tour-count').innerText()), 'not step 1 of 7');
+        expect((await g.locator('.tour-segs i').count()) === 7, 'not 7 segments');
         expect((await g.locator('.tour-spot').count()) === 1, 'no spotlight');
         expect((await g.locator('.tour-card button:text-matches("next", "i")').count()) === 0, 'a Next button');
         expect(!/worktree|repositor|git\b/i.test(await g.locator('.tour-card').innerText()), 'the tour talks about Git');
@@ -7411,23 +8261,46 @@ try {
         await card(g, 'Create the Space');
         await g.keyboard.press('Enter');
         await card(g, 'Start a chat in a project');
-        expect(/^2 of 5$/.test(await g.locator('.tour-count').innerText()), 'not step 2 of 5');
-        await g.keyboard.press('Meta+n');
+        await g.waitForSelector('.tour-card[data-mode="plus"]');
+        const plus = '.row-project[data-project="website"] .row-action';
+        expect(await g.locator(plus).evaluate((b) => getComputedStyle(b).opacity === '1'), 'the + is hidden until hover');
+        await g.click(plus);
         await card(g, 'Give an agent its first task');
-        await g.click('.new-form textarea');
-        await g.keyboard.type('Add rate limits to POST /login.');
-        await g.keyboard.press('Meta+Enter');
+        await g.click('.tour-action');
+        await card(g, 'Start the task');
+        expect(!(await record(g)).done.includes('chat'), 'example submitted without Create');
+        await g.click('.new-form-actions .primary');
         await card(g, 'See every chat and its state');
         await g.keyboard.press('Meta+g');
-        await card(g, '⌘K anywhere in Real'); // ⌥Space in Real.app
-        expect(/^5 of 5 · optional$/.test(await g.locator('.tour-count').innerText()), 'the ⌥Space step is not 5 of 5, optional');
+        await card(g, 'See what needs a decision');
+        expect(!(await record(g)).done.includes('map'), 'opening the Map counted as a preview');
+        await preview(g, 'fix-login-bug');
+        await card(g, 'Reply from the Map');
+        await g.click('.tour-action');
+        await card(g, 'Send your reply');
+        expect(!(await record(g)).done.includes('reply'), 'example sent without Send');
+        await g.click('.mc-send button');
+        await card(g, 'Check your Inbox');
+        await g.click('.ab-inbox');
+        await card(g, 'Find a chat again');
         await g.keyboard.press('Meta+k');
-        await g.waitForSelector('.palette');
+        await card(g, 'Search for a chat');
         await g.keyboard.press('Escape');
+        await card(g, 'Find a chat again');
+        expect(!(await record(g)).done.includes('palette'), 'counted a search with no result opened');
+        await g.click('.command-center');
+        await card(g, 'Search for a chat');
+        await g.click('.tour-action');
+        await card(g, 'Reopen the chat');
+        await g.click('.pal-item[data-agent]:has-text("fix-login-bug")');
+        await card(g, 'Three more tools to try');
+        const extras = await g.locator('.tour-extras').innerText();
+        expect(['AJournal', 'Remind Me', 'Inbox', 'Board', 'Wall'].every((t) => extras.includes(t)), 'incomplete closing card');
+        await g.click('.tour-done');
         await g.waitForSelector('.tour-card', { state: 'detached' });
         expect((await g.locator('.gs').count()) === 0, 'the checklist stays after every step is done');
         const r = await record(g);
-        expect(r.view === 'done' && ['space', 'project', 'chat', 'map', 'palette'].every((s) => r.done.includes(s)), `record: ${JSON.stringify(r)}`);
+        expect(r.view === 'done' && ['space', 'project', 'chat', 'map', 'reply', 'inbox', 'palette'].every((s) => r.done.includes(s)), `record: ${JSON.stringify(r)}`);
       });
       await check('tour: not shown a second time; the palette has no tour command (How Real works and Help have it)', async () => {
         await g.reload(); // the fixture world starts again without a Space; the record stays
@@ -7446,13 +8319,104 @@ try {
 
     ({ ctx, g } = await open());
     try {
+      await g.goto(`http://127.0.0.1:${PORT}/?fixtures=1&demo=tour&proactive=off`);
+      await check('tour: the form on General earns nothing before Create, a blank draft earns no task credit, a reply can be skipped, and the final card opens AJournal', async () => {
+        await card(g, 'Pick the folder you work in');
+        await g.click('.start-panel .ns-sugg:has-text("~/work/acme")');
+        await g.click('.ns-create');
+        await card(g, 'Start a chat in a project');
+        await g.keyboard.press('Meta+n');
+        await card(g, 'Choose a project');
+        expect(!(await record(g)).done.includes('project'), 'the form on General counted before Create');
+        await chooseProject(g);
+        await card(g, 'Give an agent its first task');
+        await g.click('.new-form-actions .primary');
+        await g.waitForSelector('.new-form', { state: 'detached' });
+        await g.waitForSelector('.tour-card[data-step="chat"]');
+        expect(!(await record(g)).done.includes('chat'), 'blank draft counted as a first message');
+        await g.keyboard.press('Meta+n');
+        await chooseProject(g);
+        await g.fill('.nf-prompt', 'Explain this project.');
+        await g.keyboard.press('Meta+Enter');
+        await card(g, 'See every chat and its state');
+        await g.click('.ab-map');
+        await preview(g, 'fix-login-bug');
+        await card(g, 'Reply from the Map');
+        await g.click('.tour-skip:text-is("Skip Step")');
+        await card(g, 'Check your Inbox');
+        expect(!(await record(g)).done.includes('reply'), 'skipping marked a reply as sent');
+        await g.keyboard.press('Meta+i');
+        await card(g, 'Find a chat again');
+        await g.click('.tour-skip:text-is("Skip Step")');
+        await g.click('.tour-extras [data-extra="journal"]');
+        await g.waitForSelector('.journal-panel');
+        expect((await record(g)).view === 'done', 'opening the journal left the tour up');
+      });
+    } finally {
+      await ctx.close();
+    }
+
+    ({ ctx, g } = await open());
+    try {
       await g.goto(`http://127.0.0.1:${PORT}/?fixtures=1&demo=new`);
-      await check('tour: a click outside hands over to the "Get started" list (0 of 5); the click still goes through', async () => {
+      await check('tour: a chat in General with a prompt is the first task, as the card says: the tour moves on to the Map and the list checks it off', async () => {
+        await card(g, 'Pick the folder you work in');
+        await g.click('.start-panel .ns-sugg:has-text("~/work/acme")');
+        await g.click('.ns-create');
+        await card(g, 'Start a chat in a project');
+        expect(/Choose General/.test(await g.locator('.tour-card').innerText()), 'the card no longer offers General');
+        expect(/^2 of 6$/.test(await g.locator('.tour-count').innerText()), 'not step 2 of 6');
+        await g.keyboard.press('Meta+n');
+        await g.waitForSelector('.nf-prompt');
+        expect((await g.locator('.nf-project').inputValue()) === '', 'the form did not open on General');
+        await g.click('.nf-prompt');
+        await g.keyboard.type('Summarize the README.');
+        await g.click('.new-form-actions .primary');
+        await g.waitForSelector('.new-form', { state: 'detached' });
+        await card(g, 'See every chat and its state').catch(async () => {
+          throw new Error(`the tour stayed on: ${await g.locator('.tour-count').innerText()} ${await g.locator('.tour-title').innerText()}`);
+        });
+        expect(/^4 of 6$/.test(await g.locator('.tour-count').innerText()), 'not step 4 of 6');
+        const r = await record(g);
+        expect(r.done.includes('project') && r.done.includes('chat'), `record: ${JSON.stringify(r)}`);
+        await g.click('.tour-skip:text-is("Skip Tour")');
+        await g.waitForSelector('.gs li.done[data-step="chat"]:has-text("Give an agent its first task")');
+        await g.waitForSelector('.gs li.cur[data-step="map"]');
+        expect(/3 of 6/.test(await g.locator('.gs-count').innerText()), 'not 3 of 6');
+      });
+    } finally {
+      await ctx.close();
+    }
+
+    ({ ctx, g } = await open());
+    try {
+      await g.addInitScript(appBridge);
+      await g.goto(`http://127.0.0.1:${PORT}/?fixtures=1&demo=new`);
+      await check('tour in Real.app: the palette step names the shortcut the app has; turned off, the step is left out', async () => {
+        await card(g, 'Pick the folder you work in');
+        await g.mouse.click(1000, 140);
+        await g.waitForSelector('.gs');
+        await g.waitForSelector('.gs li[data-step="palette"]:has-text("⌥Space from any app")');
+        await g.evaluate(() => window.orbitApp.paletteShortcut({ name: '⌥⌘P', state: 'registered' }));
+        await g.waitForSelector('.gs li[data-step="palette"]:has-text("⌥⌘P from any app")');
+        expect(/0 of 6/.test(await g.locator('.gs-count').innerText()), 'not 0 of 6');
+        await g.evaluate(() => window.orbitApp.paletteShortcut({ state: 'off' }));
+        await g.waitForSelector('.gs li[data-step="palette"]', { state: 'detached' });
+        expect(/0 of 5/.test(await g.locator('.gs-count').innerText()), 'not 0 of 5 with the shortcut off');
+      });
+    } finally {
+      await ctx.close();
+    }
+
+    ({ ctx, g } = await open());
+    try {
+      await g.goto(`http://127.0.0.1:${PORT}/?fixtures=1&demo=new`);
+      await check('tour: a click outside hands over to the "Get started" list (0 of 6); the click still goes through', async () => {
         await card(g, 'Pick the folder you work in');
         await g.mouse.click(1000, 140); // the empty top of the start screen
         await g.waitForSelector('.gs');
         expect((await g.locator('.tour-card, .tour-spot').count()) === 0, 'the spotlight stays');
-        expect(/0 of 5/.test(await g.locator('.gs-count').innerText()), 'not 0 of 5');
+        expect(/0 of 6/.test(await g.locator('.gs-count').innerText()), 'not 0 of 6');
         await g.waitForSelector('.gs li.cur[data-step="space"] .gs-do:has-text("New Space…")');
       });
       await check('checklist: its button does the step, which checks itself off; Show Me brings the spotlight back; Esc hands over again', async () => {
@@ -7462,7 +8426,7 @@ try {
         await g.click('.ns-dialog .ns-sugg:has-text("~/work/acme")');
         await g.click('.ns-create');
         await g.waitForSelector('.gs li.done[data-step="space"]');
-        expect(/1 of 5/.test(await g.locator('.gs-count').innerText()), 'not 1 of 5');
+        expect(/1 of 6/.test(await g.locator('.gs-count').innerText()), 'not 1 of 6');
         await g.click('.gs-show');
         await card(g, 'Start a chat in a project');
         await g.click('.tour-card');
@@ -7473,7 +8437,7 @@ try {
       await check('checklist: kept after a reload; × closes it for good; How Real works has Show Checklist and Take the Tour', async () => {
         await g.reload(); // the fixture world starts again without a Space; the record stays
         await g.waitForSelector('.gs li.cur[data-step="project"]');
-        expect(/1 of 5/.test(await g.locator('.gs-count').innerText()), 'progress lost');
+        expect(/1 of 6/.test(await g.locator('.gs-count').innerText()), 'progress lost');
         await g.click('.gs-close');
         await g.waitForSelector('.gs', { state: 'detached' });
         await g.reload();
@@ -7487,31 +8451,28 @@ try {
         await card(g, 'Pick the folder you work in'); // from the start: no Space in this world now
         expect((await g.locator('.gs').count()) === 0, 'the list shows with the spotlight');
       });
-      await check('tour: Skip Tour shows the list; the steps check off without the tour (the Map)', async () => {
+      await check('tour: Skip Tour shows the list, a preview and Inbox finish it even if search is left', async () => {
         await g.click('.tour-skip');
         await g.waitForSelector('.gs');
-        await g.keyboard.press('Meta+g');
-        await g.waitForSelector('.gs li.done[data-step="map"]');
-        expect(/1 of 5/.test(await g.locator('.gs-count').innerText()), 'not 1 of 5');
-      });
-      await check('checklist: done once the steps that are not optional are, ⌥Space left (4 of 5 counts it)', async () => {
-        await g.click('.gs-do'); // New Space…
+        await g.click('.gs-do');
         await g.click('.ns-dialog .ns-sugg:has-text("~/work/acme")');
         await g.click('.ns-create');
         await g.waitForSelector('.gs li.cur[data-step="project"]');
-        expect(/2 of 5/.test(await g.locator('.gs-count').innerText()), 'not 2 of 5');
-        await g.evaluate(() => document.querySelectorAll('.toast').forEach((t) => t.remove()));
-        await g.click('.gs-do'); // New Chat
+        expect(/1 of 6/.test(await g.locator('.gs-count').innerText()), 'not 1 of 6');
+        await g.click('.gs-do');
         await g.waitForSelector('.new-form');
         expect((await g.locator('.gs').count()) === 0, 'the list sits over the New chat form');
-        await g.click('.new-form textarea');
-        await g.keyboard.type('Write the tests.');
+        await chooseProject(g);
+        await g.fill('.nf-prompt', 'Write the tests.');
         await g.keyboard.press('Meta+Enter');
-        await g.waitForSelector('.new-form', { state: 'detached' });
-        await wait(300);
-        expect((await g.locator('.gs, .tour-card').count()) === 0, 'the list stays with only ⌥Space left');
+        await g.waitForSelector('.gs li.cur[data-step="map"]');
+        await g.keyboard.press('Meta+g');
+        await preview(g, 'fix-login-bug');
+        await g.waitForSelector('.gs li.cur[data-step="inbox"]');
+        await g.click('.gs-do');
+        await g.waitForSelector('.gs', { state: 'detached' });
         const r = await record(g);
-        expect(r.view === 'done' && !r.done.includes('palette') && r.done.length === 4, `record: ${JSON.stringify(r)}`);
+        expect(r.view === 'done' && !r.done.includes('palette') && r.done.length === 5, `record: ${JSON.stringify(r)}`);
       });
     } finally {
       await ctx.close();
@@ -7554,11 +8515,12 @@ try {
           await g.click('.ns-dialog .ns-sugg:has-text("~/work/acme")');
           await g.click('.ns-create');
           await card(g, 'Start a chat in a project');
-          await spot('.s-list .m-project-head');
+          await spot('.s-list .m-project-head[data-project]:not([data-project=""]) .m-project-add');
           await g.keyboard.press('Meta+n');
           await g.waitForSelector('.m-new-chat .new-form');
-          if (width > 768) await spot('.new-form');
+          if (width > 768) await spot('.nf-project');
           else await g.waitForSelector('.tour-card', { state: 'detached' });
+          await chooseProject(g);
           await g.click('.new-form textarea');
           await g.keyboard.type('Write the tests.');
           await g.keyboard.press('Meta+Enter');
@@ -7584,22 +8546,27 @@ try {
         await wait(500);
         expect((await g.locator('.tour-card, .gs').count()) === 0, 'the tour starts with Spaces');
       });
-      await check('getting started, an old user: after the steps were done without the list, Help → Show checklist shows it (4 of 5) and Take the tour starts', async () => {
-        await g.keyboard.press('Meta+g'); // what an old user does anyway: the Map, a new chat
-        await g.click('.ab-space[title^="Research"]'); // signed in (Northwind's account is not)
+      await check('getting started, an old user: open Map from Help, inspect a chat, start a task, reopen the list and replay', async () => {
+        await g.click('.titlebar .help-btn');
+        await g.click('.guide-modal .guide-link:has-text("Open the Map")');
+        await g.waitForSelector('.guide-modal', { state: 'detached' });
+        await preview(g, 'atlas-main');
+        await g.click('.ab-space[title^="Research"]');
         await g.keyboard.press('Meta+n');
-        await g.click('.new-form textarea');
-        await g.keyboard.type('Write the tests.');
+        await chooseProject(g);
+        await g.fill('.nf-prompt', 'Write the tests.');
         await g.keyboard.press('Meta+Enter');
         await g.waitForSelector('.new-form', { state: 'detached' });
+        await g.click('.ab-inbox');
+        await g.waitForSelector('.inbox-view');
         const r = await record(g);
-        expect(r.view === 'off' && ['space', 'project', 'chat', 'map'].every((s) => r.done.includes(s)), `record: ${JSON.stringify(r)}`);
+        expect(r.view === 'off' && ['space', 'project', 'chat', 'map', 'inbox'].every((s) => r.done.includes(s)), `record: ${JSON.stringify(r)}`);
         await g.click('.titlebar .help-btn');
         await g.click('.guide-modal .guide-list');
         await g.waitForSelector('.gs li.cur[data-step="palette"]');
         await wait(400);
         expect((await g.locator('.gs').count()) === 1, 'the list went away by itself');
-        expect(/4 of 5/.test(await g.locator('.gs-count').innerText()), 'not 4 of 5');
+        expect(/5 of 6/.test(await g.locator('.gs-count').innerText()), 'not 5 of 6');
         await g.click('.titlebar .help-btn');
         await g.click('.guide-modal .guide-tour');
         await card(g, 'Start a chat in a project'); // the Space stays checked off
@@ -7620,14 +8587,14 @@ try {
       expect((await o.g.locator('.gs, .tour-card').count()) === 0, 'the list or the tour shows by itself');
       return o;
     };
-    ({ ctx, g } = await seeded({ view: 'closed', done: ['space', 'project', 'chat', 'map'], collapsed: true }));
+    ({ ctx, g } = await seeded({ view: 'closed', done: ['space', 'project', 'chat', 'map', 'inbox'], collapsed: true }));
     try {
-      await check('checklist closed with × after its main steps: Show checklist on Home shows it unfolded (4 of 5), and again after × once more', async () => {
+      await check('checklist closed with × after its main steps: Show checklist on Home shows it unfolded (5 of 6), and again after × once more', async () => {
         await g.click('.home-guide .guide-list');
         await g.waitForSelector('.gs li.cur[data-step="palette"]');
         await wait(400);
         expect((await g.locator('.gs:not(.collapsed)').count()) === 1, 'the list went away or stays folded');
-        expect(/4 of 5/.test(await g.locator('.gs-count').innerText()), 'not 4 of 5');
+        expect(/5 of 6/.test(await g.locator('.gs-count').innerText()), 'not 5 of 6');
         await g.click('.gs-close');
         await g.waitForSelector('.gs', { state: 'detached' });
         await g.click('.home-guide .guide-list');
@@ -7639,21 +8606,21 @@ try {
       await ctx.close();
     }
 
-    ({ ctx, g } = await seeded({ view: 'done', done: ['space', 'project', 'chat', 'map', 'palette'], collapsed: false }));
+    ({ ctx, g } = await seeded({ view: 'done', done: ['space', 'project', 'chat', 'map', 'inbox', 'palette'], collapsed: false }));
     try {
-      await check('checklist with every step done: Help → Show checklist shows 5 of 5, kept until ×; Take the tour starts from the project step', async () => {
+      await check('checklist with every step done: Help → Show checklist shows 6 of 6, kept until ×; Take the tour starts from the project step', async () => {
         await g.click('.titlebar .help-btn');
         await g.click('.guide-modal .guide-list');
         await g.waitForSelector('.gs');
         await wait(400);
         expect((await g.locator('.gs').count()) === 1, 'the list went away by itself');
-        expect(/5 of 5/.test(await g.locator('.gs-count').innerText()), 'not 5 of 5');
-        expect((await g.locator('.gs li.done').count()) === 5 && (await g.locator('.gs li.cur').count()) === 0, 'not every step checked off');
+        expect(/6 of 6/.test(await g.locator('.gs-count').innerText()), 'not 6 of 6');
+        expect((await g.locator('.gs li.done').count()) === 6 && (await g.locator('.gs li.cur').count()) === 0, 'not every step checked off');
         await g.reload();
         await g.waitForSelector('.gs');
         await g.click('.home-guide .guide-tour');
         await card(g, 'Start a chat in a project');
-        expect(/^2 of 5$/.test(await g.locator('.tour-count').innerText()), 'not step 2 of 5');
+        expect(/^2 of 7$/.test(await g.locator('.tour-count').innerText()), 'not step 2 of 7');
         expect((await g.locator('.gs').count()) === 0, 'the list shows with the spotlight');
       });
     } finally {
@@ -8661,7 +9628,8 @@ try {
   // ---------------------------------------------------------------- the Wall (Wall.jsx)
   // Many chats side by side, each its live terminal: fill, layout, drag, resize, zoom, keys, focus, persistence.
   const wallPage = async (opts = {}) => {
-    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark', ...opts });
+    // Tall enough for the Space header's agents and General below them: a drag that scrolls the sidebar is not delivered.
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, colorScheme: 'dark', ...opts });
     const p = await ctx.newPage();
     p.setDefaultTimeout(6000);
     watch(p);
@@ -9805,4 +10773,11 @@ try {
 }
 console.log(results.join('\n'));
 if (errors.length) console.log('Console errors:\n' + errors.join('\n'));
-process.exit(results.some((r) => r.startsWith('FAIL')) || errors.length ? 1 : 0);
+plan.saveTimes();
+const failed = results.filter((r) => r.startsWith('FAIL'));
+const passed = results.length - failed.length;
+console.log(`\nweb smoke${plan.label ? ` (${plan.label})` : ''}: ${passed}/${results.length} passed`);
+if (failed.length) console.log(`failed:\n${failed.join('\n')}`);
+if (process.env.GITHUB_ACTIONS) for (const f of failed) console.log(`::error title=web smoke${plan.label ? ` ${plan.label}` : ''}::${f.replace(/%/g, '%25').replace(/\r?\n/g, '%0A')}`);
+if (plan.label.includes('SMOKE_ONLY') && !results.length) console.log('no check has these words in its name');
+process.exit(failed.length || errors.length || !results.length ? 1 : 0);

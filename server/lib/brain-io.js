@@ -115,7 +115,7 @@ export function makeContext({ registry, journal }) {
       let messages = [];
       if (file) {
         try {
-          const page = await readMessages(file, { limit: 40, format: a.agentKind === 'codex' ? 'codex' : 'claude' });
+          const page = await readMessages(file, { limit: 40, format: a.agentKind || 'claude' });
           messages = page.messages.filter((m) => (m.role === 'user' || m.role === 'assistant') && m.text).map((m) => ({ role: m.role, text: m.text }));
         } catch {}
       }

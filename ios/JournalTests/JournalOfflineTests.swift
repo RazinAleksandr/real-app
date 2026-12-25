@@ -12,6 +12,9 @@ private final class FakeMac: NoteRemindersAPI, @unchecked Sendable {
 }
 
 final class JournalOfflineTests: XCTestCase {
+  // these checks are about keeping and sending notes, so sending is allowed (without it a new note asks first)
+  override func setUp() async throws { await AIConsent.shared.allow() }
+
   @MainActor func testRemindersFromTheMacOnThePhone() async throws {
     let center = UNUserNotificationCenter.current()
     let settings = await center.notificationSettings()

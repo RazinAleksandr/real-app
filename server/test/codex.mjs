@@ -175,7 +175,7 @@ async function main() {
   const said = briefOf(launches().at(-1) || []);
   const protocol = () => fs.readFileSync(ARGS_LOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((x) => x[0] === 'protocol');
   check('… and the app-server gets it in thread/start (a TUI on --remote does not pass -c on)', protocol().some(([, method, text]) => method === 'thread/start' && text === said), JSON.stringify(protocol()).slice(0, 200));
-  check('Codex is started with the Space brief (developer_instructions), naming its project', said?.startsWith('You are working in a Real Space "Codex demo (sandbox)" (') && said.endsWith(`This chat belongs to project alpha (${path.join(WORK, 'alpha')}).`), JSON.stringify(launches().at(-1)));
+  check('Codex is started with the Space brief (developer_instructions), naming its project and Real\'s command line', said?.startsWith('You are working in a Real Space "Codex demo (sandbox)" (') && said.includes(`This chat belongs to project alpha (${path.join(WORK, 'alpha')}). Real's command line is \`orbit\``) && said.includes('`orbit send <name|id> "text" [--space S]`'), JSON.stringify(launches().at(-1)));
   // As on Windows (ORBIT_CODEX_TCP=1 here): Codex and its terminal on loopback TCP, each behind its own token.
   if (process.env.ORBIT_CODEX_TCP) {
     const backend = fs.readFileSync(ARGS_LOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).findLast((x) => x[0] === 'app-server') || [];

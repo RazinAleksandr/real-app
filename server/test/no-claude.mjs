@@ -38,6 +38,11 @@ else if (argv.includes('--bg') && argv.includes('--dangerously-skip-permissions'
   console.error(${JSON.stringify(REFUSAL)});
   process.exitCode = 1;
 }
+else if (!argv.length) { // its own window, in a folder it does not trust yet
+  const dir = fs.realpathSync(process.cwd()); // Windows keeps the link's own path as the cwd
+  if (!dir.endsWith('asks-nothing')) console.log('Choose the text style that looks best with your terminal');
+  else fs.writeFileSync(${JSON.stringify(path.join(home, '.claude.json'))}, JSON.stringify({ projects: { [dir]: { hasTrustDialogAccepted: true } } }));
+}
 else if (argv[0] === '-p') { console.error('Invalid API key · Please run /login'); process.exit(1); }
 else if (argv[0] === '--bg') {
   const id = '5555eeee';
@@ -57,7 +62,8 @@ const child = spawn(process.execPath, ['index.js'], {
   env: {
     ...process.env, HOME: home, USERPROFILE: home, ORBIT_HOME: path.join(tmp, 'orbit'), ORBIT_CONTEXTS_FILE: path.join(tmp, 'contexts.json'),
     ORBIT_PORT: String(port), ORBIT_PARENT_PID: '', ORBIT_NO_AUTOSAVE: '1', ORBIT_NO_OSNOTIFY: '1',
-    ORBIT_CLAUDE_BIN: CLI, ORBIT_CODEX_BIN: path.join(tmp, 'none'), ORBIT_CTX_BIN: path.join(tmp, 'none'),
+    ORBIT_CLAUDE_BIN: CLI, ORBIT_OPENCODE_BIN: 'opencode-standin', ORBIT_KIMI_BIN: 'kimi-standin', LOCALAPPDATA: path.join(home, 'AppData', 'Local'),
+    ...(WINDOWS && { ORBIT_AGY_BIN: 'agy-standin' }), ORBIT_CODEX_BIN: path.join(tmp, 'none'), ORBIT_CTX_BIN: path.join(tmp, 'none'),
     ORBIT_CLAUDE_ACCOUNTS_DIR: path.join(home, '.claude-accounts'), ORBIT_CODEX_ACCOUNTS_DIR: path.join(home, '.codex-accounts'),
   },
 });
@@ -130,6 +136,21 @@ try {
     assert.equal((await space()).accounts.claude.email, 'dev@personal.example');
     await until(() => spacesEvents > before, 'a {type:"spaces"} event', 2000);
   });
+  // Each agent's own installer has a folder of its own and adds it to the PATH of new terminals, not to a running Real's.
+  const own = { opencode: ['.opencode', 'bin'], kimi: ['.kimi-code', 'bin'], ...(WINDOWS && { antigravity: ['AppData', 'Local', 'agy', 'bin'] }) };
+  await test(`installed by its own installer while the server runs: ${Object.keys(own).join(', ')} found too`, async () => {
+    const problems = async () => {
+      const { body } = await call('GET', '/api/accounts');
+      const s = body.accounts.filter((a) => own[a.agent]);
+      return Object.keys(own).filter((k) => !s.some((a) => a.agent === k && a.problem !== 'not_installed'));
+    };
+    assert.deepEqual(await problems(), Object.keys(own));
+    for (const [k, dir] of Object.entries(own)) {
+      fs.mkdirSync(path.join(home, ...dir), { recursive: true });
+      fs.writeFileSync(path.join(home, ...dir, `${k === 'antigravity' ? 'agy' : k}-standin`), "#!/usr/bin/env node\nconsole.log('2.6.7');\n", { mode: 0o755 });
+    }
+    await until(async () => !(await problems()).length, 'the agents were not found', 15000);
+  });
   // Installed, but its warning was never accepted on this computer.
   const COMMAND = 'claude --dangerously-skip-permissions';
   const saysRun = (r, command) => {
@@ -169,6 +190,17 @@ try {
   await test('… accepted: the new chat starts', async () => {
     const r = await create();
     assert.equal(r.status, 200, JSON.stringify(r.body));
+  });
+  await test('trusting a folder while Claude Code has its first-run questions open: says what to do by hand', async () => {
+    const r = await call('POST', '/api/trust', { path: work });
+    assert.equal(r.body.ok, false, JSON.stringify(r.body));
+    assert.ok(r.body.message?.includes(work) && r.body.message.endsWith('try again: claude'), JSON.stringify(r.body));
+  });
+  await test('a folder behind a link counts as trusted when Claude Code recorded the folder it leads to', async () => {
+    fs.mkdirSync(path.join(tmp, 'asks-nothing'));
+    fs.symlinkSync(path.join(tmp, 'asks-nothing'), path.join(work, 'linked'), WINDOWS ? 'junction' : 'dir');
+    const r = await call('POST', '/api/trust', { path: path.join(work, 'linked') });
+    assert.equal(r.body.ok, true, JSON.stringify(r.body));
   });
   // On Windows a found CLI is remembered for a minute (launch.js).
   if (!WINDOWS) {

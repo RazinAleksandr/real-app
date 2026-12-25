@@ -80,7 +80,7 @@ await part('first', async () => {
     await p.waitForTimeout(700);
     await p.keyboard.press('Escape');
     await p.waitForTimeout(60);
-    const s = await F().evaluate(() => ({ spin: document.querySelectorAll('.pieces .spinner').length, notes: document.querySelectorAll('.pieces .jn-note-row').length, ink: document.querySelectorAll('.pieces .board-ink > g > *').length, chats: realStage.settled() }));
+    const s = await F().evaluate(() => ({ spin: document.querySelectorAll('.pieces .spinner').length, notes: document.querySelectorAll('.pieces .jn-entry').length, ink: document.querySelectorAll('.pieces .board-ink > g > *').length, chats: realStage.settled() }));
     t(`Esc closes ${n}, the windows are still full`, !s.spin && s.notes >= 2 && s.ink > 4 && s.chats, s);
     await p.waitForTimeout(300);
     t(`and the focus is back on its Open`, await p.evaluate((k) => document.activeElement === document.querySelector(`.p-${k} .open-p`), n));

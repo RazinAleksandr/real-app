@@ -20,7 +20,7 @@ const TEXT = {
       ['terminal', 'Open a chat', 'Click a chat: you are in the agent’s real session, not a copy.'],
       ['search', '⌥Space anywhere', 'Type a task: Real opens the right chat with your text typed. Or ask “who needs me?”'],
       ['home', 'Enter a Space', 'Its own desktop: browser tabs, VS Code and agent terminals as you left them.'],
-      ['user', 'Agent accounts', 'Choose Claude and Codex accounts per Space. Antigravity uses the same Google account in all Spaces.'],
+      ['user', 'Agent accounts', 'Choose Claude and Codex accounts per Space. Antigravity uses the same Google account in all Spaces, Qwen Code, Kimi Code and OpenCode the setup made in their chat (/auth, /login, /connect).'],
     ],
     legend: [['open', 'open'], ['working', 'working'], ['needs', 'needs you']],
     demo: 'Watch the video',
@@ -40,7 +40,7 @@ const TEXT = {
       ['terminal', 'Открой чат', 'Клик по чату — и ты в настоящей сессии агента, а не в копии.'],
       ['search', '⌥Space откуда угодно', 'Напиши задачу — Real откроет нужный чат с твоим текстом. Или спроси «кому я нужен?»'],
       ['home', 'Войди в пространство', 'Свой рабочий стол: вкладки, VS Code и терминалы агентов — как оставил.'],
-      ['user', 'Аккаунты агентов', 'Аккаунты Claude и Codex можно выбрать для каждого пространства. У Antigravity один аккаунт Google на все пространства.'],
+      ['user', 'Аккаунты агентов', 'Аккаунты Claude и Codex можно выбрать для каждого пространства. У Antigravity один аккаунт Google на все пространства, у Qwen Code, Kimi Code и OpenCode — настройка, сделанная в их чате (/auth, /login, /connect).'],
     ],
     legend: [['open', 'открыт'], ['working', 'работает'], ['needs', 'ждёт тебя']],
     demo: 'Смотреть видео',
@@ -131,7 +131,7 @@ export function GuideCard({ className }) {
               <b>{onWindows && icon === 'search' ? t.keysOnWindows : title}</b>
               <span className="guide-body">{body}</span>
               {i === 0 && (
-                <button type="button" className="guide-link" onClick={() => openMapAt()}>
+                <button type="button" className="guide-link" onClick={() => { closeGuide(); openMapAt(); }}>
                   {lang === 'ru' ? 'Открыть карту' : 'Open the Map'} <span className="muted">{MOD}G</span>
                 </button>
               )}

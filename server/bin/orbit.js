@@ -9,19 +9,29 @@ import { commandFor } from '../lib/launch.js';
 const HOME = os.homedir();
 const ORBIT_HOME = process.env.ORBIT_HOME || path.join(HOME, '.config', 'orbit');
 
+function readConfig() {
+  try { return JSON.parse(fs.readFileSync(path.join(ORBIT_HOME, 'config.json'), 'utf8')); } catch { return {}; }
+}
+
+// The access token, for a headless server, which wants it from loopback too (the Mac ignores it there).
+function token() {
+  return process.env.ORBIT_TOKEN || readConfig().remote?.token || null;
+}
+
 function baseUrl() {
   if (process.env.ORBIT_URL) return process.env.ORBIT_URL.replace(/\/+$/, '');
   let port = Number(process.env.ORBIT_PORT) || 0;
   if (!port) {
-    try { port = JSON.parse(fs.readFileSync(path.join(ORBIT_HOME, 'config.json'), 'utf8')).port || 0; } catch {}
+    port = readConfig().port || 0;
   }
   return `http://127.0.0.1:${port || 47800}`;
 }
 
 const USAGE = `usage:
   orbit agents [--space S] [--all] [--json]
-  orbit new --space S [--project P] --name N [--prompt T] [--parent NAME|ID] [--agent claude|codex|antigravity]
-  orbit send <name|id> "text"
+  orbit new --space S [--project P] --name N [--prompt T] [--parent NAME|ID] [--agent claude|codex|antigravity|qwen|kimi|opencode]
+  orbit send <name|id> "text" [--space S] [--json]
+      send a chat in any Space a message (submitted); a stopped chat is started, a working one queues it
   orbit tail <name|id>
   orbit spaces [--json]
   orbit notes [--space S] [--project P|general] [--chat NAME|ID] [--all] [--search TEXT] [--json]
@@ -37,7 +47,16 @@ const USAGE = `usage:
   orbit board <id|title> [--json]
       a board: the words on it in reading order, its arrows and the path of its picture (PNG)
   orbit sticky <id|title> "text" ["text"…] [--to LABEL]
-      add sticky notes to a board, right of its drawing; --to joins each with an arrow from the element saying LABEL`;
+      add sticky notes to a board, right of its drawing; --to joins each with an arrow from the element saying LABEL
+  orbit access [--url https://real.example.com]
+      sign a browser in to a Real server: a 6-digit code (10 minutes, one use) and a link with the access token
+      (--url, or ORBIT_PUBLIC_URL, is the address people open)
+  orbit pair [--json]
+      pair Real for iPhone (Add Computer… → Scan, or Paste Link) or a Mac with this Real through the relay: turns the
+      relay on and prints a QR code and its link (10 minutes, one use). Real on a Mac does this itself over SSH:
+      + → Add Computer… (--json: only the link, for a program)
+  orbit serve
+      run Real here as a server, in the foreground (ORBIT_HEADLESS=1); its first start prints the pairing QR`;
 
 function die(msg, code = 1) {
   console.error(msg);
@@ -66,7 +85,7 @@ async function call(method, p, body) {
   try {
     res = await fetch(baseUrl() + p, {
       method,
-      headers: body ? { 'content-type': 'application/json' } : {},
+      headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(token() ? { 'x-orbit-token': token() } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     });
   } catch (e) {
@@ -88,9 +107,29 @@ function rel(ms) {
   return `${Math.round(s / 86400)}d`;
 }
 
-// exact name, then id/id8 prefix, then case-insensitive substring; ambiguity is an error.
-async function resolveAgent(q) {
-  const list = await call('GET', '/api/agents?all=1');
+// The Spaces, for their titles and for --space given by id or title.
+let spacesList;
+async function spaces() {
+  return (spacesList ||= await call('GET', '/api/spaces'));
+}
+async function spaceOf(q) {
+  const list = (await spaces()).filter((s) => !s.virtual);
+  const s = list.find((x) => x.id === q) || list.find((x) => x.title.toLowerCase() === String(q).toLowerCase());
+  if (!s) die(`orbit: no Space "${q}"; the Spaces: ${list.map((x) => x.title).join(', ') || '(none)'}`);
+  return s;
+}
+// Where a chat is, as the user sees it: "Personal · site".
+async function placeOf(a) {
+  const s = (await spaces()).find((x) => x.id === a.spaceId);
+  const p = a.projectId && s?.projects?.find((x) => x.id === a.projectId);
+  return [s?.title || a.spaceId || 'Other', p ? p.title : a.projectId].filter(Boolean).join(' · ');
+}
+
+// A chat by name or id in every Space (or in --space): exact name, then id/id8 prefix, then case-insensitive
+// substring; ambiguity is an error that lists the matches and where they are.
+async function resolveAgent(q, space) {
+  const sp = space ? await spaceOf(space) : null;
+  const list = (await call('GET', '/api/agents?all=1')).filter((a) => !sp || a.spaceId === sp.id);
   const tiers = [
     list.filter((a) => a.name === q),
     /^[0-9a-f-]{4,}$/i.test(q) ? list.filter((a) => a.id.startsWith(q.toLowerCase())) : [],
@@ -101,10 +140,11 @@ async function resolveAgent(q) {
     if (t.length > 1) {
       const live = t.filter((a) => !a.archived);
       if (live.length === 1) return live[0];
-      die(`orbit: "${q}" is ambiguous:\n${t.slice(0, 15).map((a) => `  ${a.short}  ${a.name}  (${a.spaceId}/${a.projectId || '-'}, ${a.status})`).join('\n')}`);
+      const rows = await Promise.all(t.slice(0, 15).map(async (a) => `  ${a.short}  ${a.name}  (${await placeOf(a)}, ${a.status}${a.archived ? ', archived' : ''})`));
+      die(`orbit: "${q}" matches ${t.length} chats${sp ? ` in ${sp.title}` : ''}; give its id, or --space:\n${rows.join('\n')}`);
     }
   }
-  die(`orbit: no agent matches "${q}"`);
+  die(`orbit: no chat matches "${q}"${sp ? ` in ${sp.title}` : ''} (orbit agents --all lists them)`);
 }
 
 function pad(s, n) {
@@ -152,16 +192,23 @@ async function main() {
   if (cmd === 'send') {
     const [who, ...words] = pos;
     const text = words.join(' ');
-    if (!who || !text) die('usage: orbit send <name|id> "text"');
-    const a = await resolveAgent(who);
+    if (!who || !text) die('usage: orbit send <name|id> "text" [--space S]');
+    const a = await resolveAgent(who, flags.space);
     const from = process.env.ORBIT_AGENT_ID || process.env.CLAUDE_CODE_SESSION_ID || undefined;
-    await call('POST', `/api/agents/${a.id}/send`, { text, submit: true, from });
-    return console.log(`sent to ${a.name} (${a.short})`);
+    // The composer's path: a stopped chat is started (via "resume"), a working one queues it as typed input does.
+    const r = await call('POST', `/api/agents/${a.id}/send`, { text, submit: true, from });
+    if (flags.json) return console.log(JSON.stringify({ ...r, agent: { id: a.id, name: a.name, spaceId: a.spaceId, projectId: a.projectId, status: a.status } }, null, 2));
+    const how = r.via === 'resume' ? 'it was stopped, now running'
+      : r.via === 'vscode' ? 'typed into its terminal in VS Code'
+        : a.status === 'working' ? 'it is working, so the message waits in its queue until it can take it'
+          : a.status === 'needs_input' ? 'it was waiting for input (a question or a permission), and the text went there'
+            : '';
+    return console.log(`Sent to «${a.name}» (${await placeOf(a)})${how ? `; ${how}` : ''}.`);
   }
 
   if (cmd === 'tail') {
     if (!pos[0]) die('usage: orbit tail <name|id>');
-    const a = await resolveAgent(pos[0]);
+    const a = await resolveAgent(pos[0], flags.space);
     const c = commandFor(process.env.ORBIT_CLAUDE_BIN || 'claude', ['logs', a.short]);
     const child = spawn(c.file, c.args, { stdio: 'inherit' });
     child.on('exit', (code) => process.exit(code ?? 0));
@@ -233,6 +280,37 @@ async function main() {
     const b = await call('POST', `/api/boards/${encodeURIComponent(ref)}/notes`, { texts, to: flags.to });
     if (flags.json) return console.log(JSON.stringify(b, null, 2));
     return console.log(`added ${b.added.length} sticky note${b.added.length === 1 ? '' : 's'} to "${b.title}"`);
+  }
+
+  if (cmd === 'access') {
+    const info = await call('GET', '/api/remote');
+    if (!info.enabled || !info.token) die('orbit: remote access is off. A server runs with ORBIT_HEADLESS=1; on a Mac turn it on in Remote.');
+    const base = (flags.url || process.env.ORBIT_PUBLIC_URL || baseUrl()).replace(/\/+$/, '');
+    console.log(`Code: ${info.pair.code}  (type it on the sign-in page; valid 10 minutes, once)`);
+    console.log(`Link: ${base}/#token=${info.token}`);
+    console.log('The link holds the access token: open it only in your own browser, never share it.');
+    return;
+  }
+
+  if (cmd === 'pair') {
+    let info = await call('GET', '/api/relay');
+    if (!info.enabled) info = await call('POST', '/api/relay', { enabled: true });
+    if (!info.url) die('orbit: no relay is set for this Real (ORBIT_RELAY_URL).');
+    info = await call('POST', '/api/relay/pair');
+    if (!info.pair?.link) die('orbit: no pairing code: run this on the machine Real runs on (on a Mac: + → Connect iPhone…).');
+    // --json: for Real on another computer, which runs this over SSH (Connect a Server…) and reads the link
+    if (flags.json) return console.log(JSON.stringify({ link: info.pair.link, expiresAt: info.pair.expiresAt || null, relay: info.status }));
+    const { pairingText } = await import('../lib/pair-text.js');
+    return console.log(await pairingText(info.pair.link, { status: info.status, error: info.error }));
+  }
+
+  // Real as a server in this terminal (docs/self-hosting.md); a service manager runs index.js the same way.
+  if (cmd === 'serve') {
+    const index = path.join(path.dirname(path.dirname(fs.realpathSync(process.argv[1]))), 'index.js');
+    const child = spawn(process.execPath, [index], { stdio: 'inherit', env: { ORBIT_HEADLESS: '1', ...process.env } });
+    for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => child.kill(sig));
+    child.on('exit', (code) => process.exit(code ?? 0));
+    return;
   }
 
   if (cmd === 'note') {

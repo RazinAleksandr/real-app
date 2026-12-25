@@ -486,7 +486,8 @@ struct NoteEditor: View {
   /// nothing is sent.
   private func addToChat(_ chat: Agent?) async {
     await save(close: false)
-    guard let note else { return }
+    // not saved, or kept on this iPhone only (Not Now): the Mac has no file of it for the message
+    guard let note, error == nil, model.isDemo || AIConsent.shared.allowed else { return }
     dismiss()
     if let chat {
       Task { await model.journal.handoff(note, to: chat.id, api: model.api) }
@@ -520,7 +521,7 @@ struct NoteEditor: View {
     } else if !t.isEmpty || !body.isEmpty || !added.isEmpty || compose.source != nil {
       let id = UUID().uuidString
       if let e = await model.journal.create(
-        id: id, source: compose.source, title: t, text: body, place: place, files: added, remindAt: remindAt, api: model.api, ready: model.isReady)
+        id: id, source: compose.source, title: t, text: body, place: place, files: added, remindAt: remindAt, api: model.api, ready: model.isReady(for: nil))
       {
         error = e
         return
@@ -603,7 +604,7 @@ struct PlaceMenu: View {
       } else {
         Button { place = .auto } label: { Label("Auto", systemImage: "sparkles") }
         Text("Real picks the Space and project")
-        ForEach(model.spaces.filter { !$0.isOther }) { sp in
+        ForEach(model.journalSpaces.filter { !$0.isOther }) { sp in
           Menu(sp.title) { spaceItems(sp) }
         }
       }
