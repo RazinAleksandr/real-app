@@ -476,6 +476,9 @@ func e2e(_ link: String, second: String? = nil) async {
     "Swift phone pairs with the Mac through the relay (Noise NK + one-time secret → device token)",
     c.state == .ready && paired?.token.count == 43, "\(c.state.rawValue) \(c.error ?? "")")
   let api = RealAPI(relay: c)
+  // everything after this is with permission to send, in memory of this run only
+  await consentE2E(api, c)
+  let allowed = c.consent
   do {
     let health = try await api.health()
     // At the same time, as the app asks on every start.
@@ -691,6 +694,7 @@ func e2e(_ link: String, second: String? = nil) async {
   // the stored pairing works again (the app's next start)
   guard let p = paired else { return }
   let again = RelayClient(pairing: p)
+  again.consent = allowed
   again.start()
   await again.whenSettled(timeout: .seconds(15))
   check("the next start uses the stored token", again.state == .ready, again.state.rawValue)
@@ -702,7 +706,7 @@ func e2e(_ link: String, second: String? = nil) async {
     "the QR secret works once", thief.state == .failed && ["offer_expired", "bad_secret"].contains(thief.error ?? ""),
     "\(thief.state.rawValue) \(thief.error ?? "")")
   thief.stop()
-  if let second { await machinesE2E(first: p, link: second) }
+  if let second { await machinesE2E(first: p, link: second, consent: allowed) }
 }
 
 /// Wait up to `seconds` for a condition the relay sessions reach by themselves.
@@ -718,11 +722,13 @@ func until(_ seconds: Double, _ ok: () -> Bool) async -> Bool {
 /// when it goes away the Mac still answers, and it comes back by itself. Lines starting with "@@" ask e2e.mjs to stop
 /// and start the server.
 @MainActor
-func machinesE2E(first: Pairing, link: String) async {
+func machinesE2E(first: Pairing, link: String, consent: AIConsent) async {
   guard let offer = Offer.parse(link) else { return check("the second machine's link parses", false, link) }
   let mac = RelayClient(pairing: first)
+  mac.consent = consent
   mac.start()
   let server = RelayClient(base: offer.base, hostId: offer.hostId, key: offer.key, auth: .pair(secret: offer.secret, label: "iPhone"))
+  server.consent = consent
   server.start()
   await mac.whenSettled(timeout: .seconds(15))
   await server.whenSettled(timeout: .seconds(15))
@@ -846,6 +852,7 @@ do {
     attachmentChecks()
     fileLinkChecks()
     await fileLinkCacheChecks()
+    await consentChecks()
     chatTextChecks()
     proactiveChecks()
     journalHomeChecks()

@@ -28,9 +28,9 @@ HOW TO START
 To look around first, tap Try the Demo.
 
 PRIVACY
-No account and no analytics. The phone and the computer talk end to end encrypted (the Noise protocol, on Apple's CryptoKit); the relay between them passes bytes it cannot read. The code is open, under the MIT license: github.com/RazinAleksandr/real-app
+No account and no analytics. Before you send the first message, photo or note, the app says which AI service each agent uses and asks for your permission. You can take it back in About Real. The phone and the computer talk end to end encrypted (the Noise protocol, on Apple's CryptoKit); the relay between them passes bytes it cannot read. The code is open, under the MIT license: github.com/RazinAleksandr/real-app
 
 WHAT YOU NEED
-Real runs on a Mac with Apple silicon and macOS 13.3 or later, with Claude Code or Codex signed in.
+Real runs on a Mac with Apple silicon and macOS 13.3 or later, with at least one agent: Claude Code, Codex, Antigravity, Qwen Code, Kimi Code or OpenCode, under your own account.
 
-Claude Code is made by Anthropic and Codex by OpenAI. Real is an independent app, not affiliated with or endorsed by either.
+Claude Code is made by Anthropic, Codex by OpenAI, Antigravity by Google, Qwen Code by Alibaba, Kimi Code by Moonshot AI. Real is an independent app, not affiliated with or endorsed by any of them.

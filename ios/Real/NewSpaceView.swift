@@ -130,6 +130,7 @@ struct NewSpaceSheet: View {
     guard canCreate else { return }
     busy = true
     Task {
+      guard await model.maySend() else { return busy = false }
       do {
         let id = try await model.createSpace(title: name, root: folder, on: machine?.id)
         dismiss()
@@ -204,6 +205,7 @@ struct NewProjectField: View {
     guard !busy else { return }
     busy = true
     Task {
+      guard await model.maySend() else { return busy = false }
       do {
         done(try await model.createProject(spaceId: spaceId, name: name))
       } catch {

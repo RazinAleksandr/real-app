@@ -697,9 +697,14 @@ Every Space starts at **Off**: nothing is looked at until you pick a level. `"fe
   `~/.config/orbit/uploads` for a week, as a screenshot pasted on the Mac) and shows above the field; send pastes
   their paths before your text. Claude Code and Codex attach an image (`[Image #1]`) and read any other file at its
   path.
+- **Before the first thing you send** (a message, an answer, a key in the terminal, a photo, a note, a name), the
+  iPhone asks once: *Send to AI Services?* It lists what is sent and which AI service each agent uses. **Allow** sends
+  what you were sending. **Not Now** sends nothing: your message stays in the field, a new note stays on the iPhone, and
+  you can read everything; the next try asks again. One answer covers every computer. Change it in **About Real** → **AI
+  Services**. The demo never asks, as it sends nothing.
 - Without a Mac, **Try the Demo** on the iPhone app's pairing screen opens sample Spaces, chats and notes. Everything
   can be tried there and nothing is sent; leave it with *Leave* in the banner or the menu at the top right of Spaces.
-  The same menu has **About Real**: the version, the privacy policy, support and the source code.
+  The same menu has **About Real**: the version, **AI Services**, the privacy policy, support and the source code.
 - When the iPhone can't reach the Mac (any of its machines), the banner under the title says why: *No connection* (the iPhone's network or
   the relay) or *offline* (the Mac is asleep, off, or Real isn't running there). It reconnects by itself. If the Mac
   removed the iPhone, the app goes back to pairing and says so. With the camera off for Real, Paste takes the pairing

@@ -35,11 +35,12 @@
   <ul>
     <li><b>No account, no analytics, no ads, no tracking.</b> The app has no analytics or advertising code. Its App Store privacy label is “Data Not Collected”.</li>
     <li><b>It connects only to your Mac</b>, through the relay address in the QR code you scan. Everything it sends and receives is end-to-end encrypted with the Mac (Noise protocol, <code>Noise_NK_25519_ChaChaPoly_SHA256</code>, on Apple’s CryptoKit).</li>
+    <li><b>It asks before it sends.</b> Before the first message, answer, terminal input, photo, file, note, recording or name leaves the iPhone, the app says what is sent and which AI services your agents use (listed under “Your coding agents” above), and waits for Allow. With Not Now it sends none of these; reading works. Change the answer in the computer menu → About Real → AI Services. Words you search for go only to your own computers.</li>
     <li><b>Notifications</b> (only if you allow them) come through the Real relay and Apple’s push service. The Mac encrypts the chat’s name and text for your iPhone first, so the relay and Apple see only “A chat is waiting for you”, the iPhone’s push token and the app’s id.</li>
     <li><b>On the iPhone it keeps</b> the pairing (the relay address, the Mac’s public key, and the iPhone’s token, in the Keychain) and AJournal notes written while the Mac was away, with their photos and voice memos, until the Mac takes them, and your view settings (Chat or Terminal, the Map’s range). Chats and notes from the Mac are shown, not stored.</li>
     <li><b>Camera:</b> only to scan the Mac’s QR code. No picture is taken or kept. If you don’t allow it, paste the pairing link instead.</li>
     <li><b>Microphone:</b> only while you record a voice memo for a note. The recording goes to your Mac with the note.</li>
-    <li><b>Photos:</b> only the photos you pick for a note. They go to your Mac with the note.</li>
+    <li><b>Photos:</b> only the photos you pick for a message or a note. They go to your Mac.</li>
     <li><b>Removing it:</b> Remove the iPhone in Real → Remote on the Mac, or forget the Mac in the app’s Mac menu. Deleting the app deletes everything it keeps.</li>
   </ul>
   <p>Code: <a href="{{repo}}/tree/main/ios" rel="noopener">ios/</a>, the privacy manifest <a href="{{repo}}/blob/main/ios/Real/PrivacyInfo.xcprivacy" rel="noopener">PrivacyInfo.xcprivacy</a>.</p>

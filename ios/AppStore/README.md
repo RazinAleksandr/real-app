@@ -58,7 +58,7 @@ contests, no unrestricted web access (links open in Safari), no messaging betwee
 shared with others, no advertising. The expected rating is **4+**.
 
 If the questionnaire asks about AI-generated content or chatbots: the app shows the output of coding agents that run
-on the user's own Mac, under the user's own Claude or Codex account. It has no chatbot of its own.
+on the user's own Mac, under the user's own AI accounts. It has no chatbot of its own.
 
 ## Export compliance (encryption)
 

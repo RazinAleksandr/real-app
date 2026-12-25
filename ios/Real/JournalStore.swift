@@ -162,7 +162,8 @@ final class JournalStore {
       for f in files where f.kind == "audio" { Fixtures.transcribe(id: id, name: f.name, store: self) }
       return nil
     }
-    if ready, let api {
+    // Not Now: the note stays on this iPhone, as when the Mac is away
+    if await AIConsent.shared.ask(), ready, let api {
       var created: Note?
       do {
         var body = place.createBody
@@ -234,6 +235,7 @@ final class JournalStore {
       for f in add where f.kind == "audio" { Fixtures.transcribe(id: n.id, name: f.name, store: self) }
       return nil
     }
+    guard await AIConsent.shared.ask() else { return "Your change was not sent. It stays here until you allow sending or close the note." }
     guard let api else { return "Your Mac is not reachable. Try again when it is." }
     do {
       var body: [String: Any] = [:]
@@ -300,7 +302,7 @@ final class JournalStore {
   }
 
   func placeAutomatically(_ note: Note, api: RealAPI?) async {
-    guard let api, let n = try? await api.placeNote(note.id) else { return }
+    guard !demo, await AIConsent.shared.ask(), let api, let n = try? await api.placeNote(note.id) else { return }
     apply(note: n, deletedId: nil)
   }
 
@@ -309,6 +311,7 @@ final class JournalStore {
   /// Transcribe a recording again (one stopped, failed or never transcribed).
   func transcribe(_ note: Note, _ file: Note.Attachment, api: RealAPI?) async -> String? {
     if demo { Fixtures.transcribe(id: note.id, name: file.name, store: self); return nil }
+    guard await AIConsent.shared.ask() else { return nil }
     return await voice(api) { try await $0.voiceTopics(note.id, name: file.name) }
   }
 
@@ -320,12 +323,14 @@ final class JournalStore {
   /// Split: each chosen idea a note with its part of the audio (the one with this note's id fills it).
   func split(_ note: Note, _ file: Note.Attachment, _ ideas: [Note.VoiceEntry], api: RealAPI?) async -> String? {
     if demo { Fixtures.split(ideas, file: file, note: note, store: self); return nil }
+    guard await AIConsent.shared.ask() else { return nil }
     return await voice(api) { try await $0.voiceTopics(note.id, name: file.name, entries: ideas) }
   }
 
   /// Keep One Note: the recording stays whole.
   func keepOne(_ note: Note, _ file: Note.Attachment, api: RealAPI?) async -> String? {
     if demo { Fixtures.keepOne(file: file, note: note, store: self); return nil }
+    guard await AIConsent.shared.ask() else { return nil }
     return await voice(api) { try await $0.keepRecording(note.id, name: file.name) }
   }
 
@@ -385,9 +390,9 @@ final class JournalStore {
     if !synced { syncReminders() }
   }
 
-  /// Sends the kept notes, oldest first, with the time they were written.
+  /// Sends the kept notes, oldest first, with the time they were written; without permission they stay, unasked.
   func flush(_ api: RealAPI?) async {
-    guard !demo, let api, !sending, !outbox.isEmpty else { return }
+    guard !demo, AIConsent.shared.allowed, let api, !sending, !outbox.isEmpty else { return }
     sending = true
     defer { sending = false }
     while let k = outbox.last {

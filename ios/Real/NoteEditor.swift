@@ -491,7 +491,8 @@ struct NoteEditor: View {
   /// nothing is sent.
   private func addToChat(_ chat: Agent?) async {
     await save(close: false)
-    guard let note else { return }
+    // not saved, or kept on this iPhone only (Not Now): the Mac has no file of it for the message
+    guard let note, error == nil, model.isDemo || AIConsent.shared.allowed else { return }
     dismiss()
     if let chat {
       Task { await model.journal.handoff(note, to: chat.id, api: model.api) }

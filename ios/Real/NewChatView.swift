@@ -199,6 +199,8 @@ struct NewChatSheet: View {
     guard trusted || canStart, let spaceId else { return }
     busy = true
     error = nil
+    // an empty chat sends nothing; a message, a note or a name does
+    if !trimmedPrompt.isEmpty || !trimmedName.isEmpty || start.note != nil, !(await model.maySend()) { return busy = false }
     var body: [String: Any] = ["spaceId": spaceId, "runIn": runsIn, "agentKind": kind]
     if let projectId { body["projectId"] = projectId }
     if runsIn == "checkout", let copy = copyPick ?? copies.first?.path { body["checkout"] = copy }

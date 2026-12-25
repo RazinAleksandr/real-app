@@ -347,6 +347,8 @@ struct MacMenu: View {
     #if DEBUG
       .onAppear {
         if Fixtures.route == "machines" { list = true }
+        if Fixtures.route == "about" { about = true }
+        if Fixtures.route == "consent" { ConsentWindow.shared.show() }
         if Fixtures.route == "add-computer" { adding = true }
       }
     #endif
