@@ -10751,6 +10751,7 @@ try {
       }, '[role="alertdialog"]', { back: '.new-form' }],
       ["Claude Code's warning about Full Access", async (p) => {
         await p.evaluate(() => globalThis.__orbitFixtureAccepted(false));
+        await p.click('.ab-space[data-space="personal"]'); // signed in to Claude
         await p.keyboard.press('Meta+n');
         await p.locator('.new-form .nf-project').selectOption('');
         await p.locator('.new-form .nf-permissions').selectOption('full');
