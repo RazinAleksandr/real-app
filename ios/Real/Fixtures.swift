@@ -1,6 +1,7 @@
 import Foundation
 import RealKit
 import UIKit
+import UserNotifications
 
 /// The `?fixtures=1` world of the web app (Northwind, Research, Personal): the demo ("Try the Demo" on the pairing
 /// screen, for people and App Review without a Mac) and the screenshots. Nothing in it talks to a Mac.
@@ -64,6 +65,21 @@ enum Fixtures {
     static var orb: Bool { UserDefaults.standard.bool(forKey: "RealOrb") }
     /// `-RealPush <chat id> | idea`: a notification about that chat's moment (or about an idea) was tapped.
     static var push: String? { UserDefaults.standard.string(forKey: "RealPush") }
+    /// `-RealNotify <chat id> | reminder`: a real notification comes in 6 seconds, about that chat or as a note's
+    /// reminder, to be tapped in the system's own banner (RealUITests).
+    static func notify() async {
+      guard let what = UserDefaults.standard.string(forKey: "RealNotify") else { return }
+      await JournalReminders.askToNotify()
+      let content: UNMutableNotificationContent
+      if what == "reminder" {
+        content = JournalReminders.content(NoteReminder(noteId: "tap-test", title: "Tap me", text: "", due: 0))
+      } else {
+        content = UNMutableNotificationContent()
+        (content.title, content.userInfo) = ("Tap me", ["agentId": what, "kind": "needs_input"])
+      }
+      try? await UNUserNotificationCenter.current().add(
+        UNNotificationRequest(identifier: "tap-test", content: content, trigger: UNTimeIntervalNotificationTrigger(timeInterval: 6, repeats: false)))
+    }
   #endif
 
   static let pairing = Pairing(

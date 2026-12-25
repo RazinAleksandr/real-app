@@ -184,7 +184,8 @@ Debug builds take launch arguments for design work and screenshots (Xcode → Sc
 - `-RealProactive on|off|quiet|paused|looking|away|none` shows the proactive layer with four moments waiting (`a12`,
   `a8`, `a3` and an idea; the same without this argument), off in every Space, with nothing waiting, in its quiet hours,
   looking now, with the Mac away, or a Mac without it (no orb). `-RealOrb YES` starts with the orb's sheet open; `-RealPush <chat id>|idea` as if the
-  notification about that chat's moment, or about an idea, was tapped.
+  notification about that chat's moment, or about an idea, was tapped. `-RealNotify <chat id>|reminder` has a real
+  notification come 6 seconds later.
 - `-RealTermScroll N` sends N mouse-wheel ticks (up when positive) once the terminal shows something, as a swipe
   does in a full-screen app: against a scratch Mac whose stand-in `claude attach` turns on mouse mode and prints what
   it gets, the screen shows the wheel sequences arriving.
