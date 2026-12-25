@@ -90,17 +90,17 @@ final class JournalNotificationDelegate: NSObject, UIApplicationDelegate, UNUser
   // With a completion handler, not `async`: Swift ends an async one on a background thread, where UIKit takes the end of
   // a tap only on the main one and stops the app.
   nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void) {
-    nonisolated(unsafe) let (response, done) = (response, done)
-    Task { @MainActor in
+    nonisolated(unsafe) let response = response, done = done
+    Task {
       await Self.opened(response)
-      done()
+      await MainActor.run { done() }
     }
   }
-  private static func opened(_ response: UNNotificationResponse) async {
+  private nonisolated static func opened(_ response: UNNotificationResponse) async {
     // A chat from the Mac (Notifications.swift), else a note's reminder.
     let info = response.notification.request.content.userInfo, key = PushKey.load()
     let (chat, kind) = (PushBox.chat(info, key: key), PushBox.kind(info, key: key))
-    if PushInbox.shared.tapped(chat: chat.map { .init(id: $0.id, host: $0.host) }, kind: kind) { return }
+    if await MainActor.run(body: { PushInbox.shared.tapped(chat: chat.map { .init(id: $0.id, host: $0.host) }, kind: kind) }) { return }
     let content = response.notification.request.content
     guard content.categoryIdentifier == JournalReminders.category else { return }
     let id = await JournalReminders.respond(action: response.actionIdentifier, content: content, api: ReminderQueue.shared)
@@ -114,7 +114,9 @@ final class JournalNotificationDelegate: NSObject, UIApplicationDelegate, UNUser
       try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: response.notification.request.identifier, content: again,
         trigger: UNTimeIntervalNotificationTrigger(timeInterval: max(1, at / 1000 - Date().timeIntervalSince1970), repeats: false)))
     }
-    if let id { JournalNotificationInbox.shared.entry = id } else { JournalNotificationInbox.shared.queued += 1 }
+    await MainActor.run {
+      if let id { JournalNotificationInbox.shared.entry = id } else { JournalNotificationInbox.shared.queued += 1 }
+    }
   }
   nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
     done([.banner, .list, .sound])
