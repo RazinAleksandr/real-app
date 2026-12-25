@@ -2,7 +2,7 @@
 
 <p><a href="https://real-agents.dev/media/clip.mp4"><img width="100%" src="demo/assets/readme/demo.gif" alt="15 秒了解 Real（示例数据）：地图显示所有空间时，在手机上回复对话；智能体在白板上用便签讲解问题；Mac 和手机上的 AJournal；主动模式提出下一步，对话开始工作。点击观看视频。"></a></p>
 
-**Real** 是一款免费开源的 Mac 和 Windows 应用，适合同时运行许多 Claude Code 和 Codex 会话的人。所有会话都在一个窗口里，每个对话仍是普通的会话，也可以在终端里打开。
+**Real** 是一款免费开源的 Mac 和 Windows 应用，适合同时运行许多编程智能体会话的人：Claude Code、Codex、Google Antigravity、Qwen Code、Kimi Code 和 OpenCode。这些会话都在一个窗口里，每个对话仍是普通的会话，也可以在终端里打开。
 
 [官网](https://real-agents.dev/) · [使用指南](docs/guide.md)（英文） · [版本发布](https://github.com/RazinAleksandr/real-app/releases) · [English](README.md) · [Русский](README.ru.md) · **简体中文**
 
@@ -20,12 +20,12 @@ brew install --cask razinaleksandr/real/real
 
 **Windows**（Windows 10 1903 或更高版本，或 Windows 11；x64）。下载 [Real-Setup.exe](https://dl.real-agents.dev/windows?src=readme) 并运行。不需要管理员权限，会自动更新。安装程序暂未签名：如果 Windows 提示“Windows 已保护你的电脑”，点击 **更多信息**，再点击 **仍要运行**。
 
-**iPhone。** 即将上架 App Store。在此之前，可以[从源码构建](ios/README.md)，或扫描 Mac 上的二维码，在手机浏览器里打开 Real。
+**iPhone。** TestFlight 测试版：[加入测试](https://testflight.apple.com/join/J3vRyPaR)。即将上架 App Store。也可以[从源码构建](ios/README.md)，或扫描 Mac 上的二维码，在手机浏览器里打开 Real。
 
 手边没有 Mac？Real 也能运行在 Linux 服务器上（Docker、家用服务器、Coder 工作区），通过浏览器和手机使用：
 [docs/self-hosting.md](docs/self-hosting.md)。
 
-需要已安装并登录的 [Claude Code](https://docs.anthropic.com/en/docs/claude-code)；如果使用 [Codex](https://github.com/openai/codex)，也要登录。首次启动时，点击左栏的 **+**，选择你工作的文件夹，例如 `~/work/acme`：它会成为一个空间，里面的文件夹成为项目，在其中运行过的对话也会出现在对应项目里。
+至少需要安装一个智能体：[Claude Code](https://docs.anthropic.com/en/docs/claude-code)、[Codex](https://github.com/openai/codex)、[Google Antigravity](https://antigravity.google/docs/cli/)、[Qwen Code](https://github.com/QwenLM/qwen-code)、[Kimi Code](https://github.com/MoonshotAI/kimi-code) 或 [OpenCode](https://github.com/sst/opencode) 2。首次启动时，点击左栏的 **+**，选择你工作的文件夹，例如 `~/work/acme`：它会成为一个空间，里面的文件夹成为项目，在其中运行过的对话也会出现在对应项目里。
 
 <p>
 <a href="docs/guide.md"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/zh-CN/task-phone.svg"><img align="top" width="100%" src="demo/assets/readme/zh-CN/task.svg" alt="09:20。写下任务。Real 知道该交给谁。⌘K 面板里输入了 “people get logged out”；蓝线绕过 Real 选出的对话：Acme / website 里的 fix-login-bug。"></picture></a>
@@ -45,11 +45,11 @@ brew install --cask razinaleksandr/real/real
 
 **11:30，两个客户。** 空间是你工作的一部分：有自己的根文件夹、自己的 Claude Code 和 Codex 账号；在 Mac 上还有自己的桌面，浏览器标签页和编辑器都保持你离开时的样子。空间里的每个文件夹是一个项目，每个对话归入它运行所在的项目。一个仓库的克隆和它的 worktree 算作一个项目。Claude 账号也可以通过其他提供与 Anthropic 兼容 API 的服务运行，例如 DeepSeek、Kimi、GLM 或 Qwen：用它的地址和密钥添加即可。
 
-**13:10，一个回答。** Real 不会把智能体再包一层聊天界面。对话会停在它正在提问的地方打开，和终端、VS Code 看到的是同一个会话。你可以为它创建分支（Branch），换一种做法而不丢失原来的。在手机上仍是同一个会话，任何网络都能用，不需要账号：手机和 Mac 之间端到端加密，中间的中继服务器只能看到密文。
+**13:10，一个回答。** Real 不会把智能体再包一层聊天界面。对话会停在它正在提问的地方打开，用的就是智能体自己的会话；Claude Code 对话可以同时在终端和 VS Code 中打开。你可以为 Claude Code 或 Codex 对话创建分支（Branch），换一种做法而不丢失原来的。在手机上仍是同一个会话，任何网络都能用，不需要账号：手机和 Mac 之间端到端加密，中间的中继服务器只能看到密文。
 
 **18:40，一个想法。** AJournal 按项目保存笔记。直接在笔记里录音：Real 会转写录音，提议把多个想法拆分成各自的笔记，并附上你说出的项目文件；保存前你可以逐项检查。**Remind Me** 会让笔记回到 Needs you，**Remember This** 保存对话里的原话，**Add to &lt;chat&gt;** 把笔记放进当前对话的消息里。
 
-**同时看多个对话。** <kbd>⌘</kbd> <kbd>E</kbd> 打开 Wall：最多 12 个对话并排显示，每个都是实时终端。
+**同时看多个对话。** <kbd>⌘</kbd> <kbd>E</kbd> 打开 Wall：最多 12 个对话并排显示，每个都是实时终端。你也可以让 Claude Code 或 Codex 对话把工作转交出去，它会发送给任意空间里的另一个对话。
 
 **一张草图。** Board 是对话旁边的白板：在上面画，把它加到对话里，智能体会用便签直接在白板上回答。
 
@@ -62,8 +62,8 @@ brew install --cask razinaleksandr/real/real
 
 - Windows 版没有空间窗口（进入和关闭）、VS Code 集成和全局 ⌘K 面板。
 - 在 Linux 服务器上，Real 运行时没有 Mac 的窗口和 VS Code 功能（[docs/self-hosting.md](docs/self-hosting.md)）。
-- 已验证的智能体是 Claude Code 和 Codex。Codex 对话暂时不能在 VS Code 中打开，并且会在 Real 退出时停止（再次打开时继续）。Google Antigravity、[Qwen Code](https://github.com/QwenLM/qwen-code)、[Kimi Code](https://github.com/MoonshotAI/kimi-code) 和 [OpenCode](https://github.com/sst/opencode) 对话也以同样方式运行，但 Real 不能为它们创建分支。
-- 在其他终端中以交互方式启动的会话，在 Real 中是只读的，直到你在那里输入 `/bg` 把它交给 Real。
+- 并非所有功能都支持每个智能体。只有 Claude Code 对话可以在 VS Code 中打开，它们在 Real 退出后也会继续运行；其他智能体的对话会在你再次打开时继续。创建分支和每个空间使用单独账号仅支持 Claude Code 和 Codex。
+- 在其他终端中以交互方式启动的 Claude Code 会话，在 Real 中是只读的，直到你在那里输入 `/bg` 把它交给 Real。
 - 没有客户端连接的 Claude Code 后台会话大约一小时后会停止。它们显示为休眠，在你打开或发送消息时继续。
 - 从源码构建 Mac 应用需要 `ctx`，它的源码尚未公开。服务器和网页界面不需要它也能构建（[CONTRIBUTING.md](CONTRIBUTING.md)）。
 
@@ -76,4 +76,4 @@ Real 由 Node 服务器（四个依赖，无框架）、React 界面和 Swift �
 
 </details>
 
-[MIT](LICENSE)。Real 是独立项目，并非由 Anthropic 或 OpenAI 开发。作者：**Aleksandr Razin**（[LinkedIn](https://www.linkedin.com/in/a-razin)）。如果 Real 为你节省了时间，点个 Star 能帮助更多人找到它。
+[MIT](LICENSE)。Real 是独立项目，并非由它所运行的智能体背后的公司开发。作者：**Aleksandr Razin**（[LinkedIn](https://www.linkedin.com/in/a-razin)）。如果 Real 为你节省了时间，点个 Star 能帮助更多人找到它。

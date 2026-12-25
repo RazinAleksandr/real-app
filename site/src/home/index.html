@@ -44,8 +44,8 @@
     <div class="world" id="world">
       <div class="say">
         <h1 id="h1"><span>[[Stop reading code.||Хватит читать код.]]</span> <span>[[Talk to your agents||Говорите с агентами]]<i class="dot0"><span class="sr">.</span></i></span></h1>
-        <p class="lede-w wd">[[Real is the place you share with <b>Claude Code</b> and <b>Codex</b>: a map of who is on what, a board you both write on, a journal you both read, and a nudge when something is left undone.||Real — общее место для вас, <b>Claude Code</b> и <b>Codex</b>. На карте видно, кто чем занят, на доске вы пишете вместе, журнал у вас общий, а о недоделанном Real напомнит.]]{{#next}} <span class="soft">[[The board and the nudge come in the next version.||Доска и напоминания появятся в следующей версии.]]</span>{{/next}}</p>
-        <p class="lede-w ph">[[The place you share with <b>Claude Code</b> and <b>Codex</b>.||Общее место для вас, <b>Claude Code</b> и <b>Codex</b>.]]</p>
+        <p class="lede-w wd">[[Real is the place you share with <b>Claude Code</b>, <b>Codex</b> and other coding agents: a map of who is on what, a board you both write on, a journal you both read, and a nudge when something is left undone.||Real — общее место для вас, <b>Claude Code</b>, <b>Codex</b> и других coding-агентов. На карте видно, кто чем занят, на доске вы пишете вместе, журнал у вас общий, а о недоделанном Real напомнит.]]{{#next}} <span class="soft">[[The board and the nudge come in the next version.||Доска и напоминания появятся в следующей версии.]]</span>{{/next}}</p>
+        <p class="lede-w ph">[[The place you share with <b>Claude Code</b>, <b>Codex</b> and other coding agents.||Общее место для вас, <b>Claude Code</b>, <b>Codex</b> и других coding-агентов.]]</p>
         <!-- a phone can’t install Real: it sends the page to the computer that can -->
         <div class="cta-p ph">
           <button class="btn btn-primary" type="button" data-share>[[Send to your computer||Отправить на компьютер]]</button>
@@ -110,7 +110,7 @@
           <li><span class="state" data-state="needs"><i aria-hidden="true"></i><b>[[Terminal||Терминал]]</b> <span data-needs="[[needs you||ждёт вас]]" data-working="[[working||работает]]" data-done="[[done||готово]]">[[needs you||ждёт вас]]</span></span></li>
           <li><button class="p-reset" type="button" data-reset hidden>[[Start over||Заново]]</button></li>
         </ul>
-        <p class="small">[[Works on any network, end-to-end encrypted, with no account. {{iphoneStatus}}.||Работает из любой сети, со сквозным шифрованием и без аккаунта. {{iphoneStatus}}.]] <a class="p-a" href="{{iphoneHref}}">[[More about the app||Подробнее о приложении]]</a></p>
+        <p class="small">[[Works on any network, end-to-end encrypted, with no account. {{iphoneJoin}}.||Работает из любой сети, со сквозным шифрованием и без аккаунта. {{iphoneJoin}}.]] <a class="p-a" href="{{iphoneHref}}">[[More about the app||Подробнее о приложении]]</a></p>
       </div>
     </div>
   </section>
@@ -232,7 +232,7 @@
         </figure>
         <figure class="clip">
           <div class="clip-f clip-u frame"><img src="{{base}}media/home/usage-490.webp" srcset="{{base}}media/home/usage-490.webp 490w, {{base}}media/home/usage-980.webp 980w" sizes="(max-width: 767px) calc(100vw - 40px), 392px" width="490" height="612" loading="lazy" alt="[[Usage in Real with sample data: the personal Claude account, Acme’s team account and a Codex account, each with its 5-hour window and its week, how much is used and when it resets.||Usage в Real на вымышленных данных: личный аккаунт Claude, командный аккаунт Acme и аккаунт Codex, у каждого пятичасовое окно и неделя, сколько потрачено и когда сброс.]]"></div>
-          <figcaption><b>Usage</b> <span>[[Every account at once: its 5-hour window, its week, and what your chats used. Costs are estimates at API prices.||Все аккаунты сразу: пятичасовое окно, неделя и сколько потратили ваши чаты. Стоимость оценена по ценам API.]]</span></figcaption>
+          <figcaption><b>Usage</b> <span>[[Every Claude and Codex account at once: its 5-hour window, its week, and what your chats used. Costs are estimates at API prices.||Все аккаунты Claude и Codex сразу: пятичасовое окно, неделя и сколько потратили ваши чаты. Стоимость оценена по ценам API.]]</span></figcaption>
         </figure>
       </div>
     </div>
@@ -243,7 +243,7 @@
       <span class="anchor" id="session"></span><span class="anchor" id="remote"></span>
       <div class="sec-head grid">
         <div class="sh-l"><p class="when">13:10</p><h2 id="eco-h"><span>[[Answer on your phone.||Ответьте с телефона.]]</span> <span>[[Your terminal already has it.||В терминале ответ уже есть.]]</span></h2></div>
-        <p class="sh-p">[[A chat in Real is the agent’s own session, not a copy of it. An answer you tap on the phone is in the session that <code>claude attach</code> opens in any terminal. The phone works on any network, end-to-end encrypted, with no account.||Чат в Real — сама сессия агента, а не её копия. Ответ с телефона попадает в ту же сессию, которую <code>claude attach</code> открывает в любом терминале. Телефон работает из любой сети, со сквозным шифрованием и без аккаунта.]] <a href="{{iphoneHref}}">[[More about Real for iPhone||Подробнее о Real для iPhone]]</a></p>
+        <p class="sh-p">[[A chat in Real is the agent’s own session, not a copy of it. With Claude Code, an answer you tap on the phone is in the session that <code>claude attach</code> opens in any terminal. The phone works on any network, end-to-end encrypted, with no account.||Чат в Real — сама сессия агента, а не её копия. В Claude Code ответ с телефона попадает в ту же сессию, которую <code>claude attach</code> открывает в любом терминале. Телефон работает из любой сети, со сквозным шифрованием и без аккаунта.]] <a href="{{iphoneHref}}">[[More about Real for iPhone||Подробнее о Real для iPhone]]</a></p>
       </div>
       <div class="sync" id="sync">
         <p id="sync-t"><b>[[dark-mode has a question.||У dark-mode есть вопрос.]]</b> <span class="if-live">[[Click an answer on the iPhone, or click into the Mac and press 1 or 2.||Нажмите ответ на iPhone или щёлкните по окну Mac и нажмите 1 или 2.]]</span><span class="if-poster">[[Tap an answer on the iPhone.||Нажмите ответ на iPhone.]]</span></p>
@@ -285,8 +285,8 @@
       <ul class="where">
         <li><h4>Mac</h4><p class="st">[[Available||Есть]] · {{version}}</p><p>[[Apple silicon, macOS 13.3 or later. Signed and notarized by Apple. Everything, with ⌥Space and a desktop per Space.||Apple silicon, macOS 13.3 или новее. Подписан и нотаризован Apple. Есть всё, включая ⌥Space и рабочий стол для каждого пространства.]]</p></li>
         <li><h4>Windows</h4><p class="st">[[Available||Есть]] · {{version}}</p><p>[[Windows 10 (1903+) or 11, x64. No admin rights. The installer isn’t code-signed yet. ⌥Space, Space desktops and VS Code are Mac only for now.||Windows 10 (1903+) или 11, x64. Без прав администратора. Установщик пока не подписан. ⌥Space, рабочие столы и VS Code пока только на Mac.]]</p></li>
-        <li><h4>iPhone</h4><p class="st">{{iphoneStatus}}</p><p>[[A native app for iOS 26. Pairs with your Mac by QR code. Today you can <a href="{{iosUrl}}" rel="noopener">build it from source</a>. Without the app, the same QR code opens Real in the phone’s browser.||Нативное приложение для iOS 26. Связывается с Mac по QR-коду. Сейчас его можно <a href="{{iosUrl}}" rel="noopener">собрать из исходников</a>. Без приложения тот же QR-код открывает Real в браузере телефона.]]</p></li>
-        <li class="wip"><h4>[[Linux server||Сервер на Linux]]</h4><p class="st"><span>[[In the works||В работе]]</span></p><p>[[Agents on a headless Linux machine, reached from your Mac and your phone.||Агенты на машине с Linux без экрана, доступ с Mac и телефона.]]</p></li>
+        <li><h4>iPhone</h4><p class="st">{{iphoneStatus}}</p><p>[[A native app for iOS 26. Pairs with your Mac by QR code. {{iphoneGet}} Without the app, the same QR code opens Real in the phone’s browser.||Нативное приложение для iOS 26. Связывается с Mac по QR-коду. {{iphoneGet}} Без приложения тот же QR-код открывает Real в браузере телефона.]]</p></li>
+        <li><h4>[[Linux server||Сервер на Linux]]</h4><p class="st">[[Available||Есть]] · {{version}}</p><p>[[Runs headless on a Linux machine, also in Docker or a Coder workspace. Use it from a browser, from Real on your Mac and from the phone. Add it with Add Computer… or <code>orbit pair</code>.||Работает на машине с Linux без экрана, а также в Docker или Coder workspace. Пользуйтесь им из браузера, из Real на Mac и с телефона. Добавляется через Add Computer… или <code>orbit pair</code>.]]</p></li>
       </ul>
     </div>
   </section>
@@ -359,7 +359,7 @@
           <button type="button" role="radio" aria-checked="false" tabindex="-1" data-level="medium"><b>Medium</b><span>[[Also the next step after finished work. Up to 4 a day.||Ещё и следующий шаг после готовой работы. До 4 в день.]]</span></button>
           <button type="button" role="radio" aria-checked="false" tabindex="-1" data-level="high"><b>High</b><span>[[Also ideas, and a look every morning. Up to 8 a day.||Ещё идеи и осмотр каждое утро. До 8 в день.]]</span></button>
         </div>
-        <p class="small wd">[[It only reads. Nothing is sent without your Yes. A look runs on Claude Haiku with the Space’s own account and costs about $0.002 to $0.004 at API prices.||Он только читает. Без вашего Yes ничего не уходит. Один осмотр делает Claude Haiku на аккаунте этого пространства, по ценам API это примерно $0.002–0.004.]]</p>
+        <p class="small wd">[[It only reads. Nothing is sent without your Yes. A look runs on Claude Haiku with the Space’s own account and costs about $0.002 to $0.004 at API prices. When Claude is signed out, it runs on Codex.||Он только читает. Без вашего Yes ничего не уходит. Один осмотр делает Claude Haiku на аккаунте этого пространства, по ценам API это примерно $0.002–0.004. Если вход в Claude не выполнен, осмотр делает Codex.]]</p>
       </div>
       <div class="p-v ph" id="p-levels">
         <div class="p-pic frame"><img id="p-level" src="{{base}}media/home/p-level-light-900.webp" width="350" height="190" loading="lazy" alt="[[Proactive’s slider for the Space Acme, set to Light: only what is stuck, up to 2 a day, never a notification.||Ползунок Proactive для пространства Acme на уровне Light: только то, что застряло, до 2 в день, без уведомлений.]]"></div>
@@ -384,17 +384,17 @@
         <li><b>Mac</b><span>[[Apple silicon, macOS 13.3+||Apple silicon, macOS 13.3+]]</span></li>
         <li><b>Windows</b><span>10 (1903+), 11, x64</span></li>
         <li><b>iPhone</b><span>iOS 26, {{iphoneSoon}}</span></li>
-        <li><b>Linux</b><span>[[a server, in the works||сервер, в работе]]</span></li>
+        <li><b>Linux</b><span>[[a server, Docker, Coder||сервер, Docker, Coder]]</span></li>
       </ul>
       <button class="p-more ph" type="button" id="sheet-more" aria-expanded="false" aria-controls="sheet">[[All the facts||Все подробности]]</button>
       <dl class="sheet" id="sheet">
-        <div><dt>[[Agents||Агенты]]</dt><dd>[[Claude Code, and Codex 0.172.0 or later. A Codex chat continues in a terminal with <code>codex resume</code> and doesn’t open in VS Code yet. Other agents are not tested.||Claude Code и Codex 0.172.0 или новее. Чат Codex продолжается в терминале командой <code>codex resume</code> и пока не открывается в VS Code. Другие агенты не проверены.]]</dd></div>
+        <div><dt>[[Agents||Агенты]]</dt><dd>[[Claude Code, Codex 0.172.0 or later, Google Antigravity, Qwen Code, Kimi Code and OpenCode 2. Any chat continues in a terminal with its agent’s own command, such as <code>codex resume</code>. Branch is for Claude Code and Codex. Ask one of these two to pass work on, and it sends it to another chat.||Claude Code, Codex 0.172.0 или новее, Google Antigravity, Qwen Code, Kimi Code и OpenCode 2. Любой чат продолжается в терминале командой своего агента, например <code>codex resume</code>. Ответвить (Branch) можно чат Claude Code и Codex. Их же можно попросить передать работу, и они отправят её в другой чат.]]</dd></div>
         <div><dt>[[Your words||Ваши слова]]</dt><dd>[[Go to the agent as you typed them. Real moves them into the right chat and never retells them.||Уходят агенту так, как вы их написали. Real переносит их в нужный чат и не пересказывает.]]</dd></div>
-        <div><dt>[[On a Mac||На Mac]]</dt><dd>[[The menu bar shows who works and who waits. A chat opens in your terminal or in VS Code, and goes on from there.||В строке меню видно, кто работает и кто ждёт. Чат открывается в вашем терминале или в VS Code и продолжается там.]]</dd></div>
-        <div><dt>[[Accounts||Аккаунты]]</dt><dd>[[None for Real. Your Claude and Codex sign-ins stay on your computer.||Для Real аккаунт не нужен. Входы в Claude и Codex остаются на вашем компьютере.]]</dd></div>
+        <div><dt>[[On a Mac||На Mac]]</dt><dd>[[The menu bar shows who works and who waits. A Claude Code chat opens in your terminal or in VS Code, and goes on from there.||В строке меню видно, кто работает и кто ждёт. Чат Claude Code открывается в вашем терминале или в VS Code и продолжается там.]]</dd></div>
+        <div><dt>[[Accounts||Аккаунты]]</dt><dd>[[None for Real. Your agents’ sign-ins stay on your computer. Claude Code can also run on another provider, such as DeepSeek, Kimi, GLM or Qwen, with its API key.||Для Real аккаунт не нужен. Входы в агентов остаются на вашем компьютере. Claude Code может работать и через другого провайдера, например DeepSeek, Kimi, GLM или Qwen, по его API-ключу.]]</dd></div>
         <div><dt>[[Privacy||Приватность]]</dt><dd>[[No analytics in the app. Its server listens on 127.0.0.1, and Remote is off until you turn it on.||В приложении нет аналитики. Его сервер слушает 127.0.0.1, а Remote выключен, пока вы его не включите.]]</dd></div>
         <div><dt>[[Network||Сеть]]</dt><dd>[[The phone reaches the Mac through the Real relay, end-to-end encrypted (Noise NK), or over Wi‑Fi and Tailscale. You can host the relay yourself.||Телефон связывается с Mac через relay Real со сквозным шифрованием (Noise NK) или по Wi‑Fi и Tailscale. Relay можно держать на своём сервере.]]</dd></div>
-        <div><dt>[[Not included||Чего нет]]</dt><dd>[[No code editor, diff review or pull-request flow, on purpose. No cloud sandboxes: the agents run on your computer. No Linux desktop app; a Linux server is in the works.||Редактора кода, просмотра diff и работы с pull request нет намеренно. Облачных песочниц тоже нет: агенты работают на вашем компьютере. Приложения для Linux нет, сервер для Linux в работе.]]</dd></div>
+        <div><dt>[[Not included||Чего нет]]</dt><dd>[[No code editor, diff review or pull-request flow, on purpose. No cloud sandboxes: the agents run on your computer or your own server. No Linux desktop app; on Linux, Real runs as a server.||Редактора кода, просмотра diff и работы с pull request нет намеренно. Облачных песочниц тоже нет: агенты работают на вашем компьютере или вашем сервере. Приложения для Linux нет, на Linux Real работает как сервер.]]</dd></div>
         <div><dt>[[Compared||Сравнение]]</dt><dd>[[<a href="{{base}}compare/">Real next to ten other apps</a>, Claude Code desktop, Conductor and Happy among them, with links to what each one says about itself.||<a href="{{base}}compare/">Real рядом с десятью другими приложениями</a>, среди них Claude Code desktop, Conductor и Happy, со ссылками на их собственные страницы (на английском).]]</dd></div>
         <div><dt>[[Source||Код]]</dt><dd>[[Free and open source, <a href="{{licenseUrl}}" rel="license noopener">MIT</a>: <a href="{{repo}}" rel="noopener">{{repoShort}}</a>. The Mac app also bundles <code>ctx</code>, whose sources aren’t public yet.||Бесплатно и открыто, <a href="{{licenseUrl}}" rel="license noopener">MIT</a>: <a href="{{repo}}" rel="noopener">{{repoShort}}</a>. В приложение для Mac входит и <code>ctx</code>, его код пока не опубликован.]]</dd></div>
       </dl>
@@ -432,7 +432,7 @@
       <p class="brew for-brew wd"><span>[[or||или]]</span><code>brew install --cask razinaleksandr/real/real</code><button class="copy" type="button" data-copy="brew install --cask razinaleksandr/real/real" aria-label="[[Copy the brew command||Копировать команду brew]]">[[Copy||Копировать]]</button></p>
       <p class="meta win-note">[[The installer isn’t code-signed yet, so Windows may warn the first time.||Установщик пока не подписан, поэтому в первый раз Windows может предупредить.]]</p>
       <p class="req">[[Version||Версия]] {{version}}, {{versionDate}}. [[It updates itself.||Обновляется сам.]] <a href="{{releasesUrl}}" rel="noopener">[[What’s new||Что нового]]</a></p>
-      <p class="req">[[You need Claude Code installed and signed in, or Codex 0.172.0 or later.||Нужен установленный Claude Code с выполненным входом или Codex 0.172.0 и новее.]]</p>
+      <p class="req">[[You need at least one agent installed: Claude Code, Codex 0.172.0 or later, Google Antigravity, Qwen Code, Kimi Code or OpenCode 2.||Нужен хотя бы один установленный агент: Claude Code, Codex 0.172.0 или новее, Google Antigravity, Qwen Code, Kimi Code или OpenCode 2.]]</p>
       <p class="req">{{devNote}}</p>
       </div>
     </div>

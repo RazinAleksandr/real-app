@@ -10201,6 +10201,41 @@ a.jn-asked-name:hover {
   transition: left 0.28s cubic-bezier(0.2, 0.8, 0.2, 1), top 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
   animation: tour-card-in 0.22s ease-out;
 }
+/* The project's + normally appears on hover. Keep it visible when the card points to it. */
+body:has(.tour-card[data-mode="plus"]) .row-project .row-action {
+  opacity: 1;
+  background: var(--bg-hover);
+  color: var(--fg-strong);
+}
+.tour-card[data-step="extras"] { width: min(332px, calc(100vw - 32px)); }
+.tour-extras { display: grid; margin: 8px -6px 0; gap: 2px; }
+.tour-extras button {
+  display: flex;
+  gap: 10px;
+  padding: 8px 6px;
+  align-items: flex-start;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  font: inherit;
+  color: var(--fg-muted);
+  cursor: pointer;
+  text-align: left;
+}
+.tour-extras button:hover, .tour-extras button:focus-visible { background: var(--bg-hover); }
+.tour-extras svg { flex: none; margin-top: 1px; color: var(--tour-kicker); }
+.tour-extras strong { display: block; color: var(--fg-strong); font-weight: 600; }
+body:has([data-extra="journal"]:is(:hover, :focus-visible)) .ab-journal,
+body:has([data-extra="board"]:is(:hover, :focus-visible)) .ab-board,
+body:has([data-extra="wall"]:is(:hover, :focus-visible)) .ab-wall {
+  color: var(--tour-kicker);
+  outline: 1px solid var(--accent);
+  border-radius: 6px;
+}
+.tour-done { margin-left: auto; }
+.tour-skip + .tour-skip { margin-left: 0; }
+.tour-card .tour-segs { flex-shrink: 1; min-width: 0; }
+.tour-card .tour-skip { flex-shrink: 0; }
 .tour-card.measuring { visibility: hidden; left: 0; top: 0; }
 .tour-card.mobile { width: calc(100vw - 32px); max-width: 420px; border-radius: 16px; font-size: 14.5px; }
 @keyframes tour-in { from { opacity: 0; } }

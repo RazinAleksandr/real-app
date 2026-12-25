@@ -159,7 +159,10 @@ process.stdin.on('data', (data) => {
 });
 `, { mode: 0o755 });
   // The database as opencode 2 makes it, with chats from another terminal: one finished, one archived, a sub-agent's.
+  // In WAL mode, as opencode keeps it: the server's scans read it while the stand-in writes, and with the default
+  // journal a read at that moment made the stand-in's write fail ("database is locked") and the stand-in quit.
   const db = new DatabaseSync(dbFile);
+  db.exec('PRAGMA journal_mode = WAL');
   db.exec(`CREATE TABLE session_v2 (id TEXT PRIMARY KEY, parent_id TEXT, directory TEXT, title TEXT, time_created INTEGER, time_updated INTEGER,
       time_archived INTEGER, time_busy INTEGER, time_idle INTEGER, idle_outcome TEXT);
     CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT, type TEXT, seq INTEGER, time_created INTEGER, time_updated INTEGER, data TEXT);
