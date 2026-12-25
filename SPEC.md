@@ -499,6 +499,9 @@ WebSocket:
   anew: the terminals on screen whose chat still runs, the one with the keyboard first, three at a time, up to five
   tries in a row. What was typed meanwhile is sent once the chat has drawn itself. After any other code it waits for
   **Reconnect**.
+- When the page opens and `/api/health` does not answer, the UI stays on "Connecting to Real…" and asks again every
+  second until it does. The sample world opens by itself only under `npm run dev` with no server; a built page shows it
+  only with `?fixtures=1`.
 - `/ws/events[?token=]` pushes `{"type":"agents","agents":Agent[]}` whenever anything changes (a scan every 2 s and
   diff; an account's `claude agents --json` runs again only when its `sessions/*.json` or `jobs/*/state.json` change, a
   process it listed ends, its list is 30 s old, or after the user's own action: each run costs a tenth of a CPU second), and `{"type":"notify","agentId","kind":"needs_input"|"done","name"}` on transitions working→needs_input and working→idle/done for Claude. Codex notifications follow protocol events and include `turnId`.
