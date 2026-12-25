@@ -12,6 +12,16 @@ const testHomes = path.join(tmp, '.config', 'orbit', 'smoke-tests');
 process.env.ORBIT_HOME = path.join(testHomes, 'own');
 process.env.ORBIT_CONTEXTS_FILE = path.join(tmp, 'contexts.json');
 fs.writeFileSync(process.env.ORBIT_CONTEXTS_FILE, '{}');
+// A stand-in `claude` that counts its `agents` runs and prints the list in FAKE_LIST (the idle polling check below).
+const fakeClaude = path.join(tmp, 'claude');
+fs.writeFileSync(fakeClaude, `#!/usr/bin/env node
+const fs = require('fs');
+if (process.argv[2] === 'agents') fs.appendFileSync(process.env.FAKE_CALLS, 'run\\n');
+process.stdout.write(fs.readFileSync(process.env.FAKE_LIST, 'utf8'));
+`, { mode: 0o755 });
+process.env.ORBIT_CLAUDE_BIN = fakeClaude;
+process.env.FAKE_CALLS = path.join(tmp, 'calls');
+process.env.FAKE_LIST = path.join(tmp, 'list.json');
 const { Registry } = await import('../lib/registry.js');
 const { Agents } = await import('../lib/agents.js');
 
@@ -208,6 +218,40 @@ console.log('PASS rename updates open clients, preserves session identity and hi
   if (!ok) failed++;
   console.log(`${ok ? 'PASS' : 'FAIL'} a one-prompt chat: hidden, listed when named or moved here`);
 }
+{
+  // Idle polling: `claude agents` runs again only when the files it reads change, a listed process ends, the list is
+  // 30 s old, or the caller wants it fresh. Before, every 2 s poll ran it for every account.
+  const { listAgents } = await import('../lib/claude.js');
+  const base = path.join(tmp, '.claude');
+  fs.mkdirSync(path.join(base, 'sessions'), { recursive: true });
+  fs.mkdirSync(path.join(base, 'jobs', 'aaaabbbb'), { recursive: true });
+  fs.writeFileSync(path.join(base, 'jobs', 'aaaabbbb', 'state.json'), '{}');
+  const child = (await import('node:child_process')).spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)']);
+  fs.writeFileSync(process.env.FAKE_LIST, JSON.stringify([
+    { id: 'aaaabbbb', kind: 'background', pid: LIVE1, sessionId: SID, cwd: '/Users/dev/acme' },
+    { id: 'ccccdddd', kind: 'background', pid: child.pid, sessionId: '4444dddd-0000-4000-8000-000000000004', cwd: '/Users/dev/acme' },
+  ]));
+  fs.rmSync(process.env.FAKE_CALLS, { force: true }); // runs by the checks above do not count
+  const calls = () => (fs.existsSync(process.env.FAKE_CALLS) ? fs.readFileSync(process.env.FAKE_CALLS, 'utf8').split('\n').filter(Boolean).length : 0);
+  const steps = [];
+  const step = async (what, act, want) => { await act(); steps.push([what, calls(), want]); };
+  const realNow = Date.now;
+  await step('first list', () => listAgents(null), 1);
+  await step('nothing changed', () => listAgents(null), 1);
+  await step('again, still nothing', () => listAgents(null), 1);
+  await step('a session file changed', () => { fs.writeFileSync(path.join(base, 'sessions', '123.json'), '{"status":"busy"}'); return listAgents(null); }, 2);
+  await step('a job state changed', () => { fs.utimesSync(path.join(base, 'jobs', 'aaaabbbb', 'state.json'), new Date(), new Date(realNow() + 5000)); return listAgents(null); }, 3);
+  await step('asked fresh', () => listAgents(null, { fresh: true }), 4);
+  await step('a listed process ended', async () => { child.kill('SIGKILL'); await new Promise((r) => child.once('exit', r)); return listAgents(null); }, 5);
+  await step('30 s later', () => { Date.now = () => realNow() + 31_000; return listAgents(null); }, 6);
+  Date.now = realNow;
+  const reg = new Registry({ config: {}, state: { agents: {} } });
+  await step('registry poll', () => reg.refresh(), 6);
+  await step('registry refresh after an action', () => reg.refresh(true), 7);
+  const bad = steps.filter(([, got, want]) => got !== want);
+  if (bad.length) failed++;
+  console.log(`${bad.length ? 'FAIL' : 'PASS'} claude agents runs only when its files or processes change${bad.map(([w, g, x]) => `; ${w}: ${g} runs, want ${x}`).join('')}`);
+}
 fs.rmSync(tmp, { recursive: true, force: true });
-console.log(`${cases.length + 4 - failed}/${cases.length + 4}`);
+console.log(`${cases.length + 5 - failed}/${cases.length + 5}`);
 process.exit(failed ? 1 : 0);
