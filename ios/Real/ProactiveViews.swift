@@ -904,8 +904,16 @@ private struct MomentComment: ViewModifier {
       Button("Cancel", role: .cancel) { text = "" }
       Button("Send") {
         let said = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        text = ""
-        if !said.isEmpty { Task { await model.answer(mo, .comment(said)) } }
+        guard !said.isEmpty else { return text = "" }
+        Task {
+          // Not Now: the comment is still there to send
+          if await model.maySend() {
+            text = ""
+            await model.answer(mo, .comment(said))
+          } else {
+            moment = mo
+          }
+        }
       }
     } message: { mo in
       Text(mo.title)

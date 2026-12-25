@@ -56,7 +56,7 @@ struct NoteCard: View {
     let ideas = note.voices.compactMap(\.voice).filter { $0.kept != true && ($0.entries?.count ?? 0) > 1 }.first?.entries?.count
     let files = (note.attachments ?? []).filter { $0.kind == "file" }.count
     return HStack(spacing: 8) {
-      if waiting { Label("Waiting for your Mac", systemImage: "icloud.and.arrow.up").foregroundStyle(.tint) }
+      if waiting { Label(AIConsent.shared.allowed ? "Waiting for your Mac" : "Not sent: sending is off", systemImage: "icloud.and.arrow.up").foregroundStyle(.tint) }
       switch scope {
       case .all: PlaceName(note: note)
       case .space: PlaceName(note: note, inSpace: true)

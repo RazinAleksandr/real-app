@@ -84,8 +84,8 @@ struct ChatRow: View {
           Text(agent.title)
             .font(.body.weight(.semibold))
             .lineLimit(1)
-          if agent.isCodex || agent.isAntigravity {
-            Text(agent.isCodex ? "Codex" : "Antigravity")
+          if let mark = agent.mark {
+            Text(mark)
               .font(.caption2.weight(.semibold))
               .foregroundStyle(.secondary)
               .padding(.horizontal, 5)
@@ -328,6 +328,8 @@ struct MacMenu: View {
     #if DEBUG
       .onAppear {
         if Fixtures.route == "machines" { list = true }
+        if Fixtures.route == "about" { about = true }
+        if Fixtures.route == "consent" { ConsentWindow.shared.show() }
         if Fixtures.route == "add-computer" { adding = true }
       }
     #endif
