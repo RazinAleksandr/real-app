@@ -72,7 +72,30 @@ public struct Agent: Codable, Identifiable, Sendable, Hashable {
   public var title: String { name?.isEmpty == false ? name! : (short ?? String(id.prefix(8))) }
   public var lastActiveDate: Date? { lastActive.map { Date(timeIntervalSince1970: $0 / 1000) } }
   public var isCodex: Bool { agentKind == "codex" }
-  public var isAntigravity: Bool { agentKind == "antigravity" }
+  /// The agent that runs it; a kind this app does not know yet (a newer Mac's) is shown as Claude Code, as the Mac does.
+  public var kind: String { AgentKind.all.contains(agentKind ?? "") ? agentKind! : "claude" }
+  /// The mark on its row (web Sidebar's AGENT_SHORT): every agent's name but Claude Code's.
+  public var mark: String? { kind == "claude" ? nil : AgentKind.short(kind) }
+  /// Branch… (web lib.js canBranch): only Claude Code and Codex can copy a conversation into a new chat.
+  public var canBranch: Bool { kind == "claude" || kind == "codex" }
+  /// Its message names files with their bare paths, typed rather than pasted (web attachments.js noteRef): Claude Code
+  /// and Qwen Code read a note's file from "@…".
+  public var typesPaths: Bool { AgentKind.typesPaths(kind) }
+}
+
+/// The agents Real runs a chat with (web lib.js AGENT_KINDS, AGENT_NAMES, AGENT_SHORT). Which of them a Space offers is
+/// what its Mac says (`Space.accounts`): a Mac without an agent lists no account for it.
+public enum AgentKind {
+  public static let all = ["claude", "codex", "antigravity", "qwen", "kimi", "opencode"]
+  public static func name(_ kind: String) -> String {
+    ["codex": "Codex", "antigravity": "Antigravity", "qwen": "Qwen Code", "kimi": "Kimi Code", "opencode": "OpenCode"][kind] ?? "Claude Code"
+  }
+  public static func short(_ kind: String) -> String {
+    ["codex": "Codex", "antigravity": "Antigravity", "qwen": "Qwen", "kimi": "Kimi", "opencode": "OpenCode"][kind] ?? "Claude"
+  }
+  /// What to type in its chat to sign in, for the agents that sign in there (web lib.js SIGN_IN_COMMAND).
+  public static func signInCommand(_ kind: String) -> String { ["qwen": "/auth", "kimi": "/login", "opencode": "/connect"][kind] ?? "/login" }
+  public static func typesPaths(_ kind: String) -> Bool { kind != "claude" && kind != "qwen" && all.contains(kind) }
 }
 
 public struct Project: Codable, Identifiable, Sendable, Hashable {
@@ -115,21 +138,46 @@ public struct Space: Codable, Identifiable, Sendable, Hashable {
     self.machine = machine
   }
 
+  /// One account per agent the Mac runs (web lib.js spaceAccount); a Mac without an agent leaves it out, and an
+  /// agent this app does not know yet is ignored.
   public struct Accounts: Codable, Sendable, Hashable {
     public let claude: Account?
     public let codex: Account?
     public let antigravity: Account?
+    public let qwen: Account?
+    public let kimi: Account?
+    public let opencode: Account?
+
+    public subscript(kind: String) -> Account? {
+      switch kind {
+      case "codex": codex
+      case "antigravity": antigravity
+      case "qwen": qwen
+      case "kimi": kimi
+      case "opencode": opencode
+      default: claude
+      }
+    }
   }
 
   public struct Account: Codable, Sendable, Hashable {
     public let email: String?
     public let loggedIn: Bool?
     public let problem: String?
+    /// "terminal": the agent signs in inside its own chat (Qwen Code, Kimi Code, OpenCode).
+    public let signIn: String?
+    /// What the Mac calls it; for an agent that signs in in its chat, the model it runs.
+    public let label: String?
   }
 
-  /// Codex can start a chat here: an account, and the CLI installed.
-  public var offersCodex: Bool { accounts?.codex.map { $0.problem != "not_installed" } ?? false }
-  public var offersAntigravity: Bool { accounts?.antigravity.map { $0.problem != "not_installed" } ?? false }
+  /// The agent can start a chat here: the Mac has an account for it and the CLI installed (web notInstalled).
+  public func offers(_ kind: String) -> Bool {
+    if kind == "claude" { return true }
+    guard AgentKind.all.contains(kind), let a = accounts?[kind] else { return false }
+    return a.problem != "not_installed" && a.problem != "outdated"
+  }
+  /// The agents New chat offers here, Claude Code first.
+  public var agentKinds: [String] { AgentKind.all.filter(offers) }
 
   public var isOther: Bool { id == "other" || virtual == true }
 }

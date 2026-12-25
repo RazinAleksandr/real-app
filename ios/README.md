@@ -15,8 +15,8 @@ SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the cont
   project (`POST /api/spaces/:id/projects`), which then stands open with New chat in it; projects without chats come
   after the others, folded. Swipe a chat to pin or archive it. The order holds
   still while a finger is on the list (`ChatOrder` in RealKit has the rules, shared with the web phone page). Live through the Mac's events stream.
-- **New chat**: the pencil on Spaces, a Space or a project: the first message (optional, for Codex too), a name, the agent, Space, project and
-  where it runs; `POST /api/agents`, as the Mac's New chat.
+- **New chat**: the pencil on Spaces, a Space or a project: the first message (optional, for Codex too), a name, the agent (the ones the Mac has installed: Claude Code,
+  Codex, Antigravity, Qwen Code, Kimi Code, OpenCode), Space, project and where it runs; `POST /api/agents`, as the Mac's New chat.
 - **A chat**: **Terminal** (the default, as on the Mac: the session's own screen, SwiftTerm over the Mac's `/ws/term`;
   tap it to type, with Esc, Ctrl and the arrows above the keyboard) or **Chat** (the transcript: Markdown, tool steps
   folded, a question's options as one-tap answers; the files a message names are links, a tap shows the file read-only:
