@@ -19,23 +19,22 @@ export function offerAccept(configDir, cwd) {
 
 const accepted = (configDir) => readJson(path.join(configDir || CLAUDE_DIR, 'settings.json'), {})?.skipDangerousModePermissionPrompt === true;
 
-// → the PTY, or null for an unknown key. done(true): accepted; done(false): Claude ended without that.
+// → { pty, stop }, or null for an unknown key. done(true): accepted; done(false): Claude ended without that. stop() ends
+// Claude without an answer. It is ended once and never after it exited: closing ConPTY twice can crash Node.
 export function acceptTerminal(key, size, done) {
   const w = waiting.get(key);
   if (!w) return null;
   const p = spawnPty(CLAUDE_BIN, ['--dangerously-skip-permissions'], { ...size, cwd: w.cwd, env: claudeEnv(w.configDir) });
   let over = false;
-  const end = (yes) => {
+  const end = (yes, exited = false) => {
     if (over) return;
     over = true;
     clearInterval(timer);
-    if (yes) {
-      waiting.delete(key);
-      try { p.kill(); } catch {}
-    }
+    if (yes) waiting.delete(key);
+    if (!exited) try { p.kill(); } catch {}
     done(yes);
   };
   const timer = setInterval(() => accepted(w.configDir) && end(true), 300);
-  p.onExit(() => end(accepted(w.configDir)));
-  return p;
+  p.onExit(() => end(accepted(w.configDir), true));
+  return { pty: p, stop: () => end(false) };
 }

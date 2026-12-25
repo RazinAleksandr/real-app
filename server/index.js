@@ -1027,16 +1027,17 @@ function remoteTermSocket(ws, url, { machine, id }) {
 // without that; closing the socket ends that Claude.
 function acceptSocket(ws, url, key) {
   const num = (k, or) => Math.max(5, Math.min(500, Number(url.searchParams.get(k)) || or));
-  let p;
+  let t;
   try {
-    p = acceptTerminal(key, { cols: num('cols', 100), rows: num('rows', 30) }, (yes) => {
-      termPtys.delete(p);
+    t = acceptTerminal(key, { cols: num('cols', 100), rows: num('rows', 30) }, (yes) => {
+      termPtys.delete(t.pty);
       if (ws.readyState === 1) ws.close(yes ? 4200 : 1000, yes ? 'accepted' : 'ended');
     });
   } catch (e) {
     return ws.close(4500, String(e.message).slice(0, 100));
   }
-  if (!p) return ws.close(4404, 'not_found');
+  if (!t) return ws.close(4404, 'not_found');
+  const p = t.pty;
   termPtys.add(p);
   p.onData((d) => { if (ws.readyState === 1) ws.send(d); });
   ws.on('message', (data, isBinary) => {
@@ -1048,7 +1049,7 @@ function acceptSocket(ws, url, key) {
       else p.write(s);
     } catch { /* it has just ended */ }
   });
-  ws.on('close', () => { try { p.kill(); } catch {} });
+  ws.on('close', () => t.stop());
   ws.on('error', () => {});
 }
 
