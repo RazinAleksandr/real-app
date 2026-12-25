@@ -65,14 +65,20 @@ export const CODEX_ACCOUNTS_DIR = process.env.ORBIT_CODEX_ACCOUNTS_DIR
 export const CONFIG_FILE = path.join(ORBIT_HOME, 'config.json');
 export const STATE_FILE = path.join(ORBIT_HOME, 'state.json');
 
-// A daemon started outside a login shell may lack these on PATH. On Windows: Claude Code's own installer
-// (%USERPROFILE%\.local\bin) and npm's global folder, where `codex` lives. process.env is case-insensitive on Windows,
-// so this sets the Path the system gave.
+// Where the agents' own installers put their commands. A daemon started outside a login shell may lack them on PATH, and
+// the PATH Real.app and Real for Windows give it is read once, at the start: an agent installed while Real runs is found
+// only in a folder listed here. ~/.local/bin: Claude Code, Codex, Antigravity (and Claude Code on Windows). Also npm's
+// global folder on Windows, where `codex` lives. process.env is case-insensitive on Windows, so this sets the Path the
+// system gave.
 // Last: Real's own `orbit` (writeCliCommand), for the chats and terminals Real starts.
-const EXTRA_PATH = IS_WINDOWS
-  ? [path.join(HOME, '.local', 'bin'), path.join(HOME, '.gemini', 'bin'), process.env.APPDATA && path.join(process.env.APPDATA, 'npm'), path.join(ORBIT_HOME, 'bin')]
-  : [path.join(HOME, '.local', 'bin'), path.join(HOME, '.gemini', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', path.join(ORBIT_HOME, 'bin')];
-for (const dir of EXTRA_PATH.filter(Boolean)) {
+export function extraPath({ windows = IS_WINDOWS, home = HOME, env = process.env } = {}) {
+  const { join } = windows ? path.win32 : path.posix;
+  const all = [join(home, '.local', 'bin'), join(home, '.gemini', 'bin'), join(home, '.opencode', 'bin'), join(home, '.kimi-code', 'bin')];
+  return windows
+    ? [...all, env.LOCALAPPDATA && join(env.LOCALAPPDATA, 'Programs', 'OpenAI', 'Codex', 'bin'), env.LOCALAPPDATA && join(env.LOCALAPPDATA, 'agy', 'bin'), env.APPDATA && join(env.APPDATA, 'npm')].filter(Boolean)
+    : [...all, '/opt/homebrew/bin', '/usr/local/bin'];
+}
+for (const dir of [...extraPath(), path.join(ORBIT_HOME, 'bin')]) {
   const parts = (process.env.PATH || '').split(path.delimiter);
   const has = IS_WINDOWS ? parts.some((p) => p.toLowerCase() === dir.toLowerCase()) : parts.includes(dir);
   if (!has) process.env.PATH = [...parts, dir].filter(Boolean).join(path.delimiter);
