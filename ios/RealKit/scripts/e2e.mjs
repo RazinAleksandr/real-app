@@ -31,7 +31,9 @@ const relay = process.env.RELAY_TEST_URL ? { url: process.env.RELAY_TEST_URL.rep
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'real-ios-e2e-')));
 const home = path.join(TMP, 'orbit');
 fs.mkdirSync(home);
-fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ port: PORT, activeDays: 1, remote: { enabled: false }, classifyNotes: false }));
+// The Journal checks use Work on this (on by default); chat search is off here, to check what the phone gets then.
+fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ port: PORT, activeDays: 1, remote: { enabled: false }, classifyNotes: false,
+  features: { journalActions: true, sessionSearch: false } }));
 fs.writeFileSync(path.join(TMP, 'contexts.json'), JSON.stringify({ contexts: {} }));
 // A stand-in `claude` in a scratch HOME, so the scratch Mac sees no real chats: one running background chat
 // ("e2e-term"), whose `claude attach` prints its size and ⏺ lines for what it is typed and for a resize. `claude --bg`

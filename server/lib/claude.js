@@ -36,21 +36,56 @@ function notAccepted(configDir, output) {
   });
 }
 
+// One `claude agents` run costs about a tenth of a CPU second, and the registry asks every account every 2 s: with
+// five accounts that kept a quarter of a core busy while nothing happened. Claude builds the list from files that
+// change when a session does (<config dir>/sessions/<pid>.json holds its status, jobs/<id>/state.json its job) and
+// from which of its processes are alive. So an account's last list is kept while those files and pids stay the same,
+// and asked for again at least every LIST_MAX_AGE_MS in case Claude learns something another way.
+const LIST_MAX_AGE_MS = 30_000;
+const lists = new Map(); // configDir|'' -> {sig, at, list, alive}
+
+// Names, times and sizes of the files `claude agents` reads: a stat each, no reading.
+function listSignature(configDir) {
+  const base = configDir || CLAUDE_DIR;
+  const parts = [];
+  for (const [sub, inner] of [['sessions', ''], ['jobs', 'state.json']]) {
+    let names;
+    try { names = fs.readdirSync(path.join(base, sub)).sort(); } catch { parts.push(`${sub}:none`); continue; }
+    for (const n of names) {
+      try {
+        const st = fs.statSync(path.join(base, sub, n, inner));
+        parts.push(`${n}:${st.mtimeMs}:${st.size}`);
+      } catch {
+        parts.push(`${n}:none`);
+      }
+    }
+  }
+  return parts.join('|');
+}
+
 // `claude agents --json --all` (cwd = $HOME) for one account; entries carry `configDir`.
-// Returns null on failure so callers keep the last good list.
+// Returns null on failure so callers keep the last good list. `fresh` always runs it: after the user's own action, or
+// while waiting for a session just started.
 // A stopped job is listed under the session it started with, but waking it (`claude attach`, `--resume --bg`)
 // continues the session it ran last (`resumeSessionId` in its state file): after /branch or /clear inside it, another
 // conversation. Such an entry is given that session, so the chat that opens it is the one that comes back.
-export async function listAgents(configDir = null) {
+export async function listAgents(configDir = null, { fresh = false } = {}) {
+  const key = configDir || '';
+  const sig = listSignature(configDir);
+  const kept = lists.get(key);
+  if (!fresh && kept && kept.sig === sig && Date.now() - kept.at < LIST_MAX_AGE_MS &&
+    kept.list.every((e, i) => (e.pid ? pidAlive(e.pid) : false) === kept.alive[i])) return kept.list;
   const r = await claude(['agents', '--json', '--all'], { configDir, timeout: 10000 });
   if (r.code !== 0) return null;
   try {
     const data = JSON.parse(r.stdout);
     if (!Array.isArray(data)) return null;
-    return data.map((e) => {
+    const list = data.map((e) => {
       const next = e.kind === 'background' && e.id && !(e.pid && pidAlive(e.pid)) ? readJob(e.id, configDir)?.resumeSessionId : null;
       return { ...e, ...(next && next !== e.sessionId ? { sessionId: next } : {}), configDir };
     });
+    lists.set(key, { sig, at: Date.now(), list, alive: list.map((e) => (e.pid ? pidAlive(e.pid) : false)) });
+    return list;
   } catch {
     return null;
   }
@@ -138,7 +173,7 @@ function parseBackgrounded(output) {
 async function waitForSession(match, configDir, timeoutMs = 15000) {
   const until = Date.now() + timeoutMs;
   while (Date.now() < until) {
-    const list = await listAgents(configDir);
+    const list = await listAgents(configDir, { fresh: true });
     const hit = list?.find((e) => e.pid && match(e));
     if (hit) return hit;
     await sleep(400);

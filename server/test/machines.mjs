@@ -138,6 +138,7 @@ async function main() {
   const m = added.data.short;
   check('A pairs with B from the link: online, an 8-character short id', added.status === 200 && added.data.status === 'online' && /^[A-Za-z0-9_-]{8}$/.test(m || ''),
     `${added.status} ${JSON.stringify(added.data)}`);
+  check('it says what B runs on (the page shows that computer\'s install command)', await waitFor(async () => (await machine()).host === 'server', 5000, 100), JSON.stringify(await machine()));
   check('the same link again → refused (one use)', (await A('POST', '/api/machines', { link: linkB })).status === 400);
   const file = path.join(HA.orbit, 'machines.json');
   const listed = (await A('GET', '/api/machines')).data;
