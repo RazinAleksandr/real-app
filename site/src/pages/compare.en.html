@@ -1,9 +1,9 @@
 <!-- /compare/: a dated comparison. Every cell comes from the product's own site, docs or repo (links under the table),
-     checked on 2026-12-12 (Real's own row on 2026-12-14, for Windows); "not stated" = we found nothing on it. Update
+     checked on 2026-12-12 (Real's own row on 2026-12-25, for Real 0.12.0); "not stated" = we found nothing on it. Update
      the date when you change a cell. -->
 <article class="doc">
   <h1>Desktop apps for Claude Code and Codex, compared</h1>
-  <p class="doc-date">Checked December 12, 2026 · written by the author of Real</p>
+  <p class="doc-date">Checked December 12, 2026, Real’s row updated December 25 · written by the author of Real</p>
   <p class="doc-lede">Several apps put a window around coding agents like Claude Code and Codex. They solve different problems: most are built around reviewing code (worktrees, diffs, pull requests), a few around keeping many sessions moving. This page lists what each one states about itself, with links, so you can pick.</p>
 
   <div class="doc-table">
@@ -12,7 +12,7 @@
         <tr><th scope="col">App</th><th scope="col">Open source</th><th scope="col">Agents</th><th scope="col">Desktop</th><th scope="col">Phone</th><th scope="col">Work is organized as</th><th scope="col">Diff and PR review</th><th scope="col">Price</th></tr>
       </thead>
       <tbody>
-        <tr class="us"><th scope="row">Real</th><td>Yes, MIT</td><td>Claude Code, Codex</td><td>macOS (Apple silicon), Windows 10 and 11 (x64); Linux as a server, used from a browser</td><td>iPhone app (in App Store review), no push notifications on iPhone yet; any phone's browser</td><td>Space → project → chat, by folder; an account and a desktop per Space</td><td>No, on purpose</td><td>Free</td></tr>
+        <tr class="us"><th scope="row">Real</th><td>Yes, MIT</td><td>Claude Code, Codex, Google Antigravity, Qwen Code, Kimi Code, OpenCode</td><td>macOS (Apple silicon), Windows 10 and 11 (x64); Linux as a server, used from a browser</td><td>iPhone app (beta on TestFlight, coming soon to the App Store) with notifications; any phone's browser</td><td>Space → project → chat, by folder; an account and a desktop per Space</td><td>No, on purpose</td><td>Free</td></tr>
         <tr><th scope="row">Claude Code desktop</th><td>No</td><td>Claude Code</td><td>macOS, Windows, Linux (beta), web</td><td>Claude app (iOS, Android)</td><td>Sessions, optional worktree per session</td><td>Yes</td><td>Claude plan or API key</td></tr>
         <tr><th scope="row">ChatGPT app (Codex)</th><td>App: not stated; Codex CLI: Apache-2.0</td><td>Codex</td><td>macOS, Windows, Linux</td><td>ChatGPT app (Remote tab)</td><td>Projects, worktrees</td><td>Yes</td><td>Included in ChatGPT plans, Free and up</td></tr>
         <tr><th scope="row">Conductor</th><td>Not stated</td><td>Claude Code, Codex, Cursor, OpenCode and others</td><td>macOS</td><td>iOS app, end-to-end encrypted, with a Conductor account</td><td>A workspace per task, on git worktrees, locally or in Conductor Cloud</td><td>Yes</td><td>Free</td></tr>
@@ -41,9 +41,9 @@
   <ul>
     <li><b>You review every change as a diff and ship pull requests from the tool:</b> Conductor, T3 Code, Orca, Paseo, or the agents' own apps. Real has no diff view or PR flow, on purpose.</li>
     <li><b>You work on Linux:</b> Herdr, T3 Code, Orca, Happy, Paseo, or the agents' own apps. Real has apps for macOS and Windows; on Linux it runs only as a server you use from a browser, a Mac or the phone.</li>
-    <li><b>You use agents beyond Claude Code and Codex:</b> Orca, T3 Code, Paseo, Happy, Herdr or cmux list many more. Real has verified two.</li>
+    <li><b>Your agent is not among the six Real runs:</b> Orca, T3 Code, Paseo, Happy, Herdr or cmux list others.</li>
     <li><b>You want a terminal multiplexer with agents in it:</b> Herdr, Rex or cmux.</li>
-    <li><b>You run many Claude Code or Codex sessions across several projects or organisations, want each part of your work with its own account and desktop, and want to answer the waiting ones without reading code:</b> that is what <a href="{{homeHref}}">Real</a> is for. It runs on macOS and Windows (a desktop per Space is Mac only), and Real for iPhone has no push notifications yet. Every chat is the agent's own background session, so a terminal or VS Code can attach to it too.</li>
+    <li><b>You run many agent sessions across several projects or organisations, want each part of your work with its own account and desktop, and want to answer the waiting ones without reading code:</b> that is what <a href="{{homeHref}}">Real</a> is for. It runs on macOS and Windows (a desktop per Space is Mac only), and Real for iPhone is in beta. An account per Space is for Claude Code and Codex. Every chat is the agent's own session, so it can go on in a terminal without Real.</li>
   </ul>
 
   <h2 id="sources">Sources</h2>
