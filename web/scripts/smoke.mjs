@@ -3482,7 +3482,8 @@ try {
       const p = await ctx.newPage();
       watch(p);
       try {
-        await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+        // a due reminder shows in Needs you where reminders are on (journalActions, on hold in some builds)
+        await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&features=journalActions`);
         await p.waitForSelector('.home .hc-inbox.hc-reminder');
         const cards = await p.locator('.home .hc-inbox').evaluateAll((els) => {
           const long = 'Сократи этот текст, чтобы чтение было не больше десяти минут, и не теряй важной информации (Branch)';
