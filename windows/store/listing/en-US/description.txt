@@ -6,7 +6,7 @@ YOUR REAL SESSIONS
 A chat in Real is the agent's own session in its own terminal. You can start it in Real and go on in another terminal, or the other way round. Chats you already have show up by themselves.
 
 AGENTS WORK WITHOUT ASKING
-Unless you change it, Real starts Claude Code and Codex in the mode where they edit files and run commands without asking for permission first. The line under a Claude Code chat says so (bypass permissions on), and Shift+Tab there changes it. To start every chat with the agents' own permission questions, change claudeArgs and codexArgs in Real's config.json; the guide shows how.
+You choose what the agents may do without asking. In a new Real, chats start in Auto: the agent does routine actions itself and asks about risky ones. Ask makes it ask before every edit and command. With Full Access it edits files and runs commands without asking. Choose for one chat in New Chat, or for all new chats in Settings. The line under a Claude Code chat shows its mode, and Shift+Tab there changes it.
 
 WHO NEEDS YOU
 Blue is working, amber waits for your answer, green is open. The Inbox lists the chats that wait, and a Windows notification opens the right one.

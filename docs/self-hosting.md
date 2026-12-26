@@ -14,8 +14,8 @@ What changes on a server:
 
 ## Security first
 
-A Real server runs coding agents with full access (`--dangerously-skip-permissions`,
-`--dangerously-bypass-approvals-and-sandbox`). Whoever can use its page can run any command on that machine.
+A Real server runs coding agents, with Full Access if you choose it. Whoever can use its page can run any command on that
+machine, whatever the default in Settings → Chats is.
 So:
 
 - **Real never listens on a public address by default.** The Docker setup publishes it on the host's `127.0.0.1`
@@ -40,7 +40,7 @@ You need Docker with Compose v2.24 or later, and a clone of this repository on t
 git clone https://github.com/RazinAleksandr/real-app && cd real-app/contrib/self-host
 cp example.env .env                         # fill in what your way in needs (below)
 docker compose up -d --build                # Real on 127.0.0.1:47800 of this server
-docker compose exec -it real claude --dangerously-skip-permissions   # once: sign in to Claude, accept full access, /exit
+docker compose exec -it real claude         # once: sign in to Claude, /exit
 docker compose exec real orbit access       # a code and a link to sign a browser in
 docker compose logs real                    # the first start printed the QR code for Real for iPhone
 ```
@@ -86,8 +86,8 @@ Any other reverse proxy works if it passes WebSockets (`/ws/…`) and keeps the 
 - **The browser:** `docker compose exec real orbit access` prints a 6-digit code (10 minutes, one use) and a link
   with the token. Type the code on Real's sign-in page, or open the link in your own browser. The browser keeps the
   token.
-- **Claude Code:** `claude --dangerously-skip-permissions` in the container, as above, signs in (it prints a URL;
-  open it on your laptop and paste the code back) and accepts full-access mode once, which `claude --bg` needs. Extra
+- **Claude Code:** `claude` in the container, as above, signs in (it prints a URL; open it on your laptop and paste the
+  code back). The first chat with Full Access shows Claude Code's warning in Real; accept it there once. Extra
   accounts per Space are added from Real's account dialog, the same way.
 - **Codex:** from Real's account dialog (Sign in → it shows OpenAI's page and a one-time code), or
   `docker compose exec -it real codex login --device-auth`. Device code sign-in must be allowed in your ChatGPT

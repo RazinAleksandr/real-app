@@ -77,7 +77,7 @@ class KimiRuntime extends PtyRuntime {
 
   // A new chat (`id` unset) or one to continue (`id`, in the folder it ran in). Kimi has no flag for a first message:
   // Real types it once Kimi's prompt takes input (after the folder trust question, if Kimi asks it).
-  async start({ cwd, id, prompt, startedAt }) {
+  async start({ cwd, id, prompt, startedAt, args = [] }) {
     if (id && this.get(id)) return this.get(id);
     if (id && !kimiSessionId.test(id)) throw new HttpError(400, { error: 'bad_agent', message: 'Invalid Kimi Code session ID.' });
     if (!cwd || !fs.existsSync(cwd)) throw new HttpError(400, { error: 'bad_root', message: 'This chat’s folder no longer exists.' });
@@ -86,7 +86,7 @@ class KimiRuntime extends PtyRuntime {
     if (id && this.get(id)) return this.get(id);
     let proc;
     try {
-      proc = this.spawn(id ? ['--session', id] : [], { cwd });
+      proc = this.spawn(id ? ['--session', id] : args, { cwd }); // a session keeps its permissions
     } catch (e) {
       throw new HttpError(502, { error: 'start_failed', message: `Could not start Kimi Code. ${e.message}` });
     }

@@ -4,6 +4,7 @@ import { MOD, cx, isSignedOut, rootLabel, projectFolderLabel, shortPath, spaceAc
 import { inProjectFolder, markStep, useTourExample } from '../tour.js';
 import { Spinner } from './common.jsx';
 import { useFocusReturn } from '../focus.js';
+import { PermissionsField, usePermissions } from './Permissions.jsx';
 import { AcceptPermissions, AgentMark, InstallClaude, NewChatAccount } from './Accounts.jsx';
 
 // What is typed in the open form: it stays when the layout changes and the form moves between the sidebar and the
@@ -31,6 +32,10 @@ export default function NewAgentForm({ form, space }) {
   // The account picked for this chat, per agent; unset = the Space's.
   const [picked, setPicked] = useState({});
   const account = picked[agentKind] || spaceAccount(space, agentKind)?.id || null;
+  // Per agent too; unset = the default in Settings.
+  const [allowed, setAllowed] = useState({});
+  const permissionsInfo = usePermissions(space.id)?.agents[agentKind];
+  const permissions = allowed[agentKind] ?? permissionsInfo?.mode;
   // Claude Code refused to start on this account until the user accepts its warning: {account, where, command}.
   const [toAccept, setToAccept] = useState(null);
   const nameRef = useRef(null);
@@ -70,7 +75,7 @@ export default function NewAgentForm({ form, space }) {
     try {
       const options = {
         spaceId: space.id, projectId: projectId || null, runIn: effectiveRunIn, checkout,
-        name: name.trim(), prompt: prompt.trim(), agentKind, account,
+        name: name.trim(), prompt: prompt.trim(), agentKind, account, permissions: permissions || undefined,
       };
       let agent;
       // A signed-out account keeps an empty chat as a draft tab until its first message. The narrow window shows no
@@ -228,6 +233,7 @@ export default function NewAgentForm({ form, space }) {
         onChange={(e) => setPrompt(e.target.value)}
       />
       <NewChatAccount space={space} kind={agentKind} value={account} onChange={(id) => setPicked({ ...picked, [agentKind]: id })} />
+      <PermissionsField kind={agentKind} info={permissionsInfo} value={permissions} onChange={(v) => setAllowed({ ...allowed, [agentKind]: v })} />
       {toAccept && agentKind === 'claude' && toAccept.account === account && <AcceptPermissions where={toAccept.where} command={toAccept.command} />}
       <div className="new-form-actions" ref={endRef}>
         <span className="muted small" title={`Enter in the name field, or ${MOD}Enter in the prompt`}>Enter to create</span>

@@ -3,6 +3,7 @@ import Icon from '../icons.jsx';
 import { useApp, getState, renameChat, branchChat, closeContextMenu, dismissToast, resolveDialog, closeQuickPick } from '../state.js';
 import { cx, shortPath, fuzzyScore } from '../lib.js';
 import { Spinner } from './common.jsx';
+import { AcceptDialog } from './Permissions.jsx';
 import { useFocusReturn } from '../focus.js';
 import { copy } from '../menus.js';
 import { useStarAsk, starFromCard, starLater, starNever } from '../star.js';
@@ -245,12 +246,13 @@ export function Dialog() {
   const [busy, setBusy] = useState(false);
   const okRef = useRef(null);
   const box = useRef(null);
-  useFocusReturn(box, !!dialog && dialog.kind !== 'rename' && dialog.kind !== 'branch');
+  useFocusReturn(box, !!dialog && !['rename', 'branch', 'accept'].includes(dialog.kind));
   useEffect(() => {
     setBusy(false);
     if (dialog) setTimeout(() => okRef.current?.focus(), 0);
   }, [dialog]);
   if (!dialog) return null;
+  if (dialog.kind === 'accept') return <AcceptDialog key={dialog.key} dialog={dialog} />;
   if (dialog.kind === 'rename' || dialog.kind === 'branch') return <RenameChatDialog key={`${dialog.kind}:${dialog.id}`} dialog={dialog} />;
   const onKey = (e) => {
     if (e.key === 'Escape') {
