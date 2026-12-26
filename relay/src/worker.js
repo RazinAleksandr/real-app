@@ -6,6 +6,7 @@
 //   /relay/host?id=<hostId>    the Mac (outbound). Header x-real-host-secret: the secret whose SHA-256 gives the id,
 //                              so nobody else can take over a Mac's slot.
 //   /relay/client?id=<hostId>  a phone.
+//   /.well-known/assetlinks.json  the Android apps that may open this site (ANDROID_APPS, see assetLinks).
 //   POST /relay/push?id=<hostId>  the Mac (same secret header) sends a notification to a Real iPhone app through
 //                              Apple: the payload is already encrypted for the phone (src/apns.js).
 //   anything else              the web app (static assets, ./public).
@@ -35,10 +36,29 @@ async function hostSecretOk(id, secret) {
   return b64url(digest).slice(0, 22) === id;
 }
 
+// Digital Asset Links for Real for Android (android/): ANDROID_APPS = "<package>=<SHA-256 of its signing key>, …"
+// (a package once per key: Play's app signing key, the upload key, a local debug key). Chrome then shows this site in
+// that app without an address bar, and Android opens the pairing link (/#pair=…) there.
+function assetLinks(spec) {
+  const apps = [];
+  for (const item of String(spec || '').split(/[\s,]+/).filter(Boolean)) {
+    const [pkg, fp] = item.split('=');
+    if (!pkg || !fp) continue;
+    let app = apps.find((a) => a.target.package_name === pkg);
+    if (!app) {
+      app = { relation: ['delegate_permission/common.handle_all_urls'], target: { namespace: 'android_app', package_name: pkg, sha256_cert_fingerprints: [] } };
+      apps.push(app);
+    }
+    app.target.sha256_cert_fingerprints.push(fp.toUpperCase());
+  }
+  return apps;
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (url.pathname === '/relay/health') return Response.json({ ok: true, relay: 'real', version: 1 });
+    if (url.pathname === '/.well-known/assetlinks.json') return Response.json(assetLinks(env.ANDROID_APPS));
     if (url.pathname === '/relay/push') return push(req, env, url);
     const m = /^\/relay\/(host|client)$/.exec(url.pathname);
     if (!m) return env.ASSETS.fetch(req);

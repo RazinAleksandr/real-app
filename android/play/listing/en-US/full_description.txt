@@ -1,0 +1,39 @@
+Real shows what your AI agents are doing on your computer and lets you answer them from your phone. The agents run in Real, in Spaces and projects you set up there. On the phone you see the same chats, with the ones waiting for you on top.
+
+Agents do more than write code: research, documents, specs, data. Real works the same for all of it.
+
+QUESTIONS
+When an agent asks something, its options appear as buttons. Tap one, and the agent goes on. The Chat view shows the whole conversation, with tool steps folded.
+
+TERMINAL
+Each chat also opens in its own terminal, the same session that runs on the computer. Esc, the arrows, Tab and Ctrl-C are above the keyboard, and "/" lists the chat's commands and skills.
+
+PHOTOS
+Send a screenshot or a photo of a whiteboard to a chat. The agent gets it as an image.
+
+MAP
+All chats on one screen, coloured by status: blue is working, amber is waiting for you, green is open. Spaces are regions, projects are blocks inside them.
+
+NOTIFICATIONS
+When a chat needs you while you are away from the computer, the phone tells you. A tap opens that chat.
+
+SPACES
+A Space is one part of your work: a company, a side project, personal things. Each has its own folders and its own Claude or Codex account.
+
+AJOURNAL
+Notes for you and your agents, with photos and voice memos, filed by Space and project. The Notes button in a chat adds a note to your message.
+
+HOW TO START
+1. Install Real on your computer: real-agents.dev
+2. In Real, choose + under the Spaces, then Connect iPhone… (the same code works for Android).
+3. Tap Scan QR Code here and point the phone at it.
+
+To look around first, tap Try the Demo.
+
+PRIVACY
+No account and no analytics. Before you send the first message, photo or note, the app says which AI service each agent uses and asks for your permission. You can take it back in About Real. The phone and the computer talk end to end encrypted (the Noise protocol); the relay between them passes bytes it cannot read. The code is open, under the MIT license: github.com/RazinAleksandr/real-app
+
+WHAT YOU NEED
+Real runs on a Mac with Apple silicon and macOS 13.3 or later, with at least one agent: Claude Code, Codex, Antigravity, Qwen Code, Kimi Code or OpenCode, under your own account. The phone needs Chrome, which most Android phones have; Real opens in it, full screen.
+
+Claude Code is made by Anthropic, Codex by OpenAI, Antigravity by Google, Qwen Code by Alibaba, Kimi Code by Moonshot AI. Real is an independent app, not affiliated with or endorsed by any of them.

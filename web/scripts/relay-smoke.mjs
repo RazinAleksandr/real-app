@@ -1,5 +1,5 @@
 // The phone web app through the relay, in a browser: the relay build (relay/build.mjs), a local stand-in relay that
-// serves it (server/test/dev-relay.mjs), a Real server with a scratch ORBIT_HOME, and an emulated iPhone.
+// serves it (server/test/dev-relay.mjs), a Real server with a scratch ORBIT_HOME, and an emulated iPhone and Android phone.
 // Nothing touches the user's own server or sessions. Run: npm run relay-smoke (builds the relay app first)
 import { chromium, devices } from 'playwright';
 import { execFileSync, spawn } from 'node:child_process';
@@ -15,12 +15,18 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'real-relay-smoke-'));
 const results = [];
 const errors = [];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// RELAY_SMOKE_ONLY=<words>: only the checks whose name has them (the Android ones stand alone; the others follow each other)
+const only = (process.env.RELAY_SMOKE_ONLY || '').toLowerCase();
+const shots = process.env.RELAY_SMOKE_SHOTS; // a folder: a picture of the last page of a failed check
+let last = null;
 async function check(name, fn) {
+  if (only && !name.toLowerCase().includes(only)) return;
   try {
     await fn();
     results.push(`PASS ${name}`);
   } catch (e) {
-    results.push(`FAIL ${name}: ${e.message.split('\n')[0]}`);
+    results.push(`FAIL ${name}: ${e.message.split('\n').slice(0, 4).join(' ')}`);
+    if (shots) await last?.screenshot({ path: path.join(shots, `${name.replace(/\W+/g, '-').slice(0, 40)}.png`) }).catch(() => {});
   }
   console.log(results[results.length - 1]);
 }
@@ -34,7 +40,9 @@ const api = async (method, p, body) => {
 
 if (!process.env.RELAY_SMOKE_NO_BUILD) execFileSync(process.execPath, [path.join(repo, 'relay', 'build.mjs')], { stdio: 'ignore' });
 const { startDevRelay } = await import(path.join(repo, 'server', 'test', 'dev-relay.mjs'));
-const relay = await startDevRelay({ staticDir: path.join(repo, 'relay', 'public') });
+// a stand-in Android app for the relay's Digital Asset Links (Real for Android, android/)
+const ANDROID_APP = 'dev.example.real=aa:bb:cc';
+const relay = await startDevRelay({ staticDir: path.join(repo, 'relay', 'public'), androidApps: ANDROID_APP });
 
 const home = path.join(TMP, 'orbit');
 fs.mkdirSync(home, { recursive: true });
@@ -56,11 +64,12 @@ for (let i = 0; i < 60; i++) {
 
 const browser = await chromium.launch();
 const iphone = devices['iPhone 15'];
-// navigator.standalone: false = Safari tab, true = opened from the Home Screen
-async function phone(standalone) {
-  const ctx = await browser.newContext({ ...iphone, colorScheme: 'dark' });
+// navigator.standalone: false = Safari tab, true = opened from the Home Screen. device: the phone to emulate.
+async function phone(standalone, device = iphone) {
+  const ctx = await browser.newContext({ ...device, colorScheme: 'dark' });
   if (standalone !== undefined) await ctx.addInitScript((v) => Object.defineProperty(Navigator.prototype, 'standalone', { get: () => v, configurable: true }), standalone);
-  const pg = await ctx.newPage();
+  const pg = (last = await ctx.newPage());
+  pg.setDefaultTimeout(8000);
   const direct = []; // API calls that went to the relay's origin in the clear (there must be none)
   pg.on('request', (r) => {
     const u = new URL(r.url());
@@ -178,7 +187,7 @@ try {
     await ctx.close();
   });
   // a first start's list lies over New Note on the phone: closed whenever it comes
-  await app.pg.addLocatorHandler(app.pg.locator('.gs-close'), (close) => close.click());
+  await app?.pg.addLocatorHandler(app.pg.locator('.gs-close'), (close) => close.click());
   await check('the same on the phone, through the relay', () => noteFiles(app.pg, async () => {
     await app.pg.locator('.m-journal-btn, [data-tab="journal"]').first().click();
     await app.pg.locator('.m-journal button[aria-label="New Note"]').first().click();
@@ -202,6 +211,152 @@ try {
     await app.pg.waitForSelector('.pair-screen .pair-error:has-text("removed on the Mac")', { timeout: 10000 });
     expect(!(await app.pg.evaluate(() => localStorage.getItem('real.relay'))), 'the pairing was kept');
   });
+
+  // Android: Chrome (and Real for Android, which is Chrome in a Trusted Web Activity) shares one storage, so the QR
+  // link pairs right there; no Add to Home Screen step, and Web Push works in it.
+  await check('Android Chrome after the QR scan: pairs at once, says "Android" on the Mac, offers notifications', async () => {
+    const fresh = (await api('POST', '/api/relay/pair')).pair.link;
+    const { ctx, pg, direct } = await phone(undefined, devices['Pixel 7']);
+    // the headless shell answers "denied" to every page; a phone's Chrome says "default" until asked
+    await ctx.addInitScript(() => Object.defineProperty(Notification, 'permission', { get: () => 'default', configurable: true }));
+    await pg.goto(fresh);
+    await pg.waitForSelector('.app.mobile', { timeout: 15000 });
+    expect(!new URL(pg.url()).hash.includes('pair='), `the offer stayed in the address: ${pg.url().slice(0, 60)}`);
+    expect(direct.length === 0, `direct calls: ${direct.join()}`);
+    const devs = (await api('GET', '/api/relay')).devices;
+    expect(devs.some((d) => d.label === 'Android' && d.online), JSON.stringify(devs));
+    await pg.waitForSelector('.m-notify');
+    const st = await pg.locator('.m-notify').getAttribute('data-state');
+    expect(st === 'off' && (await pg.locator('.m-notify button:has-text("Turn on")').count()) === 1, `notifications: ${st}`);
+    await ctx.close();
+  });
+
+  // Notifications were turned on with another computer: this one must hear of the phone, with a subscription of its key.
+  await check('notifications already on, then paired with this computer: it gets a subscription made with its own key', async () => {
+    const before = await api('GET', '/api/push');
+    const { ctx, pg } = await phone(undefined, devices['Pixel 7']);
+    await ctx.addInitScript(() => {
+      Object.defineProperty(Notification, 'permission', { get: () => 'granted', configurable: true });
+      const make = (key, name) => ({
+        endpoint: `https://push.example/${name}`, options: { applicationServerKey: new Uint8Array(key).buffer },
+        unsubscribe: async () => ((window.sub = null), true),
+        toJSON() { return { endpoint: this.endpoint, keys: { p256dh: 'p', auth: 'a' } }; },
+      });
+      window.sub = make([1, 2, 3], 'old');
+      PushManager.prototype.getSubscription = async () => window.sub;
+      PushManager.prototype.subscribe = async (o) => (window.sub = make(o.applicationServerKey, 'new'));
+    });
+    await pg.goto((await api('POST', '/api/relay/pair')).pair.link);
+    await pg.waitForSelector('.m-notify[data-state="on"]', { timeout: 15000 });
+    expect((await pg.evaluate(() => window.sub.endpoint)).endsWith('/new'), 'kept the subscription of the other computer');
+    const after = await api('GET', '/api/push');
+    expect(after.subscriptions === before.subscriptions + 1, `subscriptions: ${before.subscriptions} → ${after.subscriptions}`);
+    await ctx.close();
+  });
+
+  // The pairing screen on Android: the camera (a stand-in detector reads the link), Paste Link, About, the demo.
+  await check('Android without a pairing: Scan QR Code pairs, a wrong link says so, About Real has the privacy policy and AI Services', async () => {
+    const fresh = (await api('POST', '/api/relay/pair')).pair.link;
+    const { ctx, pg } = await phone(undefined, devices['Pixel 7']);
+    await ctx.addInitScript((link) => {
+      window.BarcodeDetector = class { detect() { return Promise.resolve([{ rawValue: link }]); } };
+      navigator.mediaDevices.getUserMedia = async () => document.createElement('canvas').captureStream();
+      HTMLMediaElement.prototype.play = async () => {};
+      navigator.clipboard.readText = async () => 'https://example.com/not-a-code';
+    }, fresh);
+    await pg.goto(`${relay.url}/`);
+    await pg.click('.pair-screen button:has-text("Paste Link")');
+    await pg.waitForSelector('.pair-error:has-text("That isn’t a Real pairing code.")');
+    await pg.click('.pair-about');
+    await pg.waitForSelector('.m-about a[href="https://real-agents.dev/privacy/"]');
+    await pg.click('.m-about .m-about-row:has-text("AI Services")');
+    expect(!(await pg.locator('.m-about .m-switch').isChecked()), 'sending is allowed before it was asked');
+    await pg.keyboard.press('Escape');
+    await pg.click('.m-about .m-switcher-cancel:has-text("Done")');
+    await pg.click('.pair-screen button:has-text("Scan QR Code")');
+    await pg.waitForSelector('.app.mobile', { timeout: 15000 });
+    await ctx.close();
+  });
+
+  await check('Try the Demo: the sample chats without a computer, nothing is asked or sent, and the way back', async () => {
+    const { ctx, pg, direct } = await phone(undefined, devices['Pixel 7']);
+    await pg.goto(`${relay.url}/`);
+    await pg.click('.pair-screen button:has-text("Try the Demo")');
+    await pg.waitForSelector('.app.mobile .demo-bar');
+    await pg.locator('.m-row').first().click();
+    await pg.waitForSelector('.m-composer input');
+    await pg.fill('.m-composer input', 'Hello');
+    await pg.click('.m-composer .m-send');
+    await pg.waitForFunction(() => document.querySelector('.m-composer input').value === '');
+    expect(!(await pg.locator('.m-consent').count()), 'the demo asks to send');
+    await pg.click('.demo-bar button');
+    await pg.waitForSelector('.pair-screen h1:has-text("Pair with your Mac")');
+    expect(direct.length === 0, `direct calls: ${direct.join()}`);
+    await ctx.close();
+  });
+
+  await check('Send to AI Services? on Android: a note waits for Allow, Not Now keeps it on the phone, off again nothing goes; the iPhone page does not ask', async () => {
+    const fresh = (await api('POST', '/api/relay/pair')).pair.link;
+    const { ctx, pg } = await phone(undefined, devices['Pixel 7']);
+    await pg.addLocatorHandler(pg.locator('.gs-close'), (x) => x.click());
+    await pg.goto(fresh);
+    await pg.waitForSelector('.app.mobile', { timeout: 15000 });
+    const has = async (text) => (await api('GET', '/api/notes')).notes.some((n) => n.text === text);
+    await pg.click('[data-tab="journal"]');
+    await pg.locator('.m-journal button[aria-label="New Note"]').first().click();
+    await pg.waitForFunction(() => document.activeElement?.matches('.jn-sheet .jn-text'));
+    await pg.keyboard.type('Waits for a yes');
+    await pg.waitForTimeout(2500); // longer than the autosave
+    expect(!(await pg.locator('.m-consent').count()) && !(await has('Waits for a yes')), 'the autosave asked, or sent it');
+    await pg.click('.jn-sheet .jn-m-done');
+    await pg.click('.m-consent button:has-text("Not Now")');
+    await pg.waitForTimeout(500);
+    expect(!(await has('Waits for a yes')), 'Not Now sent it');
+    expect((await pg.locator('.jn-sheet .jn-text').inputValue()) === 'Waits for a yes', 'the note is lost');
+    await pg.click('.jn-sheet .jn-m-done');
+    await pg.click('.m-consent button:has-text("Allow")');
+    await pg.waitForSelector('.jn-sheet', { state: 'detached' });
+    expect(await has('Waits for a yes'), 'Allow did not send it');
+    // kept after a restart; taken back in About Real: a new Space is asked for again
+    await pg.reload();
+    await pg.waitForSelector('.app.mobile');
+    await pg.click('[data-tab="spaces"]');
+    await pg.click('.m-about-row:has-text("About Real")');
+    await pg.click('.m-about .m-about-row:has-text("AI Services"):has-text("Allowed")');
+    await pg.click('.m-about .m-switch');
+    await pg.click('.m-about .m-switcher-cancel');
+    await pg.click('.m-about .m-switcher-cancel');
+    await pg.click('.m-new-space');
+    await pg.keyboard.type('Acme');
+    await pg.click('.m-create-go');
+    await pg.click('.m-consent button:has-text("Not Now")');
+    await pg.waitForSelector('.m-create-error:has-text("Nothing was sent")');
+    expect(!JSON.stringify(await api('GET', '/api/spaces')).includes('Acme'), 'the Space was made');
+    await ctx.close();
+  });
+
+  await check('the page opens without a network and says so; back online it connects', async () => {
+    const fresh = (await api('POST', '/api/relay/pair')).pair.link;
+    const { ctx, pg } = await phone(undefined, devices['Pixel 7']);
+    await pg.goto(fresh);
+    await pg.waitForSelector('.app.mobile', { timeout: 15000 });
+    await pg.evaluate(() => navigator.serviceWorker.ready);
+    await ctx.setOffline(true);
+    await pg.reload();
+    await pg.waitForSelector('.pair-screen h1:has-text("No internet connection")');
+    await ctx.setOffline(false);
+    await pg.waitForSelector('.app.mobile', { timeout: 15000 });
+    await ctx.close();
+  });
+
+  await check('the relay names the Android app in /.well-known/assetlinks.json', async () => {
+    const r = await fetch(`${relay.url}/.well-known/assetlinks.json`);
+    const links = await r.json();
+    expect(r.ok && /application\/json/.test(r.headers.get('content-type')), `status ${r.status} ${r.headers.get('content-type')}`);
+    const t = links[0]?.target;
+    expect(links.length === 1 && links[0].relation[0] === 'delegate_permission/common.handle_all_urls', JSON.stringify(links));
+    expect(t.namespace === 'android_app' && t.package_name === 'dev.example.real' && t.sha256_cert_fingerprints[0] === 'AA:BB:CC', JSON.stringify(t));
+  });
 } finally {
   await browser.close();
   // the server writes its state as it stops: remove its folder once it is gone
@@ -209,7 +364,7 @@ try {
   server.kill('SIGTERM');
   await gone;
   await relay.close();
-  fs.rmSync(TMP, { recursive: true, force: true });
+  fs.rmSync(TMP, { recursive: true, force: true, maxRetries: 5 });
 }
 
 const real = errors.filter((e) => !/Failed to load resource|WebSocket connection/.test(e));

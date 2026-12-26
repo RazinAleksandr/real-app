@@ -12,13 +12,15 @@ import {
   toggleProactivePanel, proactiveMarked,
   machineFor, machineLine,
 } from '../state.js';
-import { api } from '../api.js';
+import { api, RELAY_MODE } from '../api.js';
+import { openAboutReal } from './AboutReal.jsx';
+import { askToSend } from '../consent.js';
 import { windowOpen } from '../focus.js';
-import { pushStatus, enablePush, disablePush } from '../push.js';
+import { pushStatus, enablePush, disablePush, renewPush } from '../push.js';
 import { getSession } from '../terminals.js';
 import {
   relTime, STATUS_LABEL, cx, shortPath, initials, runsInOf, rootLabel, projectTitle, sortChats, splitOlder, sortProjects, liveGroup, store,
-  spaceRows, spaceAccent, matchChat, hasWindows, IN_DEMO,
+  spaceRows, spaceAccent, matchChat, hasWindows, IN_DEMO, agentKindOf, AGENT_SHORT,
 } from '../lib.js';
 import { isBusyOp } from '../app.js';
 import { agentMenuItems, spaceMenuItems, copy } from '../menus.js';
@@ -49,7 +51,7 @@ const TABS = [
   ['map', 'Map', 'map'],
 ];
 const tabOf = (screen) => (screen === 'journal' || screen === 'map' || screen === 'search' ? screen : 'spaces');
-function goTab(tab) {
+export function goTab(tab) {
   const m = getState().mobile;
   const from = tabOf(m.screen);
   if (tab === from) {
@@ -270,7 +272,7 @@ function AgentRow({ a, now, place, inSpace, spaces }) {
               <Icon name="home" size={11} />
             </span>
           )}
-          {a.agentKind === 'codex' && <span className="m-codex">Codex</span>}
+          {agentKindOf(a) !== 'claude' && <span className="m-codex">{AGENT_SHORT[a.agentKind]}</span>}
           <span className="m-row-time">{relTime(a.lastActive, now)}</span>
         </div>
         {place === 'full' && <Place space={space} projectId={a.projectId} inSpace={inSpace} />}
@@ -398,7 +400,14 @@ function MobileHome() {
           <section className="m-device">
             <h2 className="m-section">This device</h2>
             <div className="m-card">
-              <MobileNotify />
+              {!IN_DEMO && <MobileNotify />}
+              {RELAY_MODE && (
+                <button type="button" className="m-about-row" onClick={openAboutReal}>
+                  <Icon name="info" size={18} />
+                  <span>About Real</span>
+                  <Icon name="chevronRight" size={13} className="m-chev" />
+                </button>
+              )}
             </div>
           </section>
         )}
@@ -539,6 +548,9 @@ const NOTIFY = {
   off: ['Off', 'Get a notification when an agent needs input or finishes.'],
   on: ['On', 'This device gets a notification when an agent needs input or finishes.'],
 };
+const NOTIFY_ANDROID = {
+  denied: ['Blocked', 'Notifications are blocked for Real. Touch and hold Real’s icon, open App info → Notifications and allow them, then come back.'],
+};
 
 function MobileNotify() {
   const [st, setSt] = useState(null);
@@ -546,7 +558,7 @@ function MobileNotify() {
   const [busy, setBusy] = useState(false);
   const reload = () => pushStatus().then(setSt, () => setSt({ state: 'unsupported', reason: 'browser' }));
   useEffect(() => {
-    reload();
+    renewPush().catch(() => {}).then(reload);
     // permission changed in Settings while Real was in the background
     const onShow = () => document.visibilityState === 'visible' && reload();
     document.addEventListener('visibilitychange', onShow);
@@ -573,7 +585,7 @@ function MobileNotify() {
   };
   if (!st) return null;
   const k = st.state === 'unsupported' && st.reason === 'browser' ? 'browser' : st.state;
-  const [tag, text] = NOTIFY[k];
+  const [tag, text] = (/Android/.test(navigator.userAgent) && NOTIFY_ANDROID[k]) || NOTIFY[k];
   return (
     <div className="m-notify" data-state={st.state}>
       <div className="m-notify-line">
@@ -1119,8 +1131,9 @@ function TermComposer({ agent }) {
     setTextState(t);
     saveDraft(key, t);
   };
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault();
+    if (!(await askToSend())) return; // what is typed stays
     if (!text) return getSession(agent.id).send('\r');
     getSession(agent.id).submitText(text);
     setText('');

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The themed (monochrome) launcher icon: the R and the dot in one colour. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+    <group android:translateX="16" android:translateY="16">
+        <path android:fillColor="#FFFFFFFF" android:pathData="M17.86 50.72Q20.03 50.72 21.23 49.47Q22.42 48.21 22.42 45.95L22.42 37.58L27.67 37.58Q27.67 37.58 27.67 37.58Q27.67 37.58 27.67 37.58L32.98 47.14Q33.77 48.52 34.42 49.30Q35.06 50.08 35.82 50.40Q36.59 50.72 37.70 50.72Q39.68 50.72 40.96 49.54Q42.25 48.36 42.25 46.54Q42.25 45.73 42.07 45.06Q41.88 44.40 41.28 43.41L36.86 35.93Q39.62 34.54 41.04 31.88Q42.46 29.23 42.46 26.06Q42.46 22.35 40.88 19.70Q39.30 17.05 36.23 15.63Q33.16 14.21 28.67 14.21L17.86 14.21Q15.70 14.21 14.50 15.45Q13.30 16.69 13.30 18.98L13.30 45.95Q13.30 48.21 14.51 49.47Q15.71 50.72 17.86 50.72ZM22.42 31.32L22.42 21.11L27.75 21.11Q30.21 21.11 31.67 22.52Q33.14 23.94 33.14 26.23Q33.14 28.57 31.71 29.94Q30.29 31.32 27.78 31.32Z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M48.06,47.15m-3.57,0a3.57,3.57 0,1 1,7.14 0a3.57,3.57 0,1 1,-7.14 0" />
+    </group>
+</vector>

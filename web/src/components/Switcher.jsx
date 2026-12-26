@@ -289,7 +289,7 @@ export function Switcher({ tab = false }) {
           <Icon name="search" size={15} />
           {field}
         </div>
-        <button type="button" className="m-switcher-cancel" onClick={closeSwitcher}>
+        <button type="button" className="m-switcher-cancel" onClick={closeSwitcher} data-back>
           Cancel
         </button>
       </div>

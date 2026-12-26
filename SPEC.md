@@ -223,7 +223,10 @@ Through the relay (Use from anywhere, `server/lib/relay.js`, `relay/README.md`):
 the relay; a phone's Noise NK session is authenticated by its device token, then its HTTP requests (`/api/...` only)
 and WebSockets (`/ws/events`, `/ws/term`; `?client=` and `?token=` dropped) are replayed against 127.0.0.1 with the
 header `x-real-relay: <per-process secret>`. Such requests count as remote (no pairing link, no VS Code channel) and
-work whether or not LAN remote is on.
+work whether or not LAN remote is on. The relay also answers `/.well-known/assetlinks.json` (Digital Asset Links) from
+its `ANDROID_APPS` secret, `<app id>=<SHA-256>` pairs (empty list without it): Real for Android (`android/`) is a
+Trusted Web Activity around the relay's phone web app, and Chrome shows it without an address bar, and Android opens
+the pairing link in it, only for an app listed there.
 
 Phone notifications: on a registry notify (needs input, or done after ≥ 20 s of work) and when a note's reminder comes
 (`{title: "Reminder: <note>", noteId, kind: "reminder", url: "./?note=<id>"}`; a tap opens the note) the server sends
@@ -1261,6 +1264,28 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     and every chat
     keeps its group and place (a new one goes to the end of its group); its dot and text change in place. Then the new
     order slides in (FLIP, 220 ms; none with reduced motion).
+  - *Android's Back* (`web/src/back.js`, only on Android: Chrome and Real for Android): it presses the Back, Close or
+    Cancel on top of the page (the last visible control marked `data-back`: a screen's Back, Go to Chat's Cancel, a
+    dialog's Cancel, the file and image viewers' Close, the AJournal's Back), or closes a menu or Quick Pick. While
+    there is one, the page holds a `CloseWatcher`, which Chrome hands Back to before its history; its `close` presses
+    the control, and a new watcher opens while there is still one. (History entries would not do: Chrome skips the ones
+    a page pushes without a tap, so the second Back in a row would leave Real.) Esc on a keyboard closes the watcher
+    too, after the page's own Esc handlers, so it does not step back twice. On Home there is none, so Back leaves Real;
+    Chrome before 120 has no `CloseWatcher`, and there Back always leaves. A new chat, Space or
+    project with something typed in it holds Back (its Cancel would discard the text); an empty one closes. A note is
+    kept, so Back closes it as Done does. A window with no marked control gets Esc; AJournal, Map and Search go to the
+    Spaces tab.
+  - *The relay's page on Android* (Real for Android is this page). **Permission to send** (`web/src/consent.js`): the
+    iPhone's rule ("iPhone app: permission to send", below) for this page: what carries the user's words, files or names
+    waits in `RelayClient.request`, and typed terminal input in its sockets, until *Send to AI Services?* is answered;
+    Not Now rejects with `cancelled`, which no screen shows as an error. The answer is `localStorage` `real.aiConsent`
+    (a version: a new list of services asks again). Not asked in the demo. **Not paired** (`RelayScreens.jsx`): Scan QR
+    Code (`BarcodeDetector`; hidden where the browser has none), Paste Link, Try the Demo, and ⓘ, About Real
+    (`AboutReal.jsx`: version, tour, AI Services, privacy policy, support, Pair with Another Mac…), which is also a row
+    of This device. **Offline**: the relay's `sw.js` keeps the page (`relay/src/offline-sw.js`), so it opens and says *No
+    internet connection*. **Notifications**: at every start a phone that has them on tells the computer again
+    (`renewPush()`), with a new subscription when the old one was made with another computer's key. **Terminal symbols**
+    Android has no text font for (⏺ ✳ ⏵ ⏴ ⏸ ⏹) are drawn as ● ✱ ▶ ◀ ‖ ■ (`android-glyphs.js`).
   - *Go to Chat* (`web/src/components/Switcher.jsx`; the iPhone's is below in "iPhone app switcher"): a tap on a chat's
     title (its name with a chevron), the Search tab, or touch and hold on a chat's Back opens a full-screen sheet. Before typing: **Back to <the chat before>**
     (the one this chat was opened from, else the last one opened on this device), the chat's project's other chats as

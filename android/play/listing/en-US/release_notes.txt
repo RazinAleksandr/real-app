@@ -1,0 +1,1 @@
+The first version of Real for Android: your chats, Map and AJournal, notifications, and pairing with a QR code.
