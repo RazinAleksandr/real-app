@@ -14,7 +14,7 @@ one). How to write it: `.claude/skills/release/SKILL.md`. Releases before 0.5.0 
   the default. A new Real starts with Auto; if you used Real before, your chats start as they did. OpenCode has no such
   choice at its start.
 - **A tour of your first task.** It starts a chat with you, then shows it on the Map, in Inbox and in search. If you have
-  used Real already, open it with **?** → Take the Tour.
+  used Real already, open it with **?** → Take the tour.
 - **Report a Problem…** in Help, in ⌘K and in Settings → About opens the bug form on GitHub with Real's version, your
   system and your agents filled in. You read it and send it yourself. **Report by Email…** is there if you have no GitHub
   account.
