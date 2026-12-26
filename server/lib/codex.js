@@ -1,36 +1,17 @@
-// Codex sessions.
-//
-// What a session is and what it does comes from its rollout file, <CODEX_HOME>/sessions/YYYY/MM/DD/rollout-<ts>-<id>.jsonl
-// (append-only JSONL: session_meta first, then response items and events). Names come from
-// <CODEX_HOME>/session_index.jsonl.
-//
-// Codex has no background-session service like `claude --bg`: Real runs each Codex session it opens as a `codex` TUI
-// in a PTY of its own (CodexRuntime). Viewers (/ws/term) share that PTY: a new viewer gets the output so far, then
-// takes the size. The session ends when Real quits; opening it again runs `codex resume <id>`.
-//
-// A chat started with no first message: Codex writes its rollout (and so has an id) only with the first message, so
-// until then the chat runs under a stand-in id, codex-new-<uuid>, and Real watches for the rollout; with it, the chat
-// takes its real id ('renamed'). Closed before a first message, it is gone: there is nothing to keep.
-import crypto from 'node:crypto';
+// Codex history is imported from bounded rollout reads. Live chats use the native TUI and app-server events.
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
-import { createInterface } from 'node:readline';
-import { CODEX_BIN, CODEX_DIR, VERSION, HttpError, codexEnv, sleep } from './util.js';
+import { CODEX_BIN, CODEX_DIR, HttpError, codexEnv, sleep } from './util.js';
 import { PtyRuntime } from './pty.js';
+import { CodexActivity, acquireBackend, terminalGateway, closeCodexBackends } from './codex-protocol.js';
+import { modeArgs } from './permissions.js';
+import { HEAD_MAX, indexPrefix, prunePrefixes, readRange, rolloutFiles, rolloutId, rolloutPrefix, rolloutSegment } from './rollouts.js';
 
-const HEAD_MAX = 1024 * 1024; // the session_meta line carries the base instructions: it can be long
 const HEAD_MORE = 64 * 1024; // read after it, for the first prompt
 const TAIL = 256 * 1024;
-const ID_RE = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/;
-const LIVE_ELSEWHERE_MS = 3 * 60 * 1000; // a turn still open in a file written this recently runs somewhere else
 
 // Codex v7 ids share their first characters within a minute: the short id is the tail.
 export const codexShort = (id) => String(id).replace(/-/g, '').slice(-8);
-
-// The stand-in id of a Codex chat that has no first message yet.
-export const PENDING_PREFIX = 'codex-new-';
-export const isPendingCodex = (id) => String(id || '').startsWith(PENDING_PREFIX);
 
 // ---- records ------------------------------------------------------------------------------------------------------
 
@@ -91,35 +72,33 @@ function absorb(lines, acc) {
   }
 }
 
-async function readRange(fh, start, len) {
-  const buf = Buffer.alloc(Math.max(0, len));
-  const { bytesRead } = await fh.read(buf, 0, buf.length, start);
-  return buf.subarray(0, bytesRead);
-}
-
-// One rollout file → {sessionId, cwd, startedAt, sub, firstPrompt, lastPrompt, lastReply, lastActive, userCount, turn}.
+// One logical rollout, including the retained part of any previous segments.
 export async function parseRollout(file, size, mtimeMs) {
   if (size === undefined) {
     const st = await fs.promises.stat(file);
     size = st.size;
     mtimeMs = st.mtimeMs;
   }
+  const prefix = rolloutPrefix(file);
+  size += prefix?.size || 0;
   const acc = { firstPrompt: null, lastPrompt: null, lastReply: null, lastActive: 0, userCount: 0, turn: null };
   let meta = null;
   const fh = await fs.promises.open(file, 'r');
+  const read = (start, len) => readRange(fh, start, len, prefix);
   try {
-    const head = await readRange(fh, 0, Math.min(size, HEAD_MAX));
+    const head = await read(0, Math.min(size, HEAD_MAX));
     const nl = head.indexOf(10);
     const metaEnd = nl < 0 ? head.length : nl + 1;
     try { meta = JSON.parse(head.subarray(0, nl < 0 ? head.length : nl).toString('utf8')); } catch {}
-    if (size <= metaEnd + TAIL) {
-      absorb((await readRange(fh, metaEnd, size - metaEnd)).toString('utf8').split('\n'), acc);
+    // Read overlapping head and tail windows once, so a long result cannot hide the only prompt.
+    if (size <= metaEnd + HEAD_MORE + TAIL) {
+      absorb((await read(metaEnd, size - metaEnd)).toString('utf8').split('\n'), acc);
     } else {
-      const first = (await readRange(fh, metaEnd, HEAD_MORE)).toString('utf8').split('\n');
+      const first = (await read(metaEnd, HEAD_MORE)).toString('utf8').split('\n');
       first.pop();
       const early = { ...acc };
       absorb(first, early);
-      const tail = (await readRange(fh, size - TAIL, TAIL)).toString('utf8').split('\n');
+      const tail = (await read(size - TAIL, TAIL)).toString('utf8').split('\n');
       tail.shift();
       absorb(tail, acc);
       acc.firstPrompt = early.firstPrompt || acc.firstPrompt;
@@ -131,7 +110,7 @@ export async function parseRollout(file, size, mtimeMs) {
   const m = meta?.type === 'session_meta' ? meta.payload || {} : {};
   const source = m.source;
   return {
-    sessionId: m.id || ID_RE.exec(file)?.[1] || null,
+    sessionId: m.id || rolloutId(file) || null,
     cwd: m.cwd || null,
     startedAt: Date.parse(m.timestamp || meta?.timestamp || '') || 0,
     // A branch (`codex fork`, thread/fork): the thread it was branched from.
@@ -150,24 +129,8 @@ export async function parseRollout(file, size, mtimeMs) {
 
 // ---- scan ---------------------------------------------------------------------------------------------------------
 
-const cache = new Map(); // file -> {mtimeMs, size, info}
+const cache = new Map(); // file -> {mtimeMs, size, prefix, info}
 const names = new Map(); // home -> {mtimeMs, map: id -> thread name}
-
-function rolloutFiles(home) {
-  const root = path.join(home || CODEX_DIR, 'sessions');
-  const out = [];
-  const walk = (dir, depth) => {
-    let entries = [];
-    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
-    for (const e of entries) {
-      const p = path.join(dir, e.name);
-      if (e.isDirectory() && depth < 3) walk(p, depth + 1);
-      else if (depth === 3 && e.isFile() && e.name.startsWith('rollout-') && ID_RE.test(e.name)) out.push(p);
-    }
-  };
-  walk(root, 0);
-  return out;
-}
 
 function threadNames(home) {
   const file = path.join(home || CODEX_DIR, 'session_index.jsonl');
@@ -195,19 +158,30 @@ export async function scanCodex(homes = [null]) {
   const seen = new Set();
   for (const home of homes) {
     const todo = [];
-    const files = rolloutFiles(home);
-    for (const file of files) {
+    const files = rolloutFiles(home || CODEX_DIR);
+    for (const [id, group] of files) {
+      const { file } = group;
+      if (group.segment) await indexPrefix(id, group).catch(() => {});
+      const managed = codexRuntime.get(id);
+      if (managed && (managed.home || CODEX_DIR) === (home || CODEX_DIR)) {
+        // A live thread can bind its new segment before it appears in the directory listing.
+        if (group.segment >= rolloutSegment(managed.file)) managed.file = managed.info.file = file;
+        seen.add(managed.file);
+        continue;
+      }
       let st;
       try { st = fs.statSync(file); } catch { continue; }
       seen.add(file);
       const hit = cache.get(file);
-      if (!hit || hit.mtimeMs !== st.mtimeMs || hit.size !== st.size) todo.push({ file, size: st.size, mtimeMs: st.mtimeMs });
+      if (!hit || hit.mtimeMs !== st.mtimeMs || hit.size !== st.size || hit.prefix !== rolloutPrefix(file)) {
+        todo.push({ file, size: st.size, mtimeMs: st.mtimeMs });
+      }
     }
     for (const t of todo) {
-      try { cache.set(t.file, { mtimeMs: t.mtimeMs, size: t.size, info: await parseRollout(t.file, t.size, t.mtimeMs) }); } catch {}
+      try { cache.set(t.file, { mtimeMs: t.mtimeMs, size: t.size, prefix: rolloutPrefix(t.file), info: await parseRollout(t.file, t.size, t.mtimeMs) }); } catch {}
     }
     const index = threadNames(home);
-    for (const file of files) {
+    for (const { file } of files.values()) {
       const info = cache.get(file)?.info;
       if (!info?.sessionId || info.sub) continue;
       const prev = out.get(info.sessionId);
@@ -215,321 +189,191 @@ export async function scanCodex(homes = [null]) {
       out.set(info.sessionId, { ...info, name: index.get(info.sessionId) || null, file, home: home || null });
     }
   }
+  prunePrefixes(seen);
   for (const k of cache.keys()) if (!seen.has(k)) cache.delete(k);
-  return out;
-}
-
-// The rollouts of the last two days (local and UTC dates), where a session started now writes its own: watching a new
-// chat reads a handful of folders, not every session ever.
-function recentRolloutFiles(home) {
-  const root = path.join(home || CODEX_DIR, 'sessions');
-  const dirs = new Set();
-  const pad = (n) => String(n).padStart(2, '0');
-  for (const t of [Date.now(), Date.now() - 86400000]) {
-    const d = new Date(t);
-    dirs.add(path.join(root, String(d.getFullYear()), pad(d.getMonth() + 1), pad(d.getDate())));
-    dirs.add(path.join(root, String(d.getUTCFullYear()), pad(d.getUTCMonth() + 1), pad(d.getUTCDate())));
-  }
-  const out = [];
-  for (const dir of dirs) {
-    let names = [];
-    try { names = fs.readdirSync(dir); } catch { continue; }
-    for (const n of names) if (n.startsWith('rollout-') && ID_RE.test(n)) out.push(path.join(dir, n));
-  }
+  for (const proc of codexRuntime.procs.values()) if (proc.alive) out.set(proc.id, { ...proc.info, file: proc.file, home: proc.home });
   return out;
 }
 
 // Rollout of one session, in a home (or in any of the given homes).
 export function findRollout(id, homes = [null]) {
   for (const home of homes) {
-    const f = rolloutFiles(home).find((x) => x.endsWith(`${id}.jsonl`));
+    const f = rolloutFiles(home || CODEX_DIR).get(id)?.file;
     if (f) return { file: f, home: home || null };
   }
   return null;
 }
 
-// Agent status of a session: from Real's own PTY when it runs one, else from the file.
-export function codexStatus(t, proc, now = Date.now()) {
-  if (proc?.alive) {
-    const status = t?.turn === 'working' ? 'working' : t?.turn === 'needs_input' ? 'needs_input' : 'idle';
-    return { status, attachable: true, pid: proc.pid };
-  }
-  const open = (t?.turn === 'working' || t?.turn === 'needs_input') && now - (t.mtimeMs || 0) < LIVE_ELSEWHERE_MS;
-  return { status: open ? 'live_elsewhere' : 'dormant', attachable: false, pid: null };
+// A file cannot prove whether an external process is still working.
+export function codexStatus(t, proc) {
+  return { status: proc?.alive ? proc.activity?.status || 'unknown' : proc?.stopped ? 'dormant' : 'unknown', attachable: !!proc?.alive, pid: proc?.alive ? proc.pid : null };
 }
-
-// ---- runtime ------------------------------------------------------------------------------------------------------
 
 const EXPIRED_RE = /refresh token (was|has been) already used|log ?out and sign in again|please sign in again|token (has )?expired.{0,40}sign in/i;
-// Never typed into: Codex's update prompt preselects "Update now".
-const BASE_ARGS = ['-c', 'check_for_update_on_startup=false'];
-const READY_RE = /›/; // the composer's ›
-// Full access. An admin policy for Codex (managed requirements) may allow only read-only and workspace-write; Codex then
-// refuses this flag and exits at once. Real then runs it without the flag, so Codex's own settings apply.
 const FULL_ACCESS = '--dangerously-bypass-approvals-and-sandbox';
 
-function promptArgs(prompt) {
-  if (!prompt) return [];
-  return prompt.startsWith('-') ? ['--', prompt] : [prompt];
+// The Space brief comes as `-c developer_instructions=…` (agents.js withCodexBrief). A TUI on --remote does not pass
+// config overrides to the app-server, so the gateway puts it into the thread's start, resume and fork.
+function developerInstructionsOf(args) {
+  const i = args.findIndex((a, k) => args[k - 1] === '-c' && /^developer_instructions=/.test(a));
+  if (i < 0) return null;
+  try { return JSON.parse(args[i].slice('developer_instructions='.length)); } catch { return null; }
 }
+const BASE_ARGS = ['-c', 'check_for_update_on_startup=false'];
+const promptArgs = prompt => !prompt ? [] : prompt.startsWith('-') ? ['--', prompt] : [prompt];
 
-// `codex app-server` for a few requests: fn(request) runs with it open, then it is closed.
-async function withAppServer(cwd, home, fn) {
-  const server = spawn(CODEX_BIN, ['app-server'], { cwd, env: codexEnv(home), stdio: ['pipe', 'pipe', 'ignore'], timeout: 15000 });
-  const lines = createInterface({ input: server.stdout });
-  const replies = lines[Symbol.asyncIterator]();
-  let failure;
-  const failed = (err) => { failure = err; lines.close(); };
-  server.on('error', failed);
-  server.stdin.on('error', failed);
-  let sequence = 0;
-  async function request(method, params) {
-    const id = ++sequence;
-    server.stdin.write(JSON.stringify({ id, method, params }) + '\n');
-    for (;;) {
-      const { value, done } = await replies.next();
-      if (done) throw failure || new Error('Codex closed the connection before it answered.');
-      const response = JSON.parse(value);
-      if (response.id !== id) continue;
-      if (response.error) throw new Error(response.error.message);
-      return response.result;
-    }
-  }
-  try {
-    await request('initialize', { clientInfo: { name: 'real', version: VERSION } });
-    server.stdin.write(JSON.stringify({ method: 'initialized', params: {} }) + '\n');
-    return await fn(request);
-  } finally {
-    lines.close();
-    server.stdin.end();
-    server.kill();
-  }
-}
-
-// Naming an empty thread makes Codex persist it without a user turn. Its ordinary terminal can then resume that ID.
-async function createEmptyThread(cwd, home, name) {
-  try {
-    return await withAppServer(cwd, home, async (request) => {
-      const { thread } = await request('thread/start', { cwd, ephemeral: false });
-      await request('thread/name/set', { threadId: thread.id, name });
-      return thread.id;
-    });
-  } catch (e) {
-    throw new HttpError(500, { error: 'create_failed', message: 'Could not start an empty Codex chat: ' + e.message });
-  }
-}
-
-// Branch: a new thread with the conversation so far (Codex keeps it as a reference to the first one's rollout,
-// `history_base`, and writes `forked_from_id`). It keeps the first thread's name unless one is given.
-async function forkThread(id, cwd, home, name) {
-  try {
-    return await withAppServer(cwd, home, async (request) => {
-      const { thread } = await request('thread/fork', { threadId: id });
-      if (name) await request('thread/name/set', { threadId: thread.id, name });
-      return thread.id;
-    });
-  } catch (e) {
-    throw new HttpError(500, { error: 'branch_failed', message: 'Codex could not branch this chat: ' + e.message });
-  }
+// On a fork Codex can resolve a symlink in the Space root. Keep the path the Space knows if it is the same folder.
+function threadFolder(reported, known) {
+  if (!known || reported === known) return reported;
+  try { if (fs.realpathSync(known) === fs.realpathSync(reported)) return known; } catch {}
+  return reported;
 }
 
 class CodexRuntime extends PtyRuntime {
   constructor() {
-    super({ bin: CODEX_BIN, env: codexEnv, ready: (text) => READY_RE.test(text), label: 'Codex' });
-    this.limited = new Set(); // Codex homes whose policy refused full access (until the server restarts)
+    super({ bin: CODEX_BIN, env: codexEnv, ready: text => /›/.test(text), label: 'Codex' });
+    this.limited = new Set();
+    this.stopped = new Set();
+    this.resuming = new Map();
     this.onExpired = () => {};
+    this.on('exit', proc => {
+      proc.gateway?.close();
+      // A frontend may exit while its turn still runs. Interrupt only this thread, never the shared backend.
+      const finish = proc.activity?.turnId ? proc.backend?.request('turn/interrupt', { threadId: proc.id, turnId: proc.activity.turnId }).catch(() => {}) : Promise.resolve();
+      finish.finally(() => proc.backend?.release());
+      if (proc.stopped && proc.id) this.stopped.add(proc.id);
+    });
   }
-
-  // The args to run Codex with in this home: without full access once its policy has refused it.
-  argsFor(home, args) {
-    return this.limited.has(home || '') ? args.filter((a) => a !== FULL_ACCESS) : args;
-  }
-
-  // Codex exited at once while asked for full access: try once more without it. Only a start that works that way marks
-  // the home as limited, so another kind of failure (a missing session, a crash) does not take full access away.
-  async withoutFullAccess(home, args, start) {
-    if (!args.includes(FULL_ACCESS) || this.limited.has(home || '')) return null;
-    const result = await start(args.filter((a) => a !== FULL_ACCESS));
-    if (result) {
-      this.limited.add(home || '');
-      console.log(`[orbit] codex: its policy refused ${FULL_ACCESS}; running Codex with its own settings${home ? ` (${home})` : ''}`);
-    }
-    return result;
-  }
-
-  // Chats started with no first message that have no rollout yet.
-  pending() {
-    return [...this.procs.values()].filter((p) => p.alive && p.pending);
-  }
-
-  // A login that expired shows in the output: the UI then asks to sign in again.
+  pending() { return [...this.procs.values()].filter(p => p.alive && p.pending); }
   onText(proc) {
-    if (EXPIRED_RE.test(proc.text.slice(-1500))) {
-      proc.expired = true;
-      this.onExpired(proc.home);
-    }
+    // There may be no viewer yet to answer the terminal's startup queries.
+    if (!proc.viewers.size && proc.buf.endsWith('\x1b[6n')) proc.p.write('\x1b[1;1R');
+    if (/Trust this folder\?/i.test(proc.text)) { proc.untrusted = true; proc.failStartup?.(); }
+    if (EXPIRED_RE.test(proc.text.slice(-1500))) { proc.expired = true; this.onExpired(proc.home); }
   }
-
-  // Start the native terminal. Without a first prompt, resume a named, empty thread so the tab has a stable ID.
-  async create({ cwd, home, args = [], prompt, name }) {
-    if (!prompt?.trim()) {
-      const id = await createEmptyThread(cwd, home, name);
-      await this.resume({ id, cwd, home, args });
-      return { id, home: home || null };
-    }
-    args = this.argsFor(home, args);
-    const first = await this.startNew({ cwd, home, args, prompt });
-    if (first.id) return first;
-    const { proc } = first;
-    if (!proc.alive && !proc.expired && Date.now() - first.t0 < 5000) {
-      const again = await this.withoutFullAccess(home, args, async (a) => {
-        const r = await this.startNew({ cwd, home, args: a, prompt });
-        return r.id ? r : null;
-      });
-      if (again) return again;
-    }
-    const output = proc.text.trim().slice(-600);
-    this.kill(proc);
-    if (proc.expired || /not logged in|sign in|log in/i.test(output)) {
-      throw new HttpError(401, { error: 'not_signed_in', agent: 'codex', message: 'Codex is not signed in (or its login expired). Sign in from the Space header, then try again.', output });
-    }
-    if (!proc.alive) throw new HttpError(500, { error: 'create_failed', message: 'Codex exited before it started the session.', output });
-    throw new HttpError(504, { error: 'create_timeout', message: 'Codex did not start a session within 30 s.', output });
-  }
-
-  // Branch a saved chat and open the branch in a terminal of Real's, as resume does.
-  async fork({ id, cwd, home, args = [], name }) {
-    const newId = await forkThread(id, cwd, home, name);
-    await this.resume({ id: newId, cwd, home, args });
-    return { id: newId, home: home || null };
-  }
-
-  // A new session with no first message: Codex runs at once under a stand-in id (codex-new-<uuid>), and gets its real
-  // id when it writes its rollout (with the first message; 'renamed' {from, to}).
-  async createEmpty({ cwd, home, args = [] }) {
-    args = this.argsFor(home, args);
-    let r = await this.startEmpty({ cwd, home, args });
-    if (!r.proc.alive && !r.proc.expired && Date.now() - r.t0 < 5000) {
-      r = (await this.withoutFullAccess(home, args, async (a) => {
-        const again = await this.startEmpty({ cwd, home, args: a });
-        return again.proc.alive ? again : null;
-      })) || r;
-    }
-    const { proc } = r;
-    const output = proc.text.trim().slice(-600);
-    if (proc.expired || (!proc.alive && /not logged in|sign in|log in/i.test(output))) {
-      this.kill(proc);
-      throw new HttpError(401, { error: 'not_signed_in', agent: 'codex', message: 'Codex is not signed in (or its login expired). Sign in from the Space header, then try again.', output });
-    }
-    if (!proc.alive) throw new HttpError(500, { error: 'create_failed', message: 'Codex exited as it started.', output });
-    this.watchRollout(proc, r.known);
-    return { id: proc.id, home: home || null };
-  }
-
-  // One try: Codex under a stand-in id, once it shows its prompt (or exits, or 15 s pass).
-  async startEmpty({ cwd, home, args }) {
-    const known = new Set(recentRolloutFiles(home));
-    const t0 = Date.now();
-    const proc = this.spawn([...args, ...BASE_ARGS, '-C', cwd], { cwd, home });
-    proc.id = `${PENDING_PREFIX}${crypto.randomUUID()}`;
-    proc.pending = true;
-    proc.startedAt = t0;
-    this.procs.set(proc.id, proc);
-    await Promise.race([proc.ready, sleep(15000)]);
-    return { proc, t0, known };
-  }
-
-  // Until the chat's first message: the new rollout in its folder is this chat's; it takes that id.
-  async watchRollout(proc, known) {
-    const real = (p) => { try { return fs.realpathSync(p); } catch { return p; } };
-    const want = real(proc.cwd);
-    while (proc.alive && proc.pending) {
-      await sleep(500);
-      for (const f of recentRolloutFiles(proc.home)) {
-        if (known.has(f) || !proc.alive) continue;
-        const info = await parseRollout(f).catch(() => null);
-        if (!info?.cwd) continue; // created but its first line (session_meta) not written yet: look again next time
-        known.add(f);
-        if (info.sub || real(info.cwd || '') !== want || this.procs.has(info.sessionId)) continue;
-        const from = proc.id;
-        this.procs.delete(from);
-        proc.id = info.sessionId;
-        proc.file = f;
-        proc.pending = false;
-        this.procs.set(proc.id, proc);
-        this.emit('renamed', { from, to: proc.id });
-        return;
-      }
-    }
-  }
-
-  // One try at a new session: {id, file, home} once Codex has written its rollout, else {proc, t0} when it exited, its
-  // login expired or 30 s passed.
-  async startNew({ cwd, home, args, prompt }) {
-    const known = new Set(rolloutFiles(home));
-    const t0 = Date.now();
-    const proc = this.spawn([...args, ...BASE_ARGS, '-C', cwd, ...promptArgs(String(prompt))], { cwd, home });
-    this.starting.add(proc);
-    const real = (p) => { try { return fs.realpathSync(p); } catch { return p; } };
-    const want = real(cwd);
-    try {
-      while (Date.now() - t0 < 30000) {
-        await sleep(300);
-        if (!proc.alive) break;
-        if (proc.expired) break;
-        for (const f of rolloutFiles(home)) {
-          if (known.has(f)) continue;
-          const info = await parseRollout(f).catch(() => null);
-          if (!info?.cwd) continue; // its first line (session_meta) not written yet
-          known.add(f);
-          if (!info.sub && real(info.cwd || '') === want && !this.procs.has(info.sessionId)) {
-            proc.id = info.sessionId;
-            proc.file = f;
-            this.starting.delete(proc);
-            this.procs.set(proc.id, proc);
-            this.emit('started', proc);
-            return { id: proc.id, file: f, home: home || null };
+  async launch({ id, cwd, home, args = [], prompt }) {
+    // Remote resume retains the thread's permission policy; the native CLI rejects its full-access switch here.
+    args = id || this.limited.has(home || '') ? args.filter(a => a !== FULL_ACCESS) : args;
+    const attempt = async launchArgs => {
+      const backend = await acquireBackend(home, cwd);
+      let proc, gateway, timer;
+      let resolveBound;
+      const bound = new Promise(resolve => { resolveBound = resolve; });
+      try {
+        gateway = await terminalGateway(backend, { developerInstructions: developerInstructionsOf(launchArgs) }, (method, p, request) => {
+          if (!proc?.alive) return;
+          if (method === 'bound') {
+            const old = proc.id;
+            const pending = proc.pending;
+            const existing = this.get(p.id);
+            if (existing && existing !== proc) {
+              // /resume selected a chat which already has a Real terminal: use that terminal.
+              if (old) { this.procs.delete(old); this.emit('switched', { from: old, to: p.id, pending, reuse: true }); }
+              this.kill(proc); resolveBound(existing); return;
+            }
+            const switched = old && old !== p.id;
+            if (switched) this.procs.delete(old);
+            const forkedFrom = request === 'thread/fork' ? p.forkedFromId || old : null;
+            const knownFolder = switched && request === 'thread/resume' ? null : proc.info.cwd || cwd;
+            proc.id = p.id;
+            proc.file = p.path || (old === p.id ? proc.file : null);
+            proc.activity = new CodexActivity(p);
+            if (old !== p.id) proc.pending = request === 'thread/start' && (switched || !prompt) && !p.preview && !p.turns?.length;
+            proc.info = {
+              ...(switched ? { userCount: 0 } : proc.info),
+              sessionId: p.id, cwd: threadFolder(p.cwd || cwd, knownFolder), name: p.name, file: proc.file, home: home || null,
+              startedAt: (p.createdAt || Date.now() / 1000) * 1000,
+              lastActive: (p.updatedAt || p.createdAt || Date.now() / 1000) * 1000,
+              firstPrompt: p.preview || (!old && prompt) || null,
+              forkedFrom: p.forkedFromId || forkedFrom,
+            };
+            this.stopped.delete(p.id);
+            this.procs.set(p.id, proc); this.starting.delete(proc);
+            if (switched) this.emit('switched', { from: old, to: p.id, pending, forkedFrom, branchedAt: proc.info.startedAt });
+            this.emit('activity', proc);
+            resolveBound(proc);
+            return;
           }
-        }
+          if (!proc.activity) return;
+          if (method === 'prompt' && p.threadId === proc.id) {
+            const text = (p.input || []).filter(i => i.type === 'text').map(i => i.text).join('\n').slice(0, 4000);
+            proc.info.lastPrompt = text; proc.info.firstPrompt ||= text; proc.info.userCount = (proc.info.userCount || 0) + 1;
+            proc.pending = false;
+          }
+          if (p?.threadId === proc.id && method === 'item/completed' && p.item?.type === 'agentMessage') proc.info.lastReply = (p.item.text || '').slice(-4000);
+          const before = proc.activity.status;
+          const notice = proc.activity.accept(method, p);
+          if (method === 'turn/completed' && p?.threadId === proc.id) {
+            const reply = p.turn?.items?.findLast(i => i.type === 'agentMessage')?.text;
+            if (reply) proc.info.lastReply = reply.slice(-4000);
+          }
+          if (before !== proc.activity.status || notice) {
+            proc.info.lastActive = Date.now();
+            this.emit('activity', proc);
+            if (notice) this.emit('notice', { ...notice, agentId: proc.id, prompt: proc.info.lastPrompt || null, reply: proc.info.lastReply || null });
+          }
+        }, () => { if (proc?.activity && proc.alive) { proc.activity.status = 'unknown'; this.emit('activity', proc); } });
+        proc = this.spawn([...gateway.remote.args, ...(id ? ['resume'] : []), ...launchArgs, ...BASE_ARGS, '-C', cwd, ...(id ? [id] : []), ...promptArgs(prompt || '')], { cwd, home, env: gateway.remote.env });
+        Object.assign(proc, { backend, gateway, failStartup: () => resolveBound(null), startedAt: Date.now(), info: { userCount: 0, lastPrompt: prompt?.slice(0, 4000) || null } });
+        this.starting.add(proc);
+        const outcome = await Promise.race([bound, proc.ready.then(ok => ok && !proc.expired ? bound : null), new Promise(resolve => { timer = setTimeout(() => resolve(null), 30000); })]);
+        if (outcome && !outcome.expired) return outcome;
+        const output = proc.text.trim().slice(-600);
+        if (proc.untrusted) throw new HttpError(409, { error: 'untrusted', agent: 'codex', path: cwd, message: 'Trust this folder before opening it in Codex.' });
+        if (proc.expired || /not logged in|sign in|log in/i.test(output)) throw new HttpError(401, { error: 'not_signed_in', agent: 'codex', message: 'Codex is not signed in. Sign in from the Space header, then try again.', output });
+        throw new HttpError(500, { error: id ? 'resume_failed' : 'create_failed', message: 'Codex did not open the chat. ' + output, output });
+      } catch (e) {
+        // Close only here. Until onExit runs the PTY still looks alive, and closing ConPTY twice can crash Node.
+        if (proc) this.kill(proc); else { gateway?.close(); backend.release(); }
+        throw e;
+      } finally { clearTimeout(timer); }
+    };
+    try { return await attempt(args); } catch (e) {
+      const auto = modeArgs('codex', 'auto')[0];
+      if (args.includes(auto) && /not allowed|policy|unexpected argument/i.test(e.body?.output || '')) {
+        console.log(`[orbit] codex: ${auto} is not available here; it asks instead`);
+        return attempt(args.flatMap(a => a === auto ? modeArgs('codex', 'ask') : [a]));
       }
-    } catch (e) {
-      this.kill(proc);
+      if (args.includes(FULL_ACCESS) && /not allowed|policy|sandbox mode/i.test(e.body?.output || '')) {
+        const proc = await attempt(args.filter(a => a !== FULL_ACCESS)); this.limited.add(home || ''); console.log('[orbit] codex: its policy refused --dangerously-bypass-approvals-and-sandbox; running Codex with its own settings'); return proc;
+      }
       throw e;
     }
-    return { proc, t0 };
   }
-
-  // Run `codex resume <id>` (no-op while it runs). With a prompt, Codex sends it as soon as it starts.
-  async resume({ id, cwd, home, args = [], prompt }) {
-    const cur = this.get(id);
-    if (cur) return cur;
-    if (this.resuming?.has(id)) return this.resuming.get(id);
-    this.resuming ??= new Map();
-    const start = async (a) => {
-      const proc = this.spawn(['resume', ...a, ...BASE_ARGS, '-C', cwd, id, ...promptArgs(prompt || '')], { cwd, home });
-      proc.id = id;
-      this.procs.set(id, proc);
-      this.emit('started', proc);
-      // Give it a moment: a missing session, a failed login or a refused policy exits at once.
-      await Promise.race([proc.ready, sleep(1500)]);
-      return proc;
-    };
-    const job = (async () => {
-      args = this.argsFor(home, args);
-      let proc = await start(args);
-      if (!proc.alive && !proc.expired) {
-        proc = (await this.withoutFullAccess(home, args, async (a) => { const p = await start(a); return p.alive ? p : null; })) || proc;
-      }
-      if (!proc.alive) {
-        const output = proc.text.trim().slice(-600);
-        if (proc.expired) throw new HttpError(401, { error: 'not_signed_in', agent: 'codex', message: 'Codex is not signed in (its login expired). Sign in from the Space header, then try again.', output });
-        throw new HttpError(500, { error: 'resume_failed', message: 'codex resume exited', output });
-      }
-      return proc;
-    })().finally(() => this.resuming.delete(id));
-    this.resuming.set(id, job);
-    return job;
+  async create(options) {
+    const proc = await this.launch(options);
+    if (!options.prompt?.trim() && options.name) {
+      try {
+        await proc.backend.request('thread/name/set', { threadId: proc.id, name: options.name });
+        proc.pending = false;
+      } catch (e) { this.kill(proc); throw e; }
+    }
+    return { id: proc.id, home: proc.home };
   }
+  async createEmpty(options) { const proc = await this.launch(options); return { id: proc.id, home: proc.home }; }
+  async resume(options) {
+    if (this.get(options.id)) return this.get(options.id);
+    if (!this.resuming.has(options.id)) this.resuming.set(options.id, this.launch(options).finally(() => this.resuming.delete(options.id)));
+    return this.resuming.get(options.id);
+  }
+  async fork({ id, cwd, home, args = [], name }) {
+    const backend = await acquireBackend(home, cwd);
+    try {
+      const { thread } = await backend.request('thread/fork', { threadId: id });
+      if (name) await backend.request('thread/name/set', { threadId: thread.id, name });
+      try { await this.resume({ id: thread.id, cwd, home, args }); }
+      finally { await backend.request('thread/unsubscribe', { threadId: thread.id }).catch(() => {}); }
+      return { id: thread.id, home: home || null };
+    } finally { backend.release(); }
+  }
+  async stop(id) {
+    const proc = this.get(id);
+    if (proc) {
+      proc.stopped = true;
+      if (proc.activity?.turnId) await proc.backend.request('turn/interrupt', { threadId: id, turnId: proc.activity.turnId }).catch(() => {});
+    }
+    return super.stop(id);
+  }
+  stopAll() { super.stopAll(); closeCodexBackends(); }
 }
-
 export const codexRuntime = new CodexRuntime();

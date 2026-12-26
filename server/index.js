@@ -1,50 +1,83 @@
 #!/usr/bin/env node
-// Orbit server: HTTP API + WebSockets on 127.0.0.1:<port>, optionally also 0.0.0.0 with token auth.
+// Orbit server: HTTP API + WebSockets on 127.0.0.1:<port>, optionally also 0.0.0.0 with token auth. Headless
+// (ORBIT_HEADLESS=1, lib/host.js): one listener on ORBIT_HOST, and every request needs the token.
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import {
-  CLAUDE_BIN, CLAUDE_DIR, CODEX_DIR, HOME, HttpError, ORBIT_HOME, VERSION, WEB_DIST, claudeEnv, isUnder, loadConfig, loadState, newToken, run,
-  saveRemoteConfig,
+  CLAUDE_BIN, CLAUDE_DIR, CODEX_DIR, HttpError, ORBIT_HOME, VERSION, WEB_DIST, claudeEnv, isUnder, loadConfig, loadState, newToken,
+  run, saveRemoteConfig, saveState, writeCliCommand,
 } from './lib/util.js';
 import { Registry } from './lib/registry.js';
-import { Agents, trustFolder } from './lib/agents.js';
+import { Agents, branchFlags, terminalRuntime, trustFolder } from './lib/agents.js';
+import { searchChats, stopSearch } from './lib/history-search.js';
 import { Router } from './lib/router.js';
 import {
-  OTHER_SPACE, createProject, createSpace, ctxAction, discoverProjects, inspectFolder, getSpace, getWindows, loadSpaces, locate, removeSpace, renameSpace, startAutosave,
+  OTHER_SPACE, createProject, createSpace, ctxAction, discoverProjects, inspectFolder, getSpace, getWindows, loadSpaces, locate, removeSpace, renameSpace, startAutosave, startProjectPolling,
 } from './lib/spaces.js';
 import { addViewer, closeAllSenders, refit, spawnAttach } from './lib/pty.js';
 import { flushCache } from './lib/transcripts.js';
 import { flushTopics } from './lib/topics.js';
 import {
-  accountEvents, accountForSpace, cancelLogin, getLogin, keepLoginChange, listAccounts, loginChanges, markCodexExpired, sendLoginCode, setSpaceAccount, startLogin, stopAllLogins,
+  AGENT_KINDS, SHARED_KINDS, accountEvents, agentChoices, accountForSpace, cancelLogin, claudeAccountsNow, claudeStateFile, getLogin, keepLoginChange, listAccounts, loginChanges, markCodexExpired, refreshStatus, saveProviderAccount, sendLoginCode, setSpaceAccount, startLogin, stopAllLogins,
 } from './lib/accounts.js';
 import { codexRuntime } from './lib/codex.js';
+import { antigravityRuntime } from './lib/antigravity.js';
+import { qwenHasHistory, qwenRuntime } from './lib/qwen.js';
+import { kimiRuntime } from './lib/kimi.js';
+import { opencodeHasHistory, opencodeRuntime } from './lib/opencode.js';
 import { allIPv4, isLoopback, redeemPairCode, remoteInfo, requestToken } from './lib/remote.js';
 import { addTerminalClient } from './lib/deliver.js';
 import { listCommands } from './lib/commands.js';
-import { hasSubscriptions, notifyPayload, pushInfo, sendPush, subscribe, unsubscribe } from './lib/push.js';
-import { internalOk, newOffer, onRelayChange, relayEnabled, relayInfo, revokeDevice, setRelayEnabled, startRelay, stopRelay } from './lib/relay.js';
+import { hasSubscriptions, notifyPayload, pushInfo, reminderPayload, sendPush, subscribe, unsubscribe } from './lib/push.js';
+import { clearDevicePush, firstStartPairing, hasPushDevices, hostIdentity, internalOk, newOffer, onRelayChange, pushToDevices, relayEnabled, relayInfo, revokeDevice, setDevicePush, setRelayEnabled, startRelay, stopRelay } from './lib/relay.js';
 import { cleanUploads, saveUpload } from './lib/uploads.js';
+import { JournalVoice } from './lib/journal-voice.js';
+import { JournalWork } from './lib/journal-work.js';
 import { Journal } from './lib/journal.js';
+import { Boards, MAX_SCENE } from './lib/boards.js';
 import { checkPaths, fallbackDirs, openInVscode, spaceFile } from './lib/files.js';
+import { listDirs } from './lib/dirs.js';
+import { about } from './lib/about.js';
 import { starRepo, starStatus } from './lib/star.js';
+import { HEADLESS, LISTEN_HOST, PUBLIC_URL, capabilities, hasCtx } from './lib/host.js';
 import { Usage } from './lib/usage.js';
+import { machines } from './lib/machines.js';
+import { sshHosts, fetchInvite } from './lib/ssh.js';
+import { Brain } from './lib/brain.js';
+import { initPermissions, permissionsPayload, setDefaultMode } from './lib/permissions.js';
+import { acceptTerminal } from './lib/accept.js';
+import { judge as brainJudge, makeContext as brainContext } from './lib/brain-io.js';
 
 const config = loadConfig();
+initPermissions(config);
+// A headless server is used only from other machines: the token is always on and remote access cannot be turned off.
+if (HEADLESS) {
+  if (!config.remote.enabled || !config.remote.token) {
+    config.remote = { ...config.remote, enabled: true, token: config.remote.token || newToken() };
+    saveRemoteConfig({ enabled: true, token: config.remote.token });
+  }
+}
 const state = loadState();
 const registry = new Registry({ config, state });
 const agents = new Agents({ registry, config });
 const router = new Router({ registry, config, state });
 const journal = new Journal({ registry, config }).load();
+const journalWork = new JournalWork(journal);
+const journalVoice = new JournalVoice(journal);
+const boards = new Boards().load();
 // Limits and usage per account (the Usage page). A chat counts for the account that runs it, else its Space's.
 const usage = new Usage({
-  claudeAccounts: () => listAccounts('claude'),
+  claudeAccounts: () => claudeAccountsNow(),
   codexAccounts: () => listAccounts('codex'),
+  antigravityAccount: async () => {
+    await refreshStatus(null, 'antigravity');
+    return listAccounts('antigravity')[0];
+  },
   claudeProjectsDir: (dir) => path.join(dir || CLAUDE_DIR, 'projects'),
-  claudePricesFile: (dir) => (dir ? path.join(dir, '.claude.json') : path.join(HOME, '.claude.json')),
+  claudePricesFile: (dir) => claudeStateFile(dir),
   codexSessionsDir: (home) => path.join(home || CODEX_DIR, 'sessions'),
   claudeEnv: (dir) => claudeEnv(dir),
   claudeBin: CLAUDE_BIN,
@@ -52,12 +85,29 @@ const usage = new Usage({
   cacheFile: path.join(ORBIT_HOME, 'usage-cache.json'),
   accountOfClaudeFile: ({ sessionId, cwd }) => {
     const a = registry.agents.get(sessionId);
-    if (a?.account && a.agentKind !== 'codex') return a.account;
+    if (a?.account && a.agentKind === 'claude') return a.account;
     return accountForSpace(a?.spaceId || (cwd ? locate(cwd).spaceId : null), 'claude').id;
   },
 });
 codexRuntime.onExpired = (home) => markCodexExpired(home);
-startAutosave(process.env.ORBIT_NO_AUTOSAVE ? 0 : config.autosaveSeconds);
+// The proactive layer. It reads the chats of the Spaces and projects where it is on and finds moments; it never
+// starts or types into a chat (a moment's Yes does, below). Its budget is the 5-hour window of the account it would
+// call: the Space's Claude account, else its Codex account. A server can turn it off: "features": {"proactive": false}.
+const proactiveOn = () => config.features?.proactive !== false;
+const brain = new Brain({
+  registry, state, saveState,
+  judge: brainJudge,
+  context: brainContext({ registry, journal }),
+  enabled: proactiveOn,
+  usedPct: async (spaceId) => {
+    const claude = accountForSpace(spaceId, 'claude');
+    if (claude.loggedIn !== false && !claude.problem) return (await usage.claudeLimits(claude))?.fiveHour?.pct ?? null;
+    const card = (await usage.report()).accounts.find((a) => a.agent === 'codex' && a.spaces.includes(spaceId));
+    return card?.limits?.fiveHour?.pct ?? null;
+  },
+});
+if (proactiveOn()) brain.start();
+startAutosave(process.env.ORBIT_NO_AUTOSAVE || !hasCtx() ? 0 : config.autosaveSeconds);
 const ready = registry.refresh().catch((e) => console.error('[orbit] first scan failed:', e.message));
 cleanUploads();
 setInterval(cleanUploads, 6 * 3600 * 1000).unref();
@@ -86,10 +136,15 @@ function authorize(req, url) {
   const addr = req.socket.remoteAddress;
   // A phone through the relay (lib/relay.js replays its requests here with a secret only this process knows):
   // authenticated by its device token inside the encrypted session, independent of LAN remote access.
-  if (isLoopback(addr) && req.headers['x-real-relay'] && internalOk(req.headers['x-real-relay'])) return { ok: true, relay: true };
+  if (isLoopback(addr) && req.headers['x-real-relay'] && internalOk(req.headers['x-real-relay'])) {
+    return { ok: true, relay: true, device: String(req.headers['x-real-device'] || '') || null };
+  }
   const host = hostname(req.headers.host);
   const local = LOCAL_NAMES.has(host) || host.endsWith('.localhost') || allIPv4().includes(host);
-  if (isLoopback(addr) && local) return { ok: true, local: true };
+  // On a server, loopback is not proof of the owner (other users, a proxy that rewrites Host): the token decides.
+  // The orbit CLI and the chats on the server send it from config.json.
+  if (isLoopback(addr) && local && !HEADLESS) return { ok: true, local: true };
+  if (HEADLESS) return tokenOk(requestToken(req, url)) ? { ok: true, viaQuery: !!url.searchParams.get('token') } : { ok: false, status: 401, error: 'token_required' };
   // A foreign Host on loopback is either DNS rebinding or a local reverse proxy (`tailscale serve`):
   // both are treated as remote clients.
   if (!config.remote.enabled) return { ok: false, status: 403, error: isLoopback(addr) ? 'bad_host' : 'remote_disabled' };
@@ -104,6 +159,8 @@ function originOk(req) {
   try {
     const o = new URL(origin);
     const h = o.hostname.toLowerCase();
+    if (PUBLIC_URL && o.origin === PUBLIC_URL) return true;
+    if (HEADLESS) return o.host.toLowerCase() === String(req.headers.host || '').toLowerCase();
     return LOCAL_NAMES.has(h) || LOCAL_NAMES.has(`[${h}]`) || o.host.toLowerCase() === String(req.headers.host || '').toLowerCase();
   } catch {
     return false;
@@ -118,13 +175,13 @@ function sendJson(res, status, body, extraHeaders = {}) {
   res.end(data);
 }
 
-function readBody(req) {
+function readBody(req, max = 1024 * 1024) {
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks = [];
     req.on('data', (c) => {
       size += c.length;
-      if (size > 1024 * 1024) { reject(new HttpError(413, 'body too large')); req.destroy(); return; }
+      if (size > max) { reject(new HttpError(413, 'body too large')); req.destroy(); return; }
       chunks.push(c);
     });
     req.on('end', () => {
@@ -140,7 +197,7 @@ function spaceAccount(spaceId, kind = 'claude') {
   const a = accountForSpace(spaceId, kind);
   return {
     id: a.id, agent: a.agent, configDir: a.configDir, path: a.path, label: a.label, loggedIn: a.loggedIn, email: a.email, orgName: a.orgName,
-    plan: a.plan, problem: a.problem,
+    plan: a.plan, problem: a.problem, ...(a.signIn && { signIn: a.signIn }), ...(a.provider && { provider: a.provider }),
   };
 }
 
@@ -162,7 +219,7 @@ function spacesPayload(windows) {
       savedAt: windows?.get(s.id)?.savedAt || null,
       autosave: { everySec: config.autosaveSeconds || 0 },
       account: spaceAccount(s.id),
-      accounts: { claude: spaceAccount(s.id, 'claude'), codex: spaceAccount(s.id, 'codex') },
+      accounts: Object.fromEntries(AGENT_KINDS.map((k) => [k, spaceAccount(s.id, k)])),
     };
   });
   out.push({ id: OTHER_SPACE, title: 'Other', root: null, chromeProfile: null, folders: [], projects: [], windows: null, virtual: true });
@@ -203,7 +260,10 @@ function graphPayload(spaceFilter) {
     seenEdge.add(`${from}>${to}`);
     edges.push({ source: from, target: to, type: 'delegates' });
   };
-  for (const a of list) if (a.parent) delegate(a.parent, a.id);
+  for (const a of list) {
+    if (a.parent) delegate(a.parent, a.id);
+    if (a.branchOf !== a.id && ids.has(a.branchOf)) edges.push({ source: a.branchOf, target: a.id, type: 'branches' });
+  }
   for (const [from, to] of registry.links()) delegate(from, to);
   return { nodes, edges };
 }
@@ -277,21 +337,41 @@ async function api(req, res, url, auth = {}) {
   const q = url.searchParams;
   let mm;
 
-  if (m === 'GET' && p === '/api/health') return { ok: true, version: VERSION, scanMs: registry.lastScanMs };
+  if (m === 'GET' && p === '/api/health') return { ok: true, version: VERSION, scanMs: registry.lastScanMs, capabilities: capabilities() };
   await ready;
 
   // A pasted image or a file dropped outside Real.app: the body is the file, ?name= its name. → { path }
   if (m === 'POST' && p === '/api/uploads') return saveUpload(req, q.get('name'));
+  // Report a Problem: this computer's system and installed agents, with their versions
+  if (m === 'GET' && p === '/api/about') return about();
   // "Star Real on GitHub" through the user's own gh: GET → { starred: true|false|null }, POST → { ok }
   if (m === 'GET' && p === '/api/star') return starStatus();
   if (m === 'POST' && p === '/api/star') return starRepo();
   // Limits (5 hours, week) and usage per account; ?refresh=1 asks the agents again now
   if (m === 'GET' && p === '/api/usage') return usage.report({ refresh: q.get('refresh') === '1' });
-  if (m === 'GET' && p === '/api/spaces') return spacesPayload(await getWindows().catch(() => null));
+  if (m === 'GET' && p === '/api/spaces') return [...spacesPayload(await getWindows().catch(() => null)), ...machines.spaces()];
+  // Other machines (lib/machines.js): the list for every page; adding, renaming and removing for the owner only.
+  if (p === '/api/machines' || p.startsWith('/api/machines/')) return machinesApi(req, m, p, auth);
+  // A chat or Space of another machine: to that machine, its ids rewritten both ways.
+  if ((mm = p.match(/^\/api\/(agents|spaces)\/([^/]+)(\/.*)?$/))) {
+    const r = machines.route(decodeURIComponent(mm[2]));
+    if (r) {
+      const body = m === 'GET' || m === 'DELETE' ? undefined : await readBody(req);
+      return r.machine.call(m, `/api/${mm[1]}/${encodeURIComponent(r.id)}${mm[3] || ''}${url.search}`, body);
+    }
+  }
+  // New Space's Where: the folder check and the folder picker on another computer (`machine`: its short id).
+  if (m === 'GET' && (p === '/api/folder' || p === '/api/dirs') && q.get('machine')) {
+    const qs = new URLSearchParams(q);
+    qs.delete('machine');
+    return machines.require(q.get('machine')).call('GET', `${p}?${qs}`);
+  }
   if (m === 'GET' && p === '/api/folder') return inspectFolder(q.get('path'));
   // New Space (a folder; its subfolders are its projects), Remove Space (contexts.json only), New Project (a subfolder)
   if (m === 'POST' && p === '/api/spaces') {
     const b = await readBody(req);
+    // on another computer: made there, its id comes back as <id>~<m>
+    if (b.machine) return machines.require(String(b.machine)).createSpace({ title: b.title, root: b.root });
     const { id, created } = createSpace({ title: b.title, root: b.root });
     await registry.refresh(true).catch(() => {}); // chats in that folder move in from Other
     broadcast({ type: 'spaces' });
@@ -316,13 +396,26 @@ async function api(req, res, url, auth = {}) {
     broadcast({ type: 'spaces' });
     return { project };
   }
-  if (m === 'GET' && p === '/api/agents') return registry.list({ space: q.get('space') || undefined, all: q.get('all') === '1' || q.get('all') === 'true' });
+  if (m === 'POST' && p === '/api/agents/search') return searchChats(registry, await readBody(req));
+  if (m === 'GET' && p === '/api/agents') {
+    const all = q.get('all') === '1' || q.get('all') === 'true';
+    const r = machines.route(q.get('space'));
+    if (r) return r.machine.call('GET', `/api/agents?space=${encodeURIComponent(r.id)}${all ? '&all=1' : ''}`);
+    const own = registry.list({ space: q.get('space') || undefined, all });
+    if (q.get('space')) return own;
+    if (!all) return [...own, ...machines.agents()];
+    const online = machines.list.filter((mc) => mc.status === 'online');
+    const theirs = await Promise.all(online.map((mc) => mc.call('GET', '/api/agents?all=1').catch(() => mc.agents)));
+    return [...own, ...theirs.flat()];
+  }
   if (m === 'GET' && p === '/api/graph') return graphPayload(q.get('space') || undefined);
   if (m === 'POST' && p === '/api/agents') {
     const b = await readBody(req);
+    const r = machines.route(b.spaceId);
+    if (r) return r.machine.call('POST', '/api/agents', b);
     return agents.create({
       spaceId: b.spaceId, projectId: b.projectId ?? null, name: b.name, prompt: b.prompt, parent: b.parent, from: b.from, runIn: b.runIn, checkout: b.checkout,
-      agentKind: b.agentKind || 'claude', account: b.account || null, persistEmpty: b.persistEmpty === true,
+      agentKind: b.agentKind || 'claude', account: b.account || null, persistEmpty: b.persistEmpty === true, permissions: b.permissions,
     });
   }
   if ((mm = p.match(/^\/api\/agents\/([^/]+)$/))) {
@@ -335,7 +428,7 @@ async function api(req, res, url, auth = {}) {
   }
   if (m === 'GET' && (mm = p.match(/^\/api\/agents\/([^/]+)\/messages$/))) {
     const q = url.searchParams;
-    return agents.messages(decodeURIComponent(mm[1]), { after: q.get('after'), before: q.get('before'), limit: q.get('limit') });
+    return agents.messages(decodeURIComponent(mm[1]), { at: q.get('at'), after: q.get('after'), before: q.get('before'), limit: q.get('limit') });
   }
   // Paths in a chat as links (lib/files.js): which are files or folders that exist; relative ones from the chat's
   // folder, then its project's and its Space's; bare file names also in `bases`, the folders named in the same message
@@ -351,8 +444,13 @@ async function api(req, res, url, auth = {}) {
   if (m === 'POST' && (mm = p.match(/^\/api\/agents\/([^/]+)\/branch$/))) {
     return agents.branch(decodeURIComponent(mm[1]), await readBody(req));
   }
-  if (m === 'POST' && (mm = p.match(/^\/api\/agents\/([^/]+)\/(resume|stop|send|vscode|take-over)$/))) {
+  if (m === 'POST' && (mm = p.match(/^\/api\/agents\/([^/]+)\/(resume|stop|send|vscode|take-over|seen)$/))) {
     const id = decodeURIComponent(mm[1]);
+    // The user has the chat on screen: a Proactive mark goes once its turn is over.
+    if (mm[2] === 'seen') {
+      const a = registry.seenProactive(agents.require(id).id);
+      return { ok: true, proactiveAt: a?.proactiveAt ?? null };
+    }
     if (mm[2] === 'take-over') return agents.takeOver(id);
     if (mm[2] === 'vscode') return agents.openInVscode(id);
     if (mm[2] === 'resume') return agents.resume(id, { free: !!(await readBody(req)).free });
@@ -368,8 +466,59 @@ async function api(req, res, url, auth = {}) {
     }
     if (m === 'POST') {
       const b = await readBody(req);
-      return journal.create({ title: b.title, text: b.text, spaceId: b.spaceId, projectId: b.projectId, agentId: b.agentId, within: b.within, context: b.context, createdAt: b.createdAt });
+      return journal.create({ id: b.id, source: b.source, title: b.title, text: b.text, spaceId: b.spaceId, projectId: b.projectId, agentId: b.agentId, within: b.within, context: b.context, createdAt: b.createdAt, remindAt: b.remindAt, writing: b.writing === true });
     }
+  }
+  if ((mm = p.match(/^\/api\/notes\/([^/]+)\/work$/))) {
+    const id = decodeURIComponent(mm[1]);
+    if (m === 'GET') return journalWork.plan(id);
+    if (m === 'POST') return journalWork.handoff(id, (await readBody(req)).agentId);
+  }
+  // A note's recording: { name } transcribes it (again), { name, entries } splits it into notes, { name, keep: true }
+  // keeps it one note; DELETE ?name= stops transcribing.
+  if ((mm = p.match(/^\/api\/notes\/([^/]+)\/voice$/))) {
+    const id = decodeURIComponent(mm[1]);
+    if (m === 'DELETE') return journalVoice.stop(id, q.get('name'));
+    if (m === 'POST') {
+      const { name, entries, keep } = await readBody(req);
+      if (entries !== undefined) return journalVoice.accept(id, name, entries);
+      return keep === true ? journalVoice.keep(id, name) : journalVoice.start(id, name);
+    }
+  }
+  // The proactive layer: levels and quiet hours, its moments and the user's answers, a look now. Off on a server whose
+  // config says "features": {"proactive": false}.
+  if (p === '/api/proactive' || p.startsWith('/api/proactive/')) {
+    if (!proactiveOn()) throw new HttpError(404, { error: 'feature_off', message: 'The proactive layer is off on this server.' });
+    if (m === 'GET' && p === '/api/proactive') return brain.snapshot({ space: q.get('space') || undefined });
+    if (m === 'PUT' && p === '/api/proactive/level') {
+      const b = await readBody(req);
+      return brain.setLevel({ spaceId: b.spaceId, projectId: b.projectId || null, level: b.level });
+    }
+    if (m === 'PUT' && p === '/api/proactive/quiet') return brain.setQuiet((await readBody(req)).quiet);
+    if (m === 'POST' && p === '/api/proactive/unmute') {
+      const b = await readBody(req);
+      return brain.unmute(b.spaceId, b.kind);
+    }
+    if (m === 'POST' && p === '/api/proactive/run') {
+      const b = await readBody(req);
+      if (!b.spaceId || !loadSpaces().some((sp) => sp.id === b.spaceId)) throw new HttpError(400, { error: 'bad_space', message: 'Choose one of your Spaces.' });
+      return brain.run(b.spaceId, { force: true });
+    }
+    if ((mm = p.match(/^\/api\/proactive\/moments\/([^/]+)\/(yes|later|no|seen|closed|feedback)$/)) && m === 'POST') {
+      const id = decodeURIComponent(mm[1]);
+      const b = await readBody(req);
+      // Yes is the user's word: only now does a moment's draft reach its chat, sent the way the composer sends (it wakes
+      // a sleeping chat; a working one takes it as it takes any message then), or typed in for the user to finish. An
+      // idea's Yes only opens the New chat form; it is taken when its chat starts (`started`: the new chat's id), so
+      // Cancel leaves it waiting.
+      if (mm[2] === 'yes') return brain.yes(id, { edit: b.edit === true, started: b.started }, (agentId, text) => agents.send(agentId, text, true));
+      if (mm[2] === 'later') return brain.later(id, { until: b.until });
+      if (mm[2] === 'no') return brain.dismiss(id, { reason: b.reason, comment: b.comment });
+      if (mm[2] === 'seen') return brain.seen(id);
+      if (mm[2] === 'closed') return brain.closed(id);
+      return brain.feedback(id, b);
+    }
+    throw new HttpError(404, { error: 'not_found', message: 'No such proactive route.' });
   }
   if ((mm = p.match(/^\/api\/notes\/([^/]+)$/))) {
     const id = decodeURIComponent(mm[1]);
@@ -377,28 +526,86 @@ async function api(req, res, url, auth = {}) {
     if (m === 'PATCH') return journal.update(id, await readBody(req));
     if (m === 'DELETE') return journal.remove(id);
   }
+  // The note (or, with text, a part of it) as a file to attach to a chat's message.
+  if (m === 'POST' && (mm = p.match(/^\/api\/notes\/([^/]+)\/for-chat$/))) return journal.forChat(decodeURIComponent(mm[1]), await readBody(req));
+  if (m === 'POST' && (mm = p.match(/^\/api\/notes\/([^/]+)\/suggested-files$/))) {
+    return journalVoice.attachSuggested(decodeURIComponent(mm[1]), (await readBody(req)).path);
+  }
+  // A file the speaker asked for in a recording: another of the files found, one the user added, or none.
+  if (m === 'POST' && (mm = p.match(/^\/api\/notes\/([^/]+)\/file-requests\/([^/]+)$/))) {
+    return journalVoice.answerRequest(decodeURIComponent(mm[1]), decodeURIComponent(mm[2]), await readBody(req));
+  }
   if (m === 'POST' && (mm = p.match(/^\/api\/notes\/([^/]+)\/place$/))) return journal.reclassify(decodeURIComponent(mm[1]), (await readBody(req)).context);
-  if (m === 'POST' && (mm = p.match(/^\/api\/notes\/([^/]+)\/files$/))) return journal.addFile(decodeURIComponent(mm[1]), req, q.get('name'));
+  if (m === 'POST' && (mm = p.match(/^\/api\/notes\/([^/]+)\/files$/))) return journal.addFile(decodeURIComponent(mm[1]), req, q.get('name'), q.get('key'));
   // Files dropped from Finder on Real.app's window come as paths: copied, from this Mac only.
   if (m === 'POST' && (mm = p.match(/^\/api\/notes\/([^/]+)\/files\/import$/))) {
     if (!isLoopback(req.socket.remoteAddress)) throw new HttpError(403, { error: 'local_only', message: 'Only this Mac can attach files by path.' });
-    return journal.importFile(decodeURIComponent(mm[1]), (await readBody(req)).path);
+    const b = await readBody(req);
+    return journal.importFile(decodeURIComponent(mm[1]), b.path, b.key);
   }
   if (m === 'DELETE' && (mm = p.match(/^\/api\/notes\/([^/]+)\/files\/([^/]+)$/))) return journal.removeFile(decodeURIComponent(mm[1]), decodeURIComponent(mm[2]));
+  // Boards (lib/boards.js): whiteboards placed in Space → project, read by agents with `orbit boards`
+  if (p === '/api/boards') {
+    if (m === 'GET') return boards.list({ spaceId: q.get('space') || undefined, projectId: q.get('project') ?? undefined, cwd: q.get('cwd') || undefined });
+    if (m === 'POST') {
+      const b = await readBody(req, MAX_SCENE);
+      return boards.create({ title: b.title, spaceId: b.spaceId, projectId: b.projectId, scene: b.scene });
+    }
+  }
+  if ((mm = p.match(/^\/api\/boards\/([^/]+)$/))) {
+    const id = decodeURIComponent(mm[1]);
+    if (m === 'GET') return boards.view(boards.find(id), true);
+    if (m === 'PATCH') return boards.update(id, await readBody(req, MAX_SCENE));
+    if (m === 'DELETE') return boards.remove(id);
+  }
+  if (m === 'PUT' && (mm = p.match(/^\/api\/boards\/([^/]+)\/image$/))) return boards.setImage(decodeURIComponent(mm[1]), req);
+  if (m === 'POST' && (mm = p.match(/^\/api\/boards\/([^/]+)\/files$/))) {
+    const b = await readBody(req, MAX_SCENE);
+    return boards.addFiles(decodeURIComponent(mm[1]), b.files, b.by);
+  }
+  if (m === 'POST' && (mm = p.match(/^\/api\/boards\/([^/]+)\/notes$/))) {
+    const b = await readBody(req);
+    return boards.add(boards.find(decodeURIComponent(mm[1])).id, { texts: b.texts ?? b.text, to: b.to, color: b.color });
+  }
   if (m === 'POST' && p === '/api/route') return router.route(await readBody(req));
   if (m === 'POST' && p === '/api/route/feedback') return router.feedback(await readBody(req));
   if (m === 'POST' && (mm = p.match(/^\/api\/spaces\/([^/]+)\/windows\/(open|close|save|focus)$/))) {
     const space = getSpace(decodeURIComponent(mm[1]));
     if (!space) throw new HttpError(404, { error: 'not_found', message: 'unknown Space' });
+    if (!hasCtx()) throw new HttpError(404, { error: 'not_available', message: 'Space windows need Real on a Mac.' });
     return ctxAction(space.id, mm[2]);
   }
-  if (m === 'GET' && p === '/api/accounts') return { accounts: listAccounts(), loginChanges: loginChanges() };
+  // The folder picker of a page without Real.app: folder names in one folder of the home folder or a Space.
+  if (m === 'GET' && p === '/api/dirs') return listDirs(q.get('path') || '', { hidden: q.get('hidden') === '1' });
+  // What new chats may do without asking (lib/permissions.js): the default and each agent's modes. ?space= of another
+  // machine: that machine's.
+  if (p === '/api/permissions') {
+    if (m === 'GET') {
+      const r = machines.route(q.get('space'));
+      return r ? r.machine.call('GET', p) : permissionsPayload(config);
+    }
+    if (m === 'PUT') {
+      setDefaultMode(config, (await readBody(req)).mode);
+      broadcast({ type: 'permissions' });
+      return permissionsPayload(config);
+    }
+  }
+  if (m === 'GET' && p === '/api/accounts') {
+    await Promise.all([...SHARED_KINDS].map((k) => refreshStatus(null, k)));
+    return { accounts: listAccounts(), loginChanges: loginChanges() };
+  }
+  // A Claude account on another provider: its address, key and model (the key is never sent back).
+  if (m === 'POST' && p === '/api/accounts/provider') {
+    const account = saveProviderAccount(await readBody(req));
+    broadcast({ type: 'spaces' });
+    return { account };
+  }
   mm = p.match(/^\/api\/accounts\/login-changes\/([^/]+)\/keep$/);
   if (m === 'POST' && mm) return keepLoginChange(decodeURIComponent(mm[1]));
   if (m === 'PUT' && (mm = p.match(/^\/api\/spaces\/([^/]+)\/account$/))) {
     const b = await readBody(req);
     if (typeof b.account !== 'string' || !b.account) throw new HttpError(400, { error: 'bad_account', message: 'account is required' });
-    if (b.agent && b.agent !== 'claude' && b.agent !== 'codex') throw new HttpError(400, { error: 'bad_agent', message: 'agent must be "claude" or "codex"' });
+    if (b.agent && !AGENT_KINDS.includes(b.agent)) throw new HttpError(400, { error: 'bad_agent', message: `Choose ${agentChoices()}.` });
     const account = await setSpaceAccount(decodeURIComponent(mm[1]), b.account, b.agent || 'claude');
     broadcast({ type: 'spaces' });
     return { ok: true, account };
@@ -418,16 +625,17 @@ async function api(req, res, url, auth = {}) {
     if (m === 'GET') return remoteInfo(config);
     if (m === 'POST') {
       const b = await readBody(req);
+      if (HEADLESS) throw new HttpError(409, { error: 'headless', message: 'This Real runs on a server: it is always reached remotely, with its access token.' });
       return setRemote(!!b.enabled, res);
     }
   }
   // Reach Real from anywhere through the relay: GET → status, pairing QR (pages on this Mac only), devices
   if (p === '/api/relay') {
-    if (m === 'GET') return relayInfo({ local: !!auth.local });
+    if (m === 'GET') return relayInfo({ local: owner(auth) });
     if (m === 'POST') return setRelayEnabled(!!(await readBody(req)).enabled);
   }
   if (m === 'POST' && p === '/api/relay/pair') {
-    if (!auth.local) throw new HttpError(403, { error: 'local_only', message: 'A new pairing code is made on the Mac.' });
+    if (!owner(auth)) throw new HttpError(403, { error: 'local_only', message: 'A new pairing code is made on the Mac.' });
     newOffer();
     return relayInfo({ local: true });
   }
@@ -438,16 +646,60 @@ async function api(req, res, url, auth = {}) {
     return subscribe(b.subscription, b.label);
   }
   if (m === 'POST' && p === '/api/push/unsubscribe') return unsubscribe((await readBody(req)).endpoint);
+  // The Real iPhone app's notifications (APNs through the relay): only the phone itself, through the relay.
+  if (p === '/api/push/apns' && (m === 'POST' || m === 'DELETE')) {
+    if (!auth.relay || !auth.device) throw new HttpError(403, { error: 'relay_only', message: 'Only the Real iPhone app, paired through the relay, can turn on its notifications.' });
+    return m === 'POST' ? setDevicePush(auth.device, await readBody(req)) : clearDevicePush(auth.device);
+  }
   if (m === 'POST' && p === '/api/push/test') {
     const b = await readBody(req);
-    return sendPush({ title: 'Real', body: 'Notifications work. You will get one when a chat needs you.', kind: 'test', url: './' }, { endpoint: b.endpoint });
+    const test = { title: 'Real', body: 'Notifications work. You will get one when a chat needs you.', kind: 'test', url: './' };
+    // A web page names its own subscription; the iPhone app tests itself; the Mac (no endpoint) tests every phone.
+    if (b.endpoint) return sendPush(test, { endpoint: b.endpoint });
+    if (auth.relay) return pushToDevices(test, { deviceId: auth.device });
+    const [web, iphone] = await Promise.all([hasSubscriptions() ? sendPush(test) : null, pushToDevices(test)]);
+    return { sent: (web?.sent || 0) + iphone.sent, failed: (web?.failed || 0) + iphone.failed, removed: (web?.removed || 0) + iphone.removed, errors: [...(web?.errors || []), ...iphone.errors] };
   }
   if (m === 'POST' && p === '/api/trust') {
     const b = await readBody(req);
-    return trustFolder(b.path, b.account || null);
+    return trustFolder(b.path, b.account || null, b.agentKind);
   }
   throw new HttpError(404, { error: 'not_found', message: `${m} ${p}` });
 }
+
+// GET /api/machines → [{ id, short, name, status, error, lastSeen, version }]; POST { link, name? } pairs with a machine;
+// PATCH /api/machines/:id { name }; DELETE /api/machines/:id. Changing the list is the owner's (not a phone's).
+async function machinesApi(req, m, p, auth) {
+  const mm = p.match(/^\/api\/machines(?:\/([^/]+))?$/);
+  if (!mm) throw new HttpError(404, { error: 'not_found', message: `${m} ${p}` });
+  if (m === 'GET' && !mm[1]) return machines.info();
+  if (!owner(auth)) throw new HttpError(403, { error: 'local_only', message: 'Computers are added and removed in Real on this computer.' });
+  // New Space → Where and Add Computer…: the hosts of ~/.ssh/config, and pairing with one over SSH (lib/ssh.js).
+  // `machine`: the computer added from that host, or added by its link under the same name.
+  if (m === 'GET' && mm[1] === 'hosts') {
+    const added = (h) => machines.list.find((mc) => mc.rec.ssh === h.host) || machines.list.find((mc) => !mc.rec.ssh && mc.rec.name === h.host);
+    return sshHosts().map((h) => ({ ...h, machine: added(h)?.rec.id || null }));
+  }
+  if (m === 'POST' && mm[1] === 'connect') {
+    const b = await readBody(req);
+    const host = String(b.host || '').trim();
+    const link = await fetchInvite(host);
+    const me = hostIdentity();
+    return machines.add({ link, name: b.name || host.split('@').pop(), ssh: host }, { ownHostId: me.hostId, label: `Real on ${me.name}`.slice(0, 40) });
+  }
+  if (m === 'POST' && !mm[1]) {
+    const b = await readBody(req);
+    const me = hostIdentity();
+    return machines.add({ link: b.link, name: b.name }, { ownHostId: me.hostId, label: `Real on ${me.name}`.slice(0, 40) });
+  }
+  if (mm[1] && m === 'PATCH') return machines.rename(decodeURIComponent(mm[1]), (await readBody(req)).name);
+  if (mm[1] && m === 'DELETE') return machines.remove(decodeURIComponent(mm[1]));
+  throw new HttpError(404, { error: 'not_found', message: `${m} ${p}` });
+}
+
+// Who may pair a phone: a page on this Mac, or on a server anyone with the access token, but never a phone that came
+// in through the relay.
+const owner = (auth) => !!auth.local || (HEADLESS && !!auth.ok && !auth.relay);
 
 const CORS_HEADERS = {
   'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
@@ -470,13 +722,37 @@ async function handle(req, res) {
   const auth = authorize(req, url);
   if (!auth.ok && url.pathname !== '/api/health') return sendJson(res, auth.status, { error: auth.error }, cors);
   const headers = { ...cors };
-  if (auth.viaQuery) headers['set-cookie'] = tokenCookie();
+  if (auth.viaQuery) headers['set-cookie'] = tokenCookie(req);
   // A note's attachment, as a file (images and audio in the page load it by URL, with ?token= off this Mac).
   const fm = (req.method === 'GET' || req.method === 'HEAD') && url.pathname.match(/^\/api\/notes\/([^/]+)\/files\/([^/]+)$/);
   if (fm) {
     try {
       const { file, mime } = journal.filePath(decodeURIComponent(fm[1]), decodeURIComponent(fm[2]));
       return sendFile(req, res, file, { ...headers, 'content-type': mime, 'cache-control': 'private, max-age=3600' });
+    } catch (e) {
+      return sendJson(res, e instanceof HttpError ? e.status : 500, e instanceof HttpError ? e.body : { error: 'internal', message: e.message }, headers);
+    }
+  }
+  // A file from a chat of another machine: through its session, as that machine allows a device (inside its Spaces).
+  // The relay keeps only the content type, so the safe headers are set here again.
+  const rm = (req.method === 'GET' || req.method === 'HEAD') && url.pathname.match(/^\/api\/m\/([^/]+)\/files$/);
+  if (rm) {
+    try {
+      const mc = machines.byShort(decodeURIComponent(rm[1]));
+      if (!mc) throw new HttpError(404, { error: 'unknown_machine', message: 'No such machine. It may have been removed.' });
+      const r = await mc.raw('GET', `/api/files?path=${encodeURIComponent(url.searchParams.get('path') || '')}`);
+      res.writeHead(r.status, { ...headers, 'content-type': r.status < 400 ? r.ct || 'application/octet-stream' : 'application/json; charset=utf-8', 'x-content-type-options': 'nosniff',
+        'content-security-policy': "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; media-src 'self'", 'cache-control': 'private, no-store' });
+      return res.end(req.method === 'HEAD' ? undefined : Buffer.from(r.body));
+    } catch (e) {
+      return sendJson(res, e instanceof HttpError ? e.status : 500, e instanceof HttpError ? e.body : { error: 'internal', message: e.message }, headers);
+    }
+  }
+  // A board's latest picture, for the board list (and a phone, later).
+  const bm = (req.method === 'GET' || req.method === 'HEAD') && url.pathname.match(/^\/api\/boards\/([^/]+)\/image$/);
+  if (bm) {
+    try {
+      return sendFile(req, res, boards.imageFile(decodeURIComponent(bm[1])), { ...headers, 'content-type': 'image/png', 'cache-control': 'no-store' });
     } catch (e) {
       return sendJson(res, e instanceof HttpError ? e.status : 500, e instanceof HttpError ? e.body : { error: 'internal', message: e.message }, headers);
     }
@@ -504,8 +780,10 @@ async function handle(req, res) {
   }
 }
 
-function tokenCookie() {
-  return `orbit_token=${config.remote.token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`;
+// Secure when the page came over https (a proxy in front says so in X-Forwarded-Proto, or ORBIT_PUBLIC_URL is https).
+function tokenCookie(req) {
+  const https = req.headers['x-forwarded-proto'] === 'https' || PUBLIC_URL?.startsWith('https:');
+  return `orbit_token=${config.remote.token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000${https ? '; Secure' : ''}`;
 }
 
 // Public: trade the 6-digit code from the Remote panel for the token (the Home Screen app on iPhone cannot see
@@ -518,7 +796,7 @@ async function pairDevice(req, res, cors) {
   if (r === 'bad_code') return sendJson(res, 401, { error: 'bad_code' }, cors);
   if (r === 'code_expired') return sendJson(res, 410, { error: 'code_expired' }, cors);
   console.log(`[orbit] paired a device from ${req.socket.remoteAddress}`);
-  return sendJson(res, 200, { token: config.remote.token }, { ...cors, 'set-cookie': tokenCookie() });
+  return sendJson(res, 200, { token: config.remote.token }, { ...cors, 'set-cookie': tokenCookie(req) });
 }
 
 // ---- WebSockets -----------------------------------------------------------------------------
@@ -538,13 +816,19 @@ function onUpgrade(req, socket, head) {
     ws.isExternal = !isLoopback(req.socket.remoteAddress) || !!auth.relay;
     if (url.pathname === '/ws/events' && url.searchParams.get('client') === 'vscode' && !ws.isExternal) addTerminalClient(ws);
     else if (url.pathname === '/ws/events') eventsSocket(ws);
-    else termSocket(ws, url);
+    else {
+      const accept = url.searchParams.get('accept'); // not a chat: Claude Code's warning (lib/accept.js)
+      const r = machines.route(url.searchParams.get(accept ? 'space' : 'agent'));
+      if (r) remoteTermSocket(ws, url, r);
+      else if (accept) acceptSocket(ws, url, accept);
+      else termSocket(ws, url);
+    }
   });
 }
 
 function eventsSocket(ws) {
   eventClients.add(ws);
-  ready.then(() => { if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'agents', agents: registry.list() })); });
+  ready.then(() => { if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'agents', agents: allAgents() })); });
   ws.on('close', () => eventClients.delete(ws));
   ws.on('error', () => {});
 }
@@ -554,9 +838,37 @@ function broadcast(msg) {
   for (const ws of eventClients) if (ws.readyState === 1) ws.send(data);
 }
 
-registry.on('agents', (list) => broadcast({ type: 'agents', agents: list }));
+// This machine's chats and the other machines' (lib/machines.js), one list.
+const allAgents = (own = registry.list()) => [...own, ...machines.agents()];
+registry.on('agents', (list) => broadcast({ type: 'agents', agents: allAgents(list) }));
+machines.on('agents', () => broadcast({ type: 'agents', agents: allAgents() }));
+machines.on('spaces', () => broadcast({ type: 'spaces' }));
+machines.on('machines', () => broadcast({ type: 'machines' }));
+machines.on('event', (msg) => broadcast(msg));
+// Another machine's chat needs you or is done: this window and this Mac's notification. Its phones hear from it
+// directly; a phone paired with this Mac only gets the event in the open app.
+machines.on('notify', (ev) => {
+  broadcast({ type: 'notify', agentId: ev.agentId, kind: ev.kind, name: ev.name, prompt: ev.prompt, reply: ev.reply, workedMs: ev.workedMs });
+  if (ev.kind === 'needs_input' || (ev.kind === 'done' && ev.workedMs >= 20000)) {
+    osNotify(ev.kind === 'needs_input' ? `${ev.name} needs your input` : `${ev.name} is done`, ev.reply);
+  }
+});
+const stopProjectPolling = startProjectPolling(() => {
+  broadcast({ type: 'spaces' });
+  registry.refresh(true).catch(() => {});
+});
 journal.on('note', (note) => broadcast({ type: 'note', note }));
 journal.on('removed', (id) => broadcast({ type: 'note', id, deleted: true }));
+// A note's reminder came: every window shows it in Needs you; the Mac (Real.app posts its own notification from this
+// event) and the phone are told.
+journal.on('reminder', (note) => {
+  broadcast({ type: 'reminder', note });
+  const title = note.title || note.text.trim().split('\n')[0].slice(0, 80) || 'Note';
+  osNotify(`Reminder: ${title}`, note.title ? note.text : '');
+  phoneNotify(null, reminderPayload(note)).catch((e) => console.error('[orbit] push:', e.message));
+});
+boards.on('board', (board) => broadcast({ type: 'board', board }));
+boards.on('removed', (id) => broadcast({ type: 'board', id, deleted: true }));
 // The relay's status and paired phones changed: Settings reloads GET /api/relay.
 let relayTick = null;
 onRelayChange(() => {
@@ -569,32 +881,108 @@ accountEvents.on('login_resolved', (id) => broadcast({ type: 'account_login_reso
 // A Codex session started or ended in Real: show it now rather than at the next scan.
 codexRuntime.on('exit', (proc) => {
   // a chat closed before its first message is gone, its name with it
-  if (proc.pending) registry.moveFlags(proc.id, null);
+  if (proc.pending) registry.dropFlags(proc.id);
   registry.refresh().catch(() => {});
 });
-// A Codex chat started with no message got its real id: clients move what they show to it, then get the list.
-codexRuntime.on('renamed', ({ from, to }) => {
-  registry.moveFlags(from, to);
-  broadcast({ type: 'agent_renamed', from, to });
+codexRuntime.on('activity', proc => registry.updateCodex(proc));
+codexRuntime.on('notice', ev => registry.notifyNative(ev));
+// /fork, /resume and /new switch the terminal between distinct threads. Only the open view follows it.
+codexRuntime.on('switched', ({ from, to, pending, forkedFrom, branchedAt, reuse }) => {
+  // a chat started with no message got its real id: the notes sent to it follow
+  if (pending) { registry.dropFlags(from); journalWork.rename(from, to); }
+  const source = forkedFrom && registry.get(forkedFrom);
+  if (source && source.id !== to) registry.setFlags(to, branchFlags(source, branchedAt));
+  registry.updateCodex(codexRuntime.get(to), true);
+  broadcast({ type: 'agent_renamed', from, to, reuse });
   registry.refresh(true).catch(() => {});
 });
+antigravityRuntime.on('exit', (proc) => {
+  if (proc.pending) registry.dropFlags(proc.id);
+  registry.refresh().catch(() => {});
+});
+antigravityRuntime.on('notice', ev => registry.notifyNative(ev));
+antigravityRuntime.on('activity', () => registry.rebuild());
+antigravityRuntime.on('renamed', ({ from, to, pending }) => {
+  if (pending) {
+    journalWork.rename(from, to);
+    registry.moveFlags(from, to);
+  }
+  const { cwd, startedAt } = antigravityRuntime.get(to);
+  registry.setFlags(to, { antigravity: { cwd, startedAt } });
+  registry.rebuild();
+  broadcast({ type: 'agent_renamed', from, to, reuse: true });
+  registry.refresh(true).catch(() => {});
+});
+qwenRuntime.on('exit', (proc) => {
+  // a new chat closed before its first message is gone, its name with it
+  if (proc.fresh && !qwenHasHistory(proc)) registry.dropFlags(proc.id);
+  registry.refresh().catch(() => {});
+});
+qwenRuntime.on('notice', ev => registry.notifyNative(ev));
+qwenRuntime.on('activity', () => registry.rebuild());
+kimiRuntime.on('exit', (proc) => {
+  // a chat closed before its first message is gone, its name with it
+  if (proc.pending) registry.dropFlags(proc.id);
+  registry.refresh().catch(() => {});
+});
+kimiRuntime.on('notice', ev => registry.notifyNative(ev));
+kimiRuntime.on('activity', () => registry.rebuild());
+// The first message started its session, or /new or /resume in the terminal switched to another: the tab follows.
+kimiRuntime.on('renamed', ({ from, to, pending }) => {
+  if (pending) {
+    journalWork.rename(from, to);
+    registry.moveFlags(from, to);
+  }
+  broadcast({ type: 'agent_renamed', from, to, reuse: true });
+  registry.refresh(true).catch(() => {});
+});
+opencodeRuntime.on('exit', async (proc) => {
+  // a chat closed before its first message is gone, its name with it
+  if (proc.fresh && !(await opencodeHasHistory(proc))) registry.dropFlags(proc.id);
+  registry.refresh().catch(() => {});
+});
+opencodeRuntime.on('notice', ev => registry.notifyNative(ev));
+// A finished turn is in OpenCode's database a moment after its report: Real's copy of the chat is brought up to date.
+opencodeRuntime.on('activity', (proc) => {
+  registry.rebuild();
+  if (proc.status === 'idle' || proc.status === 'needs_input') setTimeout(() => registry.refresh().catch(() => {}), 300);
+});
+// A suggestion the gate let through: Real.app posts it as a macOS notification; the phone gets a push when nobody is
+// at the Mac. Its tap opens ./?suggestion=<id>, which asks the server what to open.
+// Every window and the phone redraw the orb and the cards from one frame; a moment the level lets interrupt is also
+// a notification: Real.app posts it from the `suggestion` frame, a phone gets a push that opens its chat.
+brain.on('changed', () => broadcast({ type: 'proactive', proactive: brain.snapshot() }));
+brain.on('notify', (mo) => {
+  broadcast({ type: 'suggestion', suggestion: mo });
+  osNotify(mo.title, mo.why);
+  phoneNotify(null, momentPayload(mo)).catch((e) => console.error('[orbit] push:', e.message));
+});
 registry.on('notify', (ev) => {
-  broadcast({ type: 'notify', agentId: ev.agentId, kind: ev.kind, name: ev.name, prompt: ev.prompt, reply: ev.reply, workedMs: ev.workedMs });
+  broadcast({ type: 'notify', agentId: ev.agentId, kind: ev.kind, name: ev.name, prompt: ev.prompt, reply: ev.reply, workedMs: ev.workedMs, turnId: ev.turnId });
   if (ev.kind === 'needs_input' || (ev.kind === 'done' && ev.workedMs >= 20000)) {
     osNotify(ev.kind === 'needs_input' ? `${ev.name} needs your input` : `${ev.name} is done`, ev.reply);
     phoneNotify(ev).catch((e) => console.error('[orbit] push:', e.message));
   }
 });
+journal.startReminders();
 
 // Push to the phone only while nobody is at the Mac (no keyboard/mouse for 2 minutes), unless
 // config.remote.pushWhen is "always".
-async function phoneNotify(ev) {
-  if ((!config.remote.enabled && !relayEnabled()) || !hasSubscriptions()) return;
+async function phoneNotify(ev, payload = notifyPayload(ev)) {
+  if ((!config.remote.enabled && !relayEnabled()) || (!hasSubscriptions() && !hasPushDevices())) return;
   if (config.remote.pushWhen !== 'always' && (await macIdleSeconds()) < 120) return;
-  await sendPush(notifyPayload(ev));
+  // The iPhone app schedules a note's reminder itself; its APNs notifications are only about chats (a moment opens its
+  // chat there).
+  await Promise.all([hasSubscriptions() && sendPush(payload), (ev || payload.kind === 'moment') && hasPushDevices() && pushToDevices(payload)]);
+}
+
+// A moment as a push: the phone page opens its chat with the card; the iPhone app opens the chat (`agentId`).
+function momentPayload(mo) {
+  return { title: mo.title, body: mo.why || '', kind: 'moment', suggestionId: mo.id, agentId: mo.agentId || undefined, url: `./?suggestion=${encodeURIComponent(mo.id)}` };
 }
 
 async function macIdleSeconds() {
+  if (HEADLESS || process.platform !== 'darwin') return Infinity; // nobody sits at a server; elsewhere no ioreg: push as if nobody were there
   try {
     const out = await run('ioreg', ['-c', 'IOHIDSystem', '-d', '4', '-r', '-k', 'HIDIdleTime'], { timeout: 3000 });
     const m = /"HIDIdleTime" = (\d+)/.exec(typeof out === 'string' ? out : out?.stdout || '');
@@ -605,7 +993,7 @@ async function macIdleSeconds() {
 }
 
 function osNotify(title, body) {
-  if (process.env.ORBIT_NO_OSNOTIFY) return;
+  if (process.env.ORBIT_NO_OSNOTIFY || HEADLESS || process.platform !== 'darwin') return;
   const s = (x) => JSON.stringify(String(x)); // AppleScript string literal
   const text = body ? String(body).replace(/\s+/g, ' ').slice(0, 180) : title;
   const subtitle = body ? ` subtitle ${s(title)}` : '';
@@ -617,6 +1005,56 @@ setInterval(() => {
 }, 30000).unref();
 
 const CLOSE = { 404: 4404, 409: 4409, 400: 4400, 504: 4504 };
+
+// A terminal of another machine's chat: that machine's /ws/term through its session, frames passed both ways as they
+// are (text stays text, bytes stay bytes).
+function remoteTermSocket(ws, url, { machine, id }) {
+  const q = new URLSearchParams(url.search);
+  q.set(q.has('accept') ? 'space' : 'agent', id);
+  const queue = [];
+  const r = machine.status === 'online' ? machine.client.socket(`/ws/term?${q}`) : null;
+  if (!r) return ws.close(4503, 'offline');
+  r.onopen = () => { for (const d of queue.splice(0)) r.send(d); };
+  r.onmessage = (ev) => { if (ws.readyState === 1) ws.send(typeof ev.data === 'string' ? ev.data : Buffer.from(ev.data)); };
+  r.onclose = (ev) => { if (ws.readyState <= 1) ws.close(ev.code === 1000 || ev.code >= 3000 ? ev.code : 1011); };
+  ws.on('message', (d, binary) => {
+    const data = binary ? d : d.toString();
+    if (r.readyState === 1) r.send(data);
+    else queue.push(data);
+  });
+  ws.on('close', () => r.close());
+  ws.on('error', () => {});
+}
+
+// Claude Code's warning in a terminal of its own. Closes with 4200 once the user accepted it, 1000 when Claude ended
+// without that; closing the socket ends that Claude.
+function acceptSocket(ws, url, key) {
+  const num = (k, or) => Math.max(5, Math.min(500, Number(url.searchParams.get(k)) || or));
+  let t;
+  try {
+    t = acceptTerminal(key, { cols: num('cols', 100), rows: num('rows', 30) }, (yes) => {
+      termPtys.delete(t.pty);
+      if (ws.readyState === 1) ws.close(yes ? 4200 : 1000, yes ? 'accepted' : 'ended');
+    });
+  } catch (e) {
+    return ws.close(4500, String(e.message).slice(0, 100));
+  }
+  if (!t) return ws.close(4404, 'not_found');
+  const p = t.pty;
+  termPtys.add(p);
+  p.onData((d) => { if (ws.readyState === 1) ws.send(d); });
+  ws.on('message', (data, isBinary) => {
+    const s = data.toString('utf8');
+    let size = null;
+    if (!isBinary && s.startsWith('{"type":"resize"')) try { size = JSON.parse(s); } catch {}
+    try {
+      if (size) p.resize(Math.max(10, Math.min(500, size.cols | 0)), Math.max(5, Math.min(200, size.rows | 0)));
+      else p.write(s);
+    } catch { /* it has just ended */ }
+  });
+  ws.on('close', () => t.stop());
+  ws.on('error', () => {});
+}
 
 async function termSocket(ws, url) {
   const id = url.searchParams.get('agent');
@@ -634,7 +1072,7 @@ async function termSocket(ws, url) {
           cols = Math.max(10, Math.min(500, msg.cols | 0 || cols));
           rows = Math.max(5, Math.min(200, msg.rows | 0 || rows));
           // refit: the view is shown again; its size wins back over other attach clients of the session
-          if (p?.codex) msg.refit ? p.refit(cols, rows) : p.resize(cols, rows);
+          if (p?.shared) msg.refit ? p.refit(cols, rows) : p.resize(cols, rows);
           else if (p) { if (msg.refit) refit(p, cols, rows); else try { p.resize(cols, rows); } catch {} }
           return;
         }
@@ -665,8 +1103,18 @@ async function termSocket(ws, url) {
     return;
   }
   if (closed) return;
-  if (agent.agentKind === 'codex') return runtimeTerm(codexRuntime, agent.id, ws, { cols, rows }, pending, (t) => { p = t; });
-  p = spawnAttach(agent, { cols, rows });
+  const runtime = terminalRuntime(agent.agentKind);
+  if (runtime) return runtimeTerm(runtime, agent.id, ws, { cols, rows }, pending, (t) => { p = t; });
+  try {
+    p = spawnAttach(agent, { cols, rows });
+  } catch (e) {
+    // `claude` is not there (uninstalled, or not on PATH): say so in the terminal instead of failing the server.
+    if (ws.readyState === 1) {
+      ws.send(`\r\n\x1b[31m[orbit] cannot start claude attach: ${e.message}\x1b[0m\r\n`);
+      ws.close(4500, 'spawn_failed');
+    }
+    return;
+  }
   termPtys.add(p);
   const dropViewer = addViewer(agent.id, p);
   p.onData((d) => { if (ws.readyState === 1) ws.send(d); });
@@ -678,7 +1126,7 @@ async function termSocket(ws, url) {
   for (const s of pending) p.write(s);
 }
 
-// A viewer of a Codex session: it shares the PTY Real runs it in, and closing the view leaves
+// A viewer shares the interactive agent's PTY, and closing the view leaves
 // the session running.
 function runtimeTerm(runtime, id, ws, size, pending, setTerm) {
   const view = runtime.attach(id, {
@@ -690,7 +1138,7 @@ function runtimeTerm(runtime, id, ws, size, pending, setTerm) {
     return;
   }
   // The socket handlers call write / resize / kill on the "pty"; kill only detaches this viewer.
-  setTerm({ write: view.write, resize: (c, r) => view.resize(c, r, false), kill: view.close, refit: (c, r) => view.resize(c, r, true), codex: true });
+  setTerm({ write: view.write, resize: (c, r) => view.resize(c, r, false), kill: view.close, refit: (c, r) => view.resize(c, r, true), shared: true });
   ws.on('close', view.close);
   for (const s of pending) view.write(s);
 }
@@ -704,15 +1152,20 @@ const handler = (req, res) => {
   });
 };
 
+// On the Mac: 127.0.0.1, plus 0.0.0.0 while remote access is on (below). On a server: ORBIT_HOST only.
+const listenHost = HEADLESS ? LISTEN_HOST : '127.0.0.1';
 const local = http.createServer(handler);
 local.on('upgrade', onUpgrade);
 local.on('error', (e) => {
-  console.error(`[orbit] cannot listen on 127.0.0.1:${config.port}: ${e.message}`);
+  console.error(`[orbit] cannot listen on ${listenHost}:${config.port}: ${e.message}`);
   process.exit(1);
 });
-local.listen(config.port, '127.0.0.1', () => {
-  console.log(`[orbit] ${VERSION} listening on http://127.0.0.1:${config.port}`);
+local.listen(config.port, listenHost, () => {
+  console.log(`[orbit] ${VERSION} listening on http://${listenHost.includes(':') ? `[${listenHost}]` : listenHost}:${config.port}${HEADLESS ? ' (headless; sign in with `orbit access`)' : ''}`);
+  writeCliCommand(config.port, ['0.0.0.0', '::'].includes(listenHost) ? '127.0.0.1' : listenHost);
   startRelay(config.port);
+  machines.start();
+  if (HEADLESS) firstStartPairing().catch((e) => console.error('[orbit] pairing code:', e.message));
 });
 
 let external = null;
@@ -757,20 +1210,31 @@ async function setRemote(enabled, res) {
   return remoteInfo(config);
 }
 
-if (config.remote.enabled) {
+if (config.remote.enabled && !HEADLESS) {
   setRemote(true).catch((e) => console.error('[orbit] remote listener failed:', e.message));
 }
 
+let stopping = false;
 function shutdown() {
+  if (stopping) return;
+  stopping = true;
+  stopProjectPolling();
   registry.stop();
+  stopSearch();
   flushCache();
   flushTopics();
   closeAllSenders();
   stopAllLogins();
+  for (const ws of wss.clients) ws.close(1001, 'server stopping'); // before their terminals end: the page attaches again (1012 is unknown to WebKit)
   codexRuntime.stopAll();
+  antigravityRuntime.stopAll();
+  qwenRuntime.stopAll();
+  kimiRuntime.stopAll();
+  opencodeRuntime.stopAll();
   for (const p of termPtys) { try { p.kill(); } catch {} }
   closeExternal();
   stopRelay();
+  machines.stop();
   local.close();
   setTimeout(() => process.exit(0), 200).unref();
 }
@@ -783,3 +1247,9 @@ if (parentPid) {
   }, 5000).unref();
 }
 process.on('SIGTERM', shutdown);
+// Real for Windows keeps the server's stdin open and closes it to stop the server, because Windows has no SIGTERM;
+// the pipe also closes when the app crashes.
+if (process.env.ORBIT_STDIN_LIFELINE) {
+  for (const ev of ['end', 'close', 'error']) process.stdin.on(ev, () => { console.error('[orbit] Real closed the lifeline; stopping'); shutdown(); });
+  process.stdin.resume();
+}

@@ -8,7 +8,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { EventEmitter } from 'node:events';
+import { randomUUID } from 'node:crypto';
 import { CLAUDE_BIN, HOME, HttpError, claudeEnv, sleep, stripAnsi } from './util.js';
+import { commandFor } from './launch.js';
 
 const require = createRequire(import.meta.url);
 const pty = require('node-pty');
@@ -25,9 +27,12 @@ try {
   }
 } catch {}
 
+// On Windows node-pty starts the program through ConPTY and does not look it up on PATH: launch.js finds it first
+// (claude.exe, the script behind codex.cmd), and a missing one throws ENOENT as spawn() would.
 export function spawnPty(cmd, args, { cwd, cols = 120, rows = 36, env = process.env } = {}) {
   const dir = cwd && fs.existsSync(cwd) ? cwd : HOME;
-  return pty.spawn(cmd, args, {
+  const c = commandFor(cmd, args);
+  return pty.spawn(c.file, c.args, {
     name: 'xterm-256color',
     cols: Math.max(10, Math.min(1000, cols | 0 || 120)),
     rows: Math.max(5, Math.min(200, rows | 0 || 36)),
@@ -204,23 +209,75 @@ export function closeAllSenders() {
 
 // ---- sessions Real runs in a PTY of its own ------------------------------------------------------------------------
 //
-// Codex (codex.js). Viewers (/ws/term) share the one PTY: a new viewer gets the output so far, then takes the size.
+// Codex and Antigravity viewers (/ws/term) share one PTY. New viewers get its output so far and set the size.
 // The session ends when Real quits or the chat is stopped.
 
 const RING = 2 * 1024 * 1024; // output kept for viewers that open later
 const MODE_RE = /\x1b\[\?(1049|1047|47|2004|1004|1000|1002|1003|1006|25|1)([hl])/g;
 
+// OSC 7501, "program status", which Qwen Code and Kimi Code print for their terminal:
+// ESC ] 7501 ; state=<state>[:kind=<why>][:id=<sub-agent>]… (BEL | ESC \). A report with an id is a sub-agent's.
+const PROGRAM_STATUS_RE = /\x1b\]7501;([^\x07\x1b]*)(?:\x07|\x1b\\)/g;
+const PROGRAM_STATUS_START = '\x1b]7501;';
+export function parseProgramStatus(fields) {
+  const report = {};
+  for (const field of String(fields).split(':')) {
+    const eq = field.indexOf('=');
+    if (eq > 0) report[field.slice(0, eq)] = field.slice(eq + 1);
+  }
+  return report;
+}
+// The chat's status for one report, or null for a report that says nothing about it.
+export function programStatus(report) {
+  if (!report || report.id) return null;
+  switch (report.state) {
+    case 'working': return 'working';
+    case 'blocked': return 'needs_input'; // an approval, a question or a sign-in
+    case 'error': return 'failed';
+    case 'done': case 'idle': return 'idle';
+    default: return null;
+  }
+}
+
 export class PtyRuntime extends EventEmitter {
-  // bin: the CLI; env(home): its environment for an account; ready(text): its input prompt is shown; label: its name
-  // in errors.
-  constructor({ bin, env, ready, label }) {
+  // bin: the CLI; env(home): its environment for an account; ready(text, proc): its input prompt is shown; label: its name
+  // in errors. programStatus: the CLI reports its activity through OSC 7501 (see onProgramStatus).
+  constructor({ bin, env, ready, label, programStatus = false }) {
     super();
     this.bin = bin;
     this.env = env;
     this.isReady = ready;
     this.label = label;
+    this.programStatus = programStatus;
     this.procs = new Map(); // sessionId -> proc
     this.starting = new Set(); // procs whose session id is not known yet
+  }
+
+  // A status report of the CLI: the chat's status follows it. The first idle comes before the input box takes keys:
+  // the prompt counts as ready once the screen is quiet after it.
+  onProgramStatus(proc, report) {
+    const status = programStatus(report);
+    if (!status) return;
+    this.setStatus(proc, status);
+    // Its prompt takes input once it reports idle and the screen settles (the report comes a moment before the input
+    // box takes keys). A question first, such as Kimi's folder trust, holds what Real would type until it is answered.
+    if (status === 'idle') proc.armReady();
+    else proc.holdReady();
+  }
+
+  // The chat's activity changed. A turn starts with work (or a question during it) and ends idle: "done" then, and
+  // "needs input" each time it stops for the user.
+  setStatus(proc, status) {
+    const before = proc.status;
+    proc.status = status;
+    if (before === status) return;
+    if ((status === 'working' || status === 'needs_input') && !proc.turn) proc.turn = { turnId: randomUUID(), since: Date.now() };
+    this.emit('activity', proc);
+    if (proc.turn && (status === 'idle' || status === 'needs_input')) {
+      this.emit('notice', { agentId: proc.id, kind: status === 'idle' ? 'done' : 'needs_input',
+        turnId: proc.turn.turnId, workedMs: Date.now() - proc.turn.since });
+    }
+    if (status === 'idle' || status === 'failed') proc.turn = null;
   }
 
   onText() {}
@@ -230,20 +287,39 @@ export class PtyRuntime extends EventEmitter {
     return p && p.alive ? p : null;
   }
 
-  spawn(args, { cwd, home, cols = 120, rows = 36 }) {
-    const p = spawnPty(this.bin, args, { cwd, cols, rows, env: this.env(home) });
+  // `env`: variables for this process only (Codex's terminal gets its gateway token this way).
+  spawn(args, { cwd, home, cols = 120, rows = 36, env = {} }) {
+    const p = spawnPty(this.bin, args, { cwd, cols, rows, env: { ...this.env(home), ...env } });
     const proc = { id: null, home: home || null, cwd, p, pid: p.pid, alive: true, buf: '', text: '', modes: new Map(), viewers: new Set(), chain: Promise.resolve(), cols, rows };
     proc.ready = new Promise((resolve) => { proc.setReady = resolve; });
     let quietTimer = null;
+    proc.armReady = () => {
+      clearTimeout(quietTimer);
+      quietTimer = setTimeout(() => proc.setReady(true), 700);
+    };
+    proc.holdReady = () => clearTimeout(quietTimer);
+    let osc = ''; // the start of a status report cut off at the end of the last chunk
     p.onData((d) => {
       proc.buf = (proc.buf + d).slice(-RING);
       for (const m of d.matchAll(MODE_RE)) proc.modes.set(m[1], m[2]);
-      proc.text = (proc.text + stripAnsi(d)).slice(-8000);
+      if (this.programStatus && (osc || d.includes('\x1b]'))) {
+        const chunk = osc + d;
+        let end = 0;
+        for (const m of chunk.matchAll(PROGRAM_STATUS_RE)) {
+          end = m.index + m[0].length;
+          if (proc.alive) this.onProgramStatus(proc, parseProgramStatus(m[1]));
+        }
+        const open = chunk.lastIndexOf('\x1b]');
+        osc = open >= end && PROGRAM_STATUS_START.startsWith(chunk.slice(open, open + PROGRAM_STATUS_START.length)) ? chunk.slice(open, open + 4096) : '';
+      }
+      const text = stripAnsi(d);
+      proc.text = (proc.text + text).slice(-8000);
       for (const v of proc.viewers) v.send(d);
       this.onText(proc);
-      // Ready: the input prompt has been drawn and the output has settled.
+      // Cursor updates can continue indefinitely after Codex has drawn the input prompt.
+      if (!text.trim()) return;
       clearTimeout(quietTimer);
-      if (this.isReady(proc.text)) quietTimer = setTimeout(() => proc.setReady(true), 700);
+      if (this.isReady(proc.text, proc)) proc.armReady();
     });
     p.onExit(() => {
       proc.alive = false;
@@ -272,12 +348,13 @@ export class PtyRuntime extends EventEmitter {
     return { ok: true, output: 'stopped' };
   }
 
-  // Type into the session: text as a bracketed paste (fast typing reads as a paste anyway), then Enter.
-  send(id, text, submit) {
+  // Type into the session: text as a bracketed paste (fast typing reads as a paste anyway), then Enter. `patient`: wait
+  // for the prompt as long as the CLI runs (a new chat's first message, held while the user answers a question first).
+  send(id, text, submit, { patient = false } = {}) {
     const proc = this.get(id);
     if (!proc) return Promise.reject(new HttpError(409, { error: 'not_running', message: `the ${this.label} session is not running` }));
     const job = proc.chain.then(async () => {
-      const ok = await Promise.race([proc.ready, sleep(30000).then(() => false)]);
+      const ok = await (patient ? proc.ready : Promise.race([proc.ready, sleep(30000).then(() => false)]));
       if (!ok || !proc.alive) throw new HttpError(504, { error: 'not_ready', message: `${this.label} did not show its prompt` });
       if (text) proc.p.write(`\x1b[200~${text}\x1b[201~`);
       if (submit) {

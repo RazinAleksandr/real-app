@@ -1,3 +1,4 @@
+import RealKit
 import SwiftUI
 
 /// The website's pages the app links to: the privacy policy and support have to open from the app (App Review).
@@ -13,6 +14,8 @@ enum Links {
 /// About Real: the version, the privacy policy, support, the source code, and the open-source code inside the app.
 struct AboutView: View {
   @Environment(\.dismiss) private var dismiss
+  @Environment(AppModel.self) private var model
+  @Environment(GettingStarted.self) private var tour
 
   private var version: String {
     let info = Bundle.main.infoDictionary
@@ -45,7 +48,28 @@ struct AboutView: View {
           .frame(maxWidth: .infinity)
           .listRowBackground(Color.clear)
         }
+        if model.hasMachines {  // the steps are about a paired Mac (or the demo)
+          Section("Getting Started") {
+            Button("Take the Tour", systemImage: "scope") {
+              model.tab = .spaces
+              tour.take()
+              dismiss()
+            }
+            Button("Show Checklist", systemImage: "checklist") {
+              tour.showList()
+              dismiss()
+            }
+          }
+        }
         Section {
+          NavigationLink { ConsentSettings() } label: {
+            LabeledContent {
+              Text(AIConsent.shared.allowed ? "Allowed" : "Not Allowed")
+            } label: {
+              Label("AI Services", systemImage: "sparkles")
+            }
+          }
+          .accessibilityIdentifier("ai-services")
           Link(destination: Links.privacy) { Label("Privacy Policy", systemImage: "hand.raised") }
           Link(destination: Links.support) { Label("Support", systemImage: "questionmark.circle") }
           Link(destination: Links.site) { Label("Real for Mac", systemImage: "laptopcomputer") }

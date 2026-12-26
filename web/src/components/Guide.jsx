@@ -2,9 +2,12 @@
 // 40-second demo video (with a voice-over). English and Russian; the language follows the system and can be switched in the card.
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import Icon from '../icons.jsx';
-import { openMapAt } from '../state.js';
+import { openMapAt, getState, realSpaces, showSidebarView } from '../state.js';
+import { takeTour, showChecklist } from '../tour.js';
 import { isApp } from '../app.js';
-import { MOD, cx } from '../lib.js';
+import { MOD, cx, hostCaps } from '../lib.js';
+import { useFocusReturn } from '../focus.js';
+import { REPORT_LABEL, BY_EMAIL_LABEL, loadAbout, openReport, openSupport } from '../report.js';
 
 const BASE = import.meta.env.BASE_URL;
 const LANG_KEY = 'real.guideLang';
@@ -18,14 +21,19 @@ const TEXT = {
       ['terminal', 'Open a chat', 'Click a chat: you are in the agent’s real session, not a copy.'],
       ['search', '⌥Space anywhere', 'Type a task: Real opens the right chat with your text typed. Or ask “who needs me?”'],
       ['home', 'Enter a Space', 'Its own desktop: browser tabs, VS Code and agent terminals as you left them.'],
-      ['user', 'Account per Space', 'Each Space signs in to its own agent account.'],
+      ['user', 'Agent accounts', 'Choose Claude and Codex accounts per Space. Antigravity uses the same Google account in all Spaces, Qwen Code, Kimi Code and OpenCode the setup made in their chat (/auth, /login, /connect).'],
     ],
     legend: [['open', 'open'], ['working', 'working'], ['needs', 'needs you']],
-    demo: 'Watch the demo',
+    demo: 'Watch the video',
+    tour: 'Take the tour',
+    list: 'Show checklist',
     secs: '40 s',
     help: 'Guide',
     close: 'Close',
+    report: REPORT_LABEL,
+    byEmail: BY_EMAIL_LABEL,
     keysInBrowser: `In a browser: ${MOD}K instead of ⌥Space`,
+    keysOnWindows: `${MOD}K anywhere in Real`,
   },
   ru: {
     title: 'Как устроен Real',
@@ -35,14 +43,19 @@ const TEXT = {
       ['terminal', 'Открой чат', 'Клик по чату — и ты в настоящей сессии агента, а не в копии.'],
       ['search', '⌥Space откуда угодно', 'Напиши задачу — Real откроет нужный чат с твоим текстом. Или спроси «кому я нужен?»'],
       ['home', 'Войди в пространство', 'Свой рабочий стол: вкладки, VS Code и терминалы агентов — как оставил.'],
-      ['user', 'Свой аккаунт', 'У каждого пространства свой аккаунт агента.'],
+      ['user', 'Аккаунты агентов', 'Аккаунты Claude и Codex можно выбрать для каждого пространства. У Antigravity один аккаунт Google на все пространства, у Qwen Code, Kimi Code и OpenCode — настройка, сделанная в их чате (/auth, /login, /connect).'],
     ],
     legend: [['open', 'открыт'], ['working', 'работает'], ['needs', 'ждёт тебя']],
-    demo: 'Смотреть демо',
+    demo: 'Смотреть видео',
+    tour: 'Пройти тур',
+    list: 'Показать чек-лист',
     secs: '40 с',
     help: 'Гайд',
     close: 'Закрыть',
+    report: 'Сообщить о проблеме…',
+    byEmail: 'Сообщить по почте…',
     keysInBrowser: `В браузере: ${MOD}K вместо ⌥Space`,
+    keysOnWindows: `${MOD}K в любом месте Real`,
   },
 };
 
@@ -65,6 +78,21 @@ const set = (patch) => {
 const useHelp = () => useSyncExternalStore((f) => (subs.add(f), () => subs.delete(f)), () => store);
 
 export const openGuide = () => set({ guide: true });
+export const useHelpOpen = () => { const h = useHelp(); return h.guide || h.demo; };
+
+/** Help → Take the Tour: from the start, or from the project step when there is a Space already. */
+export function startTour() {
+  const st = getState();
+  const hasSpaces = realSpaces(st).length > 0;
+  set({ guide: false, demo: false });
+  if (hasSpaces && !st.isMobile) showSidebarView('space', { toggle: false });
+  takeTour(hasSpaces);
+}
+/** Help → Show Checklist: the "Get started" list in the corner, with what is done so far. */
+export function openChecklist() {
+  set({ guide: false, demo: false });
+  showChecklist();
+}
 export const openDemo = () => set({ demo: true });
 const closeGuide = () => set({ guide: false });
 const closeDemo = () => set({ demo: false });
@@ -92,6 +120,7 @@ function LangSwitch({ lang }) {
 export function GuideCard({ className }) {
   const { lang } = useHelp();
   const t = TEXT[lang];
+  const onWindows = hostCaps.host === 'windows'; // no palette over other apps there
   return (
     <section className={cx('guide', className)} aria-labelledby="guide-title">
       <header className="guide-head">
@@ -100,14 +129,14 @@ export function GuideCard({ className }) {
       </header>
       <p className="guide-lead">{t.lead}</p>
       <ol className="guide-steps">
-        {t.steps.map(([icon, title, body], i) => (
+        {t.steps.filter(([icon]) => icon !== 'home' || hostCaps.windows).map(([icon, title, body], i) => ( // Enter a Space: on a Mac
           <li key={title}>
             <span className="guide-ico"><Icon name={icon} size={14} /></span>
             <span>
-              <b>{title}</b>
+              <b>{onWindows && icon === 'search' ? t.keysOnWindows : title}</b>
               <span className="guide-body">{body}</span>
               {i === 0 && (
-                <button type="button" className="guide-link" onClick={() => openMapAt()}>
+                <button type="button" className="guide-link" onClick={() => { closeGuide(); openMapAt(); }}>
                   {lang === 'ru' ? 'Открыть карту' : 'Open the Map'} <span className="muted">{MOD}G</span>
                 </button>
               )}
@@ -120,10 +149,14 @@ export function GuideCard({ className }) {
           <span key={k}><i className={`gl-dot gl-${k}`} />{label}</span>
         ))}
       </div>
-      {!isApp() && <p className="guide-note muted small">{t.keysInBrowser}</p>}
-      <button type="button" className="btn primary guide-demo" onClick={openDemo}>
-        <Icon name="play" size={12} /> {t.demo} <span className="guide-secs">· {t.secs}</span>
-      </button>
+      {!isApp() && !onWindows && <p className="guide-note muted small">{t.keysInBrowser}</p>}
+      <div className="guide-actions">
+        <button type="button" className="btn primary guide-demo" onClick={openDemo}>
+          <Icon name="play" size={12} /> {t.demo} <span className="guide-secs">· {t.secs}</span>
+        </button>
+        <button type="button" className="btn guide-tour" onClick={startTour}>{t.tour}</button>
+        <button type="button" className="btn guide-list" onClick={openChecklist}>{t.list}</button>
+      </div>
     </section>
   );
 }
@@ -151,8 +184,14 @@ function useEsc(active, onEsc) {
 export function HelpLayer() {
   const { lang, guide, demo } = useHelp();
   const video = useRef(null);
+  const box = useRef(null); // the one that is open
+  const close = useRef(null); // its Close has the keyboard
   useEsc(guide && !demo, closeGuide);
   useEsc(demo, closeDemo);
+  useFocusReturn(box, guide && !demo);
+  useFocusReturn(box, demo);
+  useEffect(() => { if (guide) loadAbout(); }, [guide]); // for Report a Problem
+  useEffect(() => close.current?.focus({ preventScroll: true }), [guide, demo]);
   useEffect(() => {
     if (demo) video.current?.play?.().catch(() => { /* autoplay may be blocked: controls are shown */ });
   }, [demo, lang]);
@@ -160,17 +199,20 @@ export function HelpLayer() {
     <>
       {guide && !demo && (
         <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && closeGuide()}>
-          <div className="modal guide-modal" role="dialog" aria-label={TEXT[lang].title}>
+          <div ref={box} className="modal guide-modal" role="dialog" aria-label={TEXT[lang].title}>
             <GuideCard />
             <div className="guide-modal-foot">
-              <button type="button" className="btn" onClick={closeGuide}>{TEXT[lang].close}</button>
+              <button type="button" className="btn" onClick={openReport}>{TEXT[lang].report}</button>
+              <button type="button" className="btn" onClick={openSupport}>{TEXT[lang].byEmail}</button>
+              <span className="spacer" />
+              <button type="button" className="btn" ref={close} onClick={closeGuide}>{TEXT[lang].close}</button>
             </div>
           </div>
         </div>
       )}
       {demo && (
         <div className="demo-backdrop" onMouseDown={(e) => e.target === e.currentTarget && closeDemo()}>
-          <div className="demo-player" role="dialog" aria-label={TEXT[lang].demo}>
+          <div ref={box} className="demo-player" role="dialog" aria-label={TEXT[lang].demo}>
             <video
               ref={video}
               key={lang}
@@ -180,7 +222,7 @@ export function HelpLayer() {
               playsInline
               autoPlay
             />
-            <button type="button" className="demo-close" onClick={closeDemo} title={`${TEXT[lang].close} (Esc)`} aria-label={TEXT[lang].close}>
+            <button type="button" className="demo-close" ref={close} onClick={closeDemo} title={`${TEXT[lang].close} (Esc)`} aria-label={TEXT[lang].close}>
               <Icon name="close" size={14} />
             </button>
           </div>

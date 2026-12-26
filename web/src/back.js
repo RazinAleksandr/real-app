@@ -6,6 +6,8 @@
 // there is nowhere to go, and Back leaves Real as it leaves any Android app. Other platforms have no system Back, so
 // this runs only on Android.
 import { getState, setState, subscribeState } from './state.js';
+import { topWindow } from './focus.js';
+import { goTab } from './components/Mobile.jsx';
 
 const supported = () => typeof navigator !== 'undefined' && /Android/.test(navigator.userAgent) && typeof CloseWatcher === 'function';
 
@@ -14,14 +16,22 @@ function backAction() {
   const s = getState();
   if (s.contextMenu) return () => setState({ contextMenu: null });
   if (s.quickPick) return () => setState({ quickPick: null });
-  // While a new chat, Space, project or note is being written, Back keeps it: a stray swipe must not throw the text
-  // away. Its Cancel (or Create, Save) closes it.
-  if (s.noteSheet || s.newForm || s.projectForm || s.mobile.newSpace) return () => {};
   // Sheets and dialogs come after the screen in the page, so the last marked control is the one on top.
   const marked = [...document.querySelectorAll('[data-back]')].filter((el) => el.getClientRects().length && !el.disabled);
   const el = marked[marked.length - 1];
-  return el ? () => el.click() : null;
+  // a window without a marked control closes on Esc
+  const win = topWindow();
+  if (win && !win.contains(el)) return () => (win.contains(document.activeElement) ? document.activeElement : win).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  // While a new chat, Space or project is being written, Back keeps it: a stray swipe must not throw the text away. Its
+  // Cancel closes it. (A note is kept anyway, so Back closes it as Done does.)
+  if (el?.dataset.back === 'form' && typed(el.closest('.m-create, .m-np'))) return () => {};
+  if (el) return () => el.click();
+  // another tab's first screen: back to the chats, where Real starts
+  if (s.boot === 'ready' && s.isMobile && ['journal', 'map', 'search'].includes(s.mobile.screen)) return () => goTab('spaces');
+  return null;
 }
+// (the folder of a new Space follows its name, so it is filled in from the start)
+const typed = (form) => [...form.querySelectorAll('textarea, input:not([type=checkbox], [type=radio], .m-ns-folder)')].some((f) => f.value.trim());
 
 let watcher = null;
 let escAt = -1e9; // Esc on a keyboard is a close request too, and the page's own Esc handlers have acted on it already

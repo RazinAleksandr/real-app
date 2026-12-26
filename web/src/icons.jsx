@@ -171,6 +171,8 @@ const P = {
       <path d="M8 5.1v3.3M6.35 6.75h3.3" />
     </>
   ),
+  // a part of a note: an opening quote
+  quote: <path d="M3 12.5V9.5c0-2.7 1.2-4.4 3.5-5.5M3 9.5h3.5v3H3ZM9.5 12.5V9.5c0-2.7 1.2-4.4 3.5-5.5M9.5 9.5H13v3H9.5Z" />,
   play: <path d="M5 3.5v9l7-4.5Z" />,
   copy: (
     <>
@@ -186,6 +188,35 @@ const P = {
     </>
   ),
   fit: <path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" />,
+  // back from a zoomed tile: the corners pointing in
+  restore: <path d="M6 2.5V6H2.5M13.5 6H10V2.5M10 13.5V10h3.5M2.5 10H6v3.5" />,
+  // the Wall: terminals side by side, one wide on top
+  wall: (
+    <>
+      <rect x="1.5" y="2" width="13" height="5" rx="1" />
+      <rect x="1.5" y="9" width="6" height="5" rx="1" />
+      <rect x="8.5" y="9" width="6" height="5" rx="1" />
+      <path d="m3.5 4 1 .75-1 .75" />
+    </>
+  ),
+  desktop: (
+    <>
+      <rect x="1.75" y="2.5" width="12.5" height="8.5" rx="1.6" />
+      <path d="M8 11v2.5M5.25 13.5h5.5" />
+    </>
+  ),
+  phone: (
+    <>
+      <rect x="4.25" y="1.5" width="7.5" height="13" rx="1.8" />
+      <path d="M7 12.25h2" />
+    </>
+  ),
+  sidebar: (
+    <>
+      <rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2.2" />
+      <path d="M6 2.75v10.5" />
+    </>
+  ),
   layout: (
     <>
       <circle cx="8" cy="3.5" r="1.5" />
@@ -207,6 +238,15 @@ const P = {
   arrowUp: <path d="M8 13V3.5M3.5 7.5 8 3l4.5 4.5" />,
   arrowDown: <path d="M8 3v9.5M3.5 8.5 8 13l4.5-4.5" />,
   file: <path d="M4 2h5.5L12.5 5v9h-8.5ZM9.5 2v3h3" />,
+  // an attachment: a paper clip
+  paperclip: <path d="M10.5 4.5 5.6 9.4a1.3 1.3 0 0 0 1.9 1.9l5-5a2.6 2.6 0 0 0-3.7-3.7l-5.1 5.1a3.9 3.9 0 0 0 5.5 5.5l4.3-4.3" />,
+  // a reminder: a clock
+  clock: (
+    <>
+      <circle cx="8" cy="8" r="5.75" />
+      <path d="M8 4.75V8l2.25 1.5" />
+    </>
+  ),
   pencil: <path d="m10.5 2.5 3 3-8 8H2.5v-3ZM9 4l3 3" />,
   globe: (
     <>
@@ -216,12 +256,40 @@ const P = {
   ),
   tool: <path d="M10 2.5a3.5 3.5 0 0 0-3.3 4.6L2.5 11.3l2.2 2.2 4.2-4.2A3.5 3.5 0 0 0 13.5 6l-2 .5-1.9-1.9.4-2.1Z" />,
   x: <path d="m4 4 8 8M12 4l-8 8" />,
+  // the narrow window's tab bar and toolbars (the iPhone app's Spaces, Map, compose, Which Notes, General)
+  layers: <path d="M8 2.5 14 5.5 8 8.5 2 5.5ZM2 8.25l6 3 6-3M2 11l6 3 6-3" />,
+  map: <path d="M2 4.25 6 2.5l4 1.75 4-1.75v9.25l-4 1.75-4-1.75-4 1.75ZM6 2.5v9.25M10 4.25v9.25" />,
+  compose: <path d="M7.5 3H3.5a1 1 0 0 0-1 1v8.5a1 1 0 0 0 1 1H12a1 1 0 0 0 1-1v-4M11.5 2l2.5 2.5-5.5 5.5H6V7.5Z" />,
+  filter: <path d="M2.5 4.5h11M4.5 8h7M6.5 11.5h3" />,
+  flame: <path d="M9 1.7c.3 2 1.2 3.2 2.3 4.3 1 1 1.7 2.2 1.7 3.8a5 5 0 0 1-10 0c0-1.5.6-2.7 1.5-3.6.2 1.2.8 1.9 1.7 2.1C5.9 5.6 6.9 3.2 9 1.7Z" />,
+  text: <path d="M3 4h10M3 8h10M3 12h6" />,
+  waveform: <path d="M2.5 6.5v3M5.25 4v8M8 2.5v11M10.75 5v6M13.5 6.5v3" />,
+  tray: <path d="M2 9.5V13h12V9.5M2 9.5 3.5 3.5h9L14 9.5h-3.5a2.5 2.5 0 0 1-5 0Z" />,
   keyboard: (
     <>
       <rect x="1.5" y="4" width="13" height="8.5" rx="1.5" />
       <path d="M4 6.75h.5M6.5 6.75h.5M9 6.75h.5M11.5 6.75h.5M5 10h6" />
     </>
   ),
+  // Board: a whiteboard on an easel (the activity bar), then the board's tools
+  board: (
+    <>
+      <rect x="2" y="2.5" width="12" height="8.5" rx="1" />
+      <path d="M8 11v1.5M5.5 14.5 8 12.5l2.5 2M4.5 8.5l2-2.5 1.5 1.5 2.5-3" />
+    </>
+  ),
+  bSelect: <path d="M4 2.5v10.5l3-2.8 2 4.3 1.6-.8-2-4.2 4.1-.4Z" />,
+  bHand: <path d="M5.5 8.5V4a1 1 0 0 1 2 0v3.5V3a1 1 0 0 1 2 0v4.5V4a1 1 0 0 1 2 0v5.5c0 2.5-1.6 4.5-4 4.5-1.5 0-2.4-.6-3.3-1.8L2.6 9.7a1 1 0 0 1 1.5-1.3l1.4 1.3" />,
+  bRect: <rect x="2.5" y="3.5" width="11" height="9" rx="1.2" />,
+  bDiamond: <path d="M8 2.2 13.8 8 8 13.8 2.2 8Z" />,
+  bEllipse: <ellipse cx="8" cy="8" rx="5.8" ry="4.8" />,
+  bArrow: <path d="M2.5 13.5 13 3M7.5 3H13v5.5" />,
+  bLine: <path d="M2.5 13.5 13.5 2.5" />,
+  bText: <path d="M3 4V2.8h10V4M8 2.8v10.7M6 13.5h4" />,
+  bSticky: <path d="M2.5 2.5h11v7l-4 4h-7ZM13.5 9.5h-4v4" />,
+  bEraser: <path d="m6 13.5-3.2-3.2a1 1 0 0 1 0-1.4L8.9 2.8a1 1 0 0 1 1.4 0l3 3a1 1 0 0 1 0 1.4L7.1 13.5ZM5.2 6.5l4.6 4.6M7 13.5h6.5" />,
+  undo: <path d="M5.5 3.5 2.5 6.5l3 3M2.5 6.5h7a4 4 0 0 1 0 8H7" />,
+  redo: <path d="m10.5 3.5 3 3-3 3M13.5 6.5h-7a4 4 0 0 0 0 8H9" />,
 };
 
 export default function Icon({ name, size = 16, className, title, strokeWidth = 1.25 }) {

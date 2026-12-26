@@ -7,10 +7,21 @@ import { spawnSync } from 'node:child_process';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-registry-'));
 process.env.HOME = tmp;
+process.env.USERPROFILE = tmp; // os.homedir() on Windows
 const testHomes = path.join(tmp, '.config', 'orbit', 'smoke-tests');
 process.env.ORBIT_HOME = path.join(testHomes, 'own');
 process.env.ORBIT_CONTEXTS_FILE = path.join(tmp, 'contexts.json');
 fs.writeFileSync(process.env.ORBIT_CONTEXTS_FILE, '{}');
+// A stand-in `claude` that counts its `agents` runs and prints the list in FAKE_LIST (the idle polling check below).
+const fakeClaude = path.join(tmp, 'claude');
+fs.writeFileSync(fakeClaude, `#!/usr/bin/env node
+const fs = require('fs');
+if (process.argv[2] === 'agents') fs.appendFileSync(process.env.FAKE_CALLS, 'run\\n');
+process.stdout.write(fs.readFileSync(process.env.FAKE_LIST, 'utf8'));
+`, { mode: 0o755 });
+process.env.ORBIT_CLAUDE_BIN = fakeClaude;
+process.env.FAKE_CALLS = path.join(tmp, 'calls');
+process.env.FAKE_LIST = path.join(tmp, 'list.json');
 const { Registry } = await import('../lib/registry.js');
 const { Agents } = await import('../lib/agents.js');
 
@@ -122,6 +133,27 @@ cases.push(
   cases.push(['PATCH pinned:false clears it', await agents.patch(SID, { pinned: false }), { pinned: false, pinnedAt: null }]);
 }
 
+// Proactive's mark: set when its Yes sent a message; a look before the turn started keeps it, so does one while it
+// works; a look after the turn clears it; a chat that never started clears after 2 minutes.
+{
+  const reg = new Registry({ config: {}, state: { agents: {}, links: {} } });
+  const busy = entry({ pid: LIVE1, id: '2222bbbb', status: 'busy', configDir: A });
+  reg.build([idle], [], new Map());
+  const t0 = Date.now();
+  reg.markProactive(SID, t0);
+  const marked = { proactiveAt: reg.get(SID).proactiveAt, listed: reg.list()[0]?.proactiveAt };
+  const early = reg.seenProactive(SID)?.proactiveAt;
+  reg.build([busy], [], new Map());
+  const working = reg.seenProactive(SID)?.proactiveAt;
+  reg.build([idle], [], new Map());
+  const after = { ...reg.seenProactive(SID) };
+  reg.markProactive(SID, t0);
+  const never = { early: reg.seenProactive(SID, t0 + 60e3)?.proactiveAt, late: reg.seenProactive(SID, t0 + 121e3)?.proactiveAt };
+  cases.push(['Proactive mark: set by its send, kept while the turn has not started or still works, cleared by a look after it',
+    { marked: marked.proactiveAt === t0 && marked.listed === t0, early, working, after: after.proactiveAt, never: `${never.early}/${never.late}` },
+    { marked: true, early: t0, working: t0, after: null, never: `${t0}/null` }]);
+}
+
 let failed = 0;
 for (const [name, got, want] of cases) {
   const bad = Object.entries(want).filter(([k, v]) => got?.[k] !== v);
@@ -166,10 +198,60 @@ console.log('PASS rename updates open clients, preserves session identity and hi
   fs.utimesSync(process.env.ORBIT_CONTEXTS_FILE, new Date(), new Date(Date.now() + 5000));
   const inCopy = build([entry({ pid: LIVE1, id: '2222bbbb', status: 'idle', cwd: path.join(work, 'web-feat') })]);
   const moved = build([entry({ pid: LIVE1, id: '2222bbbb', status: 'idle', cwd: work })], [], { [SID]: { projectSet: 'web-feat' } });
+  const state = { agents: { [codexId]: { projectSet: 'missing' } } };
+  const reg = new Registry({ config: {}, state });
+  reg.build([], [], new Map(), new Map([[codexId, { ...rollout, cwd: path.join(work, 'web') }]]));
+  assert.equal(reg.get(codexId).projectId, 'web');
+  assert.equal(reg.get(codexId).projectSource, 'folder');
+  assert.equal(state.agents[codexId].projectSet, 'missing'); // the folder may come back
+  assert.equal(build([entry({ pid: LIVE1, cwd: work })], [], { [SID]: { projectSet: 'missing' } }).projectId, null);
+  assert.equal(build([entry({ pid: LIVE1, cwd: work })], [], { [SID]: { projectSet: '__general__' } }).projectSource, 'manual');
+  console.log('PASS missing manual projects fall back to the folder or General without erasing the choice');
   const ok = inCopy?.projectId === 'web' && inCopy.spaceId === 'co' && moved?.projectId === 'web' && moved.projectSource === 'manual';
   if (!ok) failed++;
   console.log(`${ok ? 'PASS' : 'FAIL'} a chat in a worktree belongs to the grouped project; one moved to a copy's old id stays with it: ${inCopy?.projectId} ${moved?.projectId}`);
 }
+{
+  // A chat started with one prompt that worked on its own (in tmux, say): listed if it has a name or Move here took it.
+  const one = (t, flags = {}) => { const r = new Registry({ config: {}, state: { agents: flags } }); r.build([], [], new Map([[SID, { sessionId: SID, cwd: '/Users/dev/acme', file: '/x.jsonl', lastActive: Date.now(), userCount: 1, ...t }]])); return r.agents.get(SID); };
+  const ok = !one({}) && !!one({ name: 'AIML-2975' }) && !!one({}, { [SID]: { movedHere: true } });
+  if (!ok) failed++;
+  console.log(`${ok ? 'PASS' : 'FAIL'} a one-prompt chat: hidden, listed when named or moved here`);
+}
+{
+  // Idle polling: `claude agents` runs again only when the files it reads change, a listed process ends, the list is
+  // 30 s old, or the caller wants it fresh. Before, every 2 s poll ran it for every account.
+  const { listAgents } = await import('../lib/claude.js');
+  const base = path.join(tmp, '.claude');
+  fs.mkdirSync(path.join(base, 'sessions'), { recursive: true });
+  fs.mkdirSync(path.join(base, 'jobs', 'aaaabbbb'), { recursive: true });
+  fs.writeFileSync(path.join(base, 'jobs', 'aaaabbbb', 'state.json'), '{}');
+  const child = (await import('node:child_process')).spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)']);
+  fs.writeFileSync(process.env.FAKE_LIST, JSON.stringify([
+    { id: 'aaaabbbb', kind: 'background', pid: LIVE1, sessionId: SID, cwd: '/Users/dev/acme' },
+    { id: 'ccccdddd', kind: 'background', pid: child.pid, sessionId: '4444dddd-0000-4000-8000-000000000004', cwd: '/Users/dev/acme' },
+  ]));
+  fs.rmSync(process.env.FAKE_CALLS, { force: true }); // runs by the checks above do not count
+  const calls = () => (fs.existsSync(process.env.FAKE_CALLS) ? fs.readFileSync(process.env.FAKE_CALLS, 'utf8').split('\n').filter(Boolean).length : 0);
+  const steps = [];
+  const step = async (what, act, want) => { await act(); steps.push([what, calls(), want]); };
+  const realNow = Date.now;
+  await step('first list', () => listAgents(null), 1);
+  await step('nothing changed', () => listAgents(null), 1);
+  await step('again, still nothing', () => listAgents(null), 1);
+  await step('a session file changed', () => { fs.writeFileSync(path.join(base, 'sessions', '123.json'), '{"status":"busy"}'); return listAgents(null); }, 2);
+  await step('a job state changed', () => { fs.utimesSync(path.join(base, 'jobs', 'aaaabbbb', 'state.json'), new Date(), new Date(realNow() + 5000)); return listAgents(null); }, 3);
+  await step('asked fresh', () => listAgents(null, { fresh: true }), 4);
+  await step('a listed process ended', async () => { child.kill('SIGKILL'); await new Promise((r) => child.once('exit', r)); return listAgents(null); }, 5);
+  await step('30 s later', () => { Date.now = () => realNow() + 31_000; return listAgents(null); }, 6);
+  Date.now = realNow;
+  const reg = new Registry({ config: {}, state: { agents: {} } });
+  await step('registry poll', () => reg.refresh(), 6);
+  await step('registry refresh after an action', () => reg.refresh(true), 7);
+  const bad = steps.filter(([, got, want]) => got !== want);
+  if (bad.length) failed++;
+  console.log(`${bad.length ? 'FAIL' : 'PASS'} claude agents runs only when its files or processes change${bad.map(([w, g, x]) => `; ${w}: ${g} runs, want ${x}`).join('')}`);
+}
 fs.rmSync(tmp, { recursive: true, force: true });
-console.log(`${cases.length + 2 - failed}/${cases.length + 2}`);
+console.log(`${cases.length + 5 - failed}/${cases.length + 5}`);
 process.exit(failed ? 1 : 0);

@@ -5,17 +5,18 @@ import { Markdown, MessagePreview } from './Markdown.jsx';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import cytoscape from 'cytoscape';
 import Icon from '../icons.jsx';
+import { registerMap, previewChat, markStep, useTourExample } from '../tour.js';
 import { api } from '../api.js';
 import {
   useApp, getState, openAgent, openContextMenu, agentById, patchAgent, openInVscode, sendToAgent, takeOverAgent,
   updateSettings, counts, inboxItems, openPalette, newAgentHere, showSidebarView, toast, assignProject, getFixtures,
-  openNewForm, scopeSpaces, accountNameOf, openAccountDialog,
+  openNewForm, scopeSpaces, accountNameOf, openAccountDialog, branchedFrom, branchSource, proactiveMarked,
 } from '../state.js';
 import { agentMenuItems, pickProject, pickSpace, canMoveProject } from '../menus.js';
 import {
   store as ls, cx, STATE_LABEL, stateOf, relTime, runsInOf, runsInLabel, projectTitle, projectSourceOf, rootLabel,
-  spaceAccent, MOD, shortPath, hasWindows, windowsOpen, windowsSummary, savedAgoText, agentOtherAccount, accountLabel, accountWho,
-  isSignedOut,
+  spaceAccent, MOD, shortPath, hasWindows, hostCaps, windowsOpen, windowsSummary, savedAgoText, agentOtherAccount, accountLabel, accountWho, accountProblem,
+  isSignedOut, AGENT_KINDS, AGENT_SHORT, spaceAccount, agentKindOf,
 } from '../lib.js';
 import { enterSpace, closeSpace, saveSpace, isBusyOp } from '../app.js';
 import { onPulse } from '../pulse.js';
@@ -35,6 +36,8 @@ const RANGES = [
   ['month', 'Month', 'Active in the last 30 days'],
   ['all', 'All', "Everything in the server's active window"],
 ];
+// the narrow window and the phone: one menu for the time window, named as on the iPhone
+const RANGE_TITLES = { today: 'Today', week: '7 days', month: '30 days', all: 'All time' };
 
 function inRange(a, range, now) {
   if (range === 'all' || a.pinned || a.status === 'working' || a.status === 'needs_input') return true;
@@ -104,6 +107,7 @@ function chatData(a, now, colors, kind) {
     halo: Math.round(Math.max(2, size * 0.32) * 10) / 10,
     ring: size >= 10 ? 1.6 : 1.3,
     root: runsInOf(a) === 'root',
+    proactive: proactiveMarked(a), // Proactive sent it a message: a violet ring (style.js)
     op: Math.round(op * 100) / 100,
     spaceId: a.spaceId,
   };
@@ -119,6 +123,7 @@ function matchesQuery(a, q, space) {
 }
 
 export default function MapView({ visible, mobile = false }) {
+  const small = useApp((s) => s.narrow) || mobile; // no room for the legend, the hints and a row of time windows
   const wrapRef = useRef(null);
   const containerRef = useRef(null);
   const overlayRef = useRef(null);
@@ -145,7 +150,9 @@ export default function MapView({ visible, mobile = false }) {
   const mapFocus = useApp((s) => s.mapFocus);
   const fixtures = useApp((s) => s.fixtures);
   const done = useApp((s) => s.done);
+  const notes = useApp((s) => s.notes); // a note whose reminder has come counts too
   const spaceOps = useApp((s) => s.spaceOps);
+  const menuOpen = useApp((s) => !!s.contextMenu); // the tooltip steps aside while a menu is open
 
   const [range, setRange] = useState(() => ls.get('mapRange', 'all'));
   const [query, setQuery] = useState('');
@@ -157,7 +164,7 @@ export default function MapView({ visible, mobile = false }) {
   const [ready, setReady] = useState(false);
 
   const live = useRef({});
-  live.current = { range, query, focus, picked, mobile, theme, visible };
+  live.current = { range, query, focus, picked, mobile, small, theme, visible };
 
   // ------------------------------------------------------------------ overlay (HTML region labels)
 
@@ -225,6 +232,7 @@ export default function MapView({ visible, mobile = false }) {
   // Room left for the overlays: toolbar on top, legend and hints at the bottom, the card on the right.
   const padding = (tight) => {
     if (live.current.mobile) return { t: 50, r: 10, b: live.current.picked ? 200 : 12, l: 10 };
+    if (live.current.small) return { t: 108, r: 10, b: live.current.picked ? 260 : 12, l: 10 }; // two rows of tools; the card at the bottom
     const side = tight ? 36 : 28;
     return { t: 74, r: live.current.picked ? 356 : side, b: 66, l: side };
   };
@@ -416,7 +424,7 @@ export default function MapView({ visible, mobile = false }) {
             n.scratch('orbitKey', null);
           }
           // data, only where something changed
-          const k = `${d.kind}|${d.label}|${d.age}|${d.state}|${d.color}|${d.size}|${d.root}|${d.orch}|${d.op}`;
+          const k = `${d.kind}|${d.label}|${d.age}|${d.state}|${d.color}|${d.size}|${d.root}|${d.orch}|${d.op}|${d.proactive}`;
           if (n.scratch('orbitKey') !== k) {
             n.data(d);
             n.scratch('orbitKey', k);
@@ -495,15 +503,31 @@ export default function MapView({ visible, mobile = false }) {
     modelRef.current = model;
     applyModel(cy, model, byId, now, colors, !!prev && reason !== 'init' && reason !== 'theme');
 
-    // delegation edges: agent.parent plus /api/graph "delegates"
+    // Both ends must be on the map. A branch and a delegation can connect the same two chats.
     cy.batch(() => {
       const pairs = new Map();
-      for (const a of vis) if (a.parent && byId.has(a.parent)) pairs.set(`d:${a.parent}>${a.id}`, [a.parent, a.id]);
-      for (const e of graphEdgesRef.current) if (byId.has(e.source) && byId.has(e.target)) pairs.set(`d:${e.source}>${e.target}`, [e.source, e.target]);
-      cy.edges('.delegates').forEach((e) => {
+      const link = (type, source, target) => {
+        if (source !== target && byId.has(source) && byId.has(target)) pairs.set(`${type}:${source}>${target}`, { type, source, target });
+      };
+      for (const a of vis) {
+        if (a.parent) link('delegates', a.parent, a.id);
+        if (a.branchOf) link('branches', a.branchOf, a.id);
+      }
+      for (const e of graphEdgesRef.current) link('delegates', e.source, e.target);
+      cy.edges('.relation').forEach((e) => {
         if (!pairs.has(e.id())) e.remove();
       });
-      for (const [id, [s, t]] of pairs) if (cy.getElementById(id).empty()) cy.add({ group: 'edges', data: { id, source: s, target: t }, classes: 'delegates' });
+      for (const [id, { type, source, target }] of pairs) {
+        let edge = cy.getElementById(id);
+        if (edge.empty()) edge = cy.add({ group: 'edges', data: { id, source, target }, classes: `relation ${type}` });
+        if (type !== 'branches') continue;
+        // The narrow gap between stacked chips would hide the arrow. Route it beside their left edges.
+        const slot = id => model.slots.get(model.regionOf.get(id))?.find(s => s.id === id);
+        const a = slot(source), b = slot(target);
+        const stacked = a?.kind === 'chip' && b?.kind === 'chip' && a.x === b.x;
+        edge.toggleClass('up', stacked && a.y > b.y);
+        edge.toggleClass('down', stacked && a.y < b.y);
+      }
     });
 
     // labels for the HTML overlay
@@ -562,7 +586,7 @@ export default function MapView({ visible, mobile = false }) {
         n.toggleClass('faded', !!out);
       });
       cy.nodes('.hub').forEach((n) => n.toggleClass('faded', !!f.spaceId && (n.data('spaceId') !== f.spaceId || (!!f.regionId && !f.regionId.startsWith('G:')))));
-      cy.edges('.delegates').forEach((e) => {
+      cy.edges('.relation').forEach((e) => {
         e.toggleClass('faded', e.source().hasClass('faded') && e.target().hasClass('faded'));
         e.toggleClass('dim', !!mids);
       });
@@ -667,7 +691,7 @@ export default function MapView({ visible, mobile = false }) {
       if (live.current.mobile || dragRef.current) return;
       const n = e.target;
       n.addClass('hover');
-      n.connectedEdges('.delegates').addClass('lit');
+      n.connectedEdges('.relation').addClass('lit');
       runsEdge(n, 'runs:hover');
       const p = n.renderedPosition();
       hoverRef.current = n.id();
@@ -778,6 +802,10 @@ export default function MapView({ visible, mobile = false }) {
           return { x: r.left + p.x, y: r.top + p.y };
         },
         idOf: (name) => cy.nodes('.chat').filter((n) => n.data('name') === name).id() || null,
+        connections: () => cy.edges('.branches, .delegates').map((e) => ({
+          from: e.source().data('name'), to: e.target().data('name'), type: e.hasClass('branches') ? 'branches' : 'delegates',
+          arrow: e.style('target-arrow-shape'), highlighted: e.hasClass('lit') || e.hasClass('litp'),
+        })),
         // names of a block's chats in reading order, split into chips (recent) and dots (older)
         block: (rid) => {
           const slots = (modelRef.current?.slots.get(rid) || []).filter((x) => x.id);
@@ -854,7 +882,7 @@ export default function MapView({ visible, mobile = false }) {
     syncRef.current('theme');
   }, [theme]);
 
-  // delegation edges from /api/graph (a chat that started another one: links the agent list does not carry)
+  // The graph also includes delegations made by sending work from one chat to another.
   const idsKey = agents.map((a) => a.id).join(',');
   useEffect(() => {
     let cancelled = false;
@@ -949,7 +977,7 @@ export default function MapView({ visible, mobile = false }) {
       const n = cy.getElementById(picked);
       if (n.empty()) return;
       n.addClass('picked');
-      n.connectedEdges('.delegates').addClass('litp');
+      n.connectedEdges('.relation').addClass('litp');
       const hub = cy.getElementById(`hub:${n.data('spaceId')}`);
       if (hub.nonempty() && n.data('root')) cy.add({ group: 'edges', data: { id: 'runs:picked', source: hub.id(), target: n.id(), accent: hub.data('accent') }, classes: 'runs' });
     });
@@ -989,13 +1017,29 @@ export default function MapView({ visible, mobile = false }) {
   const st = getState();
   const accentOf = (sid) => spaceAccent(spaces, sid, theme);
   const spaceOf = (sid) => spaces.find((s) => s.id === sid) || null;
+  useEffect(() => {
+    if (!visible || mobile) return;
+    return registerMap((id) => {
+      const cy = cyRef.current;
+      const node = cy?.getElementById(id);
+      if (!node?.length || !node.visible()) return null;
+      const el = containerRef.current.getBoundingClientRect();
+      const b = node.renderedBoundingBox({ includeLabels: false });
+      if (b.x1 < 0 || b.y1 < 0 || b.x2 > el.width || b.y2 > el.height) return null;
+      return { x: el.left + b.x1, y: el.top + b.y1, w: b.w, h: b.h };
+    });
+  }, [visible, mobile]);
+
   const pickedAgent = picked ? agents.find((a) => a.id === picked) || null : null;
+  useEffect(() => {
+    if (visible && !mobile && pickedAgent) previewChat(pickedAgent.id, pickedAgent.status === 'needs_input');
+  }, [visible, mobile, pickedAgent?.id]);
   const hoverAgent = hover && hover.id !== picked ? agents.find((a) => a.id === hover.id) || null : null;
   const crumbSpace = focus.spaceId ? spaceOf(focus.spaceId) : null;
   const crumbRegion = focus.regionId ? labels.regions.find((r) => r.id === focus.regionId) || null : null;
   const shownSpaces = new Set(scopeSpaces(st).map((x) => x.id));
   const totals = counts(agents.filter((a) => shownSpaces.has(a.spaceId)));
-  const inbox = inboxItems({ agents, done }).length;
+  const inbox = inboxItems({ agents, done, notes }).length;
   const matchCount = matchIds ? [...matchIds].filter((id) => cyRef.current?.getElementById(id).nonempty()).length : 0;
   const noSpaces = !scopeSpaces(st).length;
 
@@ -1037,6 +1081,7 @@ export default function MapView({ visible, mobile = false }) {
       <div className="map-top">
         <nav className="map-crumbs" aria-label="Map location">
           <button type="button" className={cx('crumb', !crumbSpace && !crumbRegion && 'current')} onClick={() => fitAll(true)}>
+            {mobile && <Icon name="grid" size={14} />}
             All
           </button>
           {crumbSpace && (
@@ -1088,13 +1133,34 @@ export default function MapView({ visible, mobile = false }) {
               {q && <span className="map-search-count">{matchCount}</span>}
             </div>
           )}
-          <div className="chips" role="radiogroup" aria-label="Time window">
-            {RANGES.map(([k, l, t]) => (
-              <button key={k} type="button" role="radio" aria-checked={range === k} className={cx('chip', range === k && 'on')} title={t} onClick={() => setRange(k)}>
-                {l}
-              </button>
-            ))}
-            {!mobile && (
+          {small ? (
+            <button
+              type="button"
+              className="map-range-menu"
+              aria-haspopup="menu"
+              title="Time window"
+              onClick={(e) => {
+                const r = e.currentTarget.getBoundingClientRect();
+                openContextMenu(
+                  r.right - 160,
+                  r.bottom + 4,
+                  [
+                    ...RANGES.map(([k, , t]) => ({ label: RANGE_TITLES[k], hint: t, checked: range === k, run: () => setRange(k) })),
+                    ...(mobile ? [] : [{ separator: true }, { label: 'Older Chats Too', checked: showAll, run: () => updateSettings({ showAll: !showAll }) }]),
+                  ],
+                );
+              }}
+            >
+              <Icon name="clock" size={14} />
+              {RANGE_TITLES[range]}
+            </button>
+          ) : (
+            <div className="chips" role="radiogroup" aria-label="Time window">
+              {RANGES.map(([k, l, t]) => (
+                <button key={k} type="button" role="radio" aria-checked={range === k} className={cx('chip', range === k && 'on')} title={t} onClick={() => setRange(k)}>
+                  {l}
+                </button>
+              ))}
               <button
                 type="button"
                 className={cx('chip', 'chip-older', showAll && 'on')}
@@ -1104,15 +1170,15 @@ export default function MapView({ visible, mobile = false }) {
               >
                 + older
               </button>
-            )}
-          </div>
-          <IconButton icon={<Icon name="fit" size={14} />} title="Show everything" className="map-fit" onClick={() => fitAll(true)} />
+            </div>
+          )}
+          {!mobile && <IconButton icon={<Icon name="fit" size={14} />} title="Show everything" className="map-fit" onClick={() => fitAll(true)} />}
         </div>
       </div>
 
-      {!mobile && <Legend />}
+      {!small && <Legend />}
 
-      {!mobile && !pickedAgent && !focus.regionId && (
+      {!small && !pickedAgent && !focus.regionId && (
         <Hints
           open={hintsOpen}
           setOpen={(v) => {
@@ -1126,7 +1192,7 @@ export default function MapView({ visible, mobile = false }) {
         />
       )}
 
-      {hoverAgent && !mobile && <Tooltip agent={hoverAgent} space={spaceOf(hoverAgent.spaceId)} hover={hover} wrap={wrapRef.current} />}
+      {hoverAgent && !mobile && !menuOpen && <Tooltip agent={hoverAgent} space={spaceOf(hoverAgent.spaceId)} hover={hover} wrap={wrapRef.current} />}
 
       {pickedAgent && <ChatCard key={pickedAgent.id} agent={pickedAgent} space={spaceOf(pickedAgent.spaceId)} mobile={mobile} onClose={() => setPicked(null)} />}
 
@@ -1215,11 +1281,15 @@ function SpaceLabel({ region: r, space, op, accent, mobile, onZoom }) {
   );
 }
 
-// "\nClaude: user@fabrikam.example · Fabrikam" for the Space header tooltip ('' for servers without accounts).
+// Use the same installed agents and sign-in state as the Space header.
 function accountLine(space) {
-  const acc = space?.account;
-  if (!acc) return '';
-  return `\nClaude: ${isSignedOut(acc) ? `not signed in (${accountLabel(acc)})` : accountWho(acc)}`;
+  return AGENT_KINDS.map(k => {
+    const acc = spaceAccount(space, k);
+    if (!acc || acc.problem === 'not_installed') return '';
+    const who = isSignedOut(acc) ? `not signed in (${accountLabel(acc)})` : acc.loggedIn == null ? 'status unavailable'
+      : acc.loggedIn === false ? accountProblem(acc) : accountWho(acc); // an agent that signs in inside its chat, not set up yet
+    return `\n${AGENT_SHORT[k]}: ${who}`;
+  }).join('');
 }
 
 function Legend() {
@@ -1230,7 +1300,7 @@ function Legend() {
           <StatusDot state="open" /> open
         </span>
         <span className="lg-item" title="Open in another terminal, usually VS Code">
-          <StatusDot state="elsewhere" /> in VS Code
+          <StatusDot state="elsewhere" /> {hostCaps.vscode ? 'in VS Code' : 'elsewhere'}
         </span>
         <span className="lg-item" title="Claude is working (blinks)">
           <StatusDot state="working" /> working
@@ -1261,6 +1331,9 @@ function Legend() {
         </span>
         <span className="lg-item">
           <span className="legend-dash" /> delegates
+        </span>
+        <span className="lg-item" title="The arrow points from the original chat to its branch">
+          <span className="legend-branch" /> branch
         </span>
       </div>
     </div>
@@ -1351,6 +1424,7 @@ function Tooltip({ agent: a, space, hover, wrap }) {
       <div className="tip-meta">
         Runs in <code>{runsInLabel(a, space)}</code> · {projectLine(a, space)}
       </div>
+      {a.branchOf && <div className="tip-meta">{branchedFrom(a)}</div>}
       {agentOtherAccount(a, space) && <div className="tip-meta tip-acct">Runs on account {accountNameOf(a.account)}</div>}
       {a.lastPrompt && (
         <div className="tip-block">
@@ -1360,7 +1434,7 @@ function Tooltip({ agent: a, space, hover, wrap }) {
       )}
       {a.lastReply && (
         <div className="tip-block">
-          <span className="tip-k">Claude</span>
+          <span className="tip-k">{AGENT_SHORT[agentKindOf(a)]}</span>
           <span className="tip-v"><MessagePreview text={a.lastReply} /></span>
         </div>
       )}
@@ -1369,8 +1443,11 @@ function Tooltip({ agent: a, space, hover, wrap }) {
 }
 
 function ChatCard({ agent: a, space, mobile, onClose }) {
+  const source = branchSource(a);
+  const narrow = useApp((s) => s.narrow);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
+  useTourExample('reply', setText);
   const movable = canMoveProject(a);
   const send = async () => {
     const t = text.trim();
@@ -1388,10 +1465,13 @@ function ChatCard({ agent: a, space, mobile, onClose }) {
     setBusy(true);
     const ok = await sendToAgent(a.id, t, { submit: true });
     setBusy(false);
-    if (ok) setText('');
+    if (ok) {
+      setText('');
+      if (a.status === 'needs_input') markStep('reply');
+    }
   };
   return (
-    <aside className={cx('map-card', mobile && 'sheet')} aria-label={`${a.name} details`}>
+    <aside data-agent={a.id} className={cx('map-card', (mobile || narrow) && 'sheet')} aria-label={`${a.name} details`}>
       <div className="mc-head">
         <StatusDot agent={a} />
         <span className="mc-name" title={a.name}>
@@ -1425,15 +1505,23 @@ function ChatCard({ agent: a, space, mobile, onClose }) {
         <span>
           <code>{runsInLabel(a, space)}</code>
         </span>
+        {a.branchOf && (
+          <>
+            <span>Branched from</span>
+            <span>{source
+              ? <button type="button" className="link" onClick={() => openAgent(source.id)} title={`Open ${source.name}`}>{source.name}</button>
+              : 'another chat'}</span>
+          </>
+        )}
         {agentOtherAccount(a, space) && (
           <>
             <span>Account</span>
             <span
               className="mc-acct"
-              title={`Started before ${space.title} switched to ${accountLabel(space.account)}. It keeps this account while it runs; resuming it later uses ${accountLabel(space.account)}.`}
+              title={`Started before ${space.title} switched to ${accountLabel(spaceAccount(space, agentKindOf(a)))}. It keeps this account while it runs; resuming it later uses ${accountLabel(space.account)}.`}
             >
               {accountNameOf(a.account)}
-              <span className="muted"> · the Space now uses {accountLabel(space.account)}</span>
+              <span className="muted"> · the Space now uses {accountLabel(spaceAccount(space, agentKindOf(a)))}</span>
             </span>
           </>
         )}
@@ -1459,7 +1547,7 @@ function ChatCard({ agent: a, space, mobile, onClose }) {
             Open to the Side
           </button>
         )}
-        {!mobile && a.agentKind !== 'codex' && (
+        {!mobile && agentKindOf(a) === 'claude' && hostCaps.vscode && (
           <button type="button" className="btn" disabled={a.status === 'live_elsewhere' || a.spaceId === 'other'} onClick={() => openInVscode(a.id)}>
             Open in VS Code
           </button>

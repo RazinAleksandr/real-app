@@ -29,7 +29,9 @@ before the first change. Design and API live elsewhere: [SPEC.md](SPEC.md) (serv
   1. open the branch's pull request **into `main`** (`gh pr create --base main --label on-deploy`) and leave it open;
   2. get it into `deploy` for the test build: the owner merges it locally (`git merge --no-ff <branch>` in
      `real-deploy`, push); collaborators, who cannot push to `deploy`, open a second pull request of the same branch
-     into `deploy` (`gh pr create --base deploy`) and merge it themselves once CI is green (no review needed there). Never squash or rebase, never force-push `deploy` or `main`, never merge `main` or `deploy`
+     into `deploy` (`gh pr create --base deploy`) and merge it themselves once CI is green (no review needed there). If
+     the branch conflicts with `deploy`, that pull request comes from a branch `<branch>-deploy` (the branch with
+     `origin/deploy` merged into it and the conflicts solved) instead: one pull request into `deploy`, not two. Never squash or rebase, never force-push `deploy` or `main`, never merge `main` or `deploy`
      into each other (a revert made on `main` must not spread to `deploy`, and `deploy`'s untested work must not reach
      `main`).
 - **Testing** happens in the test build from `deploy`. A problem found there is fixed on the same branch (or a new one
@@ -52,7 +54,11 @@ before the first change. Design and API live elsewhere: [SPEC.md](SPEC.md) (serv
   branch from `main`. Check first with `git log --first-parent origin/deploy..origin/main` that each listed merge's
   branch is in `deploy`; one that is not is merged into `deploy` normally before.
 - **To `main`**: on the owner's word, each `ready-for-main` pull request is merged into `main` (a merge commit), after
-  its CI passes against the current `main`. A conflict is solved on the branch by merging `origin/main` into it, not
+  its CI passes against the current `main`. The owner's word names the pull request after testing it: a question
+  about status is not one, and an earlier "merge everything" covers only the pull requests that were ready then.
+  **Green means every check ran and passed, `checks` included** (server units, web, relay, scan): a pull request that
+  shows only `scan` (✓ 1/1) has not been tested. Changing a pull request's base does not rerun CI; merge `origin/main`
+  into the branch and push, so it runs against `main`. A conflict is solved on the branch by merging `origin/main` into it, not
   `deploy`. `hold` pull requests are not merged.
 - **Releases are the owner's**: `v*` tags are protected and releases are immutable once published. The version is
   bumped on a `chore/release-x.y.z` branch from `main` (`server/package.json`, `web/package.json`, both lockfiles and
@@ -84,23 +90,33 @@ or `git stash pop`.
 | Part | When | Command |
 |---|---|---|
 | server | always | `cd server && node test/smoke.mjs` and `node test/usage.mjs` |
-| server units | the module changed | `node test/<name>.mjs`: `branch`, `chat`, `codex`, `commands`, `deliver`, `files`, `journal`, `registry`, `remote`, `spaces`, `takeover`, `topics`, `term-size`. CI runs most of them on Linux; `codex` and `remote` need a Mac PTY and network listener and run in the macOS web job |
+| server units | the module changed | `node test/<name>.mjs`: `about` (also for `web/src/report-url.js` and the bug form), `boards`, `brain`, `branch`, `chat`, `codex`, `commands`, `deliver`, `dirs`, `files`, `headless`, `journal`, `machines`, `permissions`, `registry`, `remote`, `send`, `spaces`, `ssh`, `takeover`, `topics`, `term-size`, `trust-prompt`. CI runs most of them on Linux; `codex` and `remote` need a Mac PTY and network listener and run in the macOS web job |
+| self-host | `Dockerfile`, `contrib/self-host/`, `server/lib/host.js`, auth in `server/index.js` | `node contrib/self-host/smoke.mjs` (Docker: builds the image, runs it behind Caddy with a stand-in sign-on and Codex, removes it after) |
 | server, live `/branch` | resume, job ids or names of Claude chats changed | `node test/branch-live.mjs` (a signed-in Claude; one haiku prompt in `.sandbox/`, cleaned up after) |
-| relay | `server/lib/relay.js`, `noise*.js`, `relay-wire.js`, `relay/`, `web/src/relay.js` | `node test/noise.mjs`, `node test/relay.mjs`, `cd web && npm run relay-smoke` |
-| web | always | `cd web && npm run build && npm run smoke` |
+| relay | `server/lib/relay.js`, `relay-client.js`, `noise*.js`, `relay-wire.js`, `relay/`, `web/src/relay.js` | `node test/noise.mjs`, `node test/relay.mjs`, `cd web && npm run relay-smoke` |
+| machines | `server/lib/machines.js`, `relay-client.js`, the routes of other machines' ids in `server/index.js` | `node test/machines.mjs` (a local relay, two servers, one headless; offline and back) |
+| web | build always; smoke: the checks the change touches, the whole smoke when it is broad (below) | `cd web && npm run build`, then `SMOKE_ONLY='<words of the check names>' npm run smoke`, or `npm run smoke` for all (once: `npx playwright install chromium webkit`) |
 | app | always (it bundles the web UI) | `cd app && ./build.sh`, then `build/Real.app/Contents/MacOS/Real --self-test` |
+| Windows app | `windows/`, `server/lib/launch.js`, or a bridge message | the `windows` workflow (Windows units, the installer built, installed silently, its `--self-test`, an update over a running Real, the uninstaller); on a Windows machine `windows\build.ps1` and `Real.exe --self-test` |
 | iPhone | `ios/` changed | `cd ios/RealKit && swift run realkit-check && node scripts/e2e.mjs`, then `cd ios && xcodegen` and `xcodebuild -project Real.xcodeproj -scheme Real -destination 'generic/platform=iOS Simulator' build` |
 | Android | `android/` changed | `cd android && ./gradlew assembleDebug lint` (JDK 17+, Android SDK platform 37; `android/README.md`) |
 
-- **CI** (`.github/workflows/checks.yml`) runs the portable server units and relay smoke on `ubuntu-latest`; the
-  full web build/smoke stays on `macos-latest` because its UI, keyboard and terminal integration is Mac-sensitive.
-  These jobs run for every pull request into `deploy` or `main` and every push to `deploy`, with Node 22 and
-  Playwright installed. The job names `server (units)`, `web (build, smoke)`,
-  `relay (phone through the relay)`, and the final required `checks` status stay stable for the rulesets. Every
-  listed test is invoked explicitly and a failure fails its job; the Linux runner assertion prevents a silent move
-  back to another platform. Mac-only work remains local: the signed-in live-agent server smoke test, `deliver.mjs`,
-  the private `ctx`, the Swift/app build and its self-test, iPhone checks, and the Mac-only `codex`/`remote` unit
-  integrations.
+- **The web smoke locally**: run the checks your change touches with `SMOKE_ONLY` (it also runs the checks they
+  depend on), and the whole smoke when the change is broad: `state.js`, `api.js`, paths of `fixtures.js` that many
+  checks share, styles across the app. CI runs the whole smoke on every pull request into `deploy` or `main` and every
+  push to `deploy`, and a pull request is merged only when CI is green.
+- **CI** (`.github/workflows/checks.yml`) runs the portable server units and relay smoke on `ubuntu-latest`. The web
+  smoke is split by `web/scripts/smoke-plan.mjs` so that every check runs once: the checks that use WebKit (Real.app's
+  engine: the keyboard walks of `windows.mjs`, AJournal's files and recordings) run on `macos-latest` in one job,
+  `web (smoke, WebKit on macOS)` (`SMOKE_GROUP=webkit`); the Chromium ones run on `ubuntu-latest` in 3 parts at once,
+  `web (smoke, Chromium k/3)` (`SMOKE_GROUP=chromium SMOKE_SHARD=k/3`), where `smoke.mjs` tells Chromium it is on a
+  Mac (`navigator.platform`, and a Mac user agent, so Playwright sends the Mac's editing keys). These jobs run for every
+  pull request into `deploy` or `main` and every push to `deploy`, with Node 22 and Playwright installed. The job names
+  `server (units)`, `web (build, smoke)` (passed when every web job passed), `relay (phone through the relay)`, and
+  the final required `checks` status stay stable for the rulesets. Every listed test is invoked explicitly and a
+  failure fails its job; the Linux runner assertion prevents a silent move back to another platform. Mac-only work
+  remains local: the signed-in live-agent server smoke test, `deliver.mjs`, the private `ctx`, the Swift/app build and
+  its self-test, iPhone checks, and the Mac-only `codex`/`remote` unit integrations.
 - **A bug gets a check that fails before the fix** and passes after it.
 - **The server smoke test passes live on Claude or on Codex**: `SMOKE_AGENT=claude|codex|auto` (default `auto`:
   Claude when it is signed in and answers, else Codex; a Claude that refuses during the run hands over to Codex).
@@ -109,7 +125,8 @@ or `git stash pop`.
   (`env -u CLAUDE_CONFIG_DIR node test/smoke.mjs`): Real's server drops it and uses `~/.claude`, but the test's own
   `orbit tail` would read another account and fail; `branch-live.mjs` drops it itself. Codex runs on its cheapest model, in the sandbox,
   and its test sessions are deleted after the run.
-- In the web smoke test, type with `page.keyboard`, not `page.fill`, when the bug is about keys or focus.
+- In the web smoke test, type with `page.keyboard`, not `page.fill`, when the bug is about keys or focus. A new window
+  over the page gets a line in its `windows` list, which walks it with Tab in WebKit (Real.app's engine) and Chromium.
 - The web smoke test runs against the fixture world (`?fixtures=1`): every new endpoint gets a fixture route in
   `web/src/fixtures.js`, so the test and the demos work without a server.
 - The live server smoke test starts its Claude sessions in `~/.config/orbit/smoke-tests/<checkout>/workspaces/`.
@@ -161,6 +178,13 @@ or `git stash pop`.
   native shell through `window.webkit.messageHandlers` (`BridgeMessage` in `WebBridge.swift`), and the shell answers
   through `window.orbitApp.*`. A new bridge message is added on both sides, in APP.md and in both tests.
 
+### Windows app (`windows/`)
+
+- C# for .NET Framework 4.8 (every supported Windows has it), built with `dotnet build` by `build.ps1`; one package,
+  Microsoft.Web.WebView2. JSON through `JavaScriptSerializer`, no other libraries.
+- The installer is `windows/installer/Real.iss` (Inno Setup 6). Its `AppId` never changes.
+- Native behaviour gets a check in `SelfTest.cs`; the `windows` workflow runs it on the installed app.
+
 ### Native app (`app/`)
 
 - Swift, built with plain `swiftc` by `build.sh` (no Xcode project): a WKWebView shell that bundles Node, the server,
@@ -182,12 +206,30 @@ or `git stash pop`.
   The signing team goes in the ignored `ios/Local.xcconfig`.
 - Screenshots come from debug builds launched with `-RealFixtures YES` (see `ios/README.md`).
 
+### One feature, every client
+
+Real has four clients: the Mac app, the Windows app, the iPhone app and the phone page (the web UI on a phone, served by
+the Mac or a server). Mac and Windows ship together from one `main` commit in one release; the iPhone app ships on its
+own, through TestFlight and App Review, days later.
+
+- **A feature is done when every client it concerns has it.** Shared code (`server/`, `web/`) reaches Mac, Windows and
+  the phone page at once. What needs the system (Space windows, ⌥Space, Open in VS Code) is built per native shell,
+  or the pull request says which client does not have it yet and why. The iPhone app gets the feature in the same
+  pull request or in the next one, named in the first (AGENTS.md is no place for a backlog: say it in the PR).
+- **The server never breaks an older client.** iPhone users update late and App Review holds new versions, so an iPhone
+  app a release behind keeps working with the newest Mac or server: API fields are added, never renamed or removed; a
+  new route or field is optional for the client. What a client may show depends on what the server says it has
+  (`/api/health` `capabilities`, `features`), never on the client's own version.
+- **Releases:** Mac and Windows with the `release` skill; right after it, when the iPhone app changed, a TestFlight build
+  and App Review with `ios-release`. The site (`site/`) is published from `main`, so a feature's site text goes into
+  `main` with it.
+
 ### Docs that change with the code
 
 | Change | Update |
 |---|---|
 | API, data model, server behaviour, UI behaviour | SPEC.md |
-| Native shell, bridge, signing, updates | APP.md |
+| Native shell (Mac or Windows), bridge, signing, updates, installer | APP.md |
 | Anything the user sees or does | docs/guide.md |
 | A feature worth announcing, install steps | README.md, README.ru.md, README.zh-CN.md (all three) |
 | The website's text | `site/src/i18n.mjs` (English and Russian); Privacy and Support in `site/src/pages/` |

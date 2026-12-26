@@ -1,7 +1,7 @@
 <!-- /ru/support/: перевод support.en.html. Сообщения приложения приведены как есть, по-английски. -->
 <article class="doc">
   <h1>Поддержка</h1>
-  <p class="doc-lede">Помощь с Real для Mac и Real для iPhone. Если здесь нет ответа, откройте issue или напишите автору.</p>
+  <p class="doc-lede">Помощь с Real для Mac, Real для Windows и Real для iPhone. Если здесь нет ответа, откройте issue или напишите автору.</p>
 
   <div class="doc-cards">
     <a class="doc-card" href="{{repo}}/issues" rel="noopener"><b>GitHub Issues</b><span>Ошибки и идеи, публично. Сначала поищите: возможно, ответ уже есть.</span></a>
@@ -11,9 +11,17 @@
   <h2 id="needs">Что нужно</h2>
   <ul>
     <li>Mac с Apple silicon и macOS 13.3 или новее, на нём <a href="{{homeHref}}">Real для Mac</a> (бесплатно).</li>
-    <li>Claude Code или Codex, установленный на этом Mac, с выполненным входом.</li>
+    <li>Или компьютер с Windows 10 либо 11 (x64), на нём Real для Windows (бесплатно).</li>
+    <li>Хотя бы один агент, установленный на этом компьютере: Claude Code, Codex, Google Antigravity, Qwen Code, Kimi Code или OpenCode 2.</li>
     <li>Для Real для iPhone: iOS 26.</li>
   </ul>
+
+  <h2 id="windows">Real для Windows</h2>
+  <p>Чтобы осмотреться до установки агента, нажмите <b>Try the Demo</b> на первом экране или в Settings → About: откроются примеры чатов, ничего не отправляется. <b>Leave the Demo</b> — в полосе вверху.</p>
+  <p>Если закрыть окно, Real остаётся в области уведомлений; <b>Quit Real</b> — в меню этого значка. Удалить Real: «Параметры» → «Приложения» → Real → «Удалить». Настройки и чаты останутся.</p>
+
+  <h2 id="ai">Ответ ИИ, которого не должно быть</h2>
+  <p>Ответы в чате пишет агент, которого вы для него выбрали, например Claude Code или Codex, и ИИ-сервис, с которым этот агент работает под вашим аккаунтом или ключом. Если ответ вредный или оскорбительный, напишите на <a href="mailto:{{supportEmail}}">{{supportEmail}}</a> (в Real для Windows и Mac сюда ведёт Settings → About → Report by Email, а в старых версиях — Report a Problem) и сообщите создателю агента: в Claude Code и Codex для этого есть <code>/feedback</code> в чате.</p>
 
   <h2 id="pair">Как связать iPhone с Mac</h2>
   <ol>
@@ -38,7 +46,7 @@
     <dt>Камера или микрофон выключены</dt>
     <dd>Включите их в Настройках → Real на iPhone. Без камеры можно связаться через Paste; микрофон нужен только для голосовых заметок.</dd>
     <dt>Нет нужного чата</dt>
-    <dd>Real показывает сессии Claude Code и Codex на вашем Mac, кто бы их ни запустил. Чат, убранный в архив на Mac, скрыт и на iPhone.</dd>
+    <dd>Real показывает сессии Claude Code, Codex, Qwen Code, Kimi Code и OpenCode на вашем Mac, где бы вы их ни запустили, а из сессий Antigravity — те, что начаты в Real. Чат, убранный в архив на Mac, скрыт и на iPhone.</dd>
   </dl>
 
   <h2 id="remove">Как отвязать iPhone</h2>

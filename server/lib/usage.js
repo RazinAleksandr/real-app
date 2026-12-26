@@ -13,6 +13,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { commandFor } from './launch.js';
+import { AGY_BIN, realPath, renameReplacing, run } from './util.js';
 
 const DAY_MS = 86400e3;
 const KEEP_DAYS = 8;
@@ -271,6 +273,20 @@ export function parseClaudeUsage(resp, now = Date.now()) {
   };
 }
 
+// agy reports remaining quota per model group. Real's meters show the percentage used.
+export function parseAntigravityUsage(resp) {
+  const more = [];
+  for (const group of resp?.command?.data?.groups || []) {
+    for (const b of group.buckets || []) {
+      if (!Number.isFinite(b.remaining_fraction)) continue;
+      const window = b.name?.replace(/\s*(limit\s+)?remaining$/i, '') || b.window;
+      more.push({ label: [group.name, window].filter(Boolean).join(' · '),
+        pct: pct((1 - b.remaining_fraction) * 100), resetsAt: Date.parse(b.reset_time) || null });
+    }
+  }
+  return { source: 'antigravity', available: more.length > 0, more };
+}
+
 // Codex rate_limits of the newest turn → the same shape. A window that has reset since shows 0.
 export function parseCodexLimits(found, now = Date.now()) {
   if (!found) return { source: 'last turn', asOf: null, plan: null, available: false, fiveHour: null, week: null, more: [] };
@@ -295,7 +311,8 @@ export function probeClaude({ bin, env, cwd, timeoutMs = PROBE_TIMEOUT_MS }) {
       '--setting-sources', 'project', '--no-session-persistence', '--strict-mcp-config'];
     let child;
     try {
-      child = spawn(bin, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
+      const c = commandFor(bin, args);
+      child = spawn(c.file, c.args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     } catch (e) {
       reject(e);
       return;
@@ -338,23 +355,30 @@ export function probeClaude({ bin, env, cwd, timeoutMs = PROBE_TIMEOUT_MS }) {
   });
 }
 
-// Accounts (config dirs) signed in to the same login: same agent, e-mail and organization id (one login can be in
+// Which login an account (a config dir) is signed in to: the e-mail and the organization id (one login can be in
 // several organizations, and two organizations can have the same name; the name counts only when there is no id).
-// Signed-out ones and ones without an e-mail stay alone. → groups in the order of the list (the default first).
+// A signed-out one or one without an e-mail is only itself.
+const loginKey = (a) => (a.loggedIn !== false && a.email
+  ? `${String(a.email).toLowerCase()}\n${a.orgId || a.orgName || ''}`
+  : `id:${a.id}`);
+
+// Accounts of one agent signed in to the same login → groups in the order of the list (the default first).
 export function sameAccount(list) {
   const groups = new Map();
   for (const a of list) {
-    const email = a.loggedIn !== false && a.email ? String(a.email).toLowerCase() : null;
-    const key = email ? `${email}\n${a.orgId || a.orgName || ''}` : `id:${a.id}`;
+    const key = loginKey(a);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(a);
   }
   return [...groups.values()];
 }
+// The account of a group whose limits and name its card shows.
+const leadOf = (group) => group.find((a) => a.loggedIn !== false) || group[0];
 
 // ------------------------------------------------------------------ the service
 
-// claudeAccounts()/codexAccounts(): [{ id, label, configDir, loggedIn, plan, spaces }] (default first)
+// claudeAccounts()/codexAccounts(): [{ id, label, configDir, loggedIn, plan, spaces }] (default first); claudeAccounts()
+// may be async, and gives each dir the login it has at that moment
 // claudeProjectsDir(configDir), codexSessionsDir(home), claudeEnv(configDir), claudePricesFile(configDir)
 // accountOfClaudeFile({ sessionId, cwd }) → Claude account id
 export class Usage {
@@ -368,7 +392,7 @@ export class Usage {
     this.scanning = null;
     this.scannedAt = 0;
     this.scanMs = 0;
-    this.limits = new Map(); // account id -> { at, value }
+    this.limits = new Map(); // account id -> { at, login, value }
     this.prices = { at: 0, value: {}, mtimes: '' };
   }
 
@@ -377,13 +401,13 @@ export class Usage {
     const since = now - KEEP_DAYS * DAY_MS;
     const t0 = Date.now();
     const roots = new Map(); // real path -> kind (Claude history is shared: each folder once)
-    for (const a of this.o.claudeAccounts()) {
+    for (const a of await this.o.claudeAccounts()) {
       const dir = this.o.claudeProjectsDir(a.configDir);
-      try { roots.set(fs.realpathSync(dir), { kind: 'claude' }); } catch { /* none yet */ }
+      try { roots.set(realPath(dir), { kind: 'claude' }); } catch { /* none yet */ }
     }
     for (const a of this.o.codexAccounts()) {
       const dir = this.o.codexSessionsDir(a.configDir);
-      try { roots.set(fs.realpathSync(dir), { kind: 'codex', account: a.id }); } catch { /* none yet */ }
+      try { roots.set(realPath(dir), { kind: 'codex', account: a.id }); } catch { /* none yet */ }
     }
     const seen = new Set();
     let changed = false;
@@ -413,7 +437,7 @@ export class Usage {
       try {
         fs.mkdirSync(path.dirname(this.o.cacheFile), { recursive: true });
         fs.writeFileSync(`${this.o.cacheFile}.tmp`, JSON.stringify(this.cache));
-        fs.renameSync(`${this.o.cacheFile}.tmp`, this.o.cacheFile);
+        renameReplacing(`${this.o.cacheFile}.tmp`, this.o.cacheFile);
       } catch { /* kept in memory */ }
     }
     this.scannedAt = Date.now();
@@ -428,8 +452,8 @@ export class Usage {
   }
 
   // Claude Code's price table, merged from every account's .claude.json (re-read when one changes).
-  priceTable() {
-    const files = this.o.claudeAccounts().map((a) => this.o.claudePricesFile(a.configDir));
+  priceTable(claudeAccounts) {
+    const files = claudeAccounts.map((a) => this.o.claudePricesFile(a.configDir));
     const mtimes = files.map((f) => { try { return fs.statSync(f).mtimeMs; } catch { return 0; } }).join(',');
     if (mtimes === this.prices.mtimes) return this.prices.value;
     const value = {};
@@ -443,26 +467,71 @@ export class Usage {
   }
 
   async claudeLimits(a, force) {
+    if (a.problem === 'not_installed') return { source: 'claude', available: false, notInstalled: true, fiveHour: null, week: null, more: [] };
     if (a.loggedIn === false) return { source: 'claude', available: false, signedOut: true, fiveHour: null, week: null, more: [] };
+    // Another provider's limits are its own: Claude Code's /usage knows only Anthropic's.
+    if (a.provider) return { source: 'provider', available: false, fiveHour: null, week: null, more: [] };
+    const login = loginKey(a);
     const hit = this.limits.get(a.id);
-    if (hit && !force && Date.now() - hit.at < LIMITS_TTL_MS) return hit.value;
+    if (hit && hit.login === login && !force && Date.now() - hit.at < LIMITS_TTL_MS) return hit.value;
     let value;
     try {
       value = parseClaudeUsage(await probeClaude({ bin: this.o.claudeBin, env: this.o.claudeEnv(a.configDir), cwd: this.o.probeDir }));
     } catch (e) {
       value = { source: 'claude', available: false, error: e.message, fiveHour: null, week: null, more: [] };
     }
-    this.limits.set(a.id, { at: Date.now(), value });
+    this.limits.set(a.id, { at: Date.now(), login, value });
     return value;
   }
 
+  async antigravityLimits(a, force) {
+    if (!a.loggedIn) {
+      this.limits.delete(a.id);
+      return { source: a.agent, available: false, signedOut: a.loggedIn === false };
+    }
+    const hit = this.limits.get(a.id);
+    if (hit && !force && hit.email === a.email && Date.now() - hit.at < LIMITS_TTL_MS) return hit.value;
+    const r = await run(AGY_BIN, ['usage', '--json'], { timeout: 10000 });
+    let value;
+    try { if (r.code === 0) value = parseAntigravityUsage(JSON.parse(r.stdout)); } catch {}
+    value ||= { source: a.agent, available: false, error: 'Could not read quota from agy usage. Try Refresh.' };
+    this.limits.set(a.id, { at: Date.now(), email: a.email, value });
+    return value;
+  }
+
+  // The Claude accounts, grouped by login, and the limits of each group's first one. The names and the groups come from
+  // the login a config dir had when the list was made, its limits from the one it had when Claude Code was asked. A
+  // /login in a chat can fall between the two (asking takes seconds), so the list is read again after it, and what
+  // belongs to a login that changed is asked again: a card never has one login's name and another's limits.
+  async claudeReport(force) {
+    let list = await this.o.claudeAccounts();
+    for (let round = 1; ; round++) {
+      const limits = new Map(); // account id -> limits
+      for (const group of sameAccount(list)) {
+        const a = leadOf(group);
+        limits.set(a.id, await this.claudeLimits(a, force && round === 1));
+      }
+      const before = new Map(list.map((a) => [a.id, loginKey(a)]));
+      const now = await this.o.claudeAccounts();
+      const moved = now.filter((a) => before.get(a.id) !== loginKey(a));
+      for (const a of moved) this.limits.delete(a.id);
+      if (!moved.length || round === 3) return { list, limits };
+      list = now;
+    }
+  }
+
   async report({ refresh = false } = {}) {
+    const google = Promise.resolve(this.o.antigravityAccount?.()).then(async a => a && ({
+      id: a.id, agent: a.agent, label: a.label, spaces: a.spaces, loggedIn: a.loggedIn,
+      limits: await this.antigravityLimits(a, refresh),
+    }));
     await this.ensureScanned(refresh);
     const now = Date.now();
     const today = dayKey(now);
     const weekFrom = dayKey(now - 6 * DAY_MS);
     const files = Object.values(this.cache.files);
-    const prices = this.priceTable();
+    const claude = await this.claudeReport(refresh);
+    const prices = this.priceTable(claude.list);
     const byAccount = new Map();
     for (const e of files) {
       const id = e.kind === 'codex' ? e.account : this.o.accountOfClaudeFile({ sessionId: e.sessionId, cwd: e.cwd });
@@ -473,17 +542,17 @@ export class Usage {
     // so their limits are asked once and their chats add up; `parts` keeps what each config dir used.
     const accounts = [];
     for (const agent of ['claude', 'codex']) {
-      const list = agent === 'claude' ? this.o.claudeAccounts() : this.o.codexAccounts();
+      const list = agent === 'claude' ? claude.list : this.o.codexAccounts();
       for (const group of sameAccount(list)) {
-        const lead = group.find((a) => a.loggedIn !== false) || group[0];
+        const lead = leadOf(group);
         const files = (a) => byAccount.get(a.id) || [];
         const all = group.flatMap(files);
-        const totals = (entries, from) => (agent === 'claude' ? claudeTotals(sumRows(entries, from, 6), prices) : codexTotals(sumRows(entries, from, 4)));
-        let limits;
-        if (agent === 'claude') limits = await this.claudeLimits(lead, refresh);
-        else limits = parseCodexLimits(all.map((e) => e.limits).filter(Boolean).sort((x, y) => y.ts - x.ts)[0] || null, now);
+        // Another provider's models are not priced at Anthropic's prices, even under a Claude model's name.
+        const totals = (entries, from) => (agent === 'claude' ? claudeTotals(sumRows(entries, from, 6), lead.provider ? {} : prices) : codexTotals(sumRows(entries, from, 4)));
+        const limits = agent === 'claude' ? claude.limits.get(lead.id)
+          : parseCodexLimits(all.map((e) => e.limits).filter(Boolean).sort((x, y) => y.ts - x.ts)[0] || null, now);
         const card = {
-          id: lead.id, agent, label: lead.label, plan: limits.plan || lead.plan || null,
+          id: lead.id, agent, label: lead.label, plan: limits.plan || lead.plan || null, ...(lead.provider && { provider: lead.provider }),
           spaces: [...new Set(group.flatMap((a) => a.spaces || []))], loggedIn: lead.loggedIn,
           limits,
           today: totals(all, today),
@@ -500,6 +569,8 @@ export class Usage {
         accounts.push(card);
       }
     }
+    const card = await google;
+    if (card) accounts.push(card);
     return { accounts, today, weekFrom, scannedAt: this.scannedAt, scanMs: this.scanMs, priced: Object.keys(prices).length > 0 };
   }
 }

@@ -35,13 +35,21 @@ struct Space: Decodable, Sendable, Identifiable, Equatable {
     let savedAt: String?
     /// The server's catch-all Space ("other") for agents outside every root.
     let isVirtual: Bool
+    /// The Space's folder, on its machine.
+    let root: String?
+    /// The short id of the machine the Space is on, nil for this Mac's own (a connected server's Spaces are listed
+    /// too). Its windows are not on this Mac, so it has no Enter or Close.
+    let machine: String?
 
-    init(id: String, title: String, windows: Windows?, savedAt: String?, isVirtual: Bool = false) {
+    init(id: String, title: String, windows: Windows?, savedAt: String?, isVirtual: Bool = false,
+         root: String? = nil, machine: String? = nil) {
         self.id = id
         self.title = title
         self.windows = windows
         self.savedAt = savedAt
         self.isVirtual = isVirtual
+        self.root = root
+        self.machine = machine
     }
 
     init(from decoder: Decoder) throws {
@@ -51,12 +59,16 @@ struct Space: Decodable, Sendable, Identifiable, Equatable {
         windows = try? c.decodeIfPresent(Windows.self, forKey: .windows)
         savedAt = try? c.decodeIfPresent(String.self, forKey: .savedAt)
         isVirtual = (try? c.decodeIfPresent(Bool.self, forKey: .isVirtual)) ?? false
+        root = try? c.decodeIfPresent(String.self, forKey: .root)
+        machine = try? c.decodeIfPresent(String.self, forKey: .machine)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, windows, savedAt
+        case id, title, windows, savedAt, root, machine
         case isVirtual = "virtual"
     }
+
+    var isRemote: Bool { machine != nil }
 
     var hasOpenWindows: Bool {
         guard let windows else { return false }
@@ -64,6 +76,29 @@ struct Space: Decodable, Sendable, Identifiable, Equatable {
     }
 
     var lastSaved: Date? { ISODate.parse(savedAt ?? windows?.savedAt) }
+}
+
+/// Another machine this server is connected to (`GET /api/machines`); its Spaces carry its `short` id.
+struct Machine: Decodable, Sendable, Equatable {
+    let short: String
+    let name: String
+    /// online, connecting, offline or failed ("removed there").
+    let status: String
+
+    init(short: String, name: String, status: String) {
+        self.short = short
+        self.name = name
+        self.status = status
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        short = try c.decode(String.self, forKey: .short)
+        name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? short
+        status = (try? c.decodeIfPresent(String.self, forKey: .status)) ?? "offline"
+    }
+
+    private enum CodingKeys: String, CodingKey { case short, name, status }
 }
 
 struct Agent: Decodable, Sendable, Identifiable, Equatable {
@@ -142,14 +177,34 @@ struct AgentNotice: Decodable, Sendable, Equatable {
 }
 
 /// A frame from /ws/events.
+/// A moment of the proactive layer that its level lets interrupt: a notification whose click opens the moment's
+/// chat with its card (the page asks the server where it is). `why` is the line under the title.
+struct SuggestionNotice: Decodable, Sendable, Equatable {
+    let id: String
+    let title: String
+    let why: String?
+}
+
 enum ServerEvent: Sendable, Equatable {
     case agents([Agent])
     case notify(AgentNotice)
+    /// A note's reminder came.
+    case reminder(NoteReminder)
+    /// A note changed (its reminder may be done): its id and whether its reminder is still due.
+    case note(id: String, due: Bool)
+    case suggestion(SuggestionNotice)
 
     /// Decodes one frame; nil for unknown frame types or malformed JSON.
     static func decode(_ data: Data) -> ServerEvent? {
         struct Envelope: Decodable { let type: String }
         struct AgentsFrame: Decodable { let agents: [Lossy<Agent>] }
+        struct ReminderFrame: Decodable { let note: NoteReminder }
+        struct NoteFrame: Decodable {
+            struct Note: Decodable { let id: String; let remindAt: Double?; let reminded: Double? }
+            let note: Note?
+            let id: String?
+        }
+        struct SuggestionFrame: Decodable { let suggestion: SuggestionNotice }
         let decoder = JSONDecoder()
         guard let envelope = try? decoder.decode(Envelope.self, from: data) else { return nil }
         switch envelope.type {
@@ -157,6 +212,14 @@ enum ServerEvent: Sendable, Equatable {
             return (try? decoder.decode(AgentsFrame.self, from: data)).map { .agents($0.agents.compactMap(\.value)) }
         case "notify":
             return (try? decoder.decode(AgentNotice.self, from: data)).map { .notify($0) }
+        case "reminder":
+            return (try? decoder.decode(ReminderFrame.self, from: data)).map { .reminder($0.note) }
+        case "note":
+            guard let frame = try? decoder.decode(NoteFrame.self, from: data), let id = frame.note?.id ?? frame.id else { return nil }
+            let due = frame.note.map { $0.remindAt != nil && $0.remindAt == $0.reminded } ?? false
+            return .note(id: id, due: due)
+        case "suggestion":
+            return (try? decoder.decode(SuggestionFrame.self, from: data)).map { .suggestion($0.suggestion) }
         default:
             return nil
         }

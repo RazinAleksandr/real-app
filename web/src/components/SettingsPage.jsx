@@ -2,19 +2,25 @@
 // at once and is saved. A changed row shows a mark and a reset button, as in VS Code.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
-import { useApp, setTheme, updateSettings, resetSettings, toast, openWhatsNew, openAddAccount, openUsage } from '../state.js';
+import { useApp, setTheme, updateSettings, resetSettings, setDefaultPermissions, toast, openWhatsNew, openAddAccount, openUsage, openConnectServer, openConnectPhone, renameMachine, removeMachine, machineStatus } from '../state.js';
+import { RELAY_MODE } from '../api.js';
 import { DEFAULTS, LIMITS, FONT_PRESETS, fontLabel, clampSetting, isFontInstalled, termFontFamily } from '../settings.js';
-import { isApp, zoomApp, updateApp } from '../app.js';
+import {
+  appHost, isApp, zoomApp, updateApp, canTryDemo, tryDemo, leaveDemo, setPaletteShortcut, shortcutKeys, clearPaletteShortcutMessage, PALETTE_SHORTCUT,
+} from '../app.js';
 import { setGuideLang, useGuideLang, openGuide, openDemo } from './Guide.jsx';
 import { Kbd } from './common.jsx';
-import { cx } from '../lib.js';
+import { PERMISSIONS, usePermissions } from './Permissions.jsx';
+import { AGENT_KINDS, AGENT_NAMES, cx, isMac, MOD, IN_DEMO } from '../lib.js';
 import { starNow, openRepo } from '../star.js';
+import { REPORT_LABEL, BY_EMAIL_LABEL, loadAbout, openReport, openSupport } from '../report.js';
 
 const SECTIONS = [
   ['general', 'General', 'settings'],
   ['appearance', 'Appearance', 'sun'],
   ['terminal', 'Terminal', 'terminal'],
   ['chats', 'Chats', 'chat'],
+  ['machines', 'Computers', 'globe'],
   ['notifications', 'Notifications', 'bell'],
   ['keys', 'Keyboard Shortcuts', 'keyboard'],
   ['about', 'About', 'info'],
@@ -22,8 +28,50 @@ const SECTIONS = [
 
 const pct = (z) => `${Math.round(z * 100)}%`;
 const CUSTOM = '\u0000custom';
+const ZOOM_KEYS = isMac ? '⌘+, ⌘− and ⌘0' : 'Ctrl+Plus, Ctrl+Minus and Ctrl+0';
 
 // ---------------------------------------------------------------- controls
+
+// Another computer in this Real: its name (Rename… edits it in place) and Remove (a second click confirms).
+function MachineControls({ mc }) {
+  const [name, setName] = useState(null);
+  const [confirm, setConfirm] = useState(false);
+  useEffect(() => {
+    if (!confirm) return undefined;
+    const t = setTimeout(() => setConfirm(false), 3000);
+    return () => clearTimeout(t);
+  }, [confirm]);
+  if (name != null) {
+    const save = () => {
+      if (name.trim() && name.trim() !== mc.name) renameMachine(mc.id, name.trim());
+      setName(null);
+    };
+    return (
+      <span className="sp-btns">
+        <input
+          className="input mc-name"
+          aria-label={`New name for ${mc.name}`}
+          value={name}
+          autoFocus
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') save();
+            if (e.key === 'Escape') setName(null);
+          }}
+          onBlur={save}
+        />
+      </span>
+    );
+  }
+  return (
+    <span className="sp-btns">
+      <button type="button" className="btn small" onClick={() => setName(mc.name)}>Rename…</button>
+      <button type="button" className={cx('btn small', confirm && 'danger')} onClick={() => (confirm ? removeMachine(mc.id) : setConfirm(true))}>
+        {confirm ? 'Click again to remove' : 'Remove'}
+      </button>
+    </span>
+  );
+}
 
 function Segmented({ value, options, onChange, label }) {
   return (
@@ -123,7 +171,7 @@ function FontPicker({ value }) {
           onKeyDown={(e) => e.key === 'Enter' && updateSettings({ termFont: text.trim() })}
         />
       )}
-      {missing && <span className="sp-warn">Not found on this Mac: the system font is used instead.</span>}
+      {missing && <span className="sp-warn">Not found on this {isMac ? 'Mac' : 'computer'}: the system font is used instead.</span>}
     </div>
   );
 }
@@ -151,10 +199,10 @@ function TerminalPreview({ settings }) {
 
 // ---------------------------------------------------------------- rows
 
-function shortcuts(app) {
+function shortcuts(app, mac) {
   return [
     ['Command palette', ['Mod', 'K']],
-    app && ['Palette from any app', ['⌥', 'Space']],
+    mac && ['Palette from any app', null], // PaletteShortcutKeys: the user can change it
     ['New chat', ['Mod', 'N']],
     ['Map', ['Mod', 'G']],
     ['Inbox', ['Mod', 'I']],
@@ -163,13 +211,75 @@ function shortcuts(app) {
     ['Go to tab 1 – 9', ['Mod', '1…9']],
     ['Next / previous tab', ['Mod', '⇧', ']  [']],
     ['Close tab', ['Mod', 'W']],
-    ['Close all tabs', ['⌥', 'Mod', 'W']],
+    ['Close all tabs', isMac ? ['⌥', 'Mod', 'W'] : ['Mod', '⌥', 'W']],
     ['Move tab to the other side', ['Mod', '\\']],
     [app ? 'Zoom in / out / actual size' : 'Browser zoom in / out / reset', ['Mod', '+  −  0']],
     ['New line in a chat', ['⇧', 'Enter']],
     ['Send from the palette without opening the chat', ['Mod', 'Enter']],
     ['Close a dialog or the palette', ['Esc']],
   ].filter(Boolean);
+}
+
+// Real.app on the Mac: the palette's shortcut over any app, as a button. A click records the next key combination (Esc
+// cancels); the app checks it, registers it at once and answers (orbitApp.paletteShortcut), which updates the row.
+const MODIFIER_KEYS = new Set(['Meta', 'Alt', 'Control', 'Shift', 'CapsLock', 'Fn', 'OS']);
+function PaletteShortcutKeys() {
+  const sc = useApp((st) => st.paletteShortcut) || { name: PALETTE_SHORTCUT, state: 'registered', message: '' };
+  const [recording, setRecording] = useState(false);
+  const button = useRef(null);
+  const typed = useRef(false); // the key that was just recorded must not click the button too (Space, Enter)
+  useEffect(() => {
+    if (recording) button.current?.focus(); // WebKit does not focus a clicked button
+  }, [recording]);
+  const record = (on) => {
+    if (on) clearPaletteShortcutMessage();
+    setRecording(on);
+  };
+  const onKeyDown = (e) => {
+    if (!recording) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const mods = e.metaKey || e.altKey || e.ctrlKey || e.shiftKey;
+    if (e.key === 'Escape' && !mods) return record(false);
+    if (e.repeat || MODIFIER_KEYS.has(e.key)) return undefined;
+    typed.current = true;
+    record(false);
+    setPaletteShortcut({ action: 'set', code: e.code, meta: e.metaKey, alt: e.altKey, ctrl: e.ctrlKey, shift: e.shiftKey });
+    return undefined;
+  };
+  const onClick = () => {
+    if (typed.current) typed.current = false;
+    else record(!recording);
+  };
+  const off = sc.state === 'off';
+  return (
+    <div className="sp-shortcut">
+      <span className="sp-shortcut-row">
+        <button
+          ref={button}
+          type="button"
+          className={cx('sp-shortcut-key', recording && 'recording', off && !recording && 'off')}
+          data-records-keys={recording ? '' : undefined}
+          title={recording ? 'Esc cancels.' : 'Click, then type the new shortcut.'}
+          aria-label={recording ? 'Type a shortcut' : `Palette from any app: ${off ? 'off' : sc.name}. Change`}
+          onClick={onClick}
+          onKeyDown={onKeyDown}
+          onKeyUp={(e) => {
+            if (!typed.current) return;
+            e.preventDefault();
+            setTimeout(() => (typed.current = false));
+          }}
+          onBlur={() => record(false)}
+        >
+          {recording ? 'Type a shortcut…' : off ? 'Off' : <Kbd>{shortcutKeys(sc.name)}</Kbd>}
+        </button>
+        {recording ? <span className="sp-shortcut-hint">Esc cancels</span> : !off && (
+          <button type="button" className="btn small" onClick={() => setPaletteShortcut({ action: 'off' })}>Turn Off</button>
+        )}
+      </span>
+      {!recording && sc.message && <span className="sp-warn" role="status">{sc.message}</span>}
+    </div>
+  );
 }
 
 // Star Real with the user's gh; without it, a toast whose button opens the repository (a click may open a window).
@@ -192,8 +302,13 @@ function useRows() {
   const fixtures = useApp((st) => st.fixtures);
   const reason = useApp((st) => st.fixturesReason);
   const events = useApp((st) => st.events);
+  const machines = useApp((st) => st.machines);
   const lang = useGuideLang();
+  const paletteKeys = useApp((st) => st.paletteShortcut);
   const app = isApp();
+  const mac = appHost() === 'mac';
+  const permissions = usePermissions();
+  const customArgs = AGENT_KINDS.filter((k) => permissions?.agents[k]?.custom).map((k) => AGENT_NAMES[k]);
 
   return useMemo(() => {
     const setting = (key, extra) => ({
@@ -231,7 +346,7 @@ function useRows() {
         section: 'general',
         id: 'guideLang',
         label: 'Language of the guide',
-        desc: 'The "How Real works" card and the demo video.',
+        desc: 'The "How Real works" card and the video.',
         keywords: 'english russian язык',
         control: <Segmented label="Language" value={lang} options={[['en', 'English'], ['ru', 'Русский']]} onChange={setGuideLang} />,
       },
@@ -247,8 +362,8 @@ function useRows() {
         section: 'general',
         id: 'accounts',
         label: 'Accounts',
-        desc: 'Stay signed in to several Claude and Codex accounts at once, also to several organizations of one login. Usage shows every account.',
-        keywords: 'claude codex sign in login organization team usage limits',
+        desc: 'Choose Claude and Codex accounts per Space. Antigravity shares one Google account across Spaces, Qwen Code, Kimi Code and OpenCode their own setup. Usage shows each account’s limits.',
+        keywords: 'claude codex antigravity google agy qwen kimi opencode sign in login organization team usage limits',
         control: (
           <span className="sp-btns">
             <button type="button" className="btn small sp-add-account" onClick={() => openAddAccount('claude')}>
@@ -265,18 +380,28 @@ function useRows() {
         section: 'appearance',
         id: 'theme',
         label: 'Theme',
-        desc: 'Dark, light (Solarized) or as macOS is set.',
+        desc: `Dark, light (Solarized) or as ${isMac ? 'macOS' : 'your system'} is set.`,
         keywords: 'dark light color colour mode',
         modified: theme !== 'system',
         reset: () => setTheme('system'),
         control: <Segmented label="Theme" value={theme} options={[['system', 'System'], ['dark', 'Dark'], ['light', 'Light']]} onChange={setTheme} />,
+      },
+      {
+        section: 'appearance',
+        id: 'layout',
+        label: 'Layout',
+        desc: 'Automatic: desktop in a wide window, mobile in a narrow one. Mobile: the simpler layout in a wide window too, your chats in one list and the open one beside it, without tabs. The switch at the top left, after Real, does the same.',
+        keywords: 'mobile phone ipad tablet touch desktop mode switch narrow wide',
+        modified: s.layout !== 'auto',
+        reset: () => resetSettings(['layout']),
+        control: <Segmented label="Layout" value={s.layout} options={[['auto', 'Automatic'], ['mobile', 'Mobile']]} onChange={(layout) => updateSettings({ layout })} />,
       },
       app
         ? {
             section: 'appearance',
             id: 'zoom',
             label: 'Zoom',
-            desc: 'Makes the whole interface larger or smaller: ⌘+, ⌘− and ⌘0 work anywhere in Real.',
+            desc: `Makes the whole interface larger or smaller: ${ZOOM_KEYS} work anywhere in Real.`,
             keywords: 'scale size bigger smaller interface ui',
             modified: zoom != null && Math.abs(zoom - 1) > 0.001,
             reset: () => zoomApp('reset'),
@@ -296,7 +421,7 @@ function useRows() {
             section: 'appearance',
             id: 'zoom',
             label: 'Zoom',
-            desc: 'In a browser, use its own zoom: ⌘+, ⌘− and ⌘0. Real.app has these keys too.',
+            desc: `In a browser, use its own zoom: ${ZOOM_KEYS}. The Real app has these keys too.`,
             keywords: 'scale size bigger smaller interface ui',
             control: <span className="muted small">Browser zoom</span>,
           },
@@ -362,16 +487,25 @@ function useRows() {
           </select>
         ),
       }),
-      setting('termOptionMeta', {
+      ...(isMac ? [setting('termOptionMeta', {
         section: 'terminal',
         id: 'termOptionMeta',
         label: 'Option key as Meta',
         desc: '⌥ sends Esc + key (word jumps in shells). Off: ⌥ types special characters.',
         keywords: 'alt option meta keyboard',
         control: <Toggle label="Option key as Meta" checked={s.termOptionMeta} onChange={(v) => updateSettings({ termOptionMeta: v })} />,
-      }),
+      })] : []),
       { section: 'terminal', id: 'preview', label: 'Preview', wide: true, control: <TerminalPreview settings={s} /> },
       // chats
+      {
+        section: 'chats',
+        id: 'permissions',
+        label: 'Permissions of new chats',
+        desc: `Ask: the agent asks before edits and commands. Auto: it does routine actions itself and asks about risky ones; where the agent or account has no Auto, it asks. Full Access: it never asks. New Chat can choose another for one chat.${
+          customArgs.length ? ` ${customArgs.join(' and ')} use${customArgs.length > 1 ? '' : 's'} the arguments in config.json instead.` : ''}`,
+        keywords: 'permissions ask auto full access approve sandbox yolo dangerously skip bypass',
+        control: <Segmented label="Permissions of new chats" value={permissions?.mode} options={PERMISSIONS} onChange={setDefaultPermissions} />,
+      },
       setting('showAll', {
         section: 'chats',
         id: 'showAll',
@@ -388,19 +522,62 @@ function useRows() {
         keywords: 'other space',
         control: <Toggle label='Show the "Other" Space' checked={s.showOther} onChange={(v) => updateSettings({ showOther: v })} />,
       }),
+      // Computers: not on a phone that reaches this Real through the relay (it cannot add any)
+      ...(RELAY_MODE
+        ? []
+        : [
+            ...machines.map((mc) => ({
+              section: 'machines',
+              id: `machine:${mc.id}`,
+              label: mc.name,
+              desc: (
+                <>
+                  <span className={cx('mc-dot', mc.status)} />
+                  {machineStatus(mc)}
+                  {mc.version ? ` · Real ${mc.version}` : ''}
+                </>
+              ),
+              keywords: 'computer machine server remote',
+              control: <MachineControls mc={mc} />,
+            })),
+            {
+              section: 'machines',
+              id: 'addMachine',
+              label: machines.length ? 'Another computer' : 'Other computers',
+              desc: 'Spaces and chats of Real on another computer, here next to these. Real connects over SSH with your keys, or takes the link orbit pair prints there.',
+              keywords: 'computer machine server remote pair link orbit pair add connect ssh',
+              control: (
+                <button type="button" className="btn small mc-add" onClick={() => openConnectServer()}>
+                  Add Computer…
+                </button>
+              ),
+            },
+            {
+              section: 'machines',
+              id: 'connectPhone',
+              label: 'iPhone',
+              desc: 'Real for iPhone reaches this computer through the relay, end-to-end encrypted: scan the QR code with it.',
+              keywords: 'iphone phone pair qr code relay mobile connect',
+              control: (
+                <button type="button" className="btn small mc-phone" onClick={() => openConnectPhone()}>
+                  Connect iPhone…
+                </button>
+              ),
+            },
+          ]),
       // notifications
       app
         ? {
             section: 'notifications',
             id: 'notify',
-            label: 'macOS notifications',
-            desc: 'Real tells you when a chat needs input, or when it finishes after at least 20 s of work. Sound, banners and Focus are set in System Settings.',
+            label: mac ? 'macOS notifications' : 'Windows notifications',
+            desc: `Real tells you when a chat needs input, or when it finishes after at least 20 s of work. ${mac ? 'Sound, banners and Focus are set in System Settings.' : 'Sound and banners are set in Windows Settings → System → Notifications.'}`,
             keywords: 'alert banner sound',
-            control: (
+            control: mac ? (
               <a className="btn small" href="x-apple.systempreferences:com.apple.Notifications-Settings.extension">
                 Open System Settings
               </a>
-            ),
+            ) : null,
           }
         : setting('desktopNotify', {
             section: 'notifications',
@@ -411,14 +588,26 @@ function useRows() {
             control: <Toggle label="Desktop notifications" checked={s.desktopNotify} onChange={askNotify} />,
           }),
       // keyboard
-      ...shortcuts(app).map(([label, keys]) => ({ section: 'keys', id: `key:${label}`, label, keywords: 'shortcut hotkey', control: <Kbd>{keys}</Kbd>, compact: true })),
+      ...shortcuts(app, mac).map(([label, keys]) => ({
+        section: 'keys',
+        id: `key:${label}`,
+        label,
+        keywords: 'shortcut hotkey',
+        control: keys ? <Kbd>{keys}</Kbd> : <PaletteShortcutKeys />,
+        compact: true,
+        ...(!keys && {
+          modified: !!paletteKeys && (paletteKeys.state === 'off' || paletteKeys.name !== PALETTE_SHORTCUT),
+          reset: () => setPaletteShortcut({ action: 'reset' }),
+          resetTitle: `Reset to ${PALETTE_SHORTCUT}`,
+        }),
+      })),
       // about
       {
         section: 'about',
         id: 'about',
         label: 'Real',
         wide: true,
-        keywords: 'version server token star github update upgrade',
+        keywords: 'version server token star github update upgrade report problem bug issue support email',
         control: (
           <div className="sp-about">
             <div className="kv">
@@ -439,7 +628,11 @@ function useRows() {
             </div>
             <div className="sp-about-btns">
               <button type="button" className="btn small" onClick={openGuide}>Open the guide</button>
-              <button type="button" className="btn small" onClick={openDemo}>Watch the demo</button>
+              <button type="button" className="btn small" onClick={openDemo}>Watch the video</button>
+              {canTryDemo() && <button type="button" className="btn small" onClick={tryDemo} title="A sample Real to look around in, without an agent signed in">Try the Demo</button>}
+              {IN_DEMO && <button type="button" className="btn small" onClick={() => leaveDemo()}>Leave the Demo</button>}
+              <button type="button" className="btn small" onClick={openReport} title="Opens GitHub's bug form in the browser, with the versions filled in. You send it.">{REPORT_LABEL}</button>
+              <button type="button" className="btn small" onClick={openSupport} title="Opens the support page, with an email address">{BY_EMAIL_LABEL}</button>
               <button type="button" className="btn small sp-star" onClick={starFromSettings}>
                 <Icon name="star" size={12} /> Star on GitHub
               </button>
@@ -448,10 +641,11 @@ function useRows() {
         ),
       },
     ];
-  }, [s, theme, zoom, version, fixtures, reason, events, lang, app]);
+  }, [s, theme, zoom, version, fixtures, reason, events, machines, lang, app, paletteKeys, permissions]);
 }
 
-// Real.app's own update (Updater.swift): where it is, and the one button that moves it on.
+// Real.app's own update (Updater.swift): where it is, and the one button that moves it on. The version from the
+// Microsoft Store (Windows) is updated by the Store.
 const UPDATE_TEXT = {
   checking: () => 'Checking…',
   upToDate: (u) => `Up to date (${u.current})`,
@@ -463,9 +657,10 @@ const UPDATE_TEXT = {
 function UpdateRow() {
   const u = useApp((st) => st.appUpdate);
   const phase = u?.phase || 'idle';
-  const text = UPDATE_TEXT[phase]?.(u) || 'Checked every 6 hours';
+  const text = u?.store ? 'The Microsoft Store updates Real' : UPDATE_TEXT[phase]?.(u) || 'Checked every 6 hours';
   const button =
-    phase === 'available' && u.canInstall ? ['Update', 'download']
+    u?.store ? ['Open Microsoft Store', 'store']
+      : phase === 'available' && u.canInstall ? ['Update', 'download']
       : phase === 'available' ? ['Release page', 'notes']
       : phase === 'ready' ? ['Restart to update', 'install']
       : phase === 'checking' || phase === 'downloading' ? null
@@ -510,6 +705,8 @@ export default function SettingsPage() {
   })).filter((sec) => sec.rows.length);
   const anyModified = rows.some((r) => r.modified);
 
+  useEffect(() => void loadAbout(), []); // for Report a Problem
+
   useEffect(() => {
     if (!confirmReset) return undefined;
     const t = setTimeout(() => setConfirmReset(false), 3000);
@@ -536,6 +733,7 @@ export default function SettingsPage() {
     resetSettings();
     setTheme('system');
     if (isApp()) zoomApp('reset');
+    if (appHost() === 'mac') setPaletteShortcut({ action: 'reset' });
     toast({ title: 'Settings restored to defaults' });
     return undefined;
   };
@@ -590,7 +788,7 @@ export default function SettingsPage() {
                       <span className="sp-title">
                         {r.label}
                         {r.modified && r.reset && (
-                          <button type="button" className="sp-reset" title="Reset to default" aria-label={`Reset ${r.label}`} onClick={r.reset}>
+                          <button type="button" className="sp-reset" title={r.resetTitle || 'Reset to default'} aria-label={`Reset ${r.label}`} onClick={r.reset}>
                             <Icon name="reset" size={11} />
                           </button>
                         )}

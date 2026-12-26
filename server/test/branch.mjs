@@ -15,7 +15,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-branch-')));
+// Resolved, so it is the path Git records (on Windows also without 8.3 names such as RUNNER~1).
+const tmp = (process.platform === 'win32' ? fs.realpathSync.native : fs.realpathSync)(fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-branch-')));
 const LOG = path.join(tmp, 'log');
 const STATE = path.join(tmp, 'jobs.json'); // the fake service's jobs
 const CWD = path.join(tmp, 'work');
@@ -152,6 +153,7 @@ if (argv[0] === 'agents') {
 );
 fs.chmodSync(fake, 0o755);
 process.env.HOME = tmp;
+process.env.USERPROFILE = tmp; // os.homedir() on Windows
 process.env.ORBIT_CLAUDE_BIN = fake;
 process.env.ORBIT_HOME = path.join(tmp, 'home');
 process.env.ORBIT_CONTEXTS_FILE = path.join(tmp, 'contexts.json');
@@ -268,8 +270,11 @@ try {
   made = await agents.create({ spaceId: 'demo', name: '  ' }).catch((x) => x);
   // Every chat Real starts in a Space is told how the Space is laid out (--append-system-prompt; General: no project).
   const SPACE_BRIEF = `You are working in a Real Space "Demo" (${CWD}): an area of the user's work. Each first-level folder of the Space is a project. Keep everything that belongs to a project (copies of its repository, branches, data, notes) inside that project's folder; do not create new folders at the Space level unless the user asks.`;
-  const brief = `--append-system-prompt ${SPACE_BRIEF}`;
-  check('New chat without a name: claude --bg with no -n, the Space brief (General: no project), and it is created', actions()[0] === `--bg ${brief} ${config.claudeArgs.join(' ')}` && made?.id === NEW, `${actions().join(' | ')} | ${made?.message || made?.id}`);
+  // …and how to reach another chat: Real's command line, by its full path for a chat whose PATH lacks it.
+  const CLI = path.join(process.env.ORBIT_HOME, 'bin', process.platform === 'win32' ? 'orbit.cmd' : 'orbit');
+  const CLI_BRIEF = ` Real's command line is \`orbit\` (${/\s/.test(CLI) ? `"${CLI}"` : CLI} when it is not on PATH): \`orbit agents --all\` lists the user's chats in every Space (name, Space/project, status); \`orbit send <name|id> "text" [--space S]\` sends one a message and starts it if it is stopped. When the user asks to tell, ask or give something to another chat, send it with these instead of asking the user to paste it. \`orbit help\` lists the rest (Journal notes, boards).`;
+  const brief = `--append-system-prompt ${SPACE_BRIEF}${CLI_BRIEF}`;
+  check('New chat without a name: claude --bg with no -n, the Space brief (General: no project) with Real\'s command line, and it is created', actions()[0] === `--bg ${brief} ${config.claudeArgs.join(' ')}` && made?.id === NEW, `${actions().join(' | ')} | ${made?.message || made?.id}`);
   e = await errOf(agents.create({ spaceId: 'demo', name: 'src-chat' }));
   check('...a name that is given is still checked (409 name_taken)', e?.body?.error === 'name_taken', e?.message || 'created');
 
@@ -277,7 +282,7 @@ try {
   fork({});
   ({ registry, agents } = await fresh());
   await agents.create({ spaceId: 'demo', projectId: 'shop', runIn: 'root' }).catch((x) => x);
-  check('Space brief: a project\'s chat is told its project and folder (here run in the Space root)', actions()[0] === `--bg ${brief} This chat belongs to project shop (${path.join(CWD, 'shop')}). ${config.claudeArgs.join(' ')}`, actions().join(' | '));
+  check('Space brief: a project\'s chat is told its project and folder (here run in the Space root)', actions()[0] === `--bg --append-system-prompt ${SPACE_BRIEF} This chat belongs to project shop (${path.join(CWD, 'shop')}).${CLI_BRIEF} ${config.claudeArgs.join(' ')}`, actions().join(' | '));
   fork({});
   ({ registry, agents } = await fresh());
   await agents.branch(SRC).catch((x) => x);
@@ -285,7 +290,7 @@ try {
   fork({ '4444dddd': { sessionId: SRC, resume: SRC, name: 'src-chat', flags: ['-n', 'src-chat', '--append-system-prompt', SPACE_BRIEF, ...FLAGS], running: true } });
   ({ registry, agents } = await fresh());
   await agents.branch(SRC).catch((x) => x);
-  check('Space brief: Branch… of a job that has it (respawnFlags) does not repeat it', actions()[0] === `--resume ${SRC} --fork-session --bg ${brief} ${FLAGS.join(' ')}`, actions().join(' | '));
+  check('Space brief: Branch… of a job that has it (respawnFlags) does not repeat it', actions()[0] === `--resume ${SRC} --fork-session --bg --append-system-prompt ${SPACE_BRIEF} ${FLAGS.join(' ')}`, actions().join(' | '));
   fork({ '4444dddd': { sessionId: SRC, resume: SRC, name: 'src-chat', flags: ['-n', 'src-chat', '--append-system-prompt', SPACE_BRIEF, ...FLAGS], running: false } });
   ({ registry, agents } = await fresh());
   await agents.resume(SRC).catch((x) => x);

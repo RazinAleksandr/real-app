@@ -42,7 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let mainWindow: MainWindowController
     private let palette: PaletteController
     private var statusMenu: StatusMenuController?
-    private var hotKey: HotKey?
+    private var paletteShortcut: PaletteShortcut?
     private var spacesPoll: Task<Void, Never>?
     private var hasReachedServer = false
     private var launchedAsLoginItem = false
@@ -71,11 +71,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = MainMenu.build(MainMenu.Actions(
             settings: #selector(openSettings(_:)), checkForUpdates: #selector(checkForUpdates(_:)), reload: #selector(reloadPage),
-            zoomIn: #selector(zoomIn(_:)), zoomOut: #selector(zoomOut(_:)), actualSize: #selector(actualSize(_:))))
+            zoomIn: #selector(zoomIn(_:)), zoomOut: #selector(zoomOut(_:)), actualSize: #selector(actualSize(_:)),
+            switchLayout: #selector(switchLayout(_:)), reportProblem: #selector(reportProblem(_:)),
+            openSupport: #selector(openSupport(_:))))
         wire()
         statusMenu = makeStatusMenu()
-        hotKey = HotKey.optionSpace { [weak self] in self?.palette.toggle() }
-        hotKey?.register()
+        paletteShortcut = PaletteShortcut { [weak self] in self?.palette.toggle() }
+        paletteShortcut?.start()
         if options.uiSmokeSeconds == nil { notifications.activate() }
 
         if options.uiSmokeSeconds != nil {
@@ -98,11 +100,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        hotKey?.unregister()
+        paletteShortcut?.stop()
         events.stop()
-        guard server.managesProcess else { return .terminateNow }
         Task {
-            await server.stop(grace: 3)
+            // First the page saves what it has not saved yet (a board's last strokes, the note being written): a
+            // WKWebView page gets no pagehide when the app quits, and the server it saves to stops next.
+            let answer = await mainWindow.bridge.saveAll(timeout: 2)
+            Log.bridge.info("quit: saveAll answered \(answer.map { "\($0)" } ?? "nothing", privacy: .public)")
+            if server.managesProcess { await server.stop(grace: 3) }
             NSApp.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater
@@ -134,7 +139,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         updater.onChange = { [weak self] phase, announce in self?.updateChanged(phase, announce: announce) }
 
+        notifications.onOpenNote = { [weak self] id in
+            self?.showMainWindow()
+            self?.mainWindow.bridge.call(.openNote(id))
+        }
         notifications.onOpenAgent = { [weak self] id in self?.openAgent(id) }
+        notifications.reminders = client
+        notifications.onOpenSuggestion = { [weak self] id in
+            self?.showMainWindow()
+            self?.mainWindow.bridge.call(.openSuggestion(id))
+        }
+        notifications.onCloseSuggestion = { [weak self] id in
+            guard let client = self?.client else { return }
+            Task { try? await client.closeSuggestion(id) }
+        }
         notifications.shouldPresentWhileActive = { [weak self] in
             guard let self else { return true }
             return !(NSApp.isActive && self.mainWindow.isKey)
@@ -162,8 +180,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             quit: { NSApp.terminate(nil) })
         return StatusMenuController(state: state, actions: actions) { [weak self] in
             StatusMenuController.Settings(
-                hotKeyName: self?.hotKey?.displayName ?? "⌥Space",
-                hotKeyRegistered: self?.hotKey?.isRegistered ?? false,
+                hotKey: self?.paletteShortcut?.combo,
+                hotKeyRegistered: self?.paletteShortcut?.state == .registered,
                 launchAtLogin: self?.loginItem.state ?? .disabled,
                 launchAtLoginError: self?.loginItem.lastError,
                 accessibilityGranted: self?.desktops.isAvailable ?? false)
@@ -192,6 +210,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private func serverReachable() {
+        if !hasReachedServer { Task { [client] in await JournalReminders.migrate(client) } }
         hasReachedServer = true
         mainWindow.loadAppIfNeeded()
         palette.preload()
@@ -213,7 +232,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         switch alert.runModal() {
         case .alertFirstButtonReturn: Task { await startServer() }
         case .alertSecondButtonReturn: NSWorkspace.shared.open(paths.serverLog)
-        default: NSApp.terminate(nil)
+        default: NSApp.quit()
         }
     }
 
@@ -234,7 +253,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func refreshSpaces() {
         Task {
             do {
-                state.setSpaces(try await client.spaces())
+                let spaces = try await client.spaces()
+                // Spaces of another machine show its name; an older server without /api/machines shows its id.
+                let machines = spaces.contains(where: \.isRemote) ? (try? await client.machines()) ?? [] : []
+                state.setSpaces(spaces, machines: machines)
             } catch {
                 state.setSpacesError(error.localizedDescription)
             }
@@ -247,6 +269,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             notifications.withdraw(agentIds: state.setAgents(agents))
         case .notify(let notice):
             if state.record(notice) { notifications.post(notice) }
+        case .reminder(let reminder):
+            notifications.post(reminder)
+        case .note(let id, let due):
+            if !due { notifications.withdraw(noteId: id) }
+        case .suggestion(let suggestion):
+            notifications.post(suggestion)
         }
     }
 
@@ -258,9 +286,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         switch message {
         case .enterSpace(let id): enterSpace(id)
         case .closeSpace(let id): closeSpace(id)
-        case .openAgent(let id, let draft):
+        case .openAgent(let id, let draft, let viewOnly):
             palette.hide(restoreFocus: false)
-            openAgent(id, draft: draft)
+            openAgent(id, draft: draft, viewOnly: viewOnly)
         case .closePalette:
             palette.hide(restoreFocus: true)
         case .zoom(let action):
@@ -279,13 +307,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             FilePreview.shared.open(path)
         case .openFolder(let path):
             FilePreview.shared.openFolder(path)
+        case .layout(let layout):
+            if page == .main { pageLayout = layout }
+        case .windowDrag:
+            if page == .main { mainWindow.barPressed() }
+        case .theme(let dark):
+            if page == .main { mainWindow.setTheme(dark: dark) }
+        case .paletteShortcut(let change):
+            guard page == .main, let paletteShortcut else { return }
+            sendPaletteShortcut(refused: paletteShortcut.apply(change))
         case .ready(let name):
             Log.bridge.info("\(page == .main ? "main" : "palette") page ready (page=\(name ?? "-"))")
             if page == .main {
                 mainWindow.bridge.call(.zoomChanged(zoom.level, announce: false))
                 updateChanged(updater.phase, announce: false) // a reloaded page learns where the update is
+                sendPaletteShortcut(refused: nil)
             }
         }
+    }
+
+    /// The page's Settings row and tour step show the shortcut as it is now; `refused` says why a change was not made.
+    private func sendPaletteShortcut(refused: String?) {
+        guard let paletteShortcut else { return }
+        mainWindow.bridge.call(.paletteShortcut(name: paletteShortcut.combo?.name, state: paletteShortcut.state,
+                                                message: refused ?? paletteShortcut.takenMessage))
     }
 
     // MARK: Updates
@@ -310,11 +355,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         Task { await updater.check(announce: true) }
     }
 
+    /// A Space of another machine has no windows on this Mac: Enter and Close are not offered for it, and a request
+    /// that comes anyway is dropped here (SpaceController checks again against a fresh list).
     private func enterSpace(_ id: String) {
+        guard !state.isRemoteSpace(id) else { return Log.spaces.info("enter \(id) ignored: another machine's Space") }
         spaceController.enter(id)
     }
 
     private func closeSpace(_ id: String) {
+        guard !state.isRemoteSpace(id) else { return Log.spaces.info("close \(id) ignored: another machine's Space") }
         spaceController.close(id)
     }
 
@@ -330,9 +379,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     // MARK: Windows and activation
 
     /// Shows the main window and opens the agent there (palette, menu, notification).
-    private func openAgent(_ agentId: String, draft: String? = nil) {
+    private func openAgent(_ agentId: String, draft: String? = nil, viewOnly: Bool = false) {
         showMainWindow()
-        mainWindow.bridge.call(.openAgent(agentId, draft: draft))
+        mainWindow.bridge.call(.openAgent(agentId, draft: draft, viewOnly: viewOnly))
     }
 
     private func showMainWindow() {
@@ -361,6 +410,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         mainWindow.bridge.call(.openSettings())
     }
 
+    private var pageLayout = PageLayout()
+
+    @objc private func switchLayout(_ sender: Any?) {
+        showMainWindow()
+        mainWindow.bridge.call(.switchLayout())
+    }
+
+    @objc private func reportProblem(_ sender: Any?) {
+        Task {
+            let page = await mainWindow.bridge.problemReportURL(timeout: 1.5)
+            NSWorkspace.shared.open(ProblemReport.url(fromPage: page))
+        }
+    }
+
+    @objc private func openSupport(_ sender: Any?) { NSWorkspace.shared.open(ProblemReport.support) }
+
     @objc private func zoomIn(_ sender: Any?) { zoom.apply(.zoomIn) }
     @objc private func zoomOut(_ sender: Any?) { zoom.apply(.zoomOut) }
     @objc private func actualSize(_ sender: Any?) { zoom.apply(.reset) }
@@ -370,6 +435,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(zoomIn(_:)): return zoom.canZoomIn
         case #selector(zoomOut(_:)): return zoom.canZoomOut
         case #selector(actualSize(_:)): return !zoom.isActualSize
+        case #selector(switchLayout(_:)):
+            menuItem.state = pageLayout.mobile ? .on : .off
+            return !pageLayout.narrow
         default: return true
         }
     }
@@ -401,12 +469,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 ("state.spaces", "\(state.visibleSpaces.map(\.id))"),
                 ("state.agents", "\(state.agents.count)"),
                 ("statusItem", "\(statusMenu?.isInstalled ?? false)"),
-                ("hotKey.registered", "\(hotKey?.isRegistered ?? false) (status \(hotKey?.lastStatus ?? 0))"),
+                ("hotKey", "\(paletteShortcut?.combo?.name ?? "off") \(paletteShortcut?.state.rawValue ?? "-") (status \(paletteShortcut?.lastStatus ?? 0))"),
                 ("activationPolicy", "\(NSApp.activationPolicy().rawValue)"),
             ]
             for (key, value) in report { print("ui-smoke \(key) = \(value)") }
             fflush(stdout)
-            NSApp.terminate(nil)
+            NSApp.quit()
         }
     }
 }
@@ -421,6 +489,9 @@ enum MainMenu {
         let zoomIn: Selector
         let zoomOut: Selector
         let actualSize: Selector
+        let switchLayout: Selector
+        let reportProblem: Selector
+        let openSupport: Selector
     }
 
     @MainActor
@@ -472,6 +543,8 @@ enum MainMenu {
             zoomInEquals,
             item("Zoom Out", actions.zoomOut, "-"),
             .separator(),
+            item("Mobile Layout", actions.switchLayout),
+            .separator(),
             item("Reload", actions.reload, "r"),
             .separator(),
             item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
@@ -483,6 +556,10 @@ enum MainMenu {
             item("Bring All to Front", #selector(NSApplication.arrangeInFront(_:))),
         ])
         NSApp.windowsMenu = window
+        NSApp.helpMenu = submenu("Help", [
+            item("Report a Problem…", actions.reportProblem),
+            item("Report by Email…", actions.openSupport),
+        ])
         return main
     }
 }

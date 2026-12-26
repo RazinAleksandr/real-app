@@ -4,6 +4,8 @@
 // attaches (dev mode) and reads; without one it starts the bundled server, checks it and stops it again (run it
 // with ORBIT_HOME=<scratch> and a free --port so the real server and config are untouched).
 import AppKit
+import Carbon.HIToolbox
+import UserNotifications
 import WebKit
 
 /// Runs one async job with the app's run loop going (WebKit needs it), then exits with its result.
@@ -40,11 +42,14 @@ final class SelfTest {
         testModels()
         testBridgeEncoding()
         testZoom()
+        testProblemReport()
         await testPageZoom()
+        await testWindowBar()
         await testBridgeRoundTrip()
         await testBridgeRejectsForeignPages()
         testBridgeDoesNotRetain()
         await testSpaceController()
+        await testReminderActions()
         testDesktopsReadOnly()
         testHotKey()
         testLoginItem()
@@ -52,8 +57,28 @@ final class SelfTest {
         await testUpdater()
         await testLoginShell()
         await testServer()
+        await testQuitFromTask()
         print("\(failed == 0 ? "OK" : "FAILED"): \(passed) passed, \(failed) failed")
         return failed == 0
+    }
+
+    /// Later and Done on a reminder notification change the note on the server; a click opens it.
+    private func testReminderActions() async {
+        section("Reminders")
+        final class FakeReminders: NoteRemindersAPI, @unchecked Sendable {
+            var calls: [(String, Double?)] = []
+            func remind(note id: String, at ms: Double?) async throws { calls.append((id, ms)) }
+        }
+        let api = FakeReminders()
+        let content = JournalReminders.content(NoteReminder(noteId: "n1", title: "Book the A100", text: "", due: 1))
+        let before = Date().timeIntervalSince1970 * 1000
+        let opened = await JournalReminders.respond(action: UNNotificationDefaultActionIdentifier, content: content, api: api)
+        let later = await JournalReminders.respond(action: JournalReminders.later, content: content, api: api)
+        let done = await JournalReminders.respond(action: JournalReminders.done, content: content, api: api)
+        let soon = api.calls.first?.1 ?? 0
+        check("a click opens the note; Later moves it an hour on; Done takes it off (on the server)",
+              opened == "n1" && later == nil && done == nil && api.calls.count == 2 && api.calls.allSatisfy { $0.0 == "n1" }
+              && abs(soon - before - 3_600_000) < 60_000 && api.calls[1].1 == nil, "\(api.calls)")
     }
 
     // MARK: Output
@@ -95,6 +120,33 @@ final class SelfTest {
         let menuText = StatusMenuController.windowState(of: spaces[0], phase: nil, now: saved?.addingTimeInterval(12) ?? now)
         check("menu window state", menuText == "open · saved 12s ago", menuText)
 
+        // A connected server's Spaces are in the same list; two Spaces may share a title.
+        let mixedJSON = """
+        [{"id":"pe","title":"Personal","root":"/Users/dev/work/projects","windows":{"chromeWindows":0,"vscodeOpen":false}},
+         {"id":"pe-2","title":"Personal","root":"/Users/dev/work/personal","windows":null},
+         {"id":"re","title":"Research","root":"/Users/dev/research","windows":null},
+         {"id":"wk~LAB1","title":"Work","root":"/home/dev/work","windows":null,"machine":"LAB1"},
+         {"id":"pe~LAB1","title":"Personal","root":"/home/dev/personal","windows":null,"machine":"LAB1"}]
+        """
+        let mixed = (try? JSONDecoder().decode([Lossy<Space>].self, from: Data(mixedJSON.utf8)))?.compactMap(\.value) ?? []
+        check("remote Space decodes with its machine and root", mixed.count == 5 && mixed[3].isRemote && mixed[3].machine == "LAB1"
+              && !mixed[0].isRemote && mixed[1].root == "/Users/dev/work/personal")
+        let lab = [Machine(short: "LAB1", name: "lab", status: "online")]
+        func row(_ i: Int, _ machines: [Machine] = lab) -> String {
+            let l = StatusMenuController.label(of: mixed[i], among: mixed, machines: machines, phase: nil, now: now, home: "/Users/dev")
+            return "\(l.title) | \(l.detail)"
+        }
+        check("menu: remote Space shows its machine and status, not windows", row(3) == "Work · lab | online", row(3))
+        check("menu: remote Space of an unknown machine shows its id", row(3, []) == "Work · LAB1 | connecting…", row(3, []))
+        check("menu: two local Spaces with one title show their folders",
+              row(0) == "Personal | ~/work/projects · closed" && row(1) == "Personal | ~/work/personal · closed", "\(row(0)); \(row(1))")
+        check("menu: a unique title shows no folder; a remote twin title is told apart by its machine",
+              row(2) == "Research | closed" && row(4) == "Personal · lab | online", "\(row(2)); \(row(4))")
+        let mixedState = AppState()
+        mixedState.setSpaces(mixed, machines: lab)
+        check("app state: remote Space is another machine's, its title names it",
+              mixedState.isRemoteSpace("wk~LAB1") && !mixedState.isRemoteSpace("pe") && mixedState.spaceTitle("wk~LAB1") == "Work · lab")
+
         let agentsFrame = #"{"type":"agents","agents":[{"id":"a1","name":"fix","status":"needs_input","spaceId":"nw"},{"id":"a2","status":"warp"},{"nope":1}]}"#
         if case .agents(let agents) = ServerEvent.decode(Data(agentsFrame.utf8)) {
             check("agents frame decodes leniently", agents.map(\.id) == ["a1", "a2"] && agents[0].status == .needsInput
@@ -106,6 +158,22 @@ final class SelfTest {
         check("notify frame decodes", ServerEvent.decode(Data(notifyFrame.utf8))
               == .notify(AgentNotice(agentId: "a1", kind: .done, name: "fix", reply: "All green.")))
         check("unknown frame ignored", ServerEvent.decode(Data(#"{"type":"hello"}"#.utf8)) == nil)
+        let reminderFrame = #"{"type":"reminder","note":{"id":"n1","title":"Book the A100","text":"For the vocoder tests","remindAt":1700000000000,"reminded":1700000000000,"attachments":[]}}"#
+        let reminder = NoteReminder(noteId: "n1", title: "Book the A100", text: "For the vocoder tests", due: 1_700_000_000_000)
+        check("reminder frame decodes; the notification says the note (title, or its first line)",
+              ServerEvent.decode(Data(reminderFrame.utf8)) == .reminder(reminder)
+              && JournalReminders.content(reminder).title == "Book the A100" && JournalReminders.content(reminder).body == "For the vocoder tests"
+              && JournalReminders.content(reminder).categoryIdentifier == JournalReminders.category
+              && NoteReminder(noteId: "n2", title: "", text: "Ask the lab\nabout the node", due: 1).headline == "Ask the lab"
+              && JournalReminders.identifier("n1") == "journal.n1")
+        check("a note frame: a reminder still due keeps its notification, a done or deleted one withdraws it",
+              ServerEvent.decode(Data(#"{"type":"note","note":{"id":"n1","remindAt":5,"reminded":5}}"#.utf8)) == .note(id: "n1", due: true)
+              && ServerEvent.decode(Data(#"{"type":"note","note":{"id":"n1"}}"#.utf8)) == .note(id: "n1", due: false)
+              && ServerEvent.decode(Data(#"{"type":"note","id":"n1","deleted":true}"#.utf8)) == .note(id: "n1", due: false))
+        let suggestionFrame = #"{"type":"suggestion","suggestion":{"id":"s1","title":"Finish the retry","why":"It stopped","kind":"unfinished"}}"#
+        check("proactive: a moment's notification frame decodes; its click calls orbitApp.openSuggestion",
+              ServerEvent.decode(Data(suggestionFrame.utf8)) == .suggestion(SuggestionNotice(id: "s1", title: "Finish the retry", why: "It stopped"))
+              && BridgeCall.openSuggestion("s1").script.hasSuffix(#"openSuggestion("s1")"#))
 
         // "done" notifications only after ≥ 20 s of work (the server's rule).
         let state = AppState()
@@ -126,6 +194,25 @@ final class SelfTest {
 
     private static let trickyText = "fix \"it\" \\ now\n</script><b>✓ ünï</b>\u{2028}end"
 
+    private func testProblemReport() {
+        section("Help menu and Report a Problem")
+        let none = Selector(("selfTest:"))
+        let report = Selector(("report:")), support = Selector(("support:"))
+        let main = MainMenu.build(MainMenu.Actions(settings: none, checkForUpdates: none, reload: none, zoomIn: none, zoomOut: none,
+                                                   actualSize: none, switchLayout: none, reportProblem: report, openSupport: support))
+        let help = main.items.last?.submenu
+        check("the last menu is Help, with both ways to report", help?.title == "Help"
+              && help?.items.map(\.title) == ["Report a Problem…", "Report by Email…"]
+              && help?.items.map(\.action) == [report, support], "\(help?.items.map(\.title) ?? [])")
+        let system = OperatingSystemVersion(majorVersion: 15, minorVersion: 6, patchVersion: 0)
+        let own = ProblemReport.form + "&version=0.12.0,%20Mac%20app&system=macOS%2015.6,%20arm64"
+        let url = { (page: String?) in ProblemReport.url(fromPage: page, version: "0.12.0", system: system).absoluteString }
+        check("without the page: Real's version and macOS", url(nil) == own, url(nil))
+        check("the page's address is opened as it is", url(ProblemReport.form + "&version=1.2.3") == ProblemReport.form + "&version=1.2.3")
+        check("an address that is not the bug form is not opened", url("https://example.com/") == own && url("file:///etc/hosts") == own
+              && url(ProblemReport.form + ".example") == own)
+    }
+
     private func testZoom() {
         section("Interface zoom")
         check("zoom message parses", BridgeMessage(body: ["type": "zoom", "action": "in"]) == .zoom(.zoomIn)
@@ -135,6 +222,10 @@ final class SelfTest {
         check("zoomChanged call shape", BridgeCall.zoomChanged(1.1, announce: true).script
               == #"window.orbitApp && window.orbitApp.zoomChanged(1.1, {"announce":true})"#,
               BridgeCall.zoomChanged(1.1, announce: true).script)
+        check("layout message parses; one without its fields is rejected; switchLayout call shape",
+              BridgeMessage(body: ["type": "layout", "mobile": true, "narrow": false]) == .layout(PageLayout(mobile: true, narrow: false))
+              && BridgeMessage(body: ["type": "layout", "mobile": true]) == nil
+              && BridgeCall.switchLayout().script.hasSuffix("switchLayout()"))
         check("openSettings call shape", BridgeCall.openSettings().script.hasSuffix("openSettings()"))
         check("steps from any value", InterfaceZoom.step(from: 1, up: true) == 1.1 && InterfaceZoom.step(from: 1, up: false) == 0.9
               && InterfaceZoom.step(from: 1.2, up: true) == 1.25 && InterfaceZoom.step(from: 2, up: true) == 2
@@ -179,8 +270,98 @@ final class SelfTest {
               "minWidth=\(MainWindowController.minWidth)")
     }
 
+    /// The window's one bar (WindowBar.swift), in a window of its own that nobody sees.
+    private func testWindowBar() async {
+        section("The window's one bar")
+        let endpoint = ServerEndpoint(port: 47_899)
+        let bridge = WebBridge(name: "self-test-bar", endpoint: endpoint)
+        guard let webView = WebViews.make(bridge: bridge, acceptsFiles: true) as? MainWebView else { return check("the main window's view", false) }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 600),
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        window.title = "Real"
+        window.contentView = webView
+        let bar = WindowBar(window: window, webView: webView)
+        defer { window.close() }
+        var drags = 0
+        bar.drag = { _ in drags += 1 }
+        bar.isPressed = { true }
+        window.orderBack(nil)
+        func press(x: CGFloat, fromTop y: CGFloat) -> NSEvent? {
+            NSEvent.mouseEvent(with: .leftMouseDown, location: NSPoint(x: x, y: window.frame.height - y), modifierFlags: [], timestamp: 0,
+                               windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+        }
+        func send(_ event: NSEvent?) { if let event { window.sendEvent(event) } }
+        /// The buttons stand in the middle of the bar, and the page has their room in its own pixels.
+        func placed(_ zoom: CGFloat) async -> (Bool, String) {
+            let buttons = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].compactMap(window.standardWindowButton)
+                .map { $0.convert($0.bounds, to: nil) }
+            let room = await Self.evaluate(webView, "document.documentElement.style.getPropertyValue('--lights')") ?? ""
+            let wanted = ((buttons.last?.maxX ?? 0) + WindowBar.gap) / zoom
+            let ok = buttons.count == 3 && buttons[0].minX == WindowBar.edge
+                && buttons.allSatisfy { abs(window.frame.height - $0.midY - WindowBar.height * zoom / 2) <= 0.5 }
+                && abs((Double(room.dropLast(2)) ?? 0) - wanted) < 0.1
+            return (ok, "\(Int(zoom * 100)) %: \(buttons.map { "\(Int($0.minX)),\(window.frame.height - $0.midY)" }) room \(room)")
+        }
+
+        send(press(x: 300, fromTop: 10))
+        send(press(x: 300, fromTop: 200))
+        check("no page yet: a press on the bar moves the window, one below it does not", drags == 1, "\(drags) drags")
+
+        webView.loadHTMLString("<!doctype html><script>const h=webkit.messageHandlers.orbit;addEventListener('mousedown',()=>h.postMessage({type:'windowDrag'}));h.postMessage({type:'ready'})</script>",
+                               baseURL: endpoint.origin)
+        bar.pageIsUp = { bridge.isReady }
+        bridge.onMessage = { if $0 == .windowDrag { bar.pagePressed() } }
+        _ = await Self.waitUntil(seconds: 5) { bridge.isReady }
+        let height = await Self.evaluate(webView, "String(innerHeight)")
+        check("the page is drawn up to the window's edge, and the window keeps its name",
+              height == "\(Int(window.frame.height))" && window.title == "Real" && window.titleVisibility == .hidden,
+              "page \(height ?? "nil") window \(window.frame.height)")
+
+        var places: [(Bool, String)] = []
+        for zoom in [0.5, 1, 2] as [CGFloat] {
+            webView.pageZoom = zoom
+            bar.setZoom(zoom)
+            places.append(await placed(zoom))
+        }
+        webView.pageZoom = 1
+        bar.setZoom(1)
+        window.setFrame(NSRect(x: 0, y: 0, width: 420, height: 500), display: true)
+        bar.update() // the window's delegate calls it
+        places.append(await placed(1))
+        check("the window's buttons are in the middle of the bar at 50, 100 and 200 % and after a resize",
+              places.allSatisfy(\.0), places.map(\.1).joined(separator: "; "))
+
+        drags = 0
+        send(press(x: 300, fromTop: 10))
+        _ = await Self.waitUntil(seconds: 3) { drags > 0 }
+        check("windowDrag from the page moves the window, from the press itself", drags == 1, "\(drags) drags")
+        check("the first press on the bar of a window that is not active counts",
+              webView.acceptsFirstMouse(for: press(x: 300, fromTop: 10)) && !webView.acceptsFirstMouse(for: press(x: 300, fromTop: 200)))
+
+        bar.setFullScreen(true)
+        let full = await Self.evaluate(webView, "String(document.documentElement.hasAttribute('data-lights'))")
+        bar.setFullScreen(false)
+        let back = await placed(1)
+        check("full screen: no room for the buttons, and it is back after", full == "false" && back.0, "\(full ?? "nil"); \(back.1)")
+
+        bar.setTheme(dark: false)
+        let look = window.standardWindowButton(.closeButton)?.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua])
+        check("the buttons are drawn for the page's theme, the window keeps the Mac's",
+              look == .aqua && window.appearance == nil && BridgeMessage(body: ["type": "theme", "dark": false]) == .theme(dark: false))
+        check("a double click does what the Mac is set to",
+              WindowBar.doubleClick("Minimize") == .minimize && WindowBar.doubleClick("None") == .nothing
+              && WindowBar.doubleClick("Maximize") == .zoom && WindowBar.doubleClick("Fill") == .zoom && WindowBar.doubleClick(nil) == .zoom)
+    }
+
     private func testBridgeEncoding() {
         section("bridge messages")
+        check("opening a session from search preserves view-only mode",
+              BridgeMessage(body: ["type": "openAgent", "agentId": "a", "viewOnly": true]) == .openAgent(agentId: "a", draft: nil, viewOnly: true)
+              && BridgeCall.openAgent("a", draft: nil, viewOnly: true).script.contains(#""viewOnly":true"#))
         check("enterSpace parses", BridgeMessage(body: ["type": "enterSpace", "spaceId": "nw"]) == .enterSpace(spaceId: "nw"))
         check("openAgent with draft", BridgeMessage(body: ["type": "openAgent", "agentId": "a", "draft": "x"])
               == .openAgent(agentId: "a", draft: "x"))
@@ -199,6 +380,9 @@ final class SelfTest {
         check("a file link opens only an existing file, not a folder or a relative path",
               FilePreview.existingFile("/etc/hosts") != nil && FilePreview.existingFile("/etc") == nil
               && FilePreview.existingFile("etc/hosts") == nil && FilePreview.existingFile("/no/such/file.txt") == nil)
+        check("a reminder opens its note; the old journalReminder message is gone (reminders live on the server)",
+              BridgeMessage(body: ["type": "journalReminder", "requestId": "r", "noteId": "n", "action": "get"]) == nil
+              && BridgeCall.openNote("n").script.hasSuffix(#"openNote("n")"#))
         check("pickFolder parses (start optional)", BridgeMessage(body: ["type": "pickFolder", "requestId": "folder-1", "start": "~/work"])
               == .pickFolder(requestId: "folder-1", start: "~/work")
               && BridgeMessage(body: ["type": "pickFolder", "requestId": "folder-2", "start": ""]) == .pickFolder(requestId: "folder-2", start: nil)
@@ -351,6 +535,16 @@ final class SelfTest {
             check("spaceEvent payload", event == ["spaceId": "nw", "phase": "entering", "message": "Opening…"],
                   "\(String(describing: event))")
         }
+        let answer = await bridge.saveAll(timeout: 2)
+        check("Quit asks the page to save first: saveAll waits for its Promise and reads {saved, failed}",
+              (answer?["saved"] as? Int) == 2 && (answer?["failed"] as? Int) == 0, "\(String(describing: answer))")
+        let report = await bridge.problemReportURL(timeout: 2)
+        check("Report a Problem asks the page for the form's address", report == "https://form.example/", report ?? "nil")
+        _ = await Self.evaluate(webView, "window.orbitApp.saveAll = () => new Promise(() => {}); 'hung'")
+        let hangStarted = Date()
+        let none = await bridge.saveAll(timeout: 0.5)
+        let waited = Date().timeIntervalSince(hangStarted)
+        check("a page that never answers holds Quit only until the timeout", none == nil && waited < 1.5, String(format: "%.2f s", waited))
         bridge.pageWillLoad()
         bridge.call(.openPalette())
         check("navigation re-arms the queue", !bridge.isReady && bridge.queued.count == 1)
@@ -389,7 +583,9 @@ final class SelfTest {
     window.__calls = []; window.__readyPosted = false;
     const rec = (name) => (...args) => { window.__calls.push([name, args, window.__readyPosted]); };
     window.orbitApp = { openAgent: rec('openAgent'), selectSpace: rec('selectSpace'), openMap: rec('openMap'),
-                        openPalette: rec('openPalette'), spaceEvent: rec('spaceEvent') };
+                        openPalette: rec('openPalette'), spaceEvent: rec('spaceEvent'),
+                        problemReportUrl: () => Promise.resolve('https://form.example/'),
+                        saveAll: () => new Promise((r) => setTimeout(() => r({ saved: 2, failed: 0 }), 200)) };
     const h = window.webkit.messageHandlers.orbit;
     h.postMessage({type: 'enterSpace', spaceId: 'nw'});
     h.postMessage({type: 'closeSpace', spaceId: 'nw'});
@@ -410,6 +606,7 @@ final class SelfTest {
         let spaces = [
             Space(id: "nw", title: "Northwind", windows: .init(chromeWindows: 0, vscodeOpen: false, savedAt: nil), savedAt: nil),
             Space(id: "pe", title: "Personal", windows: .init(chromeWindows: 1, vscodeOpen: true, savedAt: nil), savedAt: nil),
+            Space(id: "wk~LAB1", title: "Work", windows: nil, savedAt: nil, root: "/home/dev/work", machine: "LAB1"),
         ]
 
         func harness(axGranted: Bool = true) -> (SpaceController, FakeSpacesAPI, FakeDesktops, DesktopStore, Box<[SpaceController.Event]>, Box<[String]>) {
@@ -529,6 +726,18 @@ final class SelfTest {
             await controller.idle()
             check("unknown Space fails cleanly", events.value.last?.phase == .failed)
         }
+        do { // another machine's Space: no ctx, no desktop
+            let (controller, api, desktops, _, events, _) = harness()
+            controller.enter("wk~LAB1")
+            await controller.idle()
+            let afterEnter = events.value.last
+            controller.close("wk~LAB1")
+            await controller.idle()
+            let calls = await api.calls
+            check("another machine's Space: Enter and Close fail without ctx or desktops",
+                  calls.isEmpty && desktops.calls.isEmpty && afterEnter?.phase == .failed && events.value.last?.phase == .failed
+                  && (events.value.last?.message.contains("another computer") ?? false), "\(calls) \(desktops.calls)")
+        }
         UserDefaults().removePersistentDomain(forName: "local.orbit.app.self-test")
     }
 
@@ -557,6 +766,93 @@ final class SelfTest {
         }
         hotKey.unregister()
         check("⌥Space unregisters", !hotKey.isRegistered)
+        testPaletteShortcut()
+    }
+
+    /// Settings changes the palette's shortcut (`paletteShortcut` message): the rules, a change registered at once and
+    /// kept, Off, a combination another app holds (here: this process, which Carbon answers the same way), Reset.
+    private func testPaletteShortcut() {
+        section("palette shortcut (Settings)")
+        func set(_ code: String, meta: Bool = false, alt: Bool = false, ctrl: Bool = false, shift: Bool = false) -> BridgeMessage? {
+            BridgeMessage(body: ["type": "paletteShortcut", "action": "set", "code": code, "meta": meta, "alt": alt, "ctrl": ctrl, "shift": shift])
+        }
+        let optCmdP = KeyCombo(code: "KeyP", command: true, option: true, control: false, shift: false)
+        check("messages parse: set (code and modifiers), off, reset; a key Real does not take; bad ones rejected",
+              set("KeyP", meta: true, alt: true) == .paletteShortcut(.set(KeyCombo(keyCode: kVK_ANSI_P, modifiers: cmdKey | optionKey)))
+              && BridgeMessage(body: ["type": "paletteShortcut", "action": "off"]) == .paletteShortcut(.off)
+              && BridgeMessage(body: ["type": "paletteShortcut", "action": "reset"]) == .paletteShortcut(.reset)
+              && set("Tab", alt: true) == .paletteShortcut(.unsupported)
+              && BridgeMessage(body: ["type": "paletteShortcut", "action": "set"]) == nil
+              && BridgeMessage(body: ["type": "paletteShortcut", "action": "rm"]) == nil)
+        let names = [optCmdP, KeyCombo(code: "Space", command: false, option: true, control: false, shift: false),
+                     KeyCombo(code: "F5", command: true, option: false, control: true, shift: true),
+                     KeyCombo(code: "Backquote", command: false, option: false, control: true, shift: false)].map { $0?.name ?? "nil" }
+        check("names in the Mac's order", names == ["⌥⌘P", "⌥Space", "⌃⇧⌘F5", "⌃`"], names.joined(separator: " "))
+        check("the menu shows the same keys", optCmdP?.menuKey == "p" && optCmdP?.menuModifiers == [.option, .command]
+              && KeyCombo.optionSpace.menuKey == " " && KeyCombo.optionSpace.menuModifiers == [.option])
+        let refusals = [
+            KeyCombo(code: "KeyP", command: false, option: false, control: false, shift: true), // ⇧ alone
+            KeyCombo(code: "KeyP", command: false, option: false, control: false, shift: false),
+            KeyCombo(code: "Space", command: true, option: false, control: false, shift: false),
+            KeyCombo(code: "Space", command: false, option: false, control: true, shift: false),
+            KeyCombo(code: "KeyQ", command: true, option: false, control: false, shift: false),
+            KeyCombo(code: "Digit4", command: true, option: false, control: false, shift: true),
+        ].map { $0?.refusal ?? "nil" }
+        check("refused: no ⌘ ⌥ ⌃, Spotlight and input source, ⌘ and a key alone, screenshots",
+              refusals == ["Add ⌘, ⌥ or ⌃ to the key.", "Add ⌘, ⌥ or ⌃ to the key.", "macOS uses ⌘Space. Pick another.",
+                           "macOS uses ⌃Space. Pick another.", "Every app uses ⌘Q. Pick another.", "macOS uses ⇧⌘4. Pick another."],
+              refusals.joined(separator: " | "))
+        check("allowed: ⌥⌘P, ⌥Space, ⌘F5", optCmdP?.refusal == nil && KeyCombo.optionSpace.refusal == nil
+              && KeyCombo(code: "F5", command: true, option: false, control: false, shift: false)?.refusal == nil)
+        let call = BridgeCall.paletteShortcut(name: "⌥⌘P", state: .registered, message: nil).script
+        check("paletteShortcut call shape", call.hasSuffix(#"paletteShortcut({"name":"⌥⌘P","state":"registered"})"#)
+              && BridgeCall.paletteShortcut(name: nil, state: .off, message: nil).script.hasSuffix(#"paletteShortcut({"state":"off"})"#), call)
+
+        let suite = "local.orbit.selftest.shortcut.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suite) else { return check("scratch defaults", false) }
+        defer { defaults.removePersistentDomain(forName: suite) }
+        // Unusual combinations, so no app on this Mac holds them.
+        let first = KeyCombo(keyCode: kVK_F11, modifiers: controlKey | optionKey | shiftKey | cmdKey)
+        let second = KeyCombo(keyCode: kVK_F12, modifiers: controlKey | optionKey | shiftKey | cmdKey)
+        let shortcut = PaletteShortcut(defaults: defaults) {}
+        check("⌥Space until the user picks another", shortcut.combo == .optionSpace && defaults.string(forKey: PaletteShortcut.defaultsKey) == nil)
+        let changed = shortcut.apply(.set(first))
+        check("change: registered at once and kept", changed == nil && shortcut.combo == first && shortcut.state == .registered
+              && defaults.string(forKey: PaletteShortcut.defaultsKey) == first.stored, "\(changed ?? "") \(shortcut.state)")
+        check("a refused combination changes nothing", shortcut.apply(.set(KeyCombo(keyCode: kVK_Space, modifiers: cmdKey))) == "macOS uses ⌘Space. Pick another."
+              && shortcut.apply(.unsupported) == "That key cannot be used. Pick another." && shortcut.combo == first && shortcut.state == .registered)
+
+        let other = HotKey(second) {} // "another app" holds the second combination
+        let held = other.register()
+        let taken = shortcut.apply(.set(second))
+        check("taken: the old one stays registered and the page is told why", held && taken == "Another app uses ⌃⌥⇧⌘F12. Pick another."
+              && shortcut.combo == first && shortcut.state == .registered && defaults.string(forKey: PaletteShortcut.defaultsKey) == first.stored,
+              "\(taken ?? "nil") \(shortcut.state)")
+        shortcut.stop()
+        defaults.set(second.stored, forKey: PaletteShortcut.defaultsKey)
+        let atLaunch = PaletteShortcut(defaults: defaults) {}
+        atLaunch.start()
+        check("taken at launch: state taken, with its sentence", atLaunch.state == .taken && atLaunch.combo == second
+              && atLaunch.takenMessage == "Another app uses ⌃⌥⇧⌘F12. Pick another.", "\(atLaunch.state)")
+        other.unregister()
+        check("the same combination again once it is free", atLaunch.apply(.set(second)) == nil && atLaunch.state == .registered)
+
+        check("off: unregistered and kept", atLaunch.apply(.off) == nil && atLaunch.state == .off && atLaunch.combo == nil
+              && defaults.string(forKey: PaletteShortcut.defaultsKey) == "off")
+        let probe = HotKey(second) {}
+        check("off frees the combination", probe.register())
+        probe.unregister()
+        let offAtLaunch = PaletteShortcut(defaults: defaults) {}
+        offAtLaunch.start()
+        check("off is remembered", offAtLaunch.state == .off && offAtLaunch.combo == nil)
+        let reset = offAtLaunch.apply(.reset)
+        if reset == nil {
+            check("reset: ⌥Space again, nothing stored", offAtLaunch.combo == .optionSpace && offAtLaunch.state == .registered
+                  && defaults.string(forKey: PaletteShortcut.defaultsKey) == nil)
+        } else {
+            check("reset while ⌥Space is taken: stays off, says why", reset == "Another app uses ⌥Space. Pick another." && offAtLaunch.state == .off, reset ?? "")
+        }
+        offAtLaunch.stop()
     }
 
     private func testLoginItem() {
@@ -593,6 +889,13 @@ final class SelfTest {
         let good = Release.parse(feed("v0.9.0"))
         check("release: its version and its Real.dmg", good?.version == "0.9.0" && good?.dmgURL.lastPathComponent == "Real.dmg"
               && good?.pageURL.absoluteString == "https://github.com/o/r/releases/tag/v0.9.0")
+        // the update copy first (GitHub then counts Real.dmg for new installs only), Real.dmg in older releases
+        let both = Data("""
+            {"tag_name":"v0.9.0","html_url":"https://github.com/o/r/releases/tag/v0.9.0","draft":false,"prerelease":false,
+             "assets":[{"name":"Real.dmg","browser_download_url":"https://github.com/o/r/releases/download/v0.9.0/Real.dmg"},
+             {"name":"Real-update.dmg","browser_download_url":"https://github.com/o/r/releases/download/v0.9.0/Real-update.dmg"}]}
+            """.utf8)
+        check("release: Real-update.dmg before Real.dmg", Release.parse(both)?.dmgURL.lastPathComponent == "Real-update.dmg")
         check("release: its text, for What's New", good?.notes == "### New\n- **Home.** Cards."
               && UpdateState(.available(good!), current: "0.8.0", canInstall: true, announce: false).notes == good?.notes)
         check("release: plain http, a draft and a prerelease are refused", Release.parse(feed("v1", dmg: "http://x.example/Real.dmg")) == nil
@@ -756,6 +1059,7 @@ final class SelfTest {
             check("GET / serves the web UI", false)
         }
         if let (status, _) = try? await client.text("/?palette=1") { check("GET /?palette=1", status == 200) }
+        await testQuitSavesThePage(endpoint: endpoint)
 
         let stream = EventStream(endpoint: endpoint)
         let agents = Box<Int?>(nil)
@@ -775,6 +1079,47 @@ final class SelfTest {
             let answering = await client.health() != nil
             check("stop: SIGTERM, process gone, port free", server.state == .stopped && gone && !answering, "\(ms) ms")
         }
+    }
+
+    /// The web UI as the main window loads it answers Quit's call (orbitApp.saveAll), so Quit can wait for the page's
+    /// unsaved work (a board, a note) before it stops the server.
+    private func testQuitSavesThePage(endpoint: ServerEndpoint) async {
+        let bridge = WebBridge(name: "self-test-quit", endpoint: endpoint)
+        let webView = WebViews.make(bridge: bridge)
+        let window = Self.offscreenWindow(webView)
+        defer { window.close() }
+        webView.load(URLRequest(url: endpoint.origin))
+        let ready = await Self.waitUntil(seconds: 30) { bridge.isReady }
+        let answer = ready ? await bridge.saveAll(timeout: 2) : nil
+        check("the web UI answers Quit's saveAll with {saved, failed}", ready && (answer?["failed"] as? Int) == 0 && answer?["saved"] != nil,
+              ready ? "\(String(describing: answer))" : "the page never posted ready")
+    }
+
+    /// Quit from inside a Task (the alert of a server that did not start, --ui-smoke) hears the app delegate, which
+    /// answers from a Task of its own once the page is saved and the server stopped. The answer here is no.
+    private func testQuitFromTask() async {
+        section("Quit")
+        @MainActor final class Delegate: NSObject, NSApplicationDelegate {
+            var answeredBy: String?
+            func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+                Task { answer("the delegate's Task") }
+                // a Quit that holds the main queue would wait for ever: the run loop lets it go
+                let timer = Timer(timeInterval: 2, repeats: false) { _ in MainActor.assumeIsolated { self.answer("the timeout") } }
+                RunLoop.main.add(timer, forMode: .common)
+                return .terminateLater
+            }
+            private func answer(_ by: String) {
+                guard answeredBy == nil else { return }
+                answeredBy = by
+                NSApp.reply(toApplicationShouldTerminate: false)
+            }
+        }
+        let delegate = Delegate(), before = NSApp.delegate
+        NSApp.delegate = delegate
+        NSApp.quit()
+        _ = await Self.waitUntil(seconds: 5) { delegate.answeredBy != nil }
+        NSApp.delegate = before
+        check("Quit from a Task gets the app's answer", delegate.answeredBy == "the delegate's Task", delegate.answeredBy ?? "no answer")
     }
 
     /// Opening a second build used to kill the first one's server when this legacy file existed.

@@ -6,6 +6,8 @@ import { useApp, setState } from '../state.js';
 import { api, fileText, fileUrl, fileBlob, RELAY_MODE, isFixtures } from '../api.js';
 import { isApp, post } from '../app.js';
 import { openInVscode, openFileLink, isHtml } from '../filelinks.js';
+import { hostCaps, isMac } from '../lib.js';
+import { stepInside, windowOpen } from '../focus.js';
 // The frame has its own opaque origin. Only the viewer’s keyboard handler gets a fresh script nonce.
 // The file supplies markup and inline styles; its scripts, form submissions and network requests are disabled.
 function htmlPreview(text) {
@@ -26,6 +28,9 @@ function htmlPreview(text) {
       if (close || raw) {
         event.preventDefault();
         parent.postMessage(close ? 'real:preview:close' : 'real:preview:raw', '*');
+      } else if (key === 'tab' && !event.metaKey && !event.ctrlKey) {
+        event.preventDefault(); // its links lead nowhere: Tab goes on in the viewer
+        parent.postMessage(event.shiftKey ? 'real:preview:back' : 'real:preview:next', '*');
       }
     });
     addEventListener('click', event => {
@@ -82,7 +87,7 @@ md.renderer.rules.image = (tokens, i, opts, env, self) => {
   const src = tokens[i].attrGet('src') || '';
   if (src && !/^(https?:|data:)/i.test(src)) {
     const p = resolve(env.dir, src);
-    tokens[i].attrSet('src', RELAY_MODE || isFixtures() ? '' : fileUrl(p));
+    tokens[i].attrSet('src', RELAY_MODE || isFixtures() ? '' : fileUrl(p, env.machine));
     tokens[i].attrSet('data-path', p);
   }
   tokens[i].attrSet('alt', self.renderInlineAsText(tokens[i].children, opts, env));
@@ -140,17 +145,17 @@ function Viewer({ view: request }) {
       if (request.agentId) {
         const { links } = await api.filePaths(request.agentId, [request.path]);
         if (!live) return;
-        link = links[0];
+        link = links[0] && { ...links[0], machine: request.machine || null };
         if (!link) throw new Error('No such file.');
-        if (!isApp() && !link.space) throw new Error('Only files inside a Space’s folders can be opened from here.');
+        if ((!isApp() || link.machine) && !link.space) throw new Error('Only files inside a Space’s folders can be opened from here.');
         setView(link);
-        if (request.openExternally) {
+        if (request.openExternally && !link.machine) {
           post('openFile', { path: link.path });
           closeFileView();
           return;
         }
       }
-      const source = await fileText(link.path);
+      const source = await fileText(link.path, link.machine);
       if (live) setText(source);
     }
     load().catch(e => { if (live) setError(e.message || 'Could not read this file.'); });
@@ -165,6 +170,7 @@ function Viewer({ view: request }) {
 
   useEffect(() => {
     const key = (e) => {
+      if (windowOpen('.fv-backdrop')) return; // Go to Chat is open over it
       if (e.key === 'Escape' || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'w')) {
         e.preventDefault();
         e.stopPropagation();
@@ -179,14 +185,14 @@ function Viewer({ view: request }) {
     return () => window.removeEventListener('keydown', key, true);
   }, [mode]);
 
-  const html = useMemo(() => (text == null ? '' : htmlFile ? htmlPreview(text) : tasks(md.render(text, { dir: dirOf(view.path), ids: {} }))), [text, view.path, htmlFile]);
+  const html = useMemo(() => (text == null ? '' : htmlFile ? htmlPreview(text) : tasks(md.render(text, { dir: dirOf(view.path), ids: {}, machine: view.machine }))), [text, view.path, view.machine, htmlFile]);
 
   // Through the relay an image is fetched as bytes, like the document.
   useEffect(() => {
     if (!RELAY_MODE || mode !== 'preview' || !body.current) return undefined;
     const urls = [];
     for (const img of body.current.querySelectorAll('img[data-path]')) {
-      fileBlob(img.dataset.path).then(
+      fileBlob(img.dataset.path, view.machine).then(
         (b) => /^image\/(png|jpeg|gif|webp|avif)$/.test(b.type) && urls.push((img.src = URL.createObjectURL(b))),
         () => {},
       );
@@ -211,7 +217,7 @@ function Viewer({ view: request }) {
     }
     if (!href) return;
     const p = resolve(dirOf(view.path), href);
-    const link = { path: p, space: view.space, code: view.code };
+    const link = { path: p, space: view.space, code: view.code, machine: view.machine };
     openFileLink(link);
   };
 
@@ -221,6 +227,7 @@ function Viewer({ view: request }) {
     const handle = e => {
       if (!frame.current || e.source !== frame.current.contentWindow) return;
       if (e.data === 'real:preview:close') closeFileView();
+      if (e.data === 'real:preview:next' || e.data === 'real:preview:back') stepInside(e.data === 'real:preview:back');
       if (e.data === 'real:preview:raw') {
         setModeState('raw');
         close.current?.focus();
@@ -229,7 +236,7 @@ function Viewer({ view: request }) {
     window.addEventListener('message', handle);
     return () => window.removeEventListener('message', handle);
   }, [htmlFile, mode]);
-  const app = isApp();
+  const app = isApp() && !view.machine;
   return (
     <div className="modal-backdrop fv-backdrop" onMouseDown={(e) => e.target === e.currentTarget && closeFileView()}>
       <div className="fv" role="dialog" aria-modal="true" aria-label={baseName(view.path)}>
@@ -239,10 +246,10 @@ function Viewer({ view: request }) {
             {!isMobile && <span className="fv-dir">{dirOf(view.path)}</span>}
           </div>
           {!error && <div className="seg fv-mode" role="tablist">
-            <button type="button" role="tab" aria-selected={mode === 'preview'} className={mode === 'preview' ? 'on' : ''} onClick={() => setMode('preview')} title="Preview (⇧⌘V)">
+            <button type="button" role="tab" aria-selected={mode === 'preview'} className={mode === 'preview' ? 'on' : ''} onClick={() => setMode('preview')} title={isMac ? 'Preview (⇧⌘V)' : 'Preview'}>
               Preview
             </button>
-            <button type="button" role="tab" aria-selected={mode === 'raw'} className={mode === 'raw' ? 'on' : ''} onClick={() => setMode('raw')} title="Raw (⇧⌘V)">
+            <button type="button" role="tab" aria-selected={mode === 'raw'} className={mode === 'raw' ? 'on' : ''} onClick={() => setMode('raw')} title={isMac ? 'Raw (⇧⌘V)' : 'Raw'}>
               Raw
             </button>
           </div>}
@@ -251,7 +258,7 @@ function Viewer({ view: request }) {
               Open
             </button>
           )}
-          {view.code && !isMobile && (
+          {view.code && !view.machine && !isMobile && hostCaps.vscode && (
             <button type="button" className="btn small" onClick={() => openInVscode(view)}>
               Open in VS Code
             </button>

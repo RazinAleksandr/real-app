@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{{pageTitle}}</title>
+<meta name="description" content="{{pageDescription}}">
+<!-- The home page: one day with agents, told along a thread. Every fact is in this HTML as text, in English and Russian
+     ([[en||ru]], resolved by build.mjs with the {{placeholders}}); the live app (static/live/, the real web UI on sample
+     data), the pictures and the clips are layers on top. A phone has its own composition of the same day: .ph is for
+     phones only, .wd for everything wider (phone.css). Facts: README, CHANGELOG, docs/. {{next}} stands beside what the
+     release does not have yet. -->
+<link rel="canonical" href="{{url}}">
+{{alternates}}<meta property="og:type" content="website">
+<meta property="og:site_name" content="Real">
+<meta property="og:url" content="{{url}}">
+<meta property="og:title" content="{{ogTitle}}">
+<meta property="og:description" content="{{pageDescription}}">
+<meta property="og:locale" content="{{locale}}">
+<meta property="og:locale:alternate" content="{{otherLocale}}">
+<meta property="og:image" content="{{ogImage}}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0e0e0e">
+{{verify}}{{ga}}<link rel="icon" href="{{base}}favicon.ico" sizes="32x32">
+<link rel="icon" href="{{base}}icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="{{base}}apple-touch-icon.png">
+<link rel="stylesheet" href="{{base}}css/home.css?v={{v}}">
+<!-- Before the first paint: the visitor's system picks the download pair and the hero window's frame (macOS by
+     default), a mouse and a wide screen get the live copies (html.live-here), #text-only the text-only version. -->
+<script>(function(h,n){var u=n.userAgent,p=(n.userAgentData&&n.userAgentData.platform)||n.platform||'',os=/iPhone|iPad|iPod|Android/.test(u)||(/Mac/.test(p)&&n.maxTouchPoints>1)?'mobile':/Win/.test(p)||/Windows NT/.test(u)?'win':/Linux|X11|CrOS/.test(p+' '+u)?'linux':'mac';h.className+=' js os-'+os+(matchMedia('(pointer: fine) and (min-width: 1024px)').matches&&!(n.connection&&n.connection.saveData)?' live-here':'')+(location.hash==='#text-only'?' text-only':'')})(document.documentElement,navigator)</script>
+<script defer src="{{base}}js/home.js?v={{v}}"></script>
+{{ldTag}}</head>
+<body>
+<a class="skip" href="#ask">[[Skip the live demo||Пропустить живой экран]]</a>
+<span id="text-only" class="anchor" aria-hidden="true"></span>
+
+{{>bar}}
+
+<main id="main">
+  <section class="first" id="top" aria-labelledby="h1" data-at="09:00" data-say="[[a new day||новый день]]">
+    <div class="world" id="world">
+      <div class="say">
+        <h1 id="h1"><span>[[Stop reading code.||Хватит читать код.]]</span> <span>[[Talk to your agents||Говорите с агентами]]<i class="dot0"><span class="sr">.</span></i></span></h1>
+        <p class="lede-w wd">[[Real is the place you share with <b>Claude Code</b>, <b>Codex</b> and other coding agents: a map of who is on what, a board you both write on, a journal you both read, and a nudge when something is left undone.||Real — общее место для вас, <b>Claude Code</b>, <b>Codex</b> и других coding-агентов. На карте видно, кто чем занят, на доске вы пишете вместе, журнал у вас общий, а о недоделанном Real напомнит.]]{{#next}} <span class="soft">[[The board and the nudge come in the next version.||Доска и напоминания появятся в следующей версии.]]</span>{{/next}}</p>
+        <p class="lede-w ph">[[The place you share with <b>Claude Code</b>, <b>Codex</b> and other coding agents.||Общее место для вас, <b>Claude Code</b>, <b>Codex</b> и других coding-агентов.]]</p>
+        <!-- a phone can’t install Real: it sends the page to the computer that can -->
+        <div class="cta-p ph">
+          <button class="btn btn-primary" type="button" data-share>[[Send to your computer||Отправить на компьютер]]</button>
+          <button class="btn" type="button" data-demo aria-label="{{videoTime}}, {{videoLabel}}"><svg width="12" height="12" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 1.8v10.4a.6.6 0 0 0 .9.5l8.4-5.2a.6.6 0 0 0 0-1L3.9 1.3a.6.6 0 0 0-.9.5Z" fill="currentColor"/></svg>{{videoTime}}</button>
+        </div>
+        <p class="meta ph"><span>[[Mac and Windows, free||Mac и Windows, бесплатно]]</span><span>iPhone: {{iphoneSoon}}</span></p>
+        <div class="cta-w wd">
+          {{dlPair}}
+          <button class="watch" type="button" data-demo><svg width="12" height="12" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 1.8v10.4a.6.6 0 0 0 .9.5l8.4-5.2a.6.6 0 0 0 0-1L3.9 1.3a.6.6 0 0 0-.9.5Z" fill="currentColor"/></svg>{{videoLabel}}</button>
+        </div>
+        <p class="meta wd">[[Free and open source||Бесплатно, код открыт]], MIT · {{dl}}[[version||версия]] {{version}}</p>
+      </div>
+      <!-- A phone: one window with the four of them, for a finger to swipe, with the thread running through it (phone.js) -->
+      <div class="pw ph" id="pw">
+        <div class="pw-tabs" role="tablist" aria-label="[[What you share||Что у вас общего]]">
+          <button type="button" role="tab" id="pt-map" aria-controls="pp-map" aria-selected="true">Map</button><button type="button" role="tab" id="pt-board" aria-controls="pp-board" aria-selected="false" tabindex="-1">Board</button><button type="button" role="tab" id="pt-journal" aria-controls="pp-journal" aria-selected="false" tabindex="-1">AJournal</button><button type="button" role="tab" id="pt-proactive" aria-controls="pp-proactive" aria-selected="false" tabindex="-1">Proactive</button>
+        </div>
+        <div class="pw-view" id="pw-view">
+          <div class="pw-s" role="tabpanel" id="pp-map" aria-labelledby="pt-map"><div class="pw-p"><picture><source media="(max-width: 767px), (max-height: 500px) and (pointer: coarse)" srcset="{{base}}media/home/p-map-before-900.webp"><img class="b" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==" width="370" height="420" alt="" decoding="async" fetchpriority="high"></picture><picture><source media="(max-width: 767px), (max-height: 500px) and (pointer: coarse)" srcset="{{base}}media/home/p-map-after-900.webp"><img class="a" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==" width="370" height="420" alt="[[The Map with sample data: in the Acme Space fix-login-bug has finished and dark-mode waits for an answer.||Карта на вымышленных данных: в пространстве Acme fix-login-bug закончил, dark-mode ждёт ответа.]]" loading="lazy" decoding="async"></picture><picture><source media="(max-width: 767px), (max-height: 500px) and (pointer: coarse)" srcset="{{base}}media/home/p-map-done-900.webp"><img class="e" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==" width="370" height="420" alt="" loading="lazy" decoding="async"></picture></div><p>[[Who is on what.||Кто чем занят.]]</p></div>
+          <div class="pw-s" role="tabpanel" id="pp-board" aria-labelledby="pt-board"><div class="pw-p"><picture><source media="(max-width: 767px), (max-height: 500px) and (pointer: coarse)" srcset="{{base}}media/home/p-board-before-900.webp"><img class="b" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==" width="370" height="420" alt="" loading="lazy" decoding="async"></picture><picture><source media="(max-width: 767px), (max-height: 500px) and (pointer: coarse)" srcset="{{base}}media/home/p-board-after-900.webp"><img class="a" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==" width="370" height="420" alt="[[A board with sample data: “Why do people get logged out?”, Session cookie circled by hand, and the agent’s answer beside it.||Доска на вымышленных данных: «Why do people get logged out?», обведённая от руки Session cookie и ответ агента рядом.]]" loading="lazy" decoding="async"></picture></div><p>[[You both write on it.||Пишете на ней вместе.]]{{next}}</p></div>
+          <div class="pw-s" role="tabpanel" id="pp-journal" aria-labelledby="pt-journal"><div class="pw-p"><picture><source media="(max-width: 767px), (max-height: 500px) and (pointer: coarse)" srcset="{{base}}media/home/p-journal-before-900.webp"><img class="b" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==" width="370" height="420" alt="" loading="lazy" decoding="async"></picture><picture><source media="(max-width: 767px), (max-height: 500px) and (pointer: coarse)" srcset="{{base}}media/home/p-journal-after-900.webp"><img class="a" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==" width="370" height="420" alt="[[AJournal with sample data: the notes of the website project, with the agent’s new one on top, “How long a login lasts”.||AJournal на вымышленных данных: заметки проекта website, сверху новая заметка агента «How long a login lasts».]]" loading="lazy" decoding="async"></picture></div><p>[[You both read it.||Читаете его вместе.]]</p></div>
+          <div class="pw-s" role="tabpanel" id="pp-proactive" aria-labelledby="pt-proactive"><div class="pw-p"><picture><source media="(max-width: 767px), (max-height: 500px) and (pointer: coarse)" srcset="{{base}}media/home/p-proactive-after-900.webp"><img class="a" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==" width="370" height="420" alt="[[A Proactive card with sample data: left unfinished, “Write the login tests”, the message Real would send, and the buttons Yes, send; Edit first; Later; No.||Карточка Proactive на вымышленных данных: незаконченная работа «Write the login tests», сообщение, которое отправит Real, и кнопки Yes, send; Edit first; Later; No.]]" loading="lazy" decoding="async"></picture></div><p>[[What was left undone.||О чём забыли.]]{{next}}</p></div>
+        </div>
+        <p class="pw-agent" aria-hidden="true"><i class="turn"></i><b>fix-login-bug</b><span>[[working||работает]]</span></p>
+        <span class="pw-rail" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      </div>
+      <figure class="pane p-map" id="map" data-piece="map">
+        <figcaption>{{icMap}}<b>Map</b><span>[[who is on what||кто чем занят]]</span><button class="open-p" type="button" aria-label="[[Open the Map in the whole app||Открыть Map в приложении целиком]]">[[Open||Открыть]]{{icOpen}}</button></figcaption>
+        <div class="slot"><picture><source media="(max-width: 767px), (max-height: 500px) and (pointer: coarse)" srcset="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="><img class="pb" src="{{base}}media/home/w-map-before.webp" width="662" height="297" alt="" decoding="async"></picture><img class="pa" src="{{base}}media/home/w-map-after.webp" width="662" height="297" loading="lazy" decoding="async" alt="[[The Map with sample data: the Acme Space with its projects api and website and their chats. fix-login-bug is at work, dark-mode waits for an answer. Beside it, Side project.||Карта на вымышленных данных: пространство Acme с проектами api и website и их чатами. fix-login-bug работает, dark-mode ждёт ответа. Рядом Side project.]]"></div>
+      </figure>
+      <figure class="pane p-board" data-piece="board">
+        <figcaption>{{icBoard}}<b>Board</b>{{next}}<span>[[you both write on it||пишете вместе]]</span><button class="open-p" type="button" aria-label="[[Open the board in the whole app||Открыть доску в приложении целиком]]">[[Open||Открыть]]{{icOpen}}</button></figcaption>
+        <div class="slot"><picture><source media="(max-width: 767px), (max-height: 500px) and (pointer: coarse)" srcset="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="><img class="pb" src="{{base}}media/home/w-board-before.webp" width="648" height="337" alt="" decoding="async"></picture><img class="pa" src="{{base}}media/home/w-board-after.webp" width="648" height="337" loading="lazy" decoding="async" alt="[[A board with sample data: “Why do people get logged out?”, Session cookie circled by hand, your sticky “Who sets how long it lasts?” and the agent’s answer: “It ends after 30 minutes. I can make it 30 days”.||Доска на вымышленных данных: «Why do people get logged out?», обведённая от руки Session cookie, ваш стикер «Who sets how long it lasts?» и ответ агента: «It ends after 30 minutes. I can make it 30 days».]]"></div><p class="bead" aria-hidden="true"><i class="turn"></i>fix-login-bug · [[working||работает]]</p>
+      </figure>
+      <figure class="pane p-journal" data-piece="journal">
+        <figcaption>{{icJournal}}<b>AJournal</b><span>[[you both read it||читаете вместе]]</span><button class="open-p" type="button" aria-label="[[Open AJournal in the whole app||Открыть AJournal в приложении целиком]]">[[Open||Открыть]]{{icOpen}}</button></figcaption>
+        <div class="slot"><picture><source media="(max-width: 767px), (max-height: 500px) and (pointer: coarse)" srcset="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="><img class="pb" src="{{base}}media/home/w-journal-before.webp" width="328" height="337" alt="" decoding="async"></picture><img class="pa" src="{{base}}media/home/w-journal-after.webp" width="328" height="337" loading="lazy" decoding="async" alt="[[AJournal with sample data: the notes of the website project, with the agent’s new one on top, “How long a login lasts”.||AJournal на вымышленных данных: заметки проекта website, сверху новая заметка агента «How long a login lasts».]]"></div><p class="bead" aria-hidden="true"><i class="turn"></i>fix-login-bug · [[on your board||на вашей доске]]</p>
+      </figure>
+      <figure class="pane p-pro" data-piece="proactive">
+        <figcaption><b>Proactive</b>{{next}}<span>[[Turn it on, and Real points at work left halfway. Nothing is sent until you say Yes.||Включите, и Real покажет работу, брошенную на полпути. Без вашего Yes ничего не уйдёт.]]</span></figcaption>
+        <div class="slot"><picture><source media="(max-width: 767px), (max-height: 500px) and (pointer: coarse)" srcset="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="><img class="pb" src="{{base}}media/home/w-proactive-before.webp" width="394" height="220" alt="" decoding="async"></picture><img class="pa" src="{{base}}media/home/w-proactive-after.webp" width="394" height="220" loading="lazy" decoding="async" alt="[[A Proactive card with sample data: left unfinished, “Write the login tests”, the message Real would send, and the buttons Yes, send; Edit first; Later; No.||Карточка Proactive на вымышленных данных: незаконченная работа «Write the login tests», сообщение, которое отправит Real, и кнопки Yes, send; Edit first; Later; No.]]"></div><p class="bead ok" aria-hidden="true"><i>✓</i>fix-login-bug · [[in your journal||в вашем журнале]]</p>
+      </figure>
+    </div>
+  </section>
+
+  <!-- A phone: what the visitor holds in the hand comes first, the iPhone app with an agent's question in it -->
+  <section class="sec ch ans ph" id="answer" aria-labelledby="an-h" data-at="09:10" data-say="[[waiting for your answer||ждёт вашего ответа]]">
+    <div class="wrap">
+      <div class="p-t">
+        <p class="when">09:10</p>
+        <h2 id="an-h"><span>[[Your agent has a question.||У агента вопрос.]]</span> <span>[[Answer it here.||Ответьте прямо здесь.]]</span></h2>
+        <p class="p-p">[[This is Real for iPhone. Tap an answer: it goes into the same session that is open on your Mac.||Это Real для iPhone. Нажмите ответ, и он попадёт в ту же сессию, что открыта на вашем Mac.]]</p>
+      </div>
+      <div class="p-v">
+        <div class="p-phone frame" id="ans-ios"><div class="p-screen">
+          <img class="poster" src="{{base}}media/home/p-ios-needs-900.webp" width="375" height="812" loading="lazy" alt="[[Real for iPhone: the dark-mode chat asks whether dark mode should follow the system setting, with two answers to tap.||Real для iPhone: чат dark-mode спрашивает, должна ли тёмная тема следовать настройке системы, ниже два ответа.]]">
+          <button class="ios-a" type="button" data-answer="0" aria-label="[[Answer||Ответить]]: Yes, follow the system"></button>
+          <button class="ios-a" type="button" data-answer="1" aria-label="[[Answer||Ответить]]: No, start in light mode"></button>
+        </div></div>
+        <ul class="p-sync">
+          <li><span class="state" data-state="needs"><i aria-hidden="true"></i><b>Mac</b> <span data-needs="[[needs you||ждёт вас]]" data-working="[[working||работает]]" data-done="[[done||готово]]">[[needs you||ждёт вас]]</span></span></li>
+          <li><span class="state" data-state="needs"><i aria-hidden="true"></i><b>[[Terminal||Терминал]]</b> <span data-needs="[[needs you||ждёт вас]]" data-working="[[working||работает]]" data-done="[[done||готово]]">[[needs you||ждёт вас]]</span></span></li>
+          <li><button class="p-reset" type="button" data-reset hidden>[[Start over||Заново]]</button></li>
+        </ul>
+        <p class="small">[[Works on any network, end-to-end encrypted, with no account. {{iphoneJoin}}.||Работает из любой сети, со сквозным шифрованием и без аккаунта. {{iphoneJoin}}.]] <a class="p-a" href="{{iphoneHref}}">[[More about the app||Подробнее о приложении]]</a></p>
+      </div>
+    </div>
+  </section>
+
+  <section class="intro wd" aria-label="[[What Real is||Что такое Real]]">
+    <div class="wrap">
+      <p>[[There is no code editor in Real, on purpose. You talk, your agents work, and what either side learns stays where both can find it.||В Real нет редактора кода, и это намеренно. Вы говорите, агенты работают, а всё, что узнала одна сторона, доступно и другой.]]</p>
+      <p class="l2">[[Here is one day in it. The windows are Real’s own interface on sample data{{#next}}, built from the next version{{/next}}, and most of them are live.||Вот один день в нём. Окна ниже показывают интерфейс самого Real{{#next}} из следующей версии{{/next}} на вымышленных данных, и почти все они живые.]]</p>
+    </div>
+  </section>
+
+  <section class="sec ch" id="ask" aria-labelledby="ask-h" data-at="09:20" data-say="[[looking for the right chat||ищет нужный чат]]">
+    <div class="wrap">
+      <span class="anchor" id="palette"></span>
+      <div class="sec-head grid">
+        <div class="sh-l"><p class="when">09:20</p><h2 id="ask-h"><span>[[Type a task.||Напишите задачу.]]</span> <span>[[Real knows which agent to ask.||Real&nbsp;знает, кому её отдать.]]</span></h2></div>
+        <p class="sh-p wd">[[Press||Нажмите]] <span class="k-mac">⌘K</span><span class="k-win">Ctrl+K</span> [[and type it in your own words. Real searches your chats and picks the one that already has the context, even if it stopped days ago. You see its choice before anything is sent, and your words go as you typed them.||и напишите задачу своими словами. Real просмотрит ваши чаты и выберет тот, где уже есть контекст, даже если он остановился несколько дней назад. Выбор видно до отправки, а ваш текст уходит слово в слово.]]</p>
+        <p class="p-p ph">[[On your computer, write it in your own words. Real picks the chat that already has the context, and your words go as you typed them.||На компьютере напишите её своими словами. Real выберет чат, в котором уже есть контекст, и передаст ваш текст слово в слово.]]</p>
+      </div>
+      <div class="p-v ph" id="route-m">
+        <div class="p-chips" role="group" aria-label="[[Try a task||Попробуйте задачу]]">
+          <button type="button" class="chip" data-route="1" aria-pressed="true">People get logged out again</button>
+          <button type="button" class="chip" data-route="2" aria-pressed="false">Show yearly prices first</button>
+          <button type="button" class="chip" data-route="3" aria-pressed="false">Add the pasta recipe to the post</button>
+        </div>
+        <div class="p-pic frame"><img id="route-img" src="{{base}}media/home/p-route-1-900.webp" width="350" height="188" loading="lazy" alt="[[Real’s task field with “People get logged out again” typed in: it goes to the fix-login-bug chat in Acme / website.||Поле задачи Real со словами «People get logged out again»: задача уходит чату fix-login-bug в Acme / website.]]"></div>
+        <p class="p-cap" id="route-cap">[[<b>Real picked fix-login-bug</b>, in Acme: it fixed the login before.||<b>Real выбрал fix-login-bug</b> в Acme: этот чат уже чинил вход.]]</p>
+      </div>
+    </div>
+
+    <figure class="stage wrap wd" aria-labelledby="stage-cap">
+      <div class="drive" id="drive" role="group" aria-label="[[Give Real a task||Дать Real задачу]]">
+        <span class="drive-t">[[Give it a task:||Дайте задачу:]]</span>
+        <button type="button" class="chip" data-task="People get logged out again" aria-pressed="true">People get logged out again</button>
+        <button type="button" class="chip" data-task="Show yearly prices first" aria-pressed="false">Show yearly prices first</button>
+        <button type="button" class="chip" data-task="Add the pasta recipe to the post" aria-pressed="false">Add the pasta recipe to the post</button>
+        <button type="button" class="go" data-send><span data-send-t>[[Send it||Отправить]]</span><kbd class="k-mac">⌘↵</kbd><kbd class="k-win">Ctrl ↵</kbd></button>
+        <button type="button" data-reset hidden>[[Start over||Начать заново]]</button>
+      </div>
+      <div class="stage-in">
+      <!-- The window: the poster first, then the live app on a desktop (home.js). Its frame is a Mac's, or Windows 11's
+           for visitors on Windows. Virtual size 1280×800, scaled to the frame's width. -->
+      <div class="win frame" id="hero-win">
+        <div class="win-cap" aria-hidden="true"><img src="{{base}}icon.svg" width="16" height="16" alt=""><span>Real</span><i class="cb cb-min"></i><i class="cb cb-max"></i><i class="cb cb-close"></i></div>
+        <div class="screen" id="hero-screen">
+          <picture><source media="(max-width: 767px), (max-height: 500px) and (pointer: coarse)" srcset="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="><img class="poster poster-mac" src="{{base}}media/home/hero-mac-1280.webp" srcset="{{base}}media/home/hero-mac-1280.webp 1280w, {{base}}media/home/hero-mac-2560.webp 2560w" sizes="(min-width: 1280px) 1040px, calc(86vw - 64px)" width="1280" height="800" fetchpriority="high" alt="[[Real on a Mac with sample data: the ⌘K field with “People get logged out again” typed in. Real sends it to the fix-login-bug chat in Acme / website; three other chats are listed as alternatives. Behind it, the Map of all chats by Space.||Real на Mac с вымышленными данными: в поле ⌘K введено «People get logged out again». Real отдаёт задачу чату fix-login-bug в Acme / website, ниже три других варианта. За полем карта всех чатов по пространствам.]]"></picture>
+          <img class="poster poster-win" src="{{base}}media/home/hero-win-1280.webp" srcset="{{base}}media/home/hero-win-1280.webp 1280w, {{base}}media/home/hero-win-2560.webp 2560w" sizes="(min-width: 1280px) 1040px, calc(86vw - 64px)" width="1280" height="800" loading="lazy" alt="[[Real on Windows with sample data: the Ctrl+K field with “People get logged out again” typed in. Real sends it to the fix-login-bug chat in Acme / website; three other chats are listed as alternatives.||Real на Windows с вымышленными данными: в поле Ctrl+K введено «People get logged out again». Real отдаёт задачу чату fix-login-bug в Acme / website, ниже три других варианта.]]">
+        </div>
+        <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
+        <p class="frame-note" role="status" hidden></p>
+      </div>
+      <!-- Real for iPhone beside it: the app’s own screens on the same sample world. A tap opens the waiting chat and
+           answers it; the list follows what the page’s windows do (home.js) -->
+      <div class="phone frame hero-phone" id="hero-phone"><div class="phone-screen">
+        <img class="poster" src="{{base}}media/home/ios-home-needs-idle-340.webp" srcset="{{base}}media/home/ios-home-needs-idle-340.webp 340w, {{base}}media/home/ios-home-needs-idle-680.webp 680w" sizes="272px" width="402" height="874" loading="lazy" alt="[[Real for iPhone with sample data: dark-mode needs an answer, onboarding-flow is working, and the open chats are under them.||Real для iPhone на вымышленных данных: dark-mode ждёт ответа, onboarding-flow работает, ниже открытые чаты.]]">
+        <button class="ios-row" type="button" data-ios="chat" aria-label="[[Open dark-mode on the iPhone||Открыть dark-mode на iPhone]]"></button>
+        <button class="ios-back" type="button" data-ios="home" aria-label="[[Back to the chats on the iPhone||Назад к чатам на iPhone]]" hidden></button>
+        <button class="ios-a" type="button" data-answer="0" aria-label="[[Answer on the iPhone||Ответить на iPhone]]: Yes, follow the system" hidden></button>
+        <button class="ios-a" type="button" data-answer="1" aria-label="[[Answer on the iPhone||Ответить на iPhone]]: No, start in light mode" hidden></button>
+      </div></div>
+      </div>
+      <figcaption class="stage-cap" id="stage-cap">
+        <span id="hero-cap">[[<b>Real picked fix-login-bug</b>, in Acme / website: it fixed the login before.||<b>Real выбрал fix-login-bug</b> в Acme / website: этот чат уже чинил вход.]] <span class="if-live">[[Send it, or type a task of your own.||Отправьте или напишите свою задачу.]]</span></span>
+        <span class="cap-r"><span id="cap-live" hidden>[[Live: ||Вживую. ]]</span>[[Real’s own interface on sample data, where a keyword match stands in for the router. In the app, Claude Haiku picks the chat, on your default account.||Интерфейс самого Real на вымышленных данных, чат здесь подбирается по словам. В приложении его выбирает Claude Haiku на вашем основном аккаунте.]]</span>
+      </figcaption>
+    </figure>
+    <div class="wrap pair pair-ask wd">
+      <figure class="clip clip-find">
+        <div class="clip-f frame"><img src="{{base}}media/home/keys-find-1280.webp" width="1280" height="800" loading="lazy" alt="[[The ⌘K palette with “cookie” typed: it finds the fix-login-bug chat by a line said in it, with the line that matched.||Палитра ⌘K со словом «cookie»: чат fix-login-bug найден по фразе, которая в нём прозвучала, и она показана.]]"></div>
+        <figcaption><b>[[Or find the chat yourself||Или найдите чат сами]]</b> <span>[[The same field searches everything you or an agent said, older chats too, and shows the line that matched.||То же поле ищет по всему, что сказали вы и агенты, в старых чатах тоже, и показывает найденную строку.]]</span></figcaption>
+      </figure>
+      <figure class="clip" data-clip>
+        <div class="clip-f frame">
+          <img src="{{base}}media/home/keys-route.webp" width="1280" height="800" loading="lazy" alt="[[The ⌥Space palette over Notes: “add tests for login” goes to the write-tests chat in Acme / api, with three other chats as alternatives.||Палитра ⌥Space поверх Заметок: «add tests for login» уходит в чат write-tests в Acme / api, рядом три других варианта.]]">
+          <video muted playsinline preload="none" data-src="{{base}}media/home/keys-route.mp4" aria-hidden="true"></video>
+        </div>
+        <figcaption><b>[[⌥Space, from any app||⌥Space из любого приложения]]</b> <span>[[On a Mac the task field opens over whatever you have on screen. Type, send, and stay where you are.||На Mac поле задачи открывается поверх того, что у вас на экране. Напишите, отправьте и оставайтесь там, где были.]]</span> <button class="k-play" type="button" hidden>[[Pause||Пауза]]</button></figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="sec ch board-ch" id="board" aria-labelledby="bd-h" data-at="10:05" data-say="[[reading your board||читает вашу доску]]">
+    <div class="board-w">
+      <div class="live-w wd" id="board-live">
+        <div class="live frame" data-vw="1080" data-vh="640"><img class="poster" src="{{base}}media/home/day-board-1080.webp" srcset="{{base}}media/home/day-board-1080.webp 1080w, {{base}}media/home/day-board-2160.webp 2160w" sizes="(max-width: 1023px) calc(100vw - 64px), 64vw" width="1080" height="640" loading="lazy" alt="[[Real with sample data: the board “The launch page, top to bottom” beside the pricing-page chat, a Codex session. The agent has read the board and stuck a note on it: “The screenshot is taken. The sentence is yours”.||Real на вымышленных данных: доска «The launch page, top to bottom» рядом с чатом pricing-page, это сессия Codex. Агент прочитал доску и оставил на ней стикер: «The screenshot is taken. The sentence is yours».]]"></div>
+      </div>
+      <div class="board-t">
+        <p class="when">10:05{{next}}</p>
+        <h2 id="bd-h">[[Some things are easier to draw.||Кое-что проще нарисовать.]]</h2>
+        <p class="lead wd">[[A board sits next to the chat, and both of you can write on it.||Доска лежит рядом с чатом, и писать на ней можете вы оба.]]</p>
+        <p class="p-p ph">[[A board sits next to the chat. Add it to the chat with one click, and the agent answers on it with a sticky note of its own.||Доска лежит рядом с чатом. Она добавляется в чат одним нажатием, а агент отвечает прямо на ней своим стикером.]]</p>
+        <ol class="steps wd" id="board-steps">
+          <li><button type="button" data-step="1"><b>[[You draw||Вы рисуете]]</b><span>[[Boxes, arrows, stickies, freehand. Shapes copy to and from Excalidraw.||Блоки, стрелки, стикеры, линии от руки. Фигуры копируются в Excalidraw и обратно.]]</span></button></li>
+          <li><button type="button" data-step="2"><b>[[Add to Chat||Add to Chat]]</b><span>[[The board goes into the chat’s input: the picture, and all its words and arrows. You add what to do.||Доска попадает в поле ввода чата: картинка, все слова и стрелки. Вы дописываете, что сделать.]]</span></button></li>
+          <li><button type="button" data-step="3"><b>[[It answers on the board||Агент отвечает на доске]]</b><span>[[With a sticky note of its own, joined to the box it is about.||Своим стикером, соединённым с тем блоком, о котором речь.]]</span></button></li>
+        </ol>
+        <p class="small wd">[[Any chat of the Space can read a board with <code>orbit board</code> and answer with <code>orbit sticky</code>. Boards are on the computer; the phone doesn’t show them yet.||Любой чат пространства читает доску командой <code>orbit board</code> и отвечает командой <code>orbit sticky</code>. Доски есть на компьютере, на телефоне их пока нет.]]</p>
+      </div>
+      <div class="p-v ph"><div class="p-pic frame"><img src="{{base}}media/home/p-draw-900.webp" width="350" height="300" loading="lazy" alt="[[A board with sample data: the launch page as three boxes joined by arrows, and the agent’s sticky note “The screenshot is taken. The sentence is yours” joined to the first one.||Доска на вымышленных данных: страница запуска в виде трёх блоков со стрелками и стикер агента «The screenshot is taken. The sentence is yours», соединённый с первым.]]"></div></div>
+    </div>
+  </section>
+
+  <section class="sec clients ch" id="spaces" aria-labelledby="cl-h" data-at="11:30" data-say="[[over to another client||у другого клиента]]">
+    <div class="wrap">
+      <span class="anchor" id="model"></span>
+      <div class="sec-head grid">
+        <div class="sh-l"><p class="when">11:30</p><h2 id="cl-h"><span>[[Two clients.||Два клиента.]]</span> <span>[[Two Claude accounts.||Два&nbsp;аккаунта Claude.]]</span> <span>[[One computer.||Один компьютер.]]</span></h2></div>
+        <p class="sh-p wd">[[On the Map every client is a Space: its own folder and its own Claude Code and Codex sign-ins, all active at once. Projects are folders inside it, and a chat sits in the project it works in. On a Mac a Space also has its own desktop.||На карте у каждого клиента своё пространство, Space: отдельная папка и свои входы в Claude Code и Codex, все активны одновременно. Внутри лежат папки проектов, а в них чаты, каждый там, где работает. На Mac у пространства есть и свой рабочий стол.]]</p>
+        <p class="p-p ph">[[Every client is a Space with its own folder and its own Claude Code and Codex sign-ins, all active at once. You see the limits of each.||У каждого клиента своё пространство, Space: отдельная папка и свои входы в Claude Code и Codex, все активны одновременно. Лимиты видно по каждому.]]</p>
+      </div>
+      <div class="p-v ph"><div class="p-pic frame"><img src="{{base}}media/home/p-usage-900.webp" width="350" height="407" loading="lazy" alt="[[Usage in Real with sample data: the personal Claude account and Acme’s team account, each with its 5-hour window and its week.||Usage в Real на вымышленных данных: личный аккаунт Claude и командный аккаунт Acme, у каждого пятичасовое окно и неделя.]]"></div></div>
+      <div class="pair wd">
+        <figure class="clip" id="space-clip" data-clip>
+          <div class="clip-f frame">
+            <img src="{{base}}media/space.webp" width="1280" height="800" loading="lazy" alt="[[Entering the Space Acme on a Mac: its own desktop opens with the browser tabs and the editor that were left there.||Вход в пространство Acme на Mac: открывается его рабочий стол с вкладками браузера и редактором, какими их оставили.]]">
+            <video muted playsinline preload="none" data-src="{{base}}media/space.mp4" aria-hidden="true"></video>
+          </div>
+          <figcaption><b>[[Enter Acme||Войти в Acme]]</b> <span>[[On a Mac, its desktop comes back with the Chrome tabs and the VS Code window you left there. Close puts them away.||На Mac его рабочий стол возвращается с теми вкладками Chrome и окном VS Code, которые вы там оставили. Close убирает их.]]</span> <button class="k-play" type="button" hidden>[[Pause||Пауза]]</button></figcaption>
+        </figure>
+        <figure class="clip">
+          <div class="clip-f clip-u frame"><img src="{{base}}media/home/usage-490.webp" srcset="{{base}}media/home/usage-490.webp 490w, {{base}}media/home/usage-980.webp 980w" sizes="(max-width: 767px) calc(100vw - 40px), 392px" width="490" height="612" loading="lazy" alt="[[Usage in Real with sample data: the personal Claude account, Acme’s team account and a Codex account, each with its 5-hour window and its week, how much is used and when it resets.||Usage в Real на вымышленных данных: личный аккаунт Claude, командный аккаунт Acme и аккаунт Codex, у каждого пятичасовое окно и неделя, сколько потрачено и когда сброс.]]"></div>
+          <figcaption><b>Usage</b> <span>[[Every Claude and Codex account at once: its 5-hour window, its week, and what your chats used. Costs are estimates at API prices.||Все аккаунты Claude и Codex сразу: пятичасовое окно, неделя и сколько потратили ваши чаты. Стоимость оценена по ценам API.]]</span></figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec eco ch wd" id="everywhere" aria-labelledby="eco-h" data-at="13:10" data-say="[[waiting for your answer||ждёт вашего ответа]]">
+    <div class="wrap">
+      <span class="anchor" id="session"></span><span class="anchor" id="remote"></span>
+      <div class="sec-head grid">
+        <div class="sh-l"><p class="when">13:10</p><h2 id="eco-h"><span>[[Answer on your phone.||Ответьте с телефона.]]</span> <span>[[Your terminal already has it.||В терминале ответ уже есть.]]</span></h2></div>
+        <p class="sh-p">[[A chat in Real is the agent’s own session, not a copy of it. With Claude Code, an answer you tap on the phone is in the session that <code>claude attach</code> opens in any terminal. The phone works on any network, end-to-end encrypted, with no account.||Чат в Real — сама сессия агента, а не её копия. В Claude Code ответ с телефона попадает в ту же сессию, которую <code>claude attach</code> открывает в любом терминале. Телефон работает из любой сети, со сквозным шифрованием и без аккаунта.]] <a href="{{iphoneHref}}">[[More about Real for iPhone||Подробнее о Real для iPhone]]</a></p>
+      </div>
+      <div class="sync" id="sync">
+        <p id="sync-t"><b>[[dark-mode has a question.||У dark-mode есть вопрос.]]</b> <span class="if-live">[[Click an answer on the iPhone, or click into the Mac and press 1 or 2.||Нажмите ответ на iPhone или щёлкните по окну Mac и нажмите 1 или 2.]]</span><span class="if-poster">[[Tap an answer on the iPhone.||Нажмите ответ на iPhone.]]</span></p>
+        <button class="btn btn-sm" type="button" data-reset hidden>[[Start over||Начать заново]]</button>
+      </div>
+      <div class="duo" id="duo">
+        <figure class="scr s-mac">
+          <figcaption><b>[[Real on a Mac||Real на Mac]]</b><span class="state" data-state="needs"><i aria-hidden="true"></i><span data-needs="[[needs you||ждёт вас]]" data-working="[[working||работает]]" data-done="[[done||готово]]">[[needs you||ждёт вас]]</span></span></figcaption>
+          <div class="mac-d frame" id="duo-mac"><div class="screen">
+            <img class="poster" src="{{base}}media/home/duo-mac-828.webp" srcset="{{base}}media/home/duo-mac-828.webp 828w, {{base}}media/home/duo-mac-1656.webp 1656w" sizes="(max-width: 767px) 460px, (max-width: 1023px) calc(100vw - 64px), 828px" width="1104" height="672" loading="lazy" alt="[[Real on a Mac: the sidebar with Acme’s projects, and the dark-mode tab with its Claude Code session, which asks whether dark mode should follow the system setting.||Real на Mac: слева проекты Acme, справа вкладка dark-mode с сессией Claude Code, которая спрашивает, должна ли тёмная тема следовать настройке системы.]]">
+          </div><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span></div>
+        </figure>
+        <figure class="scr s-term">
+          <div class="term frame" id="duo-term">
+            <div class="term-bar"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span><b>[[Any terminal||Любой терминал]]</b><span class="state" data-state="needs"><i aria-hidden="true"></i><span data-needs="[[needs you||ждёт вас]]" data-working="[[working||работает]]" data-done="[[done||готово]]">[[needs you||ждёт вас]]</span></span></div>
+<pre id="term"><span class="p">$</span> claude attach d52464e8
+
+⏺ The toggle is ready. One question first: should dark mode follow the system setting?
+
+<b>❯ 1. Yes, follow the system</b>
+  2. No, start in light mode</pre>
+          </div>
+          <figcaption class="sr">[[Any terminal: claude attach opens the same Claude Code session; codex resume continues a Codex one.||Любой терминал: claude attach открывает ту же сессию Claude Code, codex resume продолжает сессию Codex.]]</figcaption>
+        </figure>
+        <figure class="scr s-ios">
+          <figcaption><b>[[Real for iPhone||Real для iPhone]]</b><span>{{iphoneStatus}}</span></figcaption>
+          <div class="phone frame" id="duo-ios"><div class="phone-screen">
+            <div class="ios-in">
+              <img class="poster" src="{{base}}media/home/ios-needs-340.webp" srcset="{{base}}media/home/ios-needs-340.webp 340w, {{base}}media/home/ios-needs-680.webp 680w" sizes="320px" width="402" height="874" loading="lazy" alt="[[Real for iPhone, a native app: the dark-mode chat with the same question and two answers to tap.||Real для iPhone, нативное приложение: чат dark-mode с тем же вопросом и двумя ответами.]]">
+              <button class="ios-a" type="button" data-answer="0" aria-label="[[Answer on the iPhone||Ответить на iPhone]]: Yes, follow the system"></button>
+              <button class="ios-a" type="button" data-answer="1" aria-label="[[Answer on the iPhone||Ответить на iPhone]]: No, start in light mode"></button>
+            </div>
+          </div></div>
+        </figure>
+      </div>
+      <p class="duo-note" id="duo-note"><span class="if-live">[[The Mac is live.||Окно Mac живое.]] </span>[[The iPhone’s pictures are the native app’s own screens, and the terminal is drawn. All on sample data.||Снимки iPhone сделаны в самом приложении, терминал нарисован. Все данные вымышленные.]]</p>
+      
+      <h3 class="where-h">[[Where Real runs||Где работает Real]]</h3>
+      <ul class="where">
+        <li><h4>Mac</h4><p class="st">[[Available||Есть]] · {{version}}</p><p>[[Apple silicon, macOS 13.3 or later. Signed and notarized by Apple. Everything, with ⌥Space and a desktop per Space.||Apple silicon, macOS 13.3 или новее. Подписан и нотаризован Apple. Есть всё, включая ⌥Space и рабочий стол для каждого пространства.]]</p></li>
+        <li><h4>Windows</h4><p class="st">[[Available||Есть]] · {{version}}</p><p>[[Windows 10 (1903+) or 11, x64. No admin rights. The installer isn’t code-signed yet. ⌥Space, Space desktops and VS Code are Mac only for now.||Windows 10 (1903+) или 11, x64. Без прав администратора. Установщик пока не подписан. ⌥Space, рабочие столы и VS Code пока только на Mac.]]</p></li>
+        <li><h4>iPhone</h4><p class="st">{{iphoneStatus}}</p><p>[[A native app for iOS 26. Pairs with your Mac by QR code. {{iphoneGet}} Without the app, the same QR code opens Real in the phone’s browser.||Нативное приложение для iOS 26. Связывается с Mac по QR-коду. {{iphoneGet}} Без приложения тот же QR-код открывает Real в браузере телефона.]]</p></li>
+        <li><h4>[[Linux server||Сервер на Linux]]</h4><p class="st">[[Available||Есть]] · {{version}}</p><p>[[Runs headless on a Linux machine, also in Docker or a Coder workspace. Use it from a browser, from Real on your Mac and from the phone. Add it with Add Computer… or <code>orbit pair</code>.||Работает на машине с Linux без экрана, а также в Docker или Coder workspace. Пользуйтесь им из браузера, из Real на Mac и с телефона. Добавляется через Add Computer… или <code>orbit pair</code>.]]</p></li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="sec keys ch" id="ajournal" aria-labelledby="keys-h" data-at="18:40" data-say="[[writing a note||пишет заметку]]">
+    <div class="wrap">
+      <div class="sec-head grid">
+        <div class="sh-l"><p class="when">18:40</p><h2 id="keys-h"><span>[[Say it once.||Скажите один раз.]]</span> <span>[[You and your agents both have it.||Запись будет и&nbsp;у&nbsp;вас, и&nbsp;у&nbsp;агентов.]]</span></h2></div>
+        <p class="sh-p wd">[[AJournal is the notebook you share. You leave what came to mind on the way home, your agents leave what they found, and every note sits in the project it is about.||AJournal — ваша общая тетрадь. Вы оставляете то, что пришло в голову по дороге домой, агенты записывают то, что выяснили, и каждая заметка лежит в своём проекте.]]</p>
+        <p class="p-p ph">[[Talk on the way home: Real writes it down and offers a note for each idea. Your agents leave what they found in the same journal.||Наговорите по дороге домой: Real запишет и предложит сделать заметку из каждой мысли. Агенты записывают то, что выяснили, в тот же журнал.]]</p>
+      </div>
+      <div class="p-v ph"><div class="p-pic p-memo frame"><img src="{{base}}media/home/p-ios-memo-900.webp" width="375" height="450" loading="lazy" alt="[[AJournal in Real for iPhone with sample data: the note “On the way home” with a recording, three ideas found in it and the button Split into 3 Notes.||AJournal в Real для iPhone на вымышленных данных: заметка «On the way home» с записью, три найденные в ней мысли и кнопка Split into 3 Notes.]]"></div></div>
+      <div class="keys-grid grid wd">
+        <div class="k-list" role="tablist" aria-label="AJournal" aria-orientation="vertical">
+          <button class="k-tab" type="button" role="tab" id="kt-voice" aria-controls="kp-voice" aria-selected="true" data-k="voice">
+            <span class="caps"><span class="k-btn k-rec"><i aria-hidden="true"></i>0:13</span></span>
+            <span class="k-t">[[Talk, and get notes||Наговорите, получите заметки]]</span>
+            <span class="k-d"><span>[[Record three thoughts in one go. Real writes them down and offers each as its own note in the project. Say “attach invoice.pdf”, and the file comes along.||Скажите три мысли подряд. Real запишет их и предложит сделать из каждой отдельную заметку в проекте. Скажите «приложи invoice.pdf», и файл будет в заметке.]]</span></span>
+          </button>
+          <button class="k-tab" type="button" role="tab" id="kt-agent" aria-controls="kp-agent" aria-selected="false" tabindex="-1" data-k="agent">
+            <span class="caps"><span class="k-btn">orbit note</span></span>
+            <span class="k-t">[[Your agents write here too||Агенты пишут сюда же]]</span>
+            <span class="k-d"><span>[[Ask an agent to leave what it found, and the note keeps a link to its chat. Agents read the project’s notes as well, when you ask.||Попросите агента записать, что он выяснил, и в заметке останется ссылка на его чат. Заметки проекта агенты тоже читают, когда вы просите.]]</span></span>
+          </button>
+          <button class="k-tab" type="button" role="tab" id="kt-note" aria-controls="kp-note" aria-selected="false" tabindex="-1" data-k="note">
+            <span class="caps"><kbd class="k-mac">⇧</kbd><kbd class="k-mac">⌘</kbd><kbd class="k-win">Ctrl</kbd><kbd class="k-win">Shift</kbd><kbd>J</kbd></span>
+            <span class="k-t">Remember This</span>
+            <span class="k-d"><span>[[Select an agent’s words and keep them as a note. Add to Chat hands it to any agent later; Remind Me brings it back at the time you pick.||Выделите слова агента и сохраните их заметкой. Add to Chat потом передаст её любому агенту, а Remind Me вернёт её в нужное время.]]</span></span>
+          </button>
+        </div>
+        <div class="k-stage">
+          <div class="k-frame frame">
+            <div class="k-panel on" role="tabpanel" id="kp-voice" aria-labelledby="kt-voice"><figure>
+              <img src="{{base}}media/home/keys-voice-928.webp" srcset="{{base}}media/home/keys-voice-928.webp 928w, {{base}}media/home/keys-voice-1856.webp 1856w" sizes="792px" width="928" height="580" loading="lazy" alt="[[AJournal beside the dark-mode chat: a 13-second recording with “3 ideas in this recording”, each with a headline and its time, and the button Split into 3 Notes.||AJournal рядом с чатом dark-mode: запись на 13 секунд, «3 ideas in this recording», у каждой заголовок и время, и кнопка Split into 3 Notes.]]">
+              <figcaption class="k-note">[[Real transcribes with the Codex you are signed in to; without it, with your own OpenAI key or with Whisper on your computer.||Real расшифровывает запись через Codex, в который вы вошли, а без него через ваш ключ OpenAI или Whisper на вашем компьютере.]]</figcaption>
+            </figure></div>
+            <div class="k-panel" role="tabpanel" id="kp-agent" aria-labelledby="kt-agent" hidden><figure>
+              <img src="{{base}}media/home/keys-agent-928.webp" srcset="{{base}}media/home/keys-agent-928.webp 928w, {{base}}media/home/keys-agent-1856.webp 1856w" sizes="792px" width="928" height="580" loading="lazy" alt="[[AJournal beside the fix-login-bug chat: the note “How long a login lasts”, written by the agent, with a link to its chat.||AJournal рядом с чатом fix-login-bug: заметка «How long a login lasts», которую написал агент, со ссылкой на его чат.]]">
+              <figcaption class="k-note">[[The note the agent wrote at the top of this page.||Та самая заметка, которую агент написал в начале страницы.]]</figcaption>
+            </figure></div>
+            <div class="k-panel" role="tabpanel" id="kp-note" aria-labelledby="kt-note" hidden><figure>
+              <img src="{{base}}media/home/keys-note-928.webp" srcset="{{base}}media/home/keys-note-928.webp 928w, {{base}}media/home/keys-note-1856.webp 1856w" sizes="792px" width="928" height="580" loading="lazy" alt="[[Words selected in dark-mode’s terminal, and beside it the AJournal note they became: in Acme › website, “From dark-mode”, with a title and a line of text.||Слова, выделенные в терминале dark-mode, и рядом заметка AJournal, которой они стали: Acme › website, «From dark-mode», с заголовком и строкой текста.]]">
+              <figcaption class="k-note">[[On sample data.||На вымышленных данных.]]</figcaption>
+            </figure></div>
+          </div>
+          <p class="k-ctl"><button class="k-play" type="button" hidden>[[Pause||Пауза]]</button><span class="k-cap" id="k-cap">[[Real transcribes with the Codex you are signed in to; without it, with your own OpenAI key or with Whisper on your computer.||Real расшифровывает запись через Codex, в который вы вошли, а без него через ваш ключ OpenAI или Whisper на вашем компьютере.]]</span></p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="night" id="night" data-at="22:00" data-say="[[quiet hours||тихие часы]]" aria-label="[[Quiet hours||Тихие часы]]">
+    <div class="wrap">
+      <p class="night-t" aria-hidden="true">22:00</p>
+      <p class="night-p">[[Quiet hours. Until nine Real doesn’t look and doesn’t knock.||Тихие часы. До девяти Real никуда не смотрит и не стучится.]]{{next}}</p>
+    </div>
+  </section>
+
+  <section class="sec ch pro-ch" id="proactive" aria-labelledby="pr-h" data-at="33:00" data-say="[[found something unfinished||нашёл недоделанное]]">
+    <div class="wrap grid">
+      <div class="pro-l">
+        <p class="when">09:00{{next}}</p>
+        <h2 id="pr-h"><span>[[It noticed||Он заметил то,]]</span> <span>[[what you both forgot.||о&nbsp;чём забыли вы&nbsp;оба.]]</span></h2>
+        <p class="lead wd">[[Proactive looks through your chats for work left halfway, says why it thinks so, and writes the message to go on with. You answer Yes, Later or No. It is off until you turn it on, Space by Space.||Proactive ищет в ваших чатах работу, брошенную на полпути, объясняет, почему так решил, и пишет сообщение, чтобы её продолжить. Вы отвечаете Yes, Later или No. Пока вы сами не включите его в нужном пространстве, он выключен.]]</p>
+        <p class="p-p ph">[[Proactive finds work left halfway and writes the message to go on with. You say how much it may look, Space by Space. It is off until you turn it on.||Proactive находит работу, брошенную на полпути, и пишет сообщение, чтобы её продолжить. Насколько внимательно ему смотреть, вы решаете в каждом пространстве отдельно. Сначала он выключен.]]</p>
+        <p class="lv-h wd" id="lv-h">[[Move the slider in the window, or pick a level here:||Передвиньте ползунок в окне или выберите уровень здесь:]]</p>
+        <div class="levels wd" role="radiogroup" aria-labelledby="lv-h">
+          <button type="button" role="radio" aria-checked="true" data-level="off"><b>Off</b><span>[[Real doesn’t look at this Space.||Real не смотрит в это пространство.]]</span></button>
+          <button type="button" role="radio" aria-checked="false" tabindex="-1" data-level="light"><b>Light</b><span>[[Only what is stuck. Up to 2 a day, never a notification.||Только то, что застряло. До 2 в день, без уведомлений.]]</span></button>
+          <button type="button" role="radio" aria-checked="false" tabindex="-1" data-level="medium"><b>Medium</b><span>[[Also the next step after finished work. Up to 4 a day.||Ещё и следующий шаг после готовой работы. До 4 в день.]]</span></button>
+          <button type="button" role="radio" aria-checked="false" tabindex="-1" data-level="high"><b>High</b><span>[[Also ideas, and a look every morning. Up to 8 a day.||Ещё идеи и осмотр каждое утро. До 8 в день.]]</span></button>
+        </div>
+        <p class="small wd">[[It only reads. Nothing is sent without your Yes. A look runs on Claude Haiku with the Space’s own account and costs about $0.002 to $0.004 at API prices. When Claude is signed out, it runs on Codex.||Он только читает. Без вашего Yes ничего не уходит. Один осмотр делает Claude Haiku на аккаунте этого пространства, по ценам API это примерно $0.002–0.004. Если вход в Claude не выполнен, осмотр делает Codex.]]</p>
+      </div>
+      <div class="p-v ph" id="p-levels">
+        <div class="p-pic frame"><img id="p-level" src="{{base}}media/home/p-level-light-900.webp" width="350" height="190" loading="lazy" alt="[[Proactive’s slider for the Space Acme, set to Light: only what is stuck, up to 2 a day, never a notification.||Ползунок Proactive для пространства Acme на уровне Light: только то, что застряло, до 2 в день, без уведомлений.]]"></div>
+        <div class="p-seg" role="radiogroup" aria-label="[[Level||Уровень]]">
+          <button type="button" role="radio" aria-checked="false" tabindex="-1" data-lv="off">Off</button><button type="button" role="radio" aria-checked="true" data-lv="light">Light</button><button type="button" role="radio" aria-checked="false" tabindex="-1" data-lv="medium">Medium</button><button type="button" role="radio" aria-checked="false" tabindex="-1" data-lv="high">High</button>
+        </div>
+      </div>
+      <div class="pro-r wd" id="pro-live">
+        <div class="live frame" data-vw="440" data-vh="590"><img class="poster" src="{{base}}media/home/day-pro-off-880.webp" width="880" height="1180" loading="lazy" alt="[[Real’s Proactive panel with sample data: the slider Off, Light, Medium, High for the Space Acme.||Панель Proactive в Real на вымышленных данных: ползунок Off, Light, Medium, High для пространства Acme.]]"></div>
+        <p class="duo-note">[[Sample data, so the first look takes a second here. In the app it comes after a chat goes quiet.||Данные вымышленные, поэтому первый осмотр здесь занимает секунду. В приложении он начинается, когда чат затих.]]</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec specs" id="specs" aria-labelledby="specs-h" data-say="[[the facts||факты]]">
+    <div class="wrap">
+      <span class="anchor" id="why"></span><span class="anchor" id="features"></span>
+      <div class="sec-head">
+        <h2 id="specs-h">[[What it is, and what it isn’t.||Что это и чего в нём нет.]]</h2>
+      </div>
+      <ul class="p-where ph">
+        <li><b>Mac</b><span>[[Apple silicon, macOS 13.3+||Apple silicon, macOS 13.3+]]</span></li>
+        <li><b>Windows</b><span>10 (1903+), 11, x64</span></li>
+        <li><b>iPhone</b><span>iOS 26, {{iphoneSoon}}</span></li>
+        <li><b>Linux</b><span>[[a server, Docker, Coder||сервер, Docker, Coder]]</span></li>
+      </ul>
+      <button class="p-more ph" type="button" id="sheet-more" aria-expanded="false" aria-controls="sheet">[[All the facts||Все подробности]]</button>
+      <dl class="sheet" id="sheet">
+        <div><dt>[[Agents||Агенты]]</dt><dd>[[Claude Code, Codex 0.172.0 or later, Google Antigravity, Qwen Code, Kimi Code and OpenCode 2. Any chat continues in a terminal with its agent’s own command, such as <code>codex resume</code>. Branch is for Claude Code and Codex. Ask one of these two to pass work on, and it sends it to another chat.||Claude Code, Codex 0.172.0 или новее, Google Antigravity, Qwen Code, Kimi Code и OpenCode 2. Любой чат продолжается в терминале командой своего агента, например <code>codex resume</code>. Ответвить (Branch) можно чат Claude Code и Codex. Их же можно попросить передать работу, и они отправят её в другой чат.]]</dd></div>
+        <div><dt>[[Your words||Ваши слова]]</dt><dd>[[Go to the agent as you typed them. Real moves them into the right chat and never retells them.||Уходят агенту так, как вы их написали. Real переносит их в нужный чат и не пересказывает.]]</dd></div>
+        <div><dt>[[On a Mac||На Mac]]</dt><dd>[[The menu bar shows who works and who waits. A Claude Code chat opens in your terminal or in VS Code, and goes on from there.||В строке меню видно, кто работает и кто ждёт. Чат Claude Code открывается в вашем терминале или в VS Code и продолжается там.]]</dd></div>
+        <div><dt>[[Accounts||Аккаунты]]</dt><dd>[[None for Real. Your agents’ sign-ins stay on your computer. Claude Code can also run on another provider, such as DeepSeek, Kimi, GLM or Qwen, with its API key.||Для Real аккаунт не нужен. Входы в агентов остаются на вашем компьютере. Claude Code может работать и через другого провайдера, например DeepSeek, Kimi, GLM или Qwen, по его API-ключу.]]</dd></div>
+        <div><dt>[[Privacy||Приватность]]</dt><dd>[[No analytics in the app. Its server listens on 127.0.0.1, and Remote is off until you turn it on.||В приложении нет аналитики. Его сервер слушает 127.0.0.1, а Remote выключен, пока вы его не включите.]]</dd></div>
+        <div><dt>[[Network||Сеть]]</dt><dd>[[The phone reaches the Mac through the Real relay, end-to-end encrypted (Noise NK), or over Wi‑Fi and Tailscale. You can host the relay yourself.||Телефон связывается с Mac через relay Real со сквозным шифрованием (Noise NK) или по Wi‑Fi и Tailscale. Relay можно держать на своём сервере.]]</dd></div>
+        <div><dt>[[Not included||Чего нет]]</dt><dd>[[No code editor, diff review or pull-request flow, on purpose. No cloud sandboxes: the agents run on your computer or your own server. No Linux desktop app; on Linux, Real runs as a server.||Редактора кода, просмотра diff и работы с pull request нет намеренно. Облачных песочниц тоже нет: агенты работают на вашем компьютере или вашем сервере. Приложения для Linux нет, на Linux Real работает как сервер.]]</dd></div>
+        <div><dt>[[Compared||Сравнение]]</dt><dd>[[<a href="{{base}}compare/">Real next to ten other apps</a>, Claude Code desktop, Conductor and Happy among them, with links to what each one says about itself.||<a href="{{base}}compare/">Real рядом с десятью другими приложениями</a>, среди них Claude Code desktop, Conductor и Happy, со ссылками на их собственные страницы (на английском).]]</dd></div>
+        <div><dt>[[Source||Код]]</dt><dd>[[Free and open source, <a href="{{licenseUrl}}" rel="license noopener">MIT</a>: <a href="{{repo}}" rel="noopener">{{repoShort}}</a>. The Mac app also bundles <code>ctx</code>, whose sources aren’t public yet.||Бесплатно и открыто, <a href="{{licenseUrl}}" rel="license noopener">MIT</a>: <a href="{{repo}}" rel="noopener">{{repoShort}}</a>. В приложение для Mac входит и <code>ctx</code>, его код пока не опубликован.]]</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="sec faq" id="faq" aria-labelledby="faq-h" data-say="[[your questions||ваши вопросы]]">
+    <div class="wrap grid">
+      <h2 id="faq-h" class="faq-l">[[Questions||Вопросы]]</h2>
+      <div class="faq-r">
+{{faq}}
+      </div>
+    </div>
+  </section>
+
+  <section class="post wd" aria-label="[[From the blog||Из блога]]">
+    <div class="wrap"><a class="post-a" href="{{postHref}}"><span class="l2">[[From the blog||Из блога]] · {{postDate}}[[|| · на английском]]</span><b>{{postTitle}}</b></a></div>
+  </section>
+
+  <section class="sec dl" id="download" aria-labelledby="dl-h" data-say="[[done||готово]]">
+    <div class="wrap grid">
+      <div class="dl-l">
+        <h2 id="dl-h"><span>[[That was one day.||Это был один день.]]</span> <span class="l2">[[Yours can start now.||Ваш может начаться сейчас.]]</span></h2>
+      </div>
+      <div class="dl-r">
+      <div class="p-end ph">
+        <button class="btn btn-primary" type="button" data-share>[[Send to your computer||Отправить на компьютер]]</button>
+        <p>[[Real runs on your computer, and the phone is for answering. The files are here as well:||Real работает на компьютере, а с телефона вы отвечаете. Файлы есть и здесь:]]</p>
+        <a href="{{downloadUrl}}">[[Download for macOS||Скачать для macOS]]<small>Real.dmg</small></a>
+        <a href="{{downloadUrlWindows}}">[[Download for Windows||Скачать для Windows]]<small>Real-Setup.exe</small></a>
+      </div>
+      <div class="dl-btns wd">
+        {{dlPairLg}}
+      </div>
+      <p class="brew for-brew wd"><span>[[or||или]]</span><code>brew install --cask razinaleksandr/real/real</code><button class="copy" type="button" data-copy="brew install --cask razinaleksandr/real/real" aria-label="[[Copy the brew command||Копировать команду brew]]">[[Copy||Копировать]]</button></p>
+      <p class="meta win-note">[[The installer isn’t code-signed yet, so Windows may warn the first time.||Установщик пока не подписан, поэтому в первый раз Windows может предупредить.]]</p>
+      <p class="req">[[Version||Версия]] {{version}}, {{versionDate}}. [[It updates itself.||Обновляется сам.]] <a href="{{releasesUrl}}" rel="noopener">[[What’s new||Что нового]]</a></p>
+      <p class="req">[[You need at least one agent installed: Claude Code, Codex 0.172.0 or later, Google Antigravity, Qwen Code, Kimi Code or OpenCode 2.||Нужен хотя бы один установленный агент: Claude Code, Codex 0.172.0 или новее, Google Antigravity, Qwen Code, Kimi Code или OpenCode 2.]]</p>
+      <p class="req">{{devNote}}</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+{{>foot}}
+
+<!-- The scroll agent: the dot that left the headline keeps running down the page’s edge (day.js). A mouse can drag it;
+     for everyone else it only says what time of the day it is, so it is hidden from screen readers. -->
+<div class="rail" id="rail" aria-hidden="true"><i class="rail-track"></i><i class="rail-line"></i><span class="rail-ticks"></span><span class="rail-hit"></span><span class="rail-head"><i class="rail-dot"></i><span class="rail-tag"><i class="rail-spin turn"></i><b class="rail-time">09:00</b><span class="rail-say"></span></span></span></div>
+<a class="up" href="#top" aria-label="[[Back to top||Наверх]]" title="[[Back to top||Наверх]]"><svg width="16" height="16" viewBox="0 0 18 18" aria-hidden="true"><path d="M9 14.5V4M4.5 8.5 9 4l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+
+<dialog class="demo" id="demo" aria-label="{{videoTitle}}">
+  <form method="dialog"><button class="btn btn-sm">[[Close||Закрыть]]</button></form>
+  <video controls playsinline preload="none" width="1920" height="{{videoH}}" style="aspect-ratio: 1920 / {{videoH}}" data-src="{{video}}.mp4" data-poster="{{video}}.webp"></video>
+</dialog>
+
+<p class="sr" id="announce" aria-live="polite"></p>
+</body>
+</html>

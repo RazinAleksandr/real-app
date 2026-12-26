@@ -1,107 +1,81 @@
-<p align="center">
-  <img src="site/static/media/app-icon-512.png" width="112" alt="Real 应用图标">
-</p>
+<p><a href="https://real-agents.dev/"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/zh-CN/hero-phone.svg"><img align="top" width="100%" src="demo/assets/readme/zh-CN/hero.svg" alt="Real。别再读代码了。和你的智能体对话。你与 Claude Code、Codex 和其他编程智能体共用的地方：一张地图，看清谁在做什么；一本日志，你和智能体都能读。适合同时运行许多会话的人。图中是带有 Acme 和 Side project 两个空间的地图；一条蓝线从标题出发，绕过对话 fix-login-bug，一直向下穿过整个页面。"></picture></a></p>
 
-<h1 align="center">Real</h1>
+<p><a href="https://real-agents.dev/media/clip.mp4"><img width="100%" src="demo/assets/readme/demo.gif" alt="15 秒了解 Real（示例数据）：地图显示所有空间时，在手机上回复对话；智能体在白板上用便签讲解问题；Mac 和手机上的 AJournal；主动模式提出下一步，对话开始工作。点击观看视频。"></a></p>
 
-<p align="center">
-  <b>别再读代码了。和你的智能体对话。</b><br>
-  Real: Agent Spaces，一款免费开源的 Mac 应用，适合同时运行许多 Claude Code 和 Codex 会话的人。
-</p>
+**Real** 是一款免费开源的 Mac 和 Windows 应用，适合同时运行许多编程智能体会话的人：Claude Code、Codex、Google Antigravity、Qwen Code、Kimi Code 和 OpenCode。这些会话都在一个窗口里，每个对话仍是普通的会话，也可以在终端里打开。
 
-<p align="center">
-  <a href="#安装"><b>安装</b></a> ·
-  <a href="https://real-agents.dev/">官网</a> ·
-  <a href="docs/guide.md">使用指南</a> ·
-  <a href="https://github.com/RazinAleksandr/real-app/releases">版本发布</a>
-</p>
+[官网](https://real-agents.dev/) · [使用指南](docs/guide.md)（英文） · [版本发布](https://github.com/RazinAleksandr/real-app/releases) · [English](README.md) · [Русский](README.ru.md) · **简体中文**
 
-<p align="center"><sub><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <b>简体中文</b></sub></p>
-
-<p align="center">
-  <a href="https://real-agents.dev/media/guide-en.mp4"><img src="demo/assets/readme-demo-en.gif" width="100%" alt="40 秒了解 Real：空间及其项目和对话，地图显示哪个对话在等你，在任何应用中按 Option-Space 打开对应的对话，在 iPhone 上回复，进入一个拥有独立桌面的空间"></a>
-  <br>
-  <sub>40 秒，示例数据，英文字幕。点击观看有声版本。</sub>
-</p>
-
-Real 把你所有的编程智能体会话放进一个窗口，并按你本来的工作方式整理：先按空间（公司、客户、研究、个人项目），再按项目文件夹，
-最后按对话。你能看到哪个对话在工作、哪个在等你，点一下就进入真实的会话。每个空间都可以登录自己的 Claude 和 Codex 账号。
-Real 不会把智能体再包一层聊天界面：每个对话都是普通的 Claude Code 或 Codex 会话，也可以在终端里打开。
+窗口顶部的光球是 Real 的主动层，在你为某个空间打开之前一直关闭。它会在相关的对话里直接指出看起来被遗忘或做了一半的工作（你欠的回复、出错的工作、下一步、新想法），你回答 **Yes**、**Later** 或 **No**。滑块决定它说多少；没有你的 Yes，什么都不会发送。
 
 ## 安装
+
+**Mac**（Apple 芯片，macOS 13.3 或更高版本）
 
 ```sh
 brew install --cask razinaleksandr/real/real
 ```
 
-或者下载 **[Real.dmg](https://github.com/RazinAleksandr/real-app/releases/latest/download/Real.dmg)**，打开后把 Real
-拖到“应用程序”。Real 经过 Apple 签名和公证，并会自动更新。
+或者下载 [Real.dmg](https://dl.real-agents.dev/mac?src=readme)，把 Real 拖到“应用程序”。应用经过 Apple 签名和公证，并会自动更新。
 
-需要 Apple 芯片的 Mac、macOS 13.3 或更高版本，以及已安装并登录的
-[Claude Code](https://docs.anthropic.com/en/docs/claude-code)（如果使用 [Codex](https://github.com/openai/codex)，也要登录）。
-首次启动时，点击左栏的 **+**，选择你工作的文件夹，例如 `~/work/acme`：它会成为一个空间，里面的文件夹成为项目，
-在其中运行过的对话也会出现在对应项目里。
+**Windows**（Windows 10 1903 或更高版本，或 Windows 11；x64）。下载 [Real-Setup.exe](https://dl.real-agents.dev/windows?src=readme) 并运行。不需要管理员权限，会自动更新。安装程序暂未签名：如果 Windows 提示“Windows 已保护你的电脑”，点击 **更多信息**，再点击 **仍要运行**。
 
-## 工作方式
+**iPhone。** TestFlight 测试版：[加入测试](https://testflight.apple.com/join/J3vRyPaR)。即将上架 App Store。也可以[从源码构建](ios/README.md)，或扫描 Mac 上的二维码，在手机浏览器里打开 Real。
 
-### 空间、项目、对话
+手边没有 Mac？Real 也能运行在 Linux 服务器上（Docker、家用服务器、Coder 工作区），通过浏览器和手机使用：
+[docs/self-hosting.md](docs/self-hosting.md)。
 
-空间是你工作的一部分：有自己的根文件夹、自己的 Claude Code 和 Codex 账号，以及自己的 macOS 桌面，浏览器标签页和编辑器都保持你离开时的样子。
-空间里的每个文件夹是一个项目，每个对话归入它运行所在的项目。一个仓库的克隆和它的 worktree 算作一个项目，新对话在其中一个副本里运行，所以智能体会读取仓库的 AGENTS.md 和 CLAUDE.md。
+至少需要安装一个智能体：[Claude Code](https://docs.anthropic.com/en/docs/claude-code)、[Codex](https://github.com/openai/codex)、[Google Antigravity](https://antigravity.google/docs/cli/)、[Qwen Code](https://github.com/QwenLM/qwen-code)、[Kimi Code](https://github.com/MoonshotAI/kimi-code) 或 [OpenCode](https://github.com/sst/opencode) 2。首次启动时，点击左栏的 **+**，选择你工作的文件夹，例如 `~/work/acme`：它会成为一个空间，里面的文件夹成为项目，在其中运行过的对话也会出现在对应项目里。
 
-<p align="center"><img src="site/static/readme/model-en.webp" width="100%" alt="三列：空间（Acme、Side project、Personal）、Acme 的项目（website、api）以及 website 的对话（dark-mode 在等你，fix-login-bug 已打开）"></p>
-
-### 看清谁在等你
-
-<kbd>⌘</kbd> <kbd>G</kbd> 打开地图：每个空间是一块区域，每个项目是一个方块，每个对话是一个带状态的标签。蓝色表示正在工作，
-黄色表示在等你回答，绿色表示已打开。需要你的对话会高亮显示，侧边栏和收件箱也同样显示。
-
-<p align="center"><img src="site/static/readme/map.webp" width="100%" alt="地图先高亮正在工作的对话，再高亮等待回答的对话"></p>
-
-### 一次点击，进入真实会话
-
-双击一个对话，它的会话就会停在智能体正在提问的地方打开。这和终端、VS Code 看到的是同一个会话。你可以为对话创建分支（Branch），
-换一种做法而不丢失原来的；也可以在任何应用上按 <kbd>⌥</kbd> <kbd>Space</kbd>，输入任务，Real 会推荐已经有上下文的对话。
-
-<p align="center"><img src="site/static/readme/session.webp" width="100%" alt="双击 dark-mode 对话，打开它的 Claude Code 会话和其中的问题"></p>
-
-### Real for iPhone
-
-扫描 Mac 上的二维码，你的空间、对话、地图和 AJournal 就都在手机上了：任何网络都能用，不需要账号。手机和 Mac 之间端到端加密，
-中间的中继服务器只能看到密文。对话可以在带按键行的终端里打开，也可以作为聊天打开，点一下就能回答问题。
-
-<p align="center">
-  <img src="site/static/media/iphone-home-390.webp" width="250" alt="Real for iPhone：一个在等你的对话，下面是空间 Northwind、Research 和 Personal">
-  &nbsp;
-  <img src="site/static/media/iphone-chat-390.webp" width="250" alt="Real for iPhone：对话询问用户丢失唯一的 passkey 时该怎么办，下面有三个可点选的回答">
-  &nbsp;
-  <img src="site/static/media/iphone-terminal-390.webp" width="250" alt="Real for iPhone：同一个对话在终端中，输入框上方是按键行">
+<p>
+<a href="docs/guide.md"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/zh-CN/task-phone.svg"><img align="top" width="100%" src="demo/assets/readme/zh-CN/task.svg" alt="09:20。写下任务。Real 知道该交给谁。⌘K 面板里输入了 “people get logged out”；蓝线绕过 Real 选出的对话：Acme / website 里的 fix-login-bug。"></picture></a>
+<a href="docs/guide.md"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/zh-CN/two-phone.svg"><img align="top" width="100%" src="demo/assets/readme/zh-CN/two.svg" alt="11:30。两个客户。两个 Claude 账号。一台电脑。空间 Acme 和 Side project 并排，各有自己的 Claude 和 Codex 登录；蓝线穿过两者。"></picture></a>
+<a href="https://real-agents.dev/iphone/"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/zh-CN/answer-phone.svg"><img align="top" width="100%" src="demo/assets/readme/zh-CN/answer.svg" alt="13:10。在手机上回答。终端里已经有了。对话 dark-mode 在 iPhone 和 Mac 的终端里问同一个问题：“Should dark mode follow the system setting?”；同一条线绕过两处的回答 “Yes, follow the system”。"></picture></a>
+<a href="docs/guide.md"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/zh-CN/say-phone.svg"><img align="top" width="100%" src="demo/assets/readme/zh-CN/say.svg" alt="18:40。说一次。你和智能体都有了。一条带有 13 秒录音的笔记：蓝线进入录音，分成三个想法，再合为一条。"></picture></a>
+<a href="#安装"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/zh-CN/end-phone.svg"><img align="top" width="100%" src="demo/assets/readme/zh-CN/end.svg" alt="这就是一天。你的一天现在开始。"></picture></a>
 </p>
 
-更多：[使用指南](docs/guide.md)（所有界面和快捷键，英文）、[Real 的工作原理](docs/how-it-works.md)（组成部分、隐私与网络、常见问题，英文）。
+<sub>这些都是 Real 自己的窗口，使用示例数据。可以操作的窗口和一段短视频在 [real-agents.dev](https://real-agents.dev/)。</sub>
 
-## 限制
+## 用文字再讲一遍这一天
 
-- 仅支持 Apple 芯片的 Mac，macOS 13.3 或更高版本。
-- 已验证的智能体是 Claude Code 和 Codex。Codex 对话暂时不能在 VS Code 中打开，并且会在 Real 退出时停止（再次打开时继续）。
-- 在其他终端中以交互方式启动的会话，在 Real 中是只读的，直到你在那里输入 `/bg` 把它交给 Real。
+**谁在做什么。** <kbd>⌘</kbd> <kbd>G</kbd> 打开地图：空间是区域，项目是方块，对话是标签。蓝色表示正在工作，黄色表示在等你回答，绿色表示已打开。侧边栏和收件箱也同样显示。
+
+**09:20，一个任务。** 按 <kbd>⌘</kbd> <kbd>K</kbd>，在 Mac 上还可以在任何应用上按 <kbd>⌥</kbd> <kbd>Space</kbd>：写下任务，Real 会推荐已经有上下文的对话。同一个输入框也能按名称或对话里说过的内容找到对话（包括较早的对话），并显示匹配的那一行。
+
+**11:30，两个客户。** 空间是你工作的一部分：有自己的根文件夹、自己的 Claude Code 和 Codex 账号；在 Mac 上还有自己的桌面，浏览器标签页和编辑器都保持你离开时的样子。空间里的每个文件夹是一个项目，每个对话归入它运行所在的项目。一个仓库的克隆和它的 worktree 算作一个项目。Claude 账号也可以通过其他提供与 Anthropic 兼容 API 的服务运行，例如 DeepSeek、Kimi、GLM 或 Qwen：用它的地址和密钥添加即可。
+
+**13:10，一个回答。** Real 不会把智能体再包一层聊天界面。对话会停在它正在提问的地方打开，用的就是智能体自己的会话；Claude Code 对话可以同时在终端和 VS Code 中打开。你可以为 Claude Code 或 Codex 对话创建分支（Branch），换一种做法而不丢失原来的。在手机上仍是同一个会话，任何网络都能用，不需要账号：手机和 Mac 之间端到端加密，中间的中继服务器只能看到密文。
+
+**18:40，一个想法。** AJournal 按项目保存笔记。直接在笔记里录音：Real 会转写录音，提议把多个想法拆分成各自的笔记，并附上你说出的项目文件；保存前你可以逐项检查。**Remind Me** 会让笔记回到 Needs you，**Remember This** 保存对话里的原话，**Add to &lt;chat&gt;** 把笔记放进当前对话的消息里。
+
+**同时看多个对话。** <kbd>⌘</kbd> <kbd>E</kbd> 打开 Wall：最多 12 个对话并排显示，每个都是实时终端。你也可以让 Claude Code 或 Codex 对话把工作转交出去，它会发送给任意空间里的另一个对话。
+
+**一张草图。** Board 是对话旁边的白板：在上面画，把它加到对话里，智能体会用便签直接在白板上回答。
+
+**做到一半的工作。** Proactive 默认关闭，由你按空间打开。它会在相关的对话里指出你还没回答的问题或没做完的步骤。你回答 **Yes**、**Later** 或 **No**；没有你的 Yes，什么都不会发送。
+
+更多：[使用指南](docs/guide.md)（所有界面和快捷键）、[Real 的工作原理](docs/how-it-works.md)（组成部分、隐私与网络、常见问题）、[使用场景](https://real-agents.dev/use-cases/)，以及[我如何同时运行十个智能体](https://real-agents.dev/blog/many-coding-agents/)（均为英文）。
+
+<details>
+<summary><b>限制</b>：Real 目前还做不到的</summary>
+
+- Windows 版没有空间窗口（进入和关闭）、VS Code 集成和全局 ⌘K 面板。
+- 在 Linux 服务器上，Real 运行时没有 Mac 的窗口和 VS Code 功能（[docs/self-hosting.md](docs/self-hosting.md)）。
+- 并非所有功能都支持每个智能体。只有 Claude Code 对话可以在 VS Code 中打开，它们在 Real 退出后也会继续运行；其他智能体的对话会在你再次打开时继续。创建分支和每个空间使用单独账号仅支持 Claude Code 和 Codex。
+- 在其他终端中以交互方式启动的 Claude Code 会话，在 Real 中是只读的，直到你在那里输入 `/bg` 把它交给 Real。
 - 没有客户端连接的 Claude Code 后台会话大约一小时后会停止。它们显示为休眠，在你打开或发送消息时继续。
-- Real for iPhone 还没有上架 App Store；在此之前，可以从源码构建（[ios/README.md](ios/README.md)），或用手机浏览器扫描同一个二维码打开 Real。
-  它暂时没有推送通知。
 - Real for Android（在 Chrome 中运行的手机页面，带通知）还没有上架 Google Play；可以从源码构建（[android/README.md](android/README.md)），
   或在手机的 Chrome 中扫描同一个二维码打开 Real。
 - 从源码构建 Mac 应用需要 `ctx`，它的源码尚未公开。服务器和网页界面不需要它也能构建（[CONTRIBUTING.md](CONTRIBUTING.md)）。
 
-## 开发
+</details>
 
-Real 由 Node 服务器（四个依赖，无框架）、React 界面和 Swift 外壳组成。[CONTRIBUTING.md](CONTRIBUTING.md) 介绍代码结构和如何从源码运行，
-[AGENTS.md](AGENTS.md) 介绍分支流程和检查，适用于人和编程智能体。可以从
-[good first issue](https://github.com/RazinAleksandr/real-app/labels/good%20first%20issue) 开始。问题和想法请发到
-[Discussions](https://github.com/RazinAleksandr/real-app/discussions)；安全问题请按 [SECURITY.md](SECURITY.md) 私下报告。
+<details>
+<summary><b>构建与修改</b>：源码、检查、在哪里提问</summary>
 
-## 许可证
+Real 由 Node 服务器（四个依赖，无框架）、React 界面和 Swift 外壳组成。[CONTRIBUTING.md](CONTRIBUTING.md) 介绍代码结构和如何从源码运行，[AGENTS.md](AGENTS.md) 介绍分支流程和检查，适用于人和编程智能体。可以从 [good first issue](https://github.com/RazinAleksandr/real-app/labels/good%20first%20issue) 开始。问题和想法请发到 [Discussions](https://github.com/RazinAleksandr/real-app/discussions)；安全问题请按 [SECURITY.md](SECURITY.md) 私下报告。
 
-[MIT](LICENSE)。Real 是独立项目，并非由 Anthropic 或 OpenAI 开发。作者：**Aleksandr Razin**
-（[LinkedIn](https://www.linkedin.com/in/a-razin)）。
+</details>
 
-如果 Real 为你节省了时间，点个 Star 能帮助更多人找到它。有问题或想法，欢迎到 [Discussions](https://github.com/RazinAleksandr/real-app/discussions) 交流。
+[MIT](LICENSE)。Real 是独立项目，并非由它所运行的智能体背后的公司开发。作者：**Aleksandr Razin**（[LinkedIn](https://www.linkedin.com/in/a-razin)）。如果 Real 为你节省了时间，点个 Star 能帮助更多人找到它。

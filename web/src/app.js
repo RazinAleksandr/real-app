@@ -4,20 +4,29 @@
 import { api } from './api.js';
 import {
   getState, setState, subscribeState, openMapAt, openPalette, closePalette, selectSpace, toast, dismissToast,
-  refresh, refreshSpaces, agentById, windowAction, openSettings, openWhatsNew,
+  loadNotes, openNote, refresh, refreshSpaces, openAgent, agentById, rememberHistoryAgent, windowAction, openSettings, openWhatsNew, switchLayout,
+  openNewForm, onOpenSuggestion, onMomentPlan, openMoment, toggleProactivePanel, noteProactiveSeen,
 } from './state.js';
 import { jumpToAgent, dropPaths } from './terminals.js';
-import { windowsOpen, releaseSummary } from './lib.js';
+import { setChatDraft } from './components/Chat.jsx';
+import { windowsOpen, releaseSummary, hostCaps, IN_DEMO } from './lib.js';
+import { problemReportUrl } from './report.js';
 
-const handler = () => window.webkit?.messageHandlers?.orbit || null;
+// Real.app on the Mac (WKWebView) or Real for Windows (WebView2, windows/): the same messages either way.
+const handler = () => window.webkit?.messageHandlers?.orbit || window.chrome?.webview || null;
 
-// Running inside Orbit.app's WKWebView.
+// Running inside Real.app or Real for Windows.
 export const isApp = () => !!handler();
 
-// Web → native. Returns false when there is no bridge (browser).
+// The app the page runs in: 'mac', 'windows', or null in a browser.
+export const appHost = () => (window.webkit?.messageHandlers?.orbit ? 'mac' : window.chrome?.webview ? 'windows' : null);
+
+// Web → native. Returns false when there is no bridge (browser). The demo speaks only for its own look and Real's
+// update: its files and Spaces are made up.
+const DEMO_MESSAGES = new Set(['ready', 'theme', 'zoom', 'update']);
 export function post(type, payload = {}) {
   const h = handler();
-  if (!h) return false;
+  if (!h || (IN_DEMO && !DEMO_MESSAGES.has(type))) return false;
   try {
     h.postMessage({ type, ...payload });
     return true;
@@ -46,6 +55,17 @@ function folderPicked({ requestId, path } = {}) {
   picks.delete(requestId);
   resolve(typeof path === 'string' && path ? path : null);
 }
+
+// ------------------------------------------------------------------ the demo (Real for Windows)
+
+// Try the Demo: the sample world (fixtures.js) in this window, to look around without an agent signed in. The real
+// chats go on in the server meanwhile.
+export const canTryDemo = () => appHost() === 'windows' && !IN_DEMO;
+export const tryDemo = () => location.assign(`${import.meta.env.BASE_URL}?fixtures=1&demo=app&host=${hostCaps.host}&version=${encodeURIComponent(getState().version)}`);
+export const leaveDemo = (params = {}) => {
+  const q = new URLSearchParams(params).toString();
+  location.assign(`${import.meta.env.BASE_URL}${q && `?${q}`}`);
+};
 
 // Run fn once the first data load is done (native calls may arrive before that).
 function whenBooted(fn) {
@@ -165,9 +185,11 @@ export const saveSpace = (spaceId) => windowAction(spaceId, 'save');
 async function openAgentFromApp(agentId, opts) {
   if (!agentId) return;
   const draft = opts && typeof opts.draft === 'string' ? opts.draft : '';
+  if (IN_DEMO && !agentById(agentId)) return leaveDemo({ agent: agentId, ...(draft && { draft }) }); // a real chat's notification
   closePalette(); // an open in-window palette would keep the focus away from the terminal
-  if (!agentById(agentId)) await refresh().catch(() => {}); // e.g. just created from the palette panel
-  await jumpToAgent(agentId, draft);
+  if (!agentById(agentId)) await api.agent(agentId).then(rememberHistoryAgent).catch(() => {});
+  if (opts?.viewOnly) openAgent(agentId);
+  else await jumpToAgent(agentId, draft);
 }
 
 async function selectSpaceFromApp(spaceId) {
@@ -176,22 +198,76 @@ async function selectSpaceFromApp(spaceId) {
   if (getState().spaces.some((s) => s.id === spaceId)) selectSpace(spaceId);
 }
 
-// Browser fallback of the palette panel: /?agent=<id>&draft=<text> opens the agent with the draft typed.
+// Browser fallback of the palette panel: /?agent=<id>&draft=<text> opens the agent with the draft typed. A tapped
+// reminder with Real closed: /?note=<id> opens the note.
 function openFromUrl() {
   const params = new URLSearchParams(location.search);
+  const suggestionId = params.get('suggestion');
+  if (suggestionId) {
+    params.delete('suggestion');
+    const rest = params.toString();
+    history.replaceState(null, '', location.pathname + (rest ? `?${rest}` : '') + location.hash);
+    openSuggestion(suggestionId);
+    return;
+  }
+  const noteId = params.get('note');
+  if (noteId) {
+    params.delete('note');
+    history.replaceState(null, '', location.pathname + (params.toString() ? `?${params}` : '') + location.hash);
+    openNoteLink(noteId);
+    return;
+  }
   const agentId = params.get('agent');
   if (!agentId) return;
   const draft = params.get('draft') || '';
+  const viewOnly = params.get('viewOnly') === '1';
+  params.delete('viewOnly');
   params.delete('agent');
   params.delete('draft');
   const rest = params.toString();
   history.replaceState(null, '', location.pathname + (rest ? `?${rest}` : '') + location.hash);
-  jumpToAgent(agentId, draft);
+  openAgentFromApp(agentId, { draft, viewOnly });
 }
+
+// A moment's notification was clicked (macOS, a push, the browser): open its chat, where its card is.
+export function openSuggestion(id) {
+  whenBooted(() => openMoment(id));
+}
+onOpenSuggestion((id) => openSuggestion(id));
+
+// Yes on a moment: the server sent the draft and submitted it (open the chat to watch it work), or it is typed into the
+// chat for the user to finish (draft; on the phone page it goes into the Chat view's message field, below any text not
+// sent yet), or the New chat form opens in the moment's project with it (an idea, taken only when that chat starts).
+// Nothing more is sent here.
+onMomentPlan((plan) => {
+  if (plan.action === 'new_chat') {
+    const name = String(plan.name || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+    toggleProactivePanel(false);
+    openNewForm({ spaceId: plan.spaceId, projectId: plan.projectId || null, name, prompt: plan.draft, momentId: plan.moment?.id || null });
+    return;
+  }
+  if (!plan.agentId) return;
+  if (plan.action === 'draft' && getState().isMobile) {
+    if (setChatDraft(plan.agentId, plan.draft)) toast({ title: 'Added below your unsent text', body: 'Nothing was sent.', timeout: 4000 });
+    openAgent(plan.agentId);
+    return;
+  }
+  if (plan.action === 'draft') openAgentFromApp(plan.agentId, { draft: plan.draft });
+  else openAgent(plan.agentId);
+});
 
 // A tapped push notification while Real is open (sw.js posts open-agent): open it like the `?agent=` link.
 export function openAgentLink(agentId) {
   whenBooted(() => jumpToAgent(agentId));
+}
+
+// A note from a notification (Real.app's, the phone's push, ?note=): the notes may not be loaded yet.
+export function openNoteLink(id) {
+  whenBooted(async () => {
+    if (!getState().notes.some((n) => n.id === id)) await loadNotes();
+    if (!getState().notes.some((n) => n.id === id)) return toast({ title: 'This note is no longer here.' });
+    openNote(id);
+  });
 }
 
 // Hooks the palette page sets (reset and focus when the panel is shown again).
@@ -212,7 +288,8 @@ function zoomChanged(level, opts = {}) {
 
 // ------------------------------------------------------------------ updates (Real.app, Updater.swift)
 
-// Ask the app: 'check' | 'download' | 'install' (restart into the new version) | 'notes' (the release page).
+// Ask the app: 'check' | 'download' | 'install' (restart into the new version) | 'notes' (the release page) | 'store'
+// (Real's page in the Microsoft Store, for the version installed from there).
 export const updateApp = (action) => post('update', { action });
 
 // orbitApp.updateState: where Real's own update is. A new version gets a toast once per version (and again when the
@@ -232,14 +309,14 @@ function updateState(st) {
       kind: 'info',
       title: `Real ${st.version} is available`,
       body: `${summary ? `${summary[0].toUpperCase()}${summary.slice(1)}. ` : ''}${
-        st.canInstall ? 'Real downloads it, checks its signature, then asks to restart.' : 'Download it from the release page.'}`,
+        st.canInstall ? `Real downloads it, checks ${appHost() === 'windows' ? 'it' : 'its signature'}, then asks to restart.` : 'Download it from the release page.'}`,
       actions: st.canInstall
         ? [{ label: 'Update', run: () => updateApp('download') }, notes]
         : [{ label: 'Release page', run: () => updateApp('notes') }, ...(summary ? [notes] : [])],
       timeout: 0,
     });
   } else if (st.phase === 'downloading') {
-    toast({ key, kind: 'info', spinner: true, title: `Downloading Real ${st.version}…`, body: 'Then its signature is checked.', timeout: 0 });
+    toast({ key, kind: 'info', spinner: true, title: `Downloading Real ${st.version}…`, body: appHost() === 'windows' ? 'Then it is checked.' : 'Then its signature is checked.', timeout: 0 });
   } else if (st.phase === 'ready') {
     toast({
       key,
@@ -258,8 +335,71 @@ function updateState(st) {
   }
 }
 
-// Register window.orbitApp, then post `ready` once the page has its data. Methods return nothing, so
-// evaluateJavaScript never has to serialise a value.
+// ------------------------------------------------------------------ the palette's shortcut over any app (Real.app on the Mac, HotKey.swift)
+
+// Settings asks the app: { action: 'set', code, meta, alt, ctrl, shift } (a KeyboardEvent's code and modifier keys),
+// { action: 'off' } or { action: 'reset' } (back to ⌥Space). The app checks it, registers it at once and answers with
+// orbitApp.paletteShortcut.
+export const setPaletteShortcut = (change) => post('paletteShortcut', change);
+
+// The shortcut's name as the page shows it until the app says otherwise, and its keys for <kbd>s: '⌥⌘P' → ⌥ ⌘ P.
+export const PALETTE_SHORTCUT = '⌥Space';
+export const paletteShortcutName = (st) => (st.paletteShortcut ? st.paletteShortcut.name : PALETTE_SHORTCUT);
+export function shortcutKeys(name) {
+  const m = /^([⌃⌥⇧⌘]*)(.+)$/u.exec(name || '');
+  return m ? [...m[1], m[2]] : [];
+}
+
+// Recording a new one: a refusal said before goes (that another app holds the shortcut stays).
+export function clearPaletteShortcutMessage() {
+  const sc = getState().paletteShortcut;
+  if (sc?.message && sc.state !== 'taken') setState({ paletteShortcut: { ...sc, message: '' } });
+}
+
+// orbitApp.paletteShortcut: { name ('⌥Space'; none when off), state ('registered' | 'off' | 'taken'), message (why a
+// change was refused, or that another app holds it) }. Sent when the page is ready and after each change.
+function paletteShortcut(sc) {
+  if (!sc || !['registered', 'off', 'taken'].includes(sc.state)) return;
+  setState({ paletteShortcut: { name: sc.state === 'off' ? null : String(sc.name || ''), state: sc.state, message: sc.message ? String(sc.message) : '' } });
+}
+
+// ------------------------------------------------------------------ the window's one bar (Real.app on the Mac, WindowBar.swift)
+
+// Real.app's window has no title bar of its own: an empty place in the top bar moves it, and a double click there does
+// what the Mac is set to (the app counts the clicks). The same strip moves the window while a dialog or a picture
+// covers the page, and that one stays open.
+const BAR = 32; // .titlebar in styles.css, WindowBar.height in the app
+function pressBar(e) {
+  if (e.button !== 0 || e.ctrlKey || e.clientY >= BAR || !e.target.closest) return;
+  const cover = e.target.matches('.modal-backdrop, .demo-backdrop, .jn-viewer');
+  const empty = e.target.matches('.palette-backdrop, .splash') || (e.target.closest('.titlebar') && !e.target.closest('button'));
+  if (!cover && !empty) return;
+  e.preventDefault(); // the keyboard stays where it is
+  if (cover) e.stopPropagation();
+  post('windowDrag');
+}
+
+// What the page has not saved yet when Real quits (a board's last strokes, the note being written): a WKWebView or
+// WebView2 page gets no pagehide when its app quits, so the app asks first (orbitApp.saveAll) and waits up to 2 s
+// before it stops the server. onBeforeQuit(fn) → unsubscribe; fn() → a Promise that settles once the data is on the
+// server (rejects when it could not be saved). One still saving when the app's time is nearly up counts as failed, so
+// the app hears the truth. Browsers without the app never call it: pagehide stays each part's own.
+const QUIT_MS = 1800;
+const beforeQuit = new Set();
+export function onBeforeQuit(fn) {
+  beforeQuit.add(fn);
+  return () => beforeQuit.delete(fn);
+}
+async function saveAll() {
+  const late = new Promise((_, reject) => setTimeout(() => reject(new Error('Not saved in time')), QUIT_MS));
+  late.catch(() => {}); // with nothing registered no one else hears it
+  const results = await Promise.allSettled([...beforeQuit].map((fn) => Promise.race([fn(), late])));
+  return { saved: results.filter((r) => r.status === 'fulfilled').length, failed: results.filter((r) => r.status === 'rejected').length };
+}
+
+// Register window.orbitApp, then post `ready` once the page has its data. Methods return nothing (evaluateJavaScript
+// never has to serialise a value), except saveAll: the app awaits its Promise (callAsyncJavaScript, or the DevTools
+// protocol in WebView2) and reads {saved, failed}.
 export function initBridge({ page = 'main' } = {}) {
   if (page === 'palette') {
     window.orbitApp = {
@@ -276,12 +416,25 @@ export function initBridge({ page = 'main' } = {}) {
     whenBooted(() => post('ready', { page: 'palette' }));
     return;
   }
+  if (appHost() === 'mac') document.addEventListener('mousedown', pressBar, true);
   window.orbitApp = {
     openAgent(agentId, opts) {
       whenBooted(() => openAgentFromApp(agentId, opts));
     },
+    // Help → Report a Problem…: the address for the app to open.
+    problemReportUrl() {
+      return problemReportUrl();
+    },
     openSettings() {
       whenBooted(() => openSettings());
+    },
+    // A macOS notification of a moment was clicked.
+    openSuggestion(id) {
+      openSuggestion(id);
+    },
+    // View → Mobile Layout.
+    switchLayout() {
+      whenBooted(() => switchLayout());
     },
     zoomChanged(level, opts) {
       zoomChanged(level, opts);
@@ -305,13 +458,56 @@ export function initBridge({ page = 'main' } = {}) {
     updateState(st) {
       whenBooted(() => updateState(st));
     },
+    paletteShortcut(sc) {
+      paletteShortcut(sc);
+    },
+    // A reminder's notification was clicked: its note, in the AJournal pane.
+    openNote(id) {
+      openNoteLink(id);
+    },
     // The answer to pickFolder: { requestId, path } (path null when cancelled).
     folderPicked(result) {
       folderPicked(result);
     },
+    // Real is quitting: everything not saved yet goes to the server now (see onBeforeQuit).
+    saveAll() {
+      return saveAll();
+    },
   };
+  // The app draws its part of the top bar in the page's theme (dark or light): the title bar on Windows, the window's
+  // buttons on the Mac.
+  if (isApp()) {
+    let dark = null;
+    const sendTheme = () => {
+      const now = getState().resolvedTheme === 'dark';
+      if (now !== dark) post('theme', { dark: (dark = now) });
+    };
+    sendTheme();
+    subscribeState(sendTheme);
+  }
+  // The Mac's View → Mobile Layout: its checkmark, and off limits in a narrow window, which is always mobile.
+  if (appHost() === 'mac') {
+    let sent = null;
+    const sendLayout = () => {
+      const { simple, narrow } = getState();
+      const now = { mobile: simple, narrow };
+      if (sent && sent.mobile === now.mobile && sent.narrow === now.narrow) return;
+      sent = now;
+      post('layout', now);
+    };
+    sendLayout();
+    subscribeState(sendLayout);
+  }
   whenBooted(() => {
     post('ready');
     openFromUrl();
+  });
+  // Proactive's ring on a chat goes once the user looks at it after its turn (state.js, noteProactiveSeen).
+  whenBooted(() => {
+    const look = () => noteProactiveSeen();
+    subscribeState(look);
+    window.addEventListener('focus', look);
+    document.addEventListener('visibilitychange', look);
+    look();
   });
 }

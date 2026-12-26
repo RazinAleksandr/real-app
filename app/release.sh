@@ -1,6 +1,11 @@
 #!/bin/zsh
-# Publishes a release: builds Real.dmg from `main` and attaches it to a GitHub release v<version>, where
+# Publishes a release: builds Real.dmg from `main` and attaches it, with the Windows installer the `windows` workflow
+# built from the same commit (Real-Setup.exe), to a GitHub release v<version>, where
 # https://github.com/<owner>/<repo>/releases/latest/download/Real.dmg (the website's download link) finds it.
+# Each file goes up twice: Real.dmg and Real-Setup.exe for new installs (the website and the READMEs link to them, through
+# dl.real-agents.dev, dl/), and the same bytes as Real-update.dmg and Real-update.exe, which the apps' updaters download,
+# so GitHub's download count of the first two is new installs only. Same bytes, so the same signature, notarization
+# ticket and SHA-256 digest the updaters check.
 #
 #   ./release.sh              from the real-main worktree, with main pushed and clean
 #
@@ -39,6 +44,18 @@ xcrun notarytool history "${NOTARY[@]}" >/dev/null 2>&1 \
 CHANGES=$(awk -v v="$VERSION" '/^## /{ if (on) exit; on = ($2 == v); next } on' CHANGELOG.md)
 [[ -n ${CHANGES//[[:space:]]/} ]] || die "CHANGELOG.md has no section for $VERSION: write what is new in it first"
 PREV=$(git describe --tags --abbrev=0 2>/dev/null || true)
+
+# Real for Windows: the installer the `windows` workflow built and tested (installed, self-test, update, uninstall)
+# from this very commit. Fetched first, so a missing one stops the release before anything is built.
+step "Fetching Real-Setup.exe built by the windows workflow for $(git rev-parse --short HEAD)"
+WIN_DIR=$(mktemp -d)
+run_id=$(gh run list --workflow windows.yml --commit "$(git rev-parse HEAD)" --status success --limit 1 --json databaseId -q '.[0].databaseId')
+[[ -n $run_id ]] || die "no successful 'windows' run for $(git rev-parse --short HEAD) yet: wait for it (gh run list --workflow windows.yml --branch main) and run release.sh again"
+gh run download "$run_id" -n Real-Setup -D "$WIN_DIR" || die "could not download the Real-Setup artifact of run $run_id"
+SETUP=$WIN_DIR/Real-Setup.exe
+# version.txt is written on Windows: a CR before the end of the line is not part of the version.
+[[ -f $SETUP && $(tr -d '\r\n' <"$WIN_DIR/version.txt") == "$VERSION" ]] || die "the Windows installer of run $run_id is not version $VERSION"
+[[ $(shasum -a 256 "$SETUP" | cut -d' ' -f1) == $(cut -d' ' -f1 <"$SETUP.sha256") ]] || die "Real-Setup.exe does not match its SHA-256"
 
 step "Installing server and web dependencies from the lockfiles, building the web UI"
 for d in server web; do
@@ -91,11 +108,19 @@ Open Real.dmg and drag Real to Applications. Real is notarized by Apple and upda
 
 Needs a Mac with Apple silicon, macOS 13.3 or later, and a coding agent (today,
 [Claude Code](https://claude.com/claude-code)) installed and signed in.
+
+**Windows** 10 (1903 or later) or 11, x64: run Real-Setup.exe. It installs Real for your user without administrator
+rights, and Real updates itself. The installer is not code-signed yet: if Windows says it protected your PC, choose
+More info, then Run anyway.
 ${PREV:+
 **Every change:** $(gh repo view --json url -q .url)/compare/$PREV...$TAG}
 NOTES
 step "Publishing $TAG"
-gh release create "$TAG" "$DMG" --target "$(git rev-parse HEAD)" --title "Real $VERSION" --notes-file "$notes"
+UPDATE_DMG=$APP_DIR/build/Real-update.dmg
+UPDATE_SETUP=$WIN_DIR/Real-update.exe
+cp -f "$DMG" "$UPDATE_DMG" && cp -f "$SETUP" "$UPDATE_SETUP"
+cmp -s "$DMG" "$UPDATE_DMG" && cmp -s "$SETUP" "$UPDATE_SETUP" || die "the update copies differ from Real.dmg and Real-Setup.exe"
+gh release create "$TAG" "$DMG" "$SETUP" "$UPDATE_DMG" "$UPDATE_SETUP" --target "$(git rev-parse HEAD)" --title "Real $VERSION" --notes-file "$notes"
 rm -f "$notes"
 step "Released: $(gh release view "$TAG" --json url -q .url)"
 # Homebrew: brew install --cask razinaleksandr/real/real installs the release the cask names. The release is out

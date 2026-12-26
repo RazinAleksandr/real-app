@@ -1,6 +1,6 @@
 # Orbit server
 
-A small Node daemon that lists and drives Claude Code agents (background sessions) organised as
+A small Node daemon that lists and drives Claude Code, Codex and Antigravity sessions organised as
 Space → Project → Agent. The contract with the UI is [`../SPEC.md`](../SPEC.md).
 
 Plain Node ESM, no build step. Dependencies: `ws`, `node-pty`, `qrcode`.
@@ -15,20 +15,27 @@ node index.js        # http://127.0.0.1:47800 (port from ~/.config/orbit/config.
 
 The server serves `../web/dist` (SPA fallback to `index.html`) or a placeholder page when the UI is not built.
 
-CLI (linked as `~/.local/bin/orbit`):
+CLI (the server writes it as `~/.config/orbit/bin/orbit` at start, with its own Node and port, and puts that folder on
+the PATH of what it starts; from source you can also link it as `~/.local/bin/orbit`):
 
 ```sh
 orbit agents [--space S] [--all] [--json]
-orbit new --space S [--project P] --name N [--prompt T] [--parent NAME|ID]
-orbit send <name|id> "text"        # types and submits; resumes a dormant agent first
+orbit new --space S [--project P] --name N [--prompt T] [--parent NAME|ID] [--agent claude|codex|antigravity|qwen|kimi|opencode]
+orbit send <name|id> "text" [--space S]   # types and submits, in any Space; starts a stopped chat first
 orbit tail <name|id>               # claude logs
 orbit spaces [--json]
 orbit notes [--space S] [--project P|general] [--chat NAME|ID] [--all] [--search T] [--json]   # Journal notes here
-orbit note "text" [--space S] [--project P] [--chat NAME|ID]                                    # a new note (Auto)
+orbit note "text" [--space S] [--project P] [--chat NAME|ID] [--attach FILE]...                 # a new note (Auto), with files
+orbit note --to ID ["text"] [--attach FILE]...                                                   # text or files into a note
+orbit boards [--space S] [--project P|general] [--all] [--json]                                 # boards here
+orbit board <id|title> [--json]                                                                 # its words, arrows, picture
+orbit sticky <id|title> "text" ["text"…] [--to LABEL]                                           # sticky notes onto it
 ```
 
 Inside a Claude session `orbit send`/`orbit new` pass `CLAUDE_CODE_SESSION_ID` as the sender, so the graph shows who
-delegated to whom. Names resolve as: exact name, then id/id8 prefix, then case-insensitive substring; ambiguity is an error.
+delegated to whom. Names resolve in every Space (`--space` by id or title narrows it, for `send` and `tail`) as: exact
+name, then id/id8 prefix, then case-insensitive substring; ambiguity is an error that lists the matches with their Space ·
+project and status. `send` says what happened: `Sent to «X» (Personal · site); it was stopped, now running.`
 `--parent` (or `$ORBIT_AGENT_ID`) accepts a name or an id and is stored as the parent's sessionId.
 
 ## Files
@@ -36,7 +43,7 @@ delegated to whom. Names resolve as: exact name, then id/id8 prefix, then case-i
 | Path | What |
 |---|---|
 | `~/.config/contexts/contexts.json` | Spaces (shared with `ctx`). Read only. |
-| `~/.config/orbit/config.json` | `{port, claudeArgs, activeDays, remote:{enabled, token}}`, all optional |
+| `~/.config/orbit/config.json` | `{port, permissions, claudeArgs, codexArgs, activeDays, remote:{enabled, token}}`, all optional |
 | `~/.config/orbit/state.json` | per-agent flags (`pinned`, `archived`, `parent`), router examples |
 | `~/.config/orbit/cache/transcripts.json` | transcript scan cache (path + mtime + size) |
 | `~/.config/orbit/router/` | cwd of the router's `claude -p` calls |
@@ -65,10 +72,13 @@ or same-origin). Other requests need the token: header `x-orbit-token`, `?token=
 |---|---|---|---|
 | GET | `/api/health` | | `{ok, version, scanMs, authed}` (no auth needed) |
 | GET | `/api/spaces` | | `Space[]` (+ a last virtual `{id:"other", virtual:true}`) |
+| GET | `/api/accounts` | | Sign-in state for Claude Code, Codex and the shared Google account if `agy` is installed |
+| POST | `/api/accounts/:id/login` | `{}` | Starts a browser sign-in. Use `antigravity` for the computer's Google account |
+| GET | `/api/usage` | `?refresh=1` | Limits by account, including model group quotas from `agy usage --json` |
 | GET | `/api/agents` | `?space=&all=1` | `Agent[]`, most recent first; archived ones included with `archived:true` |
 | GET | `/api/agents/:id` | | `Agent` (id = sessionId or unique prefix) |
 | GET | `/api/graph` | `?space=` | `{nodes, edges}`; Space `other` only with `?space=other` |
-| POST | `/api/agents` | `{spaceId, projectId\|null, runIn?: "root"\|"project", name, prompt?, parent?}` | `Agent`; `runIn:"root"` runs in the Space root but belongs to the project |
+| POST | `/api/agents` | `{spaceId, projectId\|null, agentKind?: "claude"\|"codex"\|"antigravity"\|"qwen"\|"kimi", runIn?: "root"\|"project", name, prompt?, parent?}` | `Agent`; `runIn:"root"` runs in the Space root but belongs to the project |
 | POST | `/api/agents/:id/resume` | | `Agent` |
 | POST | `/api/agents/:id/stop` | | `{ok, output}` |
 | POST | `/api/agents/:id/send` | `{text, submit, from?}` | `{ok}`; `from` (sender sessionId) adds a `delegates` edge |
@@ -78,7 +88,7 @@ or same-origin). Other requests need the token: header `x-orbit-token`, `?token=
 | POST | `/api/route/feedback` | `{text, chosenId}` | `{ok}` |
 | POST | `/api/spaces/:id/windows/:action` | `open`/`close`/`save` | `{ok, output}` (runs `ctx <action> <id>`) |
 | GET/POST | `/api/remote` | `{enabled}` | `{enabled, urls, token, qrSvg}` |
-| POST | `/api/trust` | `{path}` | `{ok, alreadyTrusted}`: accepts Claude Code's workspace trust prompt for that folder |
+| POST | `/api/trust` | `{path}` | `{ok, alreadyTrusted, message?}` (`message`: what to do when `ok` is false): accepts Claude Code's workspace trust prompt for that folder |
 
 Errors are `{error, message, ...}` with a 4xx/5xx status. Notable ones:
 
@@ -118,7 +128,8 @@ file, or typed prompts in `~/.claude/history.jsonl`) and sessions under `~/.conf
 
 Resume: a session the background supervisor still knows (listed by `claude agents --all`, e.g. stopped) is resumed
 with plain `claude --resume <id> --bg`, because it keeps its saved options and extra flags would start a copy under a
-new id. Plain transcripts get `-n <name>` and `config.claudeArgs`. If
+new id. Plain transcripts get `-n <name>` and, for a chat with Full Access, its flag (or
+`config.claudeArgs`). If
 Claude still starts a copy (right after a stop), the copy is stopped and removed and the resume is retried.
 
 ## Test

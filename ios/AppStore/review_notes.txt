@@ -1,15 +1,22 @@
-Real for iPhone is the companion to Real for Mac, a free and open-source Mac app (https://real-agents.dev/). It shows the coding-agent chats (Claude Code, Codex) that run on the user's own Mac. It pairs with that Mac by scanning a QR code shown in the Mac app (Real → Remote → Use from anywhere). There is no account and no sign-in.
+Real for iPhone is the companion to Real, a free and open-source app for the user's own computer (https://real-agents.dev/). It shows the coding-agent chats (Claude Code, Codex, Antigravity, Qwen Code, Kimi Code, OpenCode) that run there. It pairs by scanning a QR code shown on that computer. There is no account and no sign-in.
 
-To review without a Mac:
+AI services and consent (5.1.1, 5.1.2):
+- The app sends nothing to an AI service itself. What the user sends goes end-to-end encrypted to their own computer. There the agent they chose sends it to its AI service under the user's own account: Claude Code to Anthropic (or the provider set on that account), Codex to OpenAI, Antigravity to Google, Kimi Code to Moonshot AI (or the provider set in it), Qwen Code and OpenCode to the provider set in them (OpenCode has its own free models without one).
+- Before the first message, answer, terminal input, photo, file, note, recording or name leaves the iPhone, the app shows "Send to AI Services?" with what is sent and to whom, and the buttons Allow and Not Now. Not Now sends nothing and keeps the draft; reading still works; the next attempt asks again.
+- To see this text without a computer: on the first screen tap the i button (About Real) → AI Services. It is also there in the demo: Spaces tab → the button at the top right → About Real → AI Services. The switch there gives or withdraws the permission at any time.
+- The demo sends nothing, so it does not show the question by itself.
+- Privacy policy: https://real-agents.dev/privacy/
+
+To review without a computer:
 1. On the first screen, tap "Try the Demo". It opens sample data: three Spaces (Northwind, Research, Personal) with projects and chats. Nothing is sent anywhere.
-2. Spaces tab: tap Northwind, then the chat "atlas-passkeys". The chat opens in its Terminal view; switch to Chat at the top to see the transcript. Tap an answer of the agent's question, or type a message and send it (the demo answers that nothing was sent).
-3. AJournal tab: notes with photos and a voice memo; the + button writes a new note (photo and voice memo buttons at the bottom).
+2. Spaces tab: tap Northwind, then the chat "atlas-passkeys". It opens in its Terminal view; switch to Chat at the top for the transcript. Tap an answer of the agent's question, or send a message (the demo answers that nothing was sent).
+3. AJournal tab: notes with photos and a voice memo; the + button writes a new note.
 4. Map tab: every chat on one map; tap a Space to zoom in.
 5. Search (the magnifier in the tab bar): search the chats.
-6. To leave the demo: Spaces tab → the button at the top right → Leave the Demo. "About Real" in the same menu links the privacy policy and support.
+6. To leave the demo: Spaces tab → the button at the top right → Leave the Demo.
 
-With a Mac: install Real from the website above on a Mac with Apple silicon, turn on Real → Remote → Use from anywhere, and scan the code with the iPhone. A video of the pairing (20 seconds; a scratch Mac on the left, the iPhone simulator on the right): https://real-agents.dev/media/iphone-pairing.mp4
+With a Mac (Apple silicon): install Real from the website above, choose + → Connect iPhone…, and scan the code with the iPhone. A video of the pairing (20 seconds; a scratch Mac on the left, the iPhone simulator on the right): https://real-agents.dev/media/iphone-pairing.mp4
 
-Permissions: the camera is used only to scan the pairing QR code (a pasted link works too); the microphone only to record voice memos in AJournal.
+Permissions: the camera only scans the pairing QR code (a pasted link works too); the microphone only records voice memos in AJournal.
 
-Encryption: the phone and the Mac use the Noise protocol (X25519, ChaCha20-Poly1305, SHA-256) from Apple's CryptoKit, through a relay that passes only ciphertext. No proprietary encryption.
+Encryption: the phone and the computer use the Noise protocol (X25519, ChaCha20-Poly1305, SHA-256) from Apple's CryptoKit, through a relay that passes only ciphertext. No proprietary encryption.

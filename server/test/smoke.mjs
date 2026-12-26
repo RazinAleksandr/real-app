@@ -287,7 +287,18 @@ async function main() {
     sp2.filter((x) => x.account).map((x) => `${x.id}:${x.account.id}`).join(' '));
   const blocked = await api('POST', '/api/agents', { spaceId: 'demo2', name: 'smoke-signed-out' });
   check('create in a signed-out Space → 401 not_signed_in (nothing started)', blocked.status === 401 && blocked.data.error === 'not_signed_in', `${blocked.status} ${blocked.data.error}`);
+  // A provider account whose name is an agent's (api.codex.example → codex): the id it is added under is the one the
+  // list gives it, and a Space can choose it by that id.
+  const prov = await api('POST', '/api/accounts/provider', { baseUrl: 'https://api.codex.example/anthropic', token: 'sk-smoke' });
+  const provId = prov.data.account?.id;
+  const provListed = (await api('GET', '/api/accounts')).data.accounts || [];
+  const provSet = provId ? await api('PUT', '/api/spaces/demo2/account', { account: provId }) : { status: 0, data: {} };
+  check('POST /api/accounts/provider named like an agent → its id is the listed one, and a Space can choose it',
+    prov.status === 200 && provListed.some((a) => a.id === provId && a.configDir === prov.data.account.configDir) && provListed.find((a) => a.id === 'codex')?.agent === 'codex'
+      && provSet.status === 200 && provSet.data.account?.id === provId,
+    `${prov.status} ${provId} → ${provSet.status} ${provSet.data.account?.id || provSet.data.error} | ${provListed.map((a) => `${a.id}:${a.agent}`).join(' ')}`);
   const back = await api('PUT', '/api/spaces/demo2/account', { account: 'default' });
+  if (prov.data.account?.configDir?.startsWith(path.join(HOME_DIR, 'accounts') + path.sep)) fs.rmSync(prov.data.account.configDir, { recursive: true, force: true });
   const ctxNow = JSON.parse(fs.readFileSync(path.join(HOME_DIR, 'contexts.json'), 'utf8')).contexts.demo2;
   check('PUT account default → back to ~/.claude', back.status === 200 && back.data.account?.id === 'default' && !('claude_config_dir' in ctxNow), `${back.status} ${back.data.account?.id} cfg=${JSON.stringify(ctxNow).slice(0, 80)}`);
   const reuse = await api('PUT', '/api/spaces/demo2/account', { account: 'nope' });
@@ -451,6 +462,12 @@ async function liveChecks(kind, stamp, events, { routerOk }) {
   }
 
   // ---- create (a General chat, then a worker it starts with --parent through the CLI) ----
+  if (cx) {
+    for (const dir of [DEMO, path.join(DEMO, 'alpha'), path.join(DEMO, 'beta')]) {
+      const trust = await api('POST', '/api/trust', { path: dir, agentKind: 'codex' });
+      check('Trust Codex test folder explicitly', trust.status === 200 && trust.data.ok, trust.data.message || trust.status);
+    }
+  }
   const leadName = `smoke-lead-${stamp}`;
   const lead = await api('POST', '/api/agents', { spaceId: 'demo', projectId: null, name: leadName, ...agentKind });
   if (lead.data.id) created.add(lead.data.id);
@@ -543,10 +560,10 @@ async function liveChecks(kind, stamp, events, { routerOk }) {
   }
   check('PONG visible in the attach output', !!pong, (strip(term.text).slice(before).match(new RegExp(`${REPLY.source}[^\\n]{0,20}`)) || [''])[0] || strip(term.text).slice(-160));
   // Codex: the first message gave the chat its real id
-  const workerId = cx ? await waitFor(() => realId(worker.id) !== worker.id && realId(worker.id), 10000) || worker.id : worker.id;
+  const workerId = worker.id;
   if (cx) {
     created.add(workerId);
-    check('Codex: the first message gives the chat its real id (agent_renamed)', workerId !== worker.id, `${worker.id} → ${workerId}`);
+    check('Codex: the first message keeps its native ID', realId(worker.id) === worker.id, `${worker.id} → ${workerId}`);
   }
   const sawWorking = await waitFor(() => events.messages.some((m) => { const o = JSON.parse(m); return o.type === 'agents' && o.agents.some((a) => (a.id === worker.id || a.id === workerId) && a.status === 'working'); }), 3000);
   const notified = await waitFor(() => events.messages.find((m) => { const o = JSON.parse(m); return o.type === 'notify' && (o.agentId === worker.id || o.agentId === workerId); }), 15000);
@@ -557,6 +574,21 @@ async function liveChecks(kind, stamp, events, { routerOk }) {
   const tail = cx ? JSON.stringify((await api('GET', `/api/agents/${workerId}/messages`)).data.messages || []) : cli('tail', workerName);
   check(cx ? 'GET /api/agents/:id/messages (the rollout) has PONG' : 'orbit tail (claude logs)', /PONG/.test(strip(tail)), strip(tail).replace(/\s+/g, ' ').slice(-120));
 
+  // Remember This on a real reply keeps its words and message; Add to Chat offers that chat first and records the
+  // note going there (the page attaches it to the chat's message; nothing is sent).
+  const sourceTurn = (await api('GET', `/api/agents/${workerId}/messages`)).data.messages?.find((m) => m.role === 'assistant' && m.text.includes('PONG'));
+  if (sourceTurn) {
+    const source = { agentId: workerId, messageId: sourceTurn.id, role: sourceTurn.role, quote: 'PONG' };
+    const entry = (await api('POST', '/api/notes', { title: `smoke-journal-${stamp}`, source, spaceId: 'demo', projectId: 'alpha' })).data;
+    const endpoint = '/api/notes/' + entry.id + '/work';
+    const plan = (await api('GET', endpoint)).data;
+    const handed = await api('POST', endpoint, { agentId: workerId });
+    const original = (await api('GET', `/api/agents/${workerId}/messages?at=${sourceTurn.id}`)).data.messages[0];
+    check('Journal keeps a real reply, and Add to Chat offers its chat and records the hand-off',
+      entry.source?.messageId === sourceTurn.id && original?.id === sourceTurn.id && plan.matches?.[0] === workerId && handed.data.work?.agentId === workerId,
+      `source=${!!original} matches=${JSON.stringify(plan.matches)} work=${handed.data.work?.agentId === workerId || handed.data.message}`);
+    await api('DELETE', '/api/notes/' + entry.id);
+  } else check('Journal has the real reply to remember', false);
   // ---- route ----
   if (routerOk) {
     const r1 = await api('POST', '/api/route', { text: 'Ask the agent in the alpha project that answered PONG to say it once more', spaceId: 'demo' });
@@ -649,7 +681,8 @@ async function cleanup() {
   }
   if (server) server.kill('SIGTERM');
   await sleep(500);
-  const left = JSON.parse(execFileSync('claude', ['agents', '--json', '--all'], { cwd: os.homedir(), encoding: 'utf8' }));
+  let left = [];
+  if (liveAgent === 'claude') left = JSON.parse(execFileSync('claude', ['agents', '--json', '--all'], { cwd: os.homedir(), encoding: 'utf8' }));
   const ours = left.filter((e) => created.has(e.sessionId) || (e.cwd || '').startsWith(SANDBOX));
   const transcripts = removeSandboxTranscripts(HOME_DIR); // includes this checkout’s test router
   console.log(`cleanup: stopped+removed ${created.size} test sessions; leftover=${ours.length}; transcript folders removed=${transcripts}`);

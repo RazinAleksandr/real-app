@@ -9,11 +9,18 @@ enum UpdateAction: String, Sendable {
     case check, download, install, notes
 }
 
+/// How the page is laid out (View → Mobile Layout).
+struct PageLayout: Equatable, Sendable {
+    var mobile = false
+    /// Under 768 px the page is always mobile.
+    var narrow = false
+}
+
 /// A message the page posts to the native side.
 enum BridgeMessage: Equatable, Sendable {
     case enterSpace(spaceId: String)
     case closeSpace(spaceId: String)
-    case openAgent(agentId: String, draft: String?)
+    case openAgent(agentId: String, draft: String?, viewOnly: Bool = false)
     case closePalette
     /// Settings tab: zoom in, out or back to 100 %.
     case zoom(ZoomAction)
@@ -26,6 +33,14 @@ enum BridgeMessage: Equatable, Sendable {
     case openFile(path: String)
     /// A folder link in a chat: a click opens it in Finder.
     case openFolder(path: String)
+    /// The page's layout, for View → Mobile Layout: its checkmark, and whether the window is too narrow for another one.
+    case layout(PageLayout)
+    /// An empty place in the page's bar was pressed: move the window, or on a double click what the Mac does (WindowBar.swift).
+    case windowDrag
+    /// The page's theme: the window's buttons are drawn for it.
+    case theme(dark: Bool)
+    /// Settings → Keyboard Shortcuts: change the palette's shortcut over any app, turn it off or back to ⌥Space.
+    case paletteShortcut(ShortcutChange)
     /// The page booted. The palette panel sends page = "palette", the main window none.
     case ready(page: String?)
 
@@ -45,7 +60,7 @@ enum BridgeMessage: Equatable, Sendable {
             self = .closeSpace(spaceId: id)
         case "openAgent":
             guard let id = text("agentId") else { return nil }
-            self = .openAgent(agentId: id, draft: text("draft"))
+            self = .openAgent(agentId: id, draft: text("draft"), viewOnly: fields["viewOnly"] as? Bool ?? false)
         case "closePalette":
             self = .closePalette
         case "zoom":
@@ -66,6 +81,25 @@ enum BridgeMessage: Equatable, Sendable {
         case "openFolder":
             guard let path = text("path") else { return nil }
             self = .openFolder(path: path)
+        case "layout":
+            guard let mobile = fields["mobile"] as? Bool, let narrow = fields["narrow"] as? Bool else { return nil }
+            self = .layout(PageLayout(mobile: mobile, narrow: narrow))
+        case "windowDrag":
+            self = .windowDrag
+        case "theme":
+            guard let dark = fields["dark"] as? Bool else { return nil }
+            self = .theme(dark: dark)
+        case "paletteShortcut":
+            switch text("action") {
+            case "set":
+                guard let code = text("code") else { return nil }
+                func flag(_ key: String) -> Bool { fields[key] as? Bool ?? false }
+                let combo = KeyCombo(code: code, command: flag("meta"), option: flag("alt"), control: flag("ctrl"), shift: flag("shift"))
+                self = .paletteShortcut(combo.map(ShortcutChange.set) ?? .unsupported)
+            case "off": self = .paletteShortcut(.off)
+            case "reset": self = .paletteShortcut(.reset)
+            default: return nil
+            }
         case "ready":
             self = .ready(page: text("page"))
         default:
@@ -91,10 +125,17 @@ struct BridgeCall: Equatable, Sendable {
         return String(decoding: data, as: UTF8.self)
     }
 
-    static func openAgent(_ agentId: String, draft: String?) -> BridgeCall {
-        struct Options: Encodable { let draft: String? }
-        return BridgeCall("openAgent", [json(agentId), json(Options(draft: draft))])
+    static func openAgent(_ agentId: String, draft: String?, viewOnly: Bool = false) -> BridgeCall {
+        struct Options: Encodable {
+            let draft: String?
+            let viewOnly: Bool?
+        }
+        return BridgeCall("openAgent", [json(agentId), json(Options(draft: draft, viewOnly: viewOnly ? true : nil))])
     }
+
+    static func openNote(_ id: String) -> BridgeCall { BridgeCall("openNote", [json(id)]) }
+    /// A moment's notification was clicked: the page opens the moment's chat with its card (or the panel on an idea).
+    static func openSuggestion(_ id: String) -> BridgeCall { BridgeCall("openSuggestion", [json(id)]) }
 
     static func selectSpace(_ spaceId: String) -> BridgeCall {
         BridgeCall("selectSpace", [json(spaceId)])
@@ -110,6 +151,11 @@ struct BridgeCall: Equatable, Sendable {
 
     static func openSettings() -> BridgeCall {
         BridgeCall("openSettings", [])
+    }
+
+    /// View → Mobile Layout: to the mobile layout, or back to the desktop one.
+    static func switchLayout() -> BridgeCall {
+        BridgeCall("switchLayout", [])
     }
 
     /// The zoom level (1 = 100 %); `announce` when the user just changed it, so the page shows it for a moment.
@@ -142,6 +188,13 @@ struct BridgeCall: Equatable, Sendable {
     /// The update state (Updater.swift) for Settings → About and the update toasts.
     static func updateState(_ state: UpdateState) -> BridgeCall {
         BridgeCall("updateState", [json(state)])
+    }
+
+    /// The palette's shortcut for Settings and the tour: its name ("⌥Space"; none when off), its state
+    /// (`registered`, `off` or `taken`) and, after a change that was refused or while another app holds it, why.
+    static func paletteShortcut(name: String?, state: PaletteShortcut.State, message: String?) -> BridgeCall {
+        struct Shortcut: Encodable { let name: String?; let state: String; let message: String? }
+        return BridgeCall("paletteShortcut", [json(Shortcut(name: name, state: state.rawValue, message: message))])
     }
 
     static func spaceEvent(spaceId: String, phase: SpacePhase, message: String) -> BridgeCall {
@@ -233,6 +286,38 @@ final class WebBridge {
         pending.forEach(evaluate)
     }
 
+    /// Real is quitting: asks the page to save what it has not saved yet (`orbitApp.saveAll()`, a Promise; a WKWebView
+    /// page gets no pagehide when the app quits) and waits for its answer `{saved, failed}`, at most `timeout`
+    /// seconds. Nil when the page is not ready, has no saveAll, fails or is too slow: Quit goes on either way.
+    func saveAll(timeout: TimeInterval) async -> [String: Any]? {
+        await ask("saveAll", timeout: timeout)
+    }
+
+    /// Help → Report a Problem…: the bug form's address from the page (`orbitApp.problemReportUrl()`), or nil.
+    func problemReportURL(timeout: TimeInterval) async -> String? {
+        await ask("problemReportUrl", timeout: timeout)
+    }
+
+    /// Calls a method of `orbitApp` that returns a value and waits for it, at most `timeout` seconds.
+    private func ask<Value>(_ method: String, timeout: TimeInterval) async -> Value? {
+        guard isReady, let webView else { return nil }
+        let script = "return window.orbitApp && window.orbitApp.\(method) ? await window.orbitApp.\(method)() : null"
+        let once = Once()
+        return await withCheckedContinuation { (continuation: CheckedContinuation<Value?, Never>) in
+            let finish: @MainActor (Value?) -> Void = { value in
+                guard !once.done else { return }
+                once.done = true
+                continuation.resume(returning: value)
+            }
+            webView.callAsyncJavaScript(script, arguments: [:], in: nil, in: .page) { result in
+                MainActor.assumeIsolated { finish((try? result.get()) as? Value) }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + timeout) {
+                MainActor.assumeIsolated { finish(nil) }
+            }
+        }
+    }
+
     private func evaluate(_ call: BridgeCall) {
         guard let webView else { return }
         let name = self.name
@@ -242,8 +327,15 @@ final class WebBridge {
     }
 }
 
+/// Whether a wait (`ask`) has been answered: by the page or by its timeout, whichever comes first.
+@MainActor
+private final class Once {
+    var done = false
+}
+
 /// Forwards script messages to a bridge without retaining it, which breaks the cycle
 /// web view → configuration → user content controller → handler → bridge → web view.
+@MainActor
 private final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
     weak var target: WebBridge?
 
@@ -268,12 +360,13 @@ enum WebViews {
         return configuration
     }
 
-    /// `acceptsFiles`: files dragged in from Finder go to the page by path (the main window; FileDrop.swift).
+    /// `acceptsFiles`: the main window's view: files dragged in from Finder go to the page by path (FileDrop.swift), and
+    /// its bar moves the window (WindowBar.swift).
     @MainActor
     static func make(bridge: WebBridge, acceptsFiles: Bool = false) -> WKWebView {
         let webView: WKWebView
         if acceptsFiles {
-            let dropView = FileDropWebView(frame: .zero, configuration: configuration(bridge: bridge))
+            let dropView = MainWebView(frame: .zero, configuration: configuration(bridge: bridge))
             dropView.onDropFiles = { [weak bridge] paths, point in bridge?.call(.dropFiles(paths, at: point)) }
             webView = dropView
         } else {

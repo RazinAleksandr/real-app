@@ -5,11 +5,14 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { IS_WINDOWS, commandFor } from './launch.js';
 
 export const HOME = os.homedir();
 export const SERVER_DIR = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 // Orbit.app bundles the UI next to the server and passes its path.
 export const WEB_DIST = process.env.ORBIT_WEB_DIST || path.join(SERVER_DIR, '..', 'web', 'dist');
+// The orbit command as a chat can run it anywhere: the app does not put `orbit` on PATH, so by its full path.
+export const ORBIT_COMMAND = `"${process.execPath}" "${path.join(SERVER_DIR, 'bin', 'orbit.js')}"`;
 export const VERSION = JSON.parse(fs.readFileSync(path.join(SERVER_DIR, 'package.json'), 'utf8')).version;
 
 // ORBIT_HOME / ORBIT_CONTEXTS_FILE let tests run against a throwaway config.
@@ -39,6 +42,20 @@ export function codexEnv(home, base = process.env) {
 export const CTX_BIN = process.env.ORBIT_CTX_BIN || path.join(HOME, '.local', 'bin', 'ctx');
 export const CLAUDE_BIN = process.env.ORBIT_CLAUDE_BIN || 'claude';
 export const CODEX_BIN = process.env.ORBIT_CODEX_BIN || 'codex';
+export const AGY_BIN = process.env.ORBIT_AGY_BIN || 'agy';
+export const QWEN_BIN = process.env.ORBIT_QWEN_BIN || 'qwen';
+// Qwen Code's own folder: settings, sign-in and chat history (QWEN_HOME moves it, as it does for qwen).
+export const QWEN_DIR = process.env.QWEN_HOME ? path.resolve(process.env.QWEN_HOME) : path.join(HOME, '.qwen');
+export const KIMI_BIN = process.env.ORBIT_KIMI_BIN || 'kimi';
+// Kimi Code's own folder: config.toml, sign-in, sessions and their locks (KIMI_CODE_HOME moves it, as it does for kimi).
+export const KIMI_DIR = process.env.KIMI_CODE_HOME ? path.resolve(process.env.KIMI_CODE_HOME) : path.join(HOME, '.kimi-code');
+export const OPENCODE_BIN = process.env.ORBIT_OPENCODE_BIN || 'opencode';
+// OpenCode's folders, which follow the XDG variables as opencode does: its database (chats, sign-ins) under data, the
+// shared OpenCode service's registration under state, its settings under config.
+const xdg = (name, fallback) => (process.env[name] ? path.resolve(process.env[name]) : path.join(HOME, fallback));
+export const OPENCODE_DATA_DIR = path.join(xdg('XDG_DATA_HOME', '.local/share'), 'opencode');
+export const OPENCODE_STATE_DIR = path.join(xdg('XDG_STATE_HOME', '.local/state'), 'opencode');
+export const OPENCODE_CONFIG_DIR = process.env.OPENCODE_CONFIG_DIR ? path.resolve(process.env.OPENCODE_CONFIG_DIR) : path.join(xdg('XDG_CONFIG_HOME', '.config'), 'opencode');
 // Separate Claude accounts live here, one config dir each (ctx reads the same CLAUDE_ACCOUNTS_DIR).
 export const CLAUDE_ACCOUNTS_DIR = path.resolve(process.env.ORBIT_CLAUDE_ACCOUNTS_DIR || process.env.CLAUDE_ACCOUNTS_DIR || path.join(HOME, '.claude-accounts'));
 // Separate Codex accounts are created here (one folder per Space), like ctx's ~/.claude-accounts.
@@ -48,10 +65,49 @@ export const CODEX_ACCOUNTS_DIR = process.env.ORBIT_CODEX_ACCOUNTS_DIR
 export const CONFIG_FILE = path.join(ORBIT_HOME, 'config.json');
 export const STATE_FILE = path.join(ORBIT_HOME, 'state.json');
 
-// A daemon started outside a login shell may lack these on PATH.
-for (const dir of [path.join(HOME, '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin']) {
-  const parts = (process.env.PATH || '').split(':');
-  if (!parts.includes(dir)) process.env.PATH = [...parts, dir].filter(Boolean).join(':');
+// Where the agents' own installers put their commands. A daemon started outside a login shell may lack them on PATH, and
+// the PATH Real.app and Real for Windows give it is read once, at the start: an agent installed while Real runs is found
+// only in a folder listed here. ~/.local/bin: Claude Code, Codex, Antigravity (and Claude Code on Windows). Also npm's
+// global folder on Windows, where `codex` lives. process.env is case-insensitive on Windows, so this sets the Path the
+// system gave.
+// Last: Real's own `orbit` (writeCliCommand), for the chats and terminals Real starts.
+export function extraPath({ windows = IS_WINDOWS, home = HOME, env = process.env } = {}) {
+  const { join } = windows ? path.win32 : path.posix;
+  const all = [join(home, '.local', 'bin'), join(home, '.gemini', 'bin'), join(home, '.opencode', 'bin'), join(home, '.kimi-code', 'bin')];
+  return windows
+    ? [...all, env.LOCALAPPDATA && join(env.LOCALAPPDATA, 'Programs', 'OpenAI', 'Codex', 'bin'), env.LOCALAPPDATA && join(env.LOCALAPPDATA, 'agy', 'bin'), env.APPDATA && join(env.APPDATA, 'npm')].filter(Boolean)
+    : [...all, '/opt/homebrew/bin', '/usr/local/bin'];
+}
+for (const dir of [...extraPath(), path.join(ORBIT_HOME, 'bin')]) {
+  const parts = (process.env.PATH || '').split(path.delimiter);
+  const has = IS_WINDOWS ? parts.some((p) => p.toLowerCase() === dir.toLowerCase()) : parts.includes(dir);
+  if (!has) process.env.PATH = [...parts, dir].filter(Boolean).join(path.delimiter);
+}
+
+// `orbit` as a command of its own in ORBIT_HOME/bin, so a chat can run it without Node on PATH (Real.app bundles
+// Node) and without a link in ~/.local/bin. It runs this server's orbit.js with this Node and reaches this server's
+// address and its ORBIT_HOME (where a headless server's token is). Written at every start (index.js), so it follows
+// the app when it moves or updates. Chats find it on PATH (above) or by its path in their brief (agents.js chatBrief):
+// a chat Claude's background service starts gets the environment of whoever started that service, not Real's.
+export const CLI_COMMAND = path.join(ORBIT_HOME, 'bin', IS_WINDOWS ? 'orbit.cmd' : 'orbit');
+export function writeCliCommand(port, host = '127.0.0.1') {
+  const url = `http://${host.includes(':') ? `[${host}]` : host}:${port}`;
+  const script = path.join(SERVER_DIR, 'bin', 'orbit.js');
+  const sq = (s) => `'${s.replace(/'/g, `'\\''`)}'`;
+  const text = IS_WINDOWS
+    ? `@echo off\r\nrem Real's command line for chats (orbit help), written by the Real server at start.\r\nsetlocal\r\nif not defined ORBIT_URL set "ORBIT_URL=${url}"\r\nif not defined ORBIT_HOME set "ORBIT_HOME=${ORBIT_HOME}"\r\n"${process.execPath}" "${script}" %*\r\n`
+    : `#!/bin/sh\n# Real's command line for chats (orbit help), written by the Real server at start.\n[ -n "$ORBIT_URL" ] || ORBIT_URL=${sq(url)}\n[ -n "$ORBIT_HOME" ] || ORBIT_HOME=${sq(ORBIT_HOME)}\nexport ORBIT_URL ORBIT_HOME\nexec ${sq(process.execPath)} ${sq(script)} "$@"\n`;
+  try {
+    if (fs.readFileSync(CLI_COMMAND, 'utf8') === text) return;
+  } catch {}
+  try {
+    fs.mkdirSync(path.dirname(CLI_COMMAND), { recursive: true });
+    const tmp = `${CLI_COMMAND}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, text, { mode: 0o755 });
+    renameReplacing(tmp, CLI_COMMAND);
+  } catch (e) {
+    console.error(`[orbit] could not write ${CLI_COMMAND}: ${e.message}`);
+  }
 }
 
 export class HttpError extends Error {
@@ -65,9 +121,13 @@ export class HttpError extends Error {
 export function expandHome(p) {
   if (!p) return p;
   if (p === '~') return HOME;
-  if (p.startsWith('~/')) return path.join(HOME, p.slice(2));
+  if (p.startsWith('~/') || (IS_WINDOWS && p.startsWith('~\\'))) return path.join(HOME, p.slice(2));
   return path.resolve(p);
 }
+
+// A path with its symlinks resolved. On Windows the native call is used: it also expands 8.3 short names
+// (C:\Users\RUNNER~1) and normalizes the drive letter, so two spellings of one folder compare equal.
+export const realPath = IS_WINDOWS ? (p) => fs.realpathSync.native(p) : (p) => fs.realpathSync(p);
 
 export function isUnder(child, parent) {
   if (!child || !parent) return false;
@@ -83,15 +143,30 @@ export function writeJsonAtomic(file, data) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n');
-  fs.renameSync(tmp, file);
+  renameReplacing(tmp, file);
+}
+
+// fs.renameSync over an existing file. On Windows the rename fails (EPERM, EACCES, EBUSY) while another process has
+// the target open for a moment (an antivirus scan, a reader, the indexer), so it is tried again for up to ~1 s.
+export function renameReplacing(from, to) {
+  for (let i = 0; ; i++) {
+    try {
+      fs.renameSync(from, to);
+      return;
+    } catch (e) {
+      if (!IS_WINDOWS || i >= 20 || !['EPERM', 'EACCES', 'EBUSY'].includes(e.code)) {
+        try { fs.unlinkSync(from); } catch { /* already gone */ }
+        throw e;
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    }
+  }
 }
 
 // ---- config.json -------------------------------------------------------------------------
 
 const CONFIG_DEFAULTS = {
   port: 47800,
-  claudeArgs: ['--dangerously-skip-permissions'],
-  codexArgs: ['--dangerously-bypass-approvals-and-sandbox'],
   activeDays: 21,
   autosaveSeconds: 15, // ctx autosave interval for Spaces with open windows; 0 turns it off
   remote: { enabled: false, token: null },
@@ -101,8 +176,9 @@ export function loadConfig() {
   const file = readJson(CONFIG_FILE, {});
   const cfg = { ...CONFIG_DEFAULTS, ...file, remote: { ...CONFIG_DEFAULTS.remote, ...(file.remote || {}) } };
   if (process.env.ORBIT_PORT) cfg.port = Number(process.env.ORBIT_PORT);
-  if (!Array.isArray(cfg.claudeArgs)) cfg.claudeArgs = CONFIG_DEFAULTS.claudeArgs;
-  if (!Array.isArray(cfg.codexArgs)) cfg.codexArgs = CONFIG_DEFAULTS.codexArgs;
+  // the user's own arguments for an agent, or null: what the chat's permissions say (lib/permissions.js)
+  if (!Array.isArray(cfg.claudeArgs)) cfg.claudeArgs = null;
+  if (!Array.isArray(cfg.codexArgs)) cfg.codexArgs = null;
   return cfg;
 }
 
@@ -126,6 +202,14 @@ export function loadState() {
     settings: s.settings && typeof s.settings === 'object' ? s.settings : {},
     routerExamples: Array.isArray(s.routerExamples) ? s.routerExamples : [],
     links: s.links && typeof s.links === 'object' ? s.links : {},
+    // the proactive layer: its level per Space and project, the kinds muted per Space ("No more like this") and quiet
+    // hours ({from, to}, null for none; absent means the default)
+    proactive: {
+      spaces: s.proactive?.spaces && typeof s.proactive.spaces === 'object' ? s.proactive.spaces : {},
+      projects: s.proactive?.projects && typeof s.proactive.projects === 'object' ? s.proactive.projects : {},
+      muted: s.proactive?.muted && typeof s.proactive.muted === 'object' ? s.proactive.muted : {},
+      ...(s.proactive?.quiet === null || (s.proactive?.quiet && typeof s.proactive.quiet === 'object') ? { quiet: s.proactive.quiet } : {}),
+    },
   };
 }
 
@@ -135,18 +219,22 @@ export function saveState(state) {
 
 // ---- processes ---------------------------------------------------------------------------
 
-// Run a command without a shell; stdin is /dev/null unless `input` is given.
-export function run(cmd, args, { cwd = HOME, timeout = 15000, input, env } = {}) {
+// Run a command without a shell; stdin is /dev/null unless `input` is given. On Windows the program is found by
+// launch.js (claude.exe, the script behind codex.cmd) and runs without a console window of its own.
+export function run(cmd, args, { cwd = HOME, timeout = 15000, input, env, signal } = {}) {
   return new Promise((resolve) => {
     let stdout = '';
     let stderr = '';
     let done = false;
     let child;
     try {
-      child = spawn(cmd, args, {
+      const c = commandFor(cmd, args);
+      child = spawn(c.file, c.args, {
+        signal,
         cwd,
         env: env || process.env,
         stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
+        windowsHide: true,
       });
     } catch (e) {
       resolve({ code: -1, stdout: '', stderr: String(e), timedOut: false });
