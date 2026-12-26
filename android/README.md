@@ -12,19 +12,20 @@ The app has no code of its own: `app/src/main/AndroidManifest.xml` tells
 colours, icon and splash, and which links are its own. So it needs nothing kept in step with the iPhone app or the
 web app: a change to the phone page reaches Android with the next relay deploy.
 
-- **Pair**: on the Mac, Real → Remote → **Use from anywhere**; scan the QR code with the phone's camera. The link
-  opens in Real for Android (once the relay's `assetlinks.json` names the app, below) or in Chrome, which keeps the
-  same storage as the app, so the app is paired either way.
+- **Pair**: on the Mac, **+** under the Spaces → **Connect iPhone…**; then **Scan QR Code** or **Paste Link** in the app,
+  or the phone's camera app. The link opens in Real for Android (once the relay's `assetlinks.json` names the app,
+  below) or in Chrome, which keeps the same storage as the app, so the app is paired either way.
+- **Without a computer**: **Try the Demo** on the first screen.
+- **Before the first message** it asks *Send to AI Services?*, as the iPhone app does (`web/src/consent.js`).
 - **Back** (the gesture or the button) goes back a screen or closes a sheet, as Back on the screen does
-  (`web/src/back.js`); on Home it leaves Real. While a new chat, Space, project or note is being written it does
-  nothing, so a stray swipe keeps the text.
+  (`web/src/back.js`); on Home it leaves Real. It never discards typed text.
 - **Notifications**: Home → This device → Notifications → **Turn on** (Android 13 and later ask once). They are Web
   Push, encrypted for this phone's Chrome, and show as Real's own notifications; a tap opens the chat.
+- **Without a network** the page opens from the phone and says so.
 - **Remove** in the Mac's Remote panel cuts the phone off, as for any paired phone.
 
-Compared with Real for iPhone it lacks: an in-app QR scanner (the camera app does it), the demo on the pairing screen,
-several machines at once, notes written while the Mac is offline, swipe to pin or archive (touch and hold a chat
-instead), and a native terminal (xterm.js, as in the browser). A chat opens in Chat view, as on the phone web page.
+Compared with Real for iPhone it lacks: several machines at once, notes written while the Mac is offline, swipe to pin
+or archive (touch and hold a chat instead), and a native terminal (xterm.js, as in the browser).
 
 ## Build
 
@@ -52,7 +53,7 @@ adb install app/build/outputs/apk/debug/app-debug.apk        # or copy the .apk 
 Chrome shows the page without its address bar, and Android opens the pairing link in the app, only when the relay
 lists the app and the SHA-256 of the key it is signed with in `https://<relay>/.well-known/assetlinks.json`. The
 relay reads them from its `ANDROID_APPS` secret: `<application id>=<SHA-256>`, comma-separated, one entry per key
-(Google Play's app signing key from Play Console → Test and release → App integrity, the upload key, and a debug key
+(Google Play's app signing keys from Play Console → Test and release → App integrity, the upload key, and a debug key
 from `./gradlew signingReport` for builds from source).
 
 ```sh
@@ -62,16 +63,29 @@ npx wrangler secret put ANDROID_APPS     # e.g. com.example.real=14:6D:…:5B,co
 
 Without it the app works the same, with Chrome's address bar on top, and the QR link opens in Chrome.
 
-## Google Play
+## A release
 
-`./gradlew bundleRelease` with the upload key in `local.properties` makes `app/build/outputs/bundle/release/app-release.aab`;
-upload it in Play Console (internal testing first). The store icon is `web/public/icon-512.png`. Data safety: the app
-collects nothing; the pairing stays in Chrome's storage on the phone.
+```sh
+cd android
+./release.sh init com.example.real   # once: the upload key and its settings, in ~/.config/real/android
+./release.sh                         # lint, then the signed .aab and .apk, in ~/.config/real/android/builds
+```
+
+- **The key stays outside the repository** (`REAL_ANDROID_DIR` for another folder), readable only by you. Keep a copy
+  of the folder in a safe place. The application id can never change after the first upload.
+- **The version** is `real.versionName` in `gradle.properties`; `real.versionCode` goes up by one for every upload.
+  The app opens the relay's page, so most changes need a relay deploy and no new version of the app.
+- The script prints the `ANDROID_APPS` entry for its key. Google Play signs the app again with its own keys, and a new
+  app has three: add an entry for each (Play Console → Test and release → App integrity).
+- The `.apk` installs by hand (`adb install`, or open it on the phone). It is signed with the upload key, so it cannot
+  be updated by the one from Google Play: uninstall it first.
+- What Google Play asks for (texts, forms, pictures, steps): [play/README.md](play/README.md).
 
 ## Checks
 
 ```sh
 cd android && ./gradlew assembleDebug lint
+node android/play/check.mjs                     # the Google Play texts
 cd web && npm run build && npm run smoke       # Android's Back on the phone page (an emulated Pixel 7)
-cd web && npm run relay-smoke                  # pairing in Android Chrome, notifications, assetlinks.json
+cd web && npm run relay-smoke                  # on Android: pairing, permission to send, demo, offline, notifications, assetlinks.json
 ```

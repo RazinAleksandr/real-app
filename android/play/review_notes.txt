@@ -1,0 +1,17 @@
+Real for Android is the companion to Real, an open-source app for the user's own computer (https://real-agents.dev/). It shows the coding-agent chats that run on that computer and lets the user answer them. It pairs by scanning a QR code shown there. There is no account and no sign-in, so there are no credentials to give.
+
+To review without a computer:
+1. On the first screen tap "Try the Demo". It opens sample Spaces, projects and chats. Nothing is sent anywhere.
+2. Spaces tab: tap a chat. It opens in its Terminal view; switch to Chat at the top for the conversation. Tap an answer to the agent's question.
+3. AJournal tab: notes; the + button writes one. Map tab: every chat on one map.
+4. "Leave the Demo" at the top goes back to the first screen.
+
+AI services: the app sends nothing to an AI service itself. What the user sends goes end-to-end encrypted to their own computer, and the agent they chose there sends it to its service under the user's own account. Before the first message, photo, file, note or terminal input the app shows "Send to AI Services?" with Allow and Not Now. The same text and the switch to take the permission back: the i button on the first screen → AI Services.
+
+Problems and offensive answers can be reported through the i button → Support.
+
+Permissions: the camera only reads the pairing QR code (Paste Link works too); the microphone only records voice notes; notifications only after Turn on.
+
+The app is a Trusted Web Activity: it opens our own web app in Chrome. The site names the app in /.well-known/assetlinks.json.
+
+Privacy policy: https://real-agents.dev/privacy/

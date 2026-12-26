@@ -1271,9 +1271,21 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     the control, and a new watcher opens while there is still one. (History entries would not do: Chrome skips the ones
     a page pushes without a tap, so the second Back in a row would leave Real.) Esc on a keyboard closes the watcher
     too, after the page's own Esc handlers, so it does not step back twice. On Home there is none, so Back leaves Real;
-    Chrome before 120 has no `CloseWatcher`, and there Back always leaves. While a new chat, Space, project or note is
-    open (`newForm`, `mobile.newSpace`, `projectForm`, `noteSheet`) Back does nothing: its Cancel discards the text, a
-    swipe must not.
+    Chrome before 120 has no `CloseWatcher`, and there Back always leaves. A new chat, Space or
+    project with something typed in it holds Back (its Cancel would discard the text); an empty one closes. A note is
+    kept, so Back closes it as Done does. A window with no marked control gets Esc; AJournal, Map and Search go to the
+    Spaces tab.
+  - *The relay's page on Android* (Real for Android is this page). **Permission to send** (`web/src/consent.js`): the
+    iPhone's rule ("iPhone app: permission to send", below) for this page: what carries the user's words, files or names
+    waits in `RelayClient.request`, and typed terminal input in its sockets, until *Send to AI Services?* is answered;
+    Not Now rejects with `cancelled`, which no screen shows as an error. The answer is `localStorage` `real.aiConsent`
+    (a version: a new list of services asks again). Not asked in the demo. **Not paired** (`RelayScreens.jsx`): Scan QR
+    Code (`BarcodeDetector`; hidden where the browser has none), Paste Link, Try the Demo, and ⓘ, About Real
+    (`AboutReal.jsx`: version, tour, AI Services, privacy policy, support, Pair with Another Mac…), which is also a row
+    of This device. **Offline**: the relay's `sw.js` keeps the page (`relay/src/offline-sw.js`), so it opens and says *No
+    internet connection*. **Notifications**: at every start a phone that has them on tells the computer again
+    (`renewPush()`), with a new subscription when the old one was made with another computer's key. **Terminal symbols**
+    Android has no text font for (⏺ ✳ ⏵ ⏴ ⏸ ⏹) are drawn as ● ✱ ▶ ◀ ‖ ■ (`android-glyphs.js`).
   - *Go to Chat* (`web/src/components/Switcher.jsx`; the iPhone's is below in "iPhone app switcher"): a tap on a chat's
     title (its name with a chevron), the Search tab, or touch and hold on a chat's Back opens a full-screen sheet. Before typing: **Back to <the chat before>**
     (the one this chat was opened from, else the last one opened on this device), the chat's project's other chats as
