@@ -49,11 +49,12 @@ function template(name, lang, flags = {}) {
 }
 // The styles and scripts: the frame (bar, menu, footer, analytics) goes into both; the home page's parts ship as one file.
 const home = (f) => src(`home/${f}`);
+const newYear = (ext) => (cfg.newYear ? home(`newyear.${ext}`) : ''); // it shows until 7 January 2027, by itself
 const ASSETS = {
   'css/site.css': readFileSync(path.join(here, 'static', 'css', 'site.css'), 'utf8') + src('frame.css'),
   'js/site.js': readFileSync(path.join(here, 'static', 'js', 'site.js'), 'utf8') + src('frame.js'),
-  'css/home.css': home('home.css') + home('world.css') + home('day.css') + src('frame.css') + home('phone.css'),
-  'js/home.js': home('home.js') + home('world.js') + home('day.js') + home('phone.js') + src('frame.js'),
+  'css/home.css': home('home.css') + home('world.css') + home('day.css') + src('frame.css') + home('phone.css') + newYear('css'),
+  'js/home.js': home('home.js') + home('world.js') + home('day.js') + home('phone.js') + newYear('js') + src('frame.js'),
 };
 const v = createHash('sha1').update(Object.values(ASSETS).join('')).digest('hex').slice(0, 8);
 const today = new Date().toISOString().slice(0, 10);
