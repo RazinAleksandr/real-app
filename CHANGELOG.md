@@ -5,6 +5,36 @@ Improved and Fixed lists in What's New before the user updates (`app/release.sh`
 one). How to write it: `.claude/skills/release/SKILL.md`. Releases before 0.5.0 are on the
 [releases page](https://github.com/RazinAleksandr/real-app/releases).
 
+## 0.13.0 — 2026-12-26
+
+### New
+
+- **Choose what an agent may do without asking.** New chat has **Permissions**: Ask (it asks before edits and commands),
+  Auto (it does routine actions itself and asks about risky ones) or Full Access (it never asks). Settings → Chats sets
+  the default. A new Real starts with Auto; if you used Real before, your chats start as they did. OpenCode has no such
+  choice at its start.
+- **A tour of your first task.** It starts a chat with you, then shows it on the Map, in Inbox and in search. If you have
+  used Real already, open it with **?** → Take the Tour.
+- **Report a Problem…** in Help, in ⌘K and in Settings → About opens the bug form on GitHub with Real's version, your
+  system and your agents filled in. You read it and send it yourself. **Report by Email…** is there if you have no GitHub
+  account.
+
+### Improved
+
+- **Real uses much less processor time while nothing happens,** most of all with several Claude accounts.
+- **Claude Code's warning about Full Access opens in Real.** Before, your first chat did not start until you had
+  accepted it in a terminal. Read it, answer it, and the chat starts with what you typed.
+
+### Fixed
+
+- **A newly installed agent appears without a restart.** Real now also finds OpenCode and Kimi Code, and on Windows
+  Codex and Antigravity, where their own installers put them.
+- **Trusting a folder no longer goes in circles.** When Claude Code has a question of its own first, Real says what to
+  run and keeps your message.
+- **A slow start no longer shows sample chats** in place of yours. Real waits for its server.
+- **A Space on a linked folder keeps its chats.** Before, they went to the hidden Other.
+- **Dictated text and emoji reach the terminal** after you leave it with a shortcut and come back.
+
 ## 0.12.0 — 2026-12-21
 
 ### New
