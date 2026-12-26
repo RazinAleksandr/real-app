@@ -12507,3 +12507,251 @@ body.mod-held .wall-index {
     animation: none;
   }
 }
+
+/* ---------------------------------------------------------------- the phone's About Real, the AI services question and
+   the pairing screen's buttons (AboutReal.jsx, RelayScreens.jsx) */
+.m-page,
+.pair-screen {
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', system-ui, sans-serif;
+  outline: none;
+}
+.m-consent {
+  z-index: 900; /* over every sheet and window: it is asked from any of them */
+}
+.m-switcher.m-about {
+  z-index: 380;
+}
+.m-page h2 {
+  margin: 0;
+  font-size: 28px;
+  line-height: 34px;
+  font-weight: 700;
+  color: var(--fg-strong);
+}
+.m-consent .m-create-body {
+  padding: 28px 24px 20px;
+}
+.m-consent-text {
+  font-size: 15px;
+  line-height: 20px;
+  color: var(--fg-muted);
+}
+.m-consent-text h3 {
+  margin: 20px 0 6px;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--fg-strong);
+}
+.m-about-pad .m-consent-text h3:first-child {
+  margin-top: 0;
+}
+.m-consent-text p,
+.m-consent-text ul {
+  margin: 0;
+}
+.m-consent-text ul {
+  padding: 8px 0 0 12px;
+  list-style: none;
+}
+.m-consent-text li + li {
+  margin-top: 8px;
+}
+.m-consent-text b {
+  font-weight: 600;
+  color: var(--fg-strong);
+}
+.m-page a:not(.m-about-row),
+.pair-card a {
+  color: var(--m-tint);
+}
+.m-consent-foot {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 24px calc(14px + env(safe-area-inset-bottom));
+  border-top: 0.5px solid var(--m-sep);
+}
+.m-consent-foot p {
+  margin: 0;
+  text-align: center;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--fg-muted);
+}
+.m-big {
+  width: 100%;
+  min-height: 50px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 25px;
+  background: var(--m-fill);
+  color: var(--fg-strong);
+  font: inherit;
+  font-size: 17px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.m-big.primary {
+  background: var(--m-tint);
+  color: #fff;
+}
+.m-about .m-card {
+  margin-top: 18px;
+}
+.m-about .m-create-hint {
+  margin-top: 8px;
+}
+.m-about-pad {
+  padding: 16px;
+}
+.m-about-pad.m-card > * + *::before {
+  display: none;
+}
+.m-about-pad > a {
+  display: inline-block;
+  margin-top: 16px;
+  font-size: 15px;
+}
+.m-about-head {
+  padding: 12px 28px 4px;
+  text-align: center;
+}
+.m-about-head img {
+  margin-bottom: 10px;
+}
+.m-about-head p {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--fg-muted);
+}
+.m-about-row {
+  width: 100%;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px;
+  border: 0;
+  background: none;
+  text-align: left;
+  text-decoration: none;
+  font: inherit;
+  font-size: 17px;
+  color: var(--fg-strong);
+  cursor: pointer;
+}
+.m-about-row:active {
+  background: var(--m-pressed);
+}
+.m-about-row > span:first-of-type {
+  flex: 1;
+}
+.m-about-row .icon {
+  flex: none;
+  color: var(--fg-muted);
+}
+.m-about-value {
+  color: var(--fg-muted);
+}
+.m-switch {
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: 51px;
+  height: 31px;
+  margin: 0;
+  border-radius: 16px;
+  background: var(--fg-faint);
+  cursor: pointer;
+}
+.m-switch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 27px;
+  height: 27px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.15s;
+}
+.m-switch:checked {
+  background: var(--m-tint);
+}
+.m-switch:checked::after {
+  transform: translateX(20px);
+}
+.pair-about {
+  position: fixed;
+  top: calc(env(safe-area-inset-top) + 8px);
+  right: 12px;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: none;
+  color: var(--m-tint);
+  cursor: pointer;
+}
+.pair-get {
+  padding: 12px 0;
+}
+.pair-actions {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+}
+.pair-actions .m-input {
+  width: 100%;
+}
+.pair-actions .relay-alt {
+  min-height: 44px;
+  margin: 0;
+  padding: 0 24px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.pair-scan {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: #000;
+}
+.pair-scan video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.pair-scan-x {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + 16px);
+  right: 16px;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  cursor: pointer;
+}
+.pair-scan p {
+  position: absolute;
+  left: 20px;
+  right: 20px;
+  bottom: calc(env(safe-area-inset-bottom) + 28px);
+  margin: 0;
+  padding: 12px 18px;
+  border-radius: 24px;
+  text-align: center;
+  font-size: 15px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+}

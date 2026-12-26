@@ -1,11 +1,11 @@
-<!-- /privacy/: written from the code. Change it with the code it describes (server/lib/relay.js, relay/, ios/, app/Sources/Updater.swift, windows/, site/build.mjs). -->
+<!-- /privacy/: written from the code. Change it with the code it describes (server/lib/relay.js, relay/, ios/, android/, web/src/consent.js, app/Sources/Updater.swift, windows/, site/build.mjs). -->
 <article class="doc">
   <h1>Privacy Policy</h1>
   <p class="doc-date">{{updated}}: {{updatedOn}}</p>
 
   <p class="doc-lede">Real has no accounts, no analytics in its apps, no ads and no tracking. The author does not collect, see or sell your data. This page says what each part of Real does with data, and links to the code that does it.</p>
 
-  <p>It covers Real for Mac, Real for Windows, Real for iPhone, the Real relay that connects them, and this website. Real is open source under the MIT license: <a href="{{repo}}" rel="noopener">{{repo}}</a>.</p>
+  <p>It covers Real for Mac, Real for Windows, Real for iPhone, Real for Android, the Real relay that connects them, and this website. Real is open source under the MIT license: <a href="{{repo}}" rel="noopener">{{repo}}</a>.</p>
 
   <h2 id="mac">Real for Mac</h2>
   <ul>
@@ -45,8 +45,21 @@
   </ul>
   <p>Code: <a href="{{repo}}/tree/main/ios" rel="noopener">ios/</a>, the privacy manifest <a href="{{repo}}/blob/main/ios/Real/PrivacyInfo.xcprivacy" rel="noopener">PrivacyInfo.xcprivacy</a>.</p>
 
+  <h2 id="android">Real for Android</h2>
+  <p>Real for Android is the relay’s phone page, opened full screen in the phone’s Chrome. The same is true of that page in a browser on Android.</p>
+  <ul>
+    <li><b>No account, no analytics, no ads, no tracking.</b></li>
+    <li><b>It connects only to your Mac</b>, through the relay address in the QR code you scan, end-to-end encrypted with the Mac (Noise protocol, <code>Noise_NK_25519_ChaChaPoly_SHA256</code>). The relay also serves the page itself.</li>
+    <li><b>It asks before it sends.</b> Before the first message, answer, terminal input, photo, file, note, recording or name leaves the phone, it says what is sent and which AI services your agents use (listed under “Your coding agents” above), and waits for Allow. With Not Now it sends none of these; reading works. Change the answer in About Real → AI Services.</li>
+    <li><b>Notifications</b> (only if you turn them on) come through your browser’s push service, Google’s for Chrome. The Mac encrypts their content for your phone, so the push service cannot read it.</li>
+    <li><b>On the phone it keeps</b>, in the browser’s storage, the pairing, your view settings, the text you have not sent yet, and the page itself, so that it opens without a network. Chats and notes from the Mac are shown, not stored.</li>
+    <li><b>Camera:</b> only to scan the Mac’s QR code. No picture is taken or kept. <b>Microphone:</b> only while you record a voice memo. <b>Files and photos:</b> only the ones you pick. They go to your Mac.</li>
+    <li><b>Removing it:</b> Remove the phone in Real → Remote on the Mac, or About Real → Pair with Another Mac… on the phone, and uninstall the app. What the page kept stays in Chrome until you delete that site’s data in Chrome’s settings.</li>
+  </ul>
+  <p>Code: <a href="{{repo}}/tree/main/android" rel="noopener">android/</a>, <a href="{{repo}}/tree/main/web" rel="noopener">web/</a>.</p>
+
   <h2 id="relay">The Real relay</h2>
-  <p>The relay lets your iPhone reach your Mac from any network without opening ports. It runs on Cloudflare Workers at <code>real-relay.real-agents.workers.dev</code> and is used only when Use from anywhere is on.</p>
+  <p>The relay lets your phone reach your Mac from any network without opening ports. It runs on Cloudflare Workers at <code>real-relay.real-agents.workers.dev</code> and is used only when Use from anywhere is on.</p>
   <ul>
     <li><b>What passes through:</b> encrypted frames between your Mac and its phones. The keys are on your Mac and in the QR code, never on the relay, so it cannot read or change what passes.</li>
     <li><b>What it can see:</b> that a connection exists, the size and timing of the frames, IP addresses, and your Mac’s relay id (a hash of a secret only your Mac has).</li>

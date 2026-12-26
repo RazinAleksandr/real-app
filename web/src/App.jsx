@@ -30,6 +30,7 @@ import { ZoomHud } from './components/SettingsPage.jsx';
 import { Spinner } from './components/common.jsx';
 import PairScreen from './components/Pair.jsx';
 import { RelayInstall, RelayPair, RelayWait, RelayBanner } from './components/RelayScreens.jsx';
+import { AboutReal, ConsentSheet } from './components/AboutReal.jsx';
 import { RELAY_MODE } from './api.js';
 
 // App shortcuts. Capture phase on window, so they win over xterm (which would otherwise eat the keys).
@@ -122,8 +123,8 @@ export default function App() {
 
   if (boot === 'pair') return <PairScreen />;
   if (boot === 'relay-install') return <RelayInstall />;
-  if (boot === 'relay-pair') return <RelayPair />;
-  if (boot === 'relay-wait') return <RelayWait />;
+  if (boot === 'relay-pair') return <><RelayPair /><AboutReal /></>;
+  if (boot === 'relay-wait') return <><RelayWait /><AboutReal /></>;
   if (boot !== 'ready') {
     return (
       <div className="splash">
@@ -168,6 +169,8 @@ export default function App() {
       <Tour />
       <WhatsNew />
       <ZoomHud />
+      {RELAY_MODE && <AboutReal />}
+      {RELAY_MODE && <ConsentSheet />}
     </div>
   );
 }

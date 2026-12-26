@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from 'react';
 import { api, ApiError, initToken, setToken, probeServer, setFixtures, connectEvents, isFixtures, uploadNoteFile, RELAY_MODE } from './api.js';
 import { loadPairing, savePairing, forgetPairing, readOffer, moveOfferToQuery, clearOfferFromAddress, offerText, isIOSSafari, startRelayClient, relayClient } from './relay.js';
+import { maySend, whenAllowed } from './consent.js';
 import { deviceLabel } from './push.js';
 import { noteFinishedTurn } from './star.js';
 import { dropTake, eachLeftTake, fileKey } from './takes.js';
@@ -365,7 +366,7 @@ const SERVER_CAPS = { host: 'server', windows: false, vscode: false, lan: false 
 // palette: the palette panel page loads only Spaces and chats (no events socket, no remote, never mobile);
 // it refreshes them each time the panel is shown.
 export async function boot({ palette = false } = {}) {
-  if (RELAY_MODE && !palette) return bootRelay();
+  if (RELAY_MODE && !palette && !IN_DEMO) return bootRelay();
   initToken();
   if (palette) setState({ paletteMode: true, isMobile: false, simple: false, narrow: false });
   applyTheme();
@@ -411,12 +412,13 @@ const RELAY_ERRORS_FORGET = new Set(['unknown_device']);
 let relayLoaded = false;
 
 // inBrowser: on iPhone, pair this Safari tab itself instead of asking to add Real to the Home Screen first.
-export async function bootRelay({ inBrowser = false } = {}) {
+// scanned: the offer of a code scanned (or a link pasted) on the pairing screen, instead of the one in the address.
+export async function bootRelay({ inBrowser = false, scanned = null } = {}) {
   applyTheme();
   darkMq.addEventListener?.('change', applyTheme);
   watchLayout();
   setFixtures(false);
-  const offer = readOffer();
+  const offer = scanned || readOffer();
   const saved = loadPairing();
   const fresh = offer && !(saved && saved.hostId === offer.hostId);
   if (fresh && isIOSSafari() && !inBrowser) {
@@ -1029,7 +1031,7 @@ export function keepNoteDraft(draft) {
 }
 let draftRestored = false;
 async function restoreNoteDraft() {
-  if (draftRestored || state.noteSheet) return; // once a start, never under the note being written
+  if (draftRestored || state.noteSheet || !maySend()) return; // once a start, never under the note being written, nor before it may be sent
   draftRestored = true;
   const d = ls.get('noteDraft', null);
   if (d && !d.id && d.newId && state.notes.some((n) => n.id === d.newId)) d.id = d.newId; // made; the page went before the answer
@@ -1054,7 +1056,14 @@ async function restoreNoteDraft() {
 }
 // A recording or a file a page left without its note (a reload, a crash, Quit with no answer in time): in its note now,
 // or in a note of its own when that one is gone. The server transcribes a recording as any other.
+// Allowed to send again (consent.js): what waited on this device goes, but not from under an open note, which sends its own.
+whenAllowed(() => {
+  if (!state.notesLoaded || state.noteSheet) return;
+  draftRestored = false;
+  restoreNoteDraft().then(restoreTakes);
+});
 function restoreTakes() {
+  if (!maySend()) return Promise.resolve();
   return eachLeftTake(async ({ file, about }) => {
     const there = about.id && state.notes.find((n) => n.id === about.id);
     if (there?.attachments.some((f) => f.key === fileKey(file) || (!about.file && f.name === file.name))) return true; // it got there; the page went before the answer

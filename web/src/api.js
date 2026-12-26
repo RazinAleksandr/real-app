@@ -89,6 +89,7 @@ export async function request(method, path, body, { keepalive = false } = {}) {
       ? await relayFetch(method, path, data !== undefined ? { ct: 'application/json', body: data } : {})
       : await fetch(path, { method, headers, body: data, keepalive });
   } catch (e) {
+    if (e.cancelled) throw e; // not allowed to send (consent.js)
     throw new ApiError(0, null, `Network error: ${e.message}`);
   }
   const text = await res.text();
@@ -117,6 +118,7 @@ export async function uploadFile(blob, name) {
       ? await relayFetch('POST', path, { ct: headers['content-type'], body: new Uint8Array(await blob.arrayBuffer()) })
       : await fetch(path, { method: 'POST', headers, body: blob });
   } catch (e) {
+    if (e.cancelled) throw e; // not allowed to send (consent.js)
     throw new ApiError(0, null, `Network error: ${e.message}`);
   }
   const data = await res.json().catch(() => null);
@@ -137,6 +139,7 @@ export async function uploadNoteFile(noteId, blob, name, { key, signal } = {}) {
       ? await relayFetch('POST', path, { ct: headers['content-type'], body: new Uint8Array(await blob.arrayBuffer()) })
       : await fetch(path, { method: 'POST', headers, body: blob, signal });
   } catch (e) {
+    if (e.cancelled) throw e; // not allowed to send (consent.js)
     throw new ApiError(0, null, `Network error: ${e.message}`);
   }
   const data = await res.json().catch(() => null);
@@ -156,6 +159,7 @@ export async function uploadBoardImage(id, blob) {
       ? await relayFetch('PUT', path, { ct: 'image/png', body: new Uint8Array(await blob.arrayBuffer()) })
       : await fetch(path, { method: 'PUT', headers, body: blob });
   } catch (e) {
+    if (e.cancelled) throw e; // not allowed to send (consent.js)
     throw new ApiError(0, null, `Network error: ${e.message}`);
   }
   const data = await res.json().catch(() => null);

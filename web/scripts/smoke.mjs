@@ -2885,6 +2885,71 @@ try {
     expect(ios.sw === 0, 'a service worker was registered in fixtures mode');
   });
 
+  // Android's Back (back.js): Chrome sends it to the page's CloseWatcher, and the page presses its own Back, Close or
+  // Cancel. Two Backs in a row must both stay in the page (Chrome skips history entries a page adds on its own).
+  await check('Android Back: Go to Chat closes, chat → project → Space → Home, a typed new chat stays, a note is kept, a tab goes to Spaces, Home leaves', async () => {
+    const ctx = await browser.newContext({ ...devices['Pixel 7'], colorScheme: 'dark' });
+    const m = await ctx.newPage();
+    m.on('pageerror', (e) => errors.push(e.message));
+    m.on('console', (msg) => msg.type() === 'error' && errors.push(msg.text()));
+    const back = async () => {
+      await wait(150);
+      expect(await m.evaluate(() => window.__realSystemBack()), 'Back would leave Real here');
+      await wait(150);
+    };
+    const title = () => m.locator('.m-screen .m-title-text').first().textContent();
+    const at = async (want, after) => expect((await title()) === want, `after ${after}: ${await title()}`);
+    try {
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await phoneChat(m, 'Northwind', 'atlas-evals');
+      await m.click('.m-title-btn');
+      await m.waitForSelector('.m-switcher[aria-label="Go to Chat"]');
+      await back();
+      expect((await m.locator('.m-switcher').count()) === 0, 'Go to Chat stayed open');
+      await at('atlas-evals', 'Back from Go to Chat');
+      await back();
+      const project = await title();
+      expect(project !== 'atlas-evals' && project !== 'Northwind', `after Back from the chat: ${project}`);
+      // a menu: Back closes it, the screen stays
+      await m.evaluate(() => document.querySelector('.m-project-head, .m-row').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 60, clientY: 300 })));
+      await m.waitForSelector('.context-menu');
+      await back();
+      expect((await m.locator('.context-menu').count()) === 0, 'the menu stayed open');
+      await at(project, 'Back from the menu');
+      await back();
+      await at('Northwind', 'Back from the project');
+      // New chat: empty, Back closes it; with a message typed Back keeps it, Cancel closes it
+      const compose = m.locator('.m-screen button[aria-label="New Chat"]').first();
+      await compose.click();
+      await m.waitForSelector('.m-new-chat textarea');
+      await back();
+      expect((await m.locator('.m-new-chat').count()) === 0, 'an empty new chat stayed open');
+      await compose.click();
+      await m.locator('.m-new-chat textarea').first().click();
+      await m.keyboard.type('Draft that must not be lost');
+      await back();
+      expect((await m.locator('.m-new-chat textarea').first().inputValue()) === 'Draft that must not be lost', 'Back threw the new chat away');
+      await m.click('.m-new-chat .m-switcher-cancel');
+      await back();
+      await at('Real', 'Back from Northwind');
+      // AJournal: Back closes a new note and keeps it, then goes to Spaces
+      await m.click('.m-tab[data-tab="journal"]');
+      await m.locator('.m-journal button[aria-label="New Note"]').first().click();
+      await m.waitForFunction(() => document.activeElement?.matches('.jn-sheet .jn-text'));
+      await m.keyboard.type('Kept by Back');
+      await back();
+      await m.waitForSelector('.jn-sheet', { state: 'detached' });
+      expect(await m.evaluate(() => (globalThis.__orbitFixtureRequests || []).some((r) => /^\/api\/notes/.test(r.path) && r.body?.text === 'Kept by Back')), 'the note was not kept');
+      await back();
+      await at('Real', 'Back from AJournal');
+      // Home: nothing to go back to, so Back leaves Real
+      await wait(150);
+      expect(!(await m.evaluate(() => window.__realSystemBack())), 'Home still takes Back');
+    } finally {
+      await ctx.close();
+    }
+  });
+
   // ---------------------------------------------------------------- phone chat (Chat.jsx)
   // Fixtures (?demo=simple) first, then a live server mocked with routes (every /api and /ws request), so nothing
   // reaches 127.0.0.1:47800 and no real session is touched.

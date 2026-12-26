@@ -1,4 +1,5 @@
-// Real's service worker: only Web Push (no fetch handler, no offline cache).
+// Real's service worker: only Web Push (no fetch handler, no offline cache; relay/build.mjs adds those for the phone
+// page the relay serves, relay/src/offline-sw.js).
 // Payload from the server: { title, body, agentId, kind: 'needs_input'|'done'|'test', url: './?agent=<id>' }, or a
 // note's reminder: { title, body, noteId, kind: 'reminder', url: './?note=<id>' }, or a moment of the proactive layer:
 // { title, body, kind: 'moment', suggestionId, agentId, url: './?suggestion=<id>' }.
@@ -20,7 +21,7 @@ self.addEventListener('push', (event) => {
       tag: data.suggestionId ? `suggestion-${data.suggestionId}` : data.agentId || (data.noteId && `note-${data.noteId}`) || data.kind || 'real',
       data: { url, agentId: data.agentId || null, suggestionId: data.suggestionId || null, noteId: data.noteId || null },
       icon: 'icon-192.png',
-      badge: 'icon-192.png',
+      badge: 'badge-96.png',
     }),
   );
 });

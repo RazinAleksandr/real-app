@@ -63,6 +63,8 @@ brew install --cask razinaleksandr/real/real
 - 并非所有功能都支持每个智能体。只有 Claude Code 对话可以在 VS Code 中打开，它们在 Real 退出后也会继续运行；其他智能体的对话会在你再次打开时继续。创建分支和每个空间使用单独账号仅支持 Claude Code 和 Codex。
 - 在其他终端中以交互方式启动的 Claude Code 会话，在 Real 中是只读的，直到你在那里输入 `/bg` 把它交给 Real。
 - 没有客户端连接的 Claude Code 后台会话大约一小时后会停止。它们显示为休眠，在你打开或发送消息时继续。
+- Real for Android（在 Chrome 中运行的手机页面，带通知）还没有上架 Google Play；可以从源码构建（[android/README.md](android/README.md)），
+  或在手机的 Chrome 中扫描同一个二维码打开 Real。
 - 从源码构建 Mac 应用需要 `ctx`，它的源码尚未公开。服务器和网页界面不需要它也能构建（[CONTRIBUTING.md](CONTRIBUTING.md)）。
 
 </details>

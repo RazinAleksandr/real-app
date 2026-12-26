@@ -52,7 +52,7 @@ export function NavBar({ title, sub, large = false, scrolled = false, onBack, on
     <header className={cx('m-top', large && 'large', scrolled && 'scrolled')}>
       <div className="m-nav-side">
         {onBack && (
-          <button type="button" className="m-back m-round" onClick={() => !held.current && onBack()} aria-label="Back" title="Back" {...holdProps}>
+          <button type="button" className="m-back m-round" onClick={() => !held.current && onBack()} aria-label="Back" title="Back" data-back {...holdProps}>
             <Icon name="back" size={19} strokeWidth={1.6} />
           </button>
         )}
