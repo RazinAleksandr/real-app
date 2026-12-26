@@ -16,6 +16,7 @@ import { cx, MOD, isMac, modClick, projectTitle, spaceAccent, relTime, initials 
 import { openFileLink, showFileLinkMenu } from '../filelinks.js';
 import { Spinner, useNow } from './common.jsx';
 import { useFocusReturn } from '../focus.js';
+import { maySend, askToSend } from '../consent.js';
 import { peekSession, jumpToAgent } from '../terminals.js';
 import { noteItems, excerptItem, messageWith, readAttached } from '../attachments.js';
 import { Round } from './MobileBars.jsx';
@@ -1445,9 +1446,17 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
   // (Back, a recording, Add to). recording: goes with any of them. Its note was deleted on another device: it gets a
   // note of its own there. retry: the files the server did not take go again.
   const queue = useRef(Promise.resolve());
+  const consentAsked = useRef(false);
   const send = (mode, { keepalive = false, recording = null, retry = mode !== 'now' } = {}) => {
     const run = queue.current.then(async () => {
       const l = latest.current;
+      // Not allowed to send to AI services yet (consent.js): Done asks, and so does the first file. Until then what is
+      // written stays on this device (keepDraft) and goes once it is allowed.
+      if (!maySend() && (l.dirty() || recording)) {
+        if (mode !== 'done' && (consentAsked.current || mode === 'leave' || !l.toSend().length)) return null;
+        consentAsked.current = true;
+        if (!(await askToSend())) return null;
+      }
       if (mode !== 'done') {
         if (finished.current && !recording) return null; // saved or dropped on the way out
         if (!recording && !(mode === 'now' ? l.wordsDirty() || l.filesDirty() || l.hollow() : l.dirty())) return null;

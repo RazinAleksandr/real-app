@@ -9,13 +9,36 @@
 import { noise } from './noise-web.js';
 import { decodeOffer } from '../../server/lib/relay-wire.js';
 import { RelayClient as Client, RelaySocket } from '../../server/lib/relay-client.js';
+import { maySend, askToSend, needsConsent, isPassive, notAllowed } from './consent.js';
 
 const td = new TextDecoder();
 
-// The browser's client: the shared one (server/lib/relay-client.js) on @noble's Noise.
+// The browser's client: the shared one (server/lib/relay-client.js) on @noble's Noise. What carries something of the
+// user's to an AI service waits for their permission (consent.js, Android), whatever screen sent it.
 export class RelayClient extends Client {
   constructor(opts) {
     super({ noise, ...opts });
+    this.held = null; // typed into a terminal while the question is open
+  }
+
+  async request(method, path, opts = {}) {
+    if (!maySend() && needsConsent(method, path, typeof opts.body === 'string' ? opts.body : opts.body && ' ') && !(await askToSend())) throw notAllowed();
+    return super.request(method, path, opts);
+  }
+
+  send(msg) {
+    if (msg.t !== 'wsm' || maySend() || (msg.b64 == null && isPassive(msg.d || ''))) return super.send(msg);
+    if (this.held) {
+      this.held.push(msg);
+      return true;
+    }
+    this.held = [msg];
+    askToSend().then((yes) => {
+      const held = this.held;
+      this.held = null;
+      if (yes) for (const m of held) super.send(m);
+    });
+    return true;
   }
 }
 export { RelaySocket };
@@ -50,6 +73,19 @@ export function readOffer() {
   const hash = new URLSearchParams(location.hash.replace(/^#/, ''));
   const query = new URLSearchParams(location.search);
   return decodeOffer(hash.get('pair') || query.get('pair'));
+}
+
+// A pairing link as scanned or pasted on the pairing screen → its offer, null when it is not one, or { elsewhere: host }
+// when it is of another relay (this page reaches only the relay it came from).
+export function offerFromLink(text) {
+  let url;
+  try {
+    url = new URL(String(text).trim());
+  } catch {
+    return null;
+  }
+  const offer = decodeOffer(new URLSearchParams(url.hash.slice(1)).get('pair') || url.searchParams.get('pair'));
+  return offer && url.origin !== location.origin ? { elsewhere: url.host } : offer;
 }
 
 // Safari on iPhone: a Home Screen app has its own storage and starts from the address it was added from (the relay

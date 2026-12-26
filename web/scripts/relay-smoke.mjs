@@ -15,12 +15,18 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'real-relay-smoke-'));
 const results = [];
 const errors = [];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// RELAY_SMOKE_ONLY=<words>: only the checks whose name has them (the Android ones stand alone; the others follow each other)
+const only = (process.env.RELAY_SMOKE_ONLY || '').toLowerCase();
+const shots = process.env.RELAY_SMOKE_SHOTS; // a folder: a picture of the last page of a failed check
+let last = null;
 async function check(name, fn) {
+  if (only && !name.toLowerCase().includes(only)) return;
   try {
     await fn();
     results.push(`PASS ${name}`);
   } catch (e) {
-    results.push(`FAIL ${name}: ${e.message.split('\n')[0]}`);
+    results.push(`FAIL ${name}: ${e.message.split('\n').slice(0, 4).join(' ')}`);
+    if (shots) await last?.screenshot({ path: path.join(shots, `${name.replace(/\W+/g, '-').slice(0, 40)}.png`) }).catch(() => {});
   }
   console.log(results[results.length - 1]);
 }
@@ -62,7 +68,8 @@ const iphone = devices['iPhone 15'];
 async function phone(standalone, device = iphone) {
   const ctx = await browser.newContext({ ...device, colorScheme: 'dark' });
   if (standalone !== undefined) await ctx.addInitScript((v) => Object.defineProperty(Navigator.prototype, 'standalone', { get: () => v, configurable: true }), standalone);
-  const pg = await ctx.newPage();
+  const pg = (last = await ctx.newPage());
+  pg.setDefaultTimeout(8000);
   const direct = []; // API calls that went to the relay's origin in the clear (there must be none)
   pg.on('request', (r) => {
     const u = new URL(r.url());
@@ -180,7 +187,7 @@ try {
     await ctx.close();
   });
   // a first start's list lies over New Note on the phone: closed whenever it comes
-  await app.pg.addLocatorHandler(app.pg.locator('.gs-close'), (close) => close.click());
+  await app?.pg.addLocatorHandler(app.pg.locator('.gs-close'), (close) => close.click());
   await check('the same on the phone, through the relay', () => noteFiles(app.pg, async () => {
     await app.pg.locator('.m-journal-btn, [data-tab="journal"]').first().click();
     await app.pg.locator('.m-journal button[aria-label="New Note"]').first().click();
@@ -221,6 +228,101 @@ try {
     await pg.waitForSelector('.m-notify');
     const st = await pg.locator('.m-notify').getAttribute('data-state');
     expect(st === 'off' && (await pg.locator('.m-notify button:has-text("Turn on")').count()) === 1, `notifications: ${st}`);
+    await ctx.close();
+  });
+
+  // The pairing screen on Android: the camera (a stand-in detector reads the link), Paste Link, About, the demo.
+  await check('Android without a pairing: Scan QR Code pairs, a wrong link says so, About Real has the privacy policy and AI Services', async () => {
+    const fresh = (await api('POST', '/api/relay/pair')).pair.link;
+    const { ctx, pg } = await phone(undefined, devices['Pixel 7']);
+    await ctx.addInitScript((link) => {
+      window.BarcodeDetector = class { detect() { return Promise.resolve([{ rawValue: link }]); } };
+      navigator.mediaDevices.getUserMedia = async () => document.createElement('canvas').captureStream();
+      HTMLMediaElement.prototype.play = async () => {};
+      navigator.clipboard.readText = async () => 'https://example.com/not-a-code';
+    }, fresh);
+    await pg.goto(`${relay.url}/`);
+    await pg.click('.pair-screen button:has-text("Paste Link")');
+    await pg.waitForSelector('.pair-error:has-text("That isn’t a Real pairing code.")');
+    await pg.click('.pair-about');
+    await pg.waitForSelector('.m-about a[href="https://real-agents.dev/privacy/"]');
+    await pg.click('.m-about .m-about-row:has-text("AI Services")');
+    expect(!(await pg.locator('.m-about .m-switch').isChecked()), 'sending is allowed before it was asked');
+    await pg.keyboard.press('Escape');
+    await pg.click('.m-about .m-switcher-cancel:has-text("Done")');
+    await pg.click('.pair-screen button:has-text("Scan QR Code")');
+    await pg.waitForSelector('.app.mobile', { timeout: 15000 });
+    await ctx.close();
+  });
+
+  await check('Try the Demo: the sample chats without a computer, nothing is asked or sent, and the way back', async () => {
+    const { ctx, pg, direct } = await phone(undefined, devices['Pixel 7']);
+    await pg.goto(`${relay.url}/`);
+    await pg.click('.pair-screen button:has-text("Try the Demo")');
+    await pg.waitForSelector('.app.mobile .demo-bar');
+    await pg.locator('.m-row').first().click();
+    await pg.waitForSelector('.m-composer input');
+    await pg.fill('.m-composer input', 'Hello');
+    await pg.click('.m-composer .m-send');
+    await pg.waitForFunction(() => document.querySelector('.m-composer input').value === '');
+    expect(!(await pg.locator('.m-consent').count()), 'the demo asks to send');
+    await pg.click('.demo-bar button');
+    await pg.waitForSelector('.pair-screen h1:has-text("Pair with your Mac")');
+    expect(direct.length === 0, `direct calls: ${direct.join()}`);
+    await ctx.close();
+  });
+
+  await check('Send to AI Services? on Android: a note waits for Allow, Not Now keeps it on the phone, off again nothing goes; the iPhone page does not ask', async () => {
+    const fresh = (await api('POST', '/api/relay/pair')).pair.link;
+    const { ctx, pg } = await phone(undefined, devices['Pixel 7']);
+    await pg.addLocatorHandler(pg.locator('.gs-close'), (x) => x.click());
+    await pg.goto(fresh);
+    await pg.waitForSelector('.app.mobile', { timeout: 15000 });
+    const has = async (text) => (await api('GET', '/api/notes')).notes.some((n) => n.text === text);
+    await pg.click('[data-tab="journal"]');
+    await pg.locator('.m-journal button[aria-label="New Note"]').first().click();
+    await pg.waitForFunction(() => document.activeElement?.matches('.jn-sheet .jn-text'));
+    await pg.keyboard.type('Waits for a yes');
+    await pg.waitForTimeout(2500); // longer than the autosave
+    expect(!(await pg.locator('.m-consent').count()) && !(await has('Waits for a yes')), 'the autosave asked, or sent it');
+    await pg.click('.jn-sheet .jn-m-done');
+    await pg.click('.m-consent button:has-text("Not Now")');
+    await pg.waitForTimeout(500);
+    expect(!(await has('Waits for a yes')), 'Not Now sent it');
+    expect((await pg.locator('.jn-sheet .jn-text').inputValue()) === 'Waits for a yes', 'the note is lost');
+    await pg.click('.jn-sheet .jn-m-done');
+    await pg.click('.m-consent button:has-text("Allow")');
+    await pg.waitForSelector('.jn-sheet', { state: 'detached' });
+    expect(await has('Waits for a yes'), 'Allow did not send it');
+    // kept after a restart; taken back in About Real: a new Space is asked for again
+    await pg.reload();
+    await pg.waitForSelector('.app.mobile');
+    await pg.click('[data-tab="spaces"]');
+    await pg.click('.m-about-row:has-text("About Real")');
+    await pg.click('.m-about .m-about-row:has-text("AI Services"):has-text("Allowed")');
+    await pg.click('.m-about .m-switch');
+    await pg.click('.m-about .m-switcher-cancel');
+    await pg.click('.m-about .m-switcher-cancel');
+    await pg.click('.m-new-space');
+    await pg.keyboard.type('Acme');
+    await pg.click('.m-create-go');
+    await pg.click('.m-consent button:has-text("Not Now")');
+    await pg.waitForSelector('.m-create-error:has-text("Nothing was sent")');
+    expect(!JSON.stringify(await api('GET', '/api/spaces')).includes('Acme'), 'the Space was made');
+    await ctx.close();
+  });
+
+  await check('the page opens without a network and says so; back online it connects', async () => {
+    const fresh = (await api('POST', '/api/relay/pair')).pair.link;
+    const { ctx, pg } = await phone(undefined, devices['Pixel 7']);
+    await pg.goto(fresh);
+    await pg.waitForSelector('.app.mobile', { timeout: 15000 });
+    await pg.evaluate(() => navigator.serviceWorker.ready);
+    await ctx.setOffline(true);
+    await pg.reload();
+    await pg.waitForSelector('.pair-screen h1:has-text("No internet connection")');
+    await ctx.setOffline(false);
+    await pg.waitForSelector('.app.mobile', { timeout: 15000 });
     await ctx.close();
   });
 
