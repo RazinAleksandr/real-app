@@ -16,7 +16,7 @@ import { api, RELAY_MODE } from '../api.js';
 import { openAboutReal } from './AboutReal.jsx';
 import { askToSend } from '../consent.js';
 import { windowOpen } from '../focus.js';
-import { pushStatus, enablePush, disablePush } from '../push.js';
+import { pushStatus, enablePush, disablePush, renewPush } from '../push.js';
 import { getSession } from '../terminals.js';
 import {
   relTime, STATUS_LABEL, cx, shortPath, initials, runsInOf, rootLabel, projectTitle, sortChats, splitOlder, sortProjects, liveGroup, store,
@@ -558,7 +558,7 @@ function MobileNotify() {
   const [busy, setBusy] = useState(false);
   const reload = () => pushStatus().then(setSt, () => setSt({ state: 'unsupported', reason: 'browser' }));
   useEffect(() => {
-    reload();
+    renewPush().catch(() => {}).then(reload);
     // permission changed in Settings while Real was in the background
     const onShow = () => document.visibilityState === 'visible' && reload();
     document.addEventListener('visibilitychange', onShow);

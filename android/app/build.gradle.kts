@@ -6,10 +6,11 @@ plugins {
     id("com.android.application")
 }
 
-// local.properties (ignored by git) first, then gradle.properties: see README.md for the keys.
+// The file release.sh names (the app id and the signing key, outside the repository) first, then local.properties
+// (ignored by git), then gradle.properties: see README.md for the keys.
 val local = Properties().apply {
-    val f = rootProject.file("local.properties")
-    if (f.exists()) f.inputStream().use { load(it) }
+    listOfNotNull(rootProject.file("local.properties"), System.getenv("REAL_ANDROID_RELEASE")?.let { file(it) })
+        .filter { it.exists() }.forEach { f -> f.inputStream().use { load(it) } }
 }
 fun setting(name: String): String? = local.getProperty(name) ?: providers.gradleProperty(name).orNull
 

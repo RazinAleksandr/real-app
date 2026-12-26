@@ -231,6 +231,29 @@ try {
     await ctx.close();
   });
 
+  // Notifications were turned on with another computer: this one must hear of the phone, with a subscription of its key.
+  await check('notifications already on, then paired with this computer: it gets a subscription made with its own key', async () => {
+    const before = await api('GET', '/api/push');
+    const { ctx, pg } = await phone(undefined, devices['Pixel 7']);
+    await ctx.addInitScript(() => {
+      Object.defineProperty(Notification, 'permission', { get: () => 'granted', configurable: true });
+      const make = (key, name) => ({
+        endpoint: `https://push.example/${name}`, options: { applicationServerKey: new Uint8Array(key).buffer },
+        unsubscribe: async () => ((window.sub = null), true),
+        toJSON() { return { endpoint: this.endpoint, keys: { p256dh: 'p', auth: 'a' } }; },
+      });
+      window.sub = make([1, 2, 3], 'old');
+      PushManager.prototype.getSubscription = async () => window.sub;
+      PushManager.prototype.subscribe = async (o) => (window.sub = make(o.applicationServerKey, 'new'));
+    });
+    await pg.goto((await api('POST', '/api/relay/pair')).pair.link);
+    await pg.waitForSelector('.m-notify[data-state="on"]', { timeout: 15000 });
+    expect((await pg.evaluate(() => window.sub.endpoint)).endsWith('/new'), 'kept the subscription of the other computer');
+    const after = await api('GET', '/api/push');
+    expect(after.subscriptions === before.subscriptions + 1, `subscriptions: ${before.subscriptions} → ${after.subscriptions}`);
+    await ctx.close();
+  });
+
   // The pairing screen on Android: the camera (a stand-in detector reads the link), Paste Link, About, the demo.
   await check('Android without a pairing: Scan QR Code pairs, a wrong link says so, About Real has the privacy policy and AI Services', async () => {
     const fresh = (await api('POST', '/api/relay/pair')).pair.link;

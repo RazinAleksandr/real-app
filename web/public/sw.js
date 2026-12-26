@@ -21,7 +21,7 @@ self.addEventListener('push', (event) => {
       tag: data.suggestionId ? `suggestion-${data.suggestionId}` : data.agentId || (data.noteId && `note-${data.noteId}`) || data.kind || 'real',
       data: { url, agentId: data.agentId || null, suggestionId: data.suggestionId || null, noteId: data.noteId || null },
       icon: 'icon-192.png',
-      badge: 'icon-192.png',
+      badge: 'badge-96.png',
     }),
   );
 });

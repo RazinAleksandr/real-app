@@ -37,13 +37,29 @@ export async function enablePush(publicKey) {
   const perm = await Notification.requestPermission();
   if (perm !== 'granted') return perm === 'denied' ? 'denied' : 'off';
   await navigator.serviceWorker.register('./sw.js', { scope: './' });
-  const reg = await navigator.serviceWorker.ready;
-  const key = publicKey || (await api.push()).publicKey;
-  const sub =
-    (await reg.pushManager.getSubscription()) ||
-    (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64urlToBytes(key) }));
-  await api.pushSubscribe(sub.toJSON(), deviceLabel());
+  await subscribeWith(await navigator.serviceWorker.ready, publicKey || (await api.push()).publicKey);
   return 'on';
+}
+
+// This device's subscription, made with this computer's key, told to it. One made with another computer's key is
+// replaced: the push service refuses what this computer would send to it.
+async function subscribeWith(reg, key) {
+  const want = b64urlToBytes(key);
+  let sub = await reg.pushManager.getSubscription();
+  const has = sub?.options?.applicationServerKey;
+  if (has && String(new Uint8Array(has)) !== String(want)) {
+    await sub.unsubscribe();
+    sub = null;
+  }
+  sub ||= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: want });
+  await api.pushSubscribe(sub.toJSON(), deviceLabel());
+}
+
+// Notifications are on here, but the computer may not know this phone (it was paired with another one since, or its
+// Real was set up anew): tell it again, once per start.
+export async function renewPush() {
+  if ((await pushStatus()).state !== 'on') return;
+  await subscribeWith(await navigator.serviceWorker.ready, (await api.push()).publicKey);
 }
 
 export async function disablePush() {
