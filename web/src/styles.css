@@ -55,6 +55,9 @@
   --orb-2: #4c8dff;
   --orb-3: #a274ff;
   --orb-glow: rgba(110, 130, 255, 0.45);
+  /* a chat Proactive sent a message to: the orb's violet, as a thin ring with a soft glow */
+  --proactive: #a274ff;
+  --proactive-glow: rgba(162, 116, 255, 0.3);
   /* the narrow window and the phone (Mobile.jsx): the iPhone app's grouped look in this theme */
   --m-bg: #111111;
   --m-card: #1f1f1f;
@@ -126,6 +129,8 @@
   --orb-2: #2f6fde;
   --orb-3: #7d4fe0;
   --orb-glow: rgba(70, 90, 220, 0.3);
+  --proactive: #7d4fe0;
+  --proactive-glow: rgba(125, 79, 224, 0.2);
   --m-bg: #eee8d5;
   --m-card: #fdf6e3;
   --m-pressed: #e6dfca;
@@ -2013,7 +2018,8 @@ button.hs-latest:hover .hs-latest-name { color: var(--fg-strong); text-decoratio
 
 .guide-modal { width: min(480px, calc(100vw - 32px)); padding: 18px 20px 12px; }
 .guide-modal .guide { width: auto; }
-.guide-modal-foot { display: flex; justify-content: flex-end; margin-top: 12px; }
+.guide-modal-foot { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.guide-modal-foot .spacer { flex: 1; }
 
 /* What's New (components/WhatsNew.jsx): the notes of the update on offer */
 .whats-new { width: min(540px, calc(100vw - 32px)); padding: 18px 20px 4px; }
@@ -2645,6 +2651,20 @@ mark.match {
 .rename-input {
   width: 100%;
   margin-bottom: 12px;
+}
+.modal.accept {
+  width: min(760px, calc(100vw - 32px));
+}
+.accept-term {
+  height: min(400px, 50vh);
+  margin-bottom: 12px;
+  background: var(--bg-editor);
+  border: 1px solid var(--border-widget);
+  border-radius: 4px;
+}
+.accept-term .xterm {
+  height: 100%;
+  padding: 8px;
 }
 .modal h3 {
   margin: 0 0 8px;
@@ -5545,7 +5565,7 @@ button.c-branch-chip:hover {
 /* new chat form */
 .nf-field {
   display: grid;
-  grid-template-columns: 52px 1fr;
+  grid-template-columns: 62px 1fr;
   align-items: center;
   gap: 6px;
   min-width: 0;
@@ -5555,6 +5575,7 @@ button.c-branch-chip:hover {
   color: var(--fg-muted);
 }
 .nf-project,
+.nf-permissions,
 .nf-account-pick {
   min-width: 0;
   height: 24px;
@@ -6700,6 +6721,16 @@ html.palette-page #root {
   color: var(--fg-muted);
   white-space: nowrap;
 }
+/* Sign-in methods: the method's name stays whole, a long hint ends in "…". */
+.si-methods .ao-label {
+  flex: none;
+}
+.si-methods .ao-hint {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .ao-dir {
   padding: 0;
   background: none;
@@ -7203,7 +7234,7 @@ html.palette-page #root {
 .sp-cursor.c-underline { box-shadow: inset 0 -2px 0 var(--fg-strong); }
 .sp-cursor.blink { animation: sp-blink 1s steps(1) infinite; }
 @keyframes sp-blink { 50% { opacity: 0; } }
-.sp-about-btns { display: flex; gap: 8px; margin-top: 12px; }
+.sp-about-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .sp-btns { display: inline-flex; gap: 8px; }
 .sign-in .si-orgs { margin-top: 12px; }
 .sp-empty { padding: 48px 0; text-align: center; }
@@ -10186,6 +10217,41 @@ a.jn-asked-name:hover {
   transition: left 0.28s cubic-bezier(0.2, 0.8, 0.2, 1), top 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
   animation: tour-card-in 0.22s ease-out;
 }
+/* The project's + normally appears on hover. Keep it visible when the card points to it. */
+body:has(.tour-card[data-mode="plus"]) .row-project .row-action {
+  opacity: 1;
+  background: var(--bg-hover);
+  color: var(--fg-strong);
+}
+.tour-card[data-step="extras"] { width: min(332px, calc(100vw - 32px)); }
+.tour-extras { display: grid; margin: 8px -6px 0; gap: 2px; }
+.tour-extras button {
+  display: flex;
+  gap: 10px;
+  padding: 8px 6px;
+  align-items: flex-start;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  font: inherit;
+  color: var(--fg-muted);
+  cursor: pointer;
+  text-align: left;
+}
+.tour-extras button:hover, .tour-extras button:focus-visible { background: var(--bg-hover); }
+.tour-extras svg { flex: none; margin-top: 1px; color: var(--tour-kicker); }
+.tour-extras strong { display: block; color: var(--fg-strong); font-weight: 600; }
+body:has([data-extra="journal"]:is(:hover, :focus-visible)) .ab-journal,
+body:has([data-extra="board"]:is(:hover, :focus-visible)) .ab-board,
+body:has([data-extra="wall"]:is(:hover, :focus-visible)) .ab-wall {
+  color: var(--tour-kicker);
+  outline: 1px solid var(--accent);
+  border-radius: 6px;
+}
+.tour-done { margin-left: auto; }
+.tour-skip + .tour-skip { margin-left: 0; }
+.tour-card .tour-segs { flex-shrink: 1; min-width: 0; }
+.tour-card .tour-skip { flex-shrink: 0; }
 .tour-card.measuring { visibility: hidden; left: 0; top: 0; }
 .tour-card.mobile { width: calc(100vw - 32px); max-width: 420px; border-radius: 16px; font-size: 14.5px; }
 @keyframes tour-in { from { opacity: 0; } }
@@ -12080,6 +12146,91 @@ body.mod-held .wall-index {
   color: var(--fg-muted);
   background: var(--bg-editor);
 }
+
+/* ---- a chat Proactive sent a message to (Agent.proactiveAt): a thin violet ring on its row, tab, pane and Map node
+   while it works on it and until the user looks at it after the turn. One soft pulse when it appears, none with
+   reduced motion. */
+.row-agent.proactive,
+.inbox-item.proactive,
+.tab.proactive,
+.m-row.proactive,
+.agent-view.proactive {
+  position: relative;
+}
+.row-agent.proactive::after,
+.inbox-item.proactive::after,
+.tab.proactive::after,
+.m-row.proactive::after,
+.agent-view.proactive::after {
+  content: '';
+  position: absolute;
+  inset: 1px 3px;
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1px var(--proactive), 0 0 6px var(--proactive-glow);
+  pointer-events: none;
+  animation: proactive-in 1.6s ease-out 1;
+}
+.tab.proactive::after {
+  inset: 5px 4px;
+}
+.inbox-item.proactive::after {
+  inset: 2px 4px;
+  border-radius: 6px;
+}
+.m-row.proactive::after {
+  inset: 3px 6px;
+  border-radius: 10px;
+}
+/* the pane: along its edges, the glow inside (the pane is flush with the window) */
+.agent-view.proactive::after {
+  inset: 0;
+  border-radius: 0;
+  z-index: 4;
+  box-shadow: inset 0 0 0 1px var(--proactive), inset 0 0 10px var(--proactive-glow);
+}
+@keyframes proactive-in {
+  0% {
+    opacity: 0;
+  }
+  40% {
+    opacity: 1;
+    filter: drop-shadow(0 0 5px var(--proactive-glow));
+  }
+  100% {
+    opacity: 1;
+    filter: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .row-agent.proactive::after,
+  .inbox-item.proactive::after,
+  .tab.proactive::after,
+  .m-row.proactive::after,
+  .agent-view.proactive::after {
+    animation: none;
+  }
+}
+
+/* Settings → Keyboard Shortcuts: the palette's shortcut over any app (Real.app on the Mac), a button that records keys */
+.sp-shortcut { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.sp-shortcut-row { display: inline-flex; align-items: center; gap: 8px; }
+.sp-shortcut-key {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 4px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.sp-shortcut-key:hover { background: var(--bg-hover); }
+.sp-shortcut-key.off { color: var(--fg-muted); padding: 0 8px; border-color: var(--border-strong); }
+.sp-shortcut-key.recording { padding: 0 8px; border-color: var(--focus); color: var(--fg-muted); outline: none; }
+.sp-shortcut-hint { color: var(--fg-faint); font-size: 11px; }
 
 /* Other machines in this Real (Settings → Machines; a Space of another machine) */
 .pane-title-machine {

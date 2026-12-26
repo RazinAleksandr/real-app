@@ -11,7 +11,10 @@ import path from 'node:path';
 
 const pkg = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const repo = path.resolve(pkg, '..', '..');
-const simulator = process.env.E2E_JOURNAL_SIMULATOR;
+// On a simulator instead of the Swift client: AJournal's offline test, or the question before the first message.
+const journalSim = process.env.E2E_JOURNAL_SIMULATOR;
+const consentSim = process.env.E2E_CONSENT_SIMULATOR;
+const simulator = journalSim || consentSim;
 const PORT = Number(process.env.E2E_PORT) || 47813;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const api = async (method, p, body) =>
@@ -178,13 +181,15 @@ try {
     else await sleep(150);
   }
   if (!link) throw new Error('the scratch Mac did not get online at the relay');
-  // On a simulator: the Journal's offline test (xcodebuild); else the Swift client, with a second machine
+  // On a simulator: one test through xcodebuild; else the Swift client, with a second machine
   let test;
   if (simulator) {
     test = spawn('xcodebuild', ['-project', 'Real.xcodeproj', '-scheme', 'Real', '-destination', 'id=' + simulator,
         '-derivedDataPath', '.build/Journal', '-parallel-testing-enabled', 'NO',
-        '-only-testing:JournalTests/JournalOfflineTests/testDisconnectedQuoteThroughPairedMac', 'test'],
-        { cwd: path.join(repo, 'ios'), stdio: 'inherit', env: { ...env, TEST_RUNNER_JOURNAL_TEST_OFFER: link } });
+        journalSim ? '-only-testing:JournalTests/JournalOfflineTests/testDisconnectedQuoteThroughPairedMac'
+          : '-only-testing:RealUITests/ConsentUITests/testAPairedChatAsksOnceBeforeTheFirstMessage',
+        ...(process.env.E2E_RESULTS ? ['-resultBundlePath', process.env.E2E_RESULTS] : []), 'test'],
+        { cwd: path.join(repo, 'ios'), stdio: 'inherit', env: { ...env, [journalSim ? 'TEST_RUNNER_JOURNAL_TEST_OFFER' : 'TEST_RUNNER_CONSENT_TEST_OFFER']: link } });
   } else {
     await apiB('POST', '/api/relay', { enabled: true });
     let linkB = null;
@@ -222,7 +227,13 @@ try {
     console.log(`${once ? 'PASS' : 'FAIL'}  the Yes typed its message into the chat once; nothing else was sent  — ${times} time(s)`);
     if (!once) code = 1;
   }
-  if (!process.env.RELAY_TEST_URL) {
+  if (consentSim) {
+    const typed = fs.existsSync(TYPED) ? fs.readFileSync(TYPED, 'utf8') : '';
+    const once = typed.split('CONSENT-UI').length === 2 && typed.split('AGAIN').length === 2 && !typed.includes('q');
+    console.log(`${once ? 'PASS' : 'FAIL'}  the chat got the message once, after Allow, and nothing typed before  — ${JSON.stringify(typed)}`);
+    if (!once) code = 1;
+  }
+  if (!simulator && !process.env.RELAY_TEST_URL) {
     const push = apple.pushes.at(-1);
     const sent = push && JSON.parse(push.body);
     const pushOk = apple.pushes.length === 1 && push.host === 'sandbox' && push.jwtOk && sent.aps?.['mutable-content'] === 1 && typeof sent.e === 'string';

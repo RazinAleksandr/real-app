@@ -120,7 +120,7 @@ async function main() {
   fs.mkdirSync(HOME_DIR, { recursive: true });
   const ctxFile = path.join(HOME_DIR, 'contexts.json');
   fs.writeFileSync(ctxFile, JSON.stringify({ contexts: { cxdemo: { title: 'Codex demo (sandbox)', folders: [WORK] } } }, null, 2));
-  fs.writeFileSync(path.join(HOME_DIR, 'config.json'), JSON.stringify({ port: PORT, codexArgs: ['--dangerously-bypass-approvals-and-sandbox'], remote: { enabled: false } }));
+  fs.writeFileSync(path.join(HOME_DIR, 'config.json'), JSON.stringify({ port: PORT, remote: { enabled: false } }));
   fs.chmodSync(FAKE, 0o755);
   const log = fs.openSync(path.join(SANDBOX, 'server.log'), 'w');
   // Not ORBIT_PARENT_PID: run from a terminal inside Real, the test server would watch that Real.app and stop with it.
@@ -175,7 +175,7 @@ async function main() {
   const said = briefOf(launches().at(-1) || []);
   const protocol = () => fs.readFileSync(ARGS_LOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((x) => x[0] === 'protocol');
   check('… and the app-server gets it in thread/start (a TUI on --remote does not pass -c on)', protocol().some(([, method, text]) => method === 'thread/start' && text === said), JSON.stringify(protocol()).slice(0, 200));
-  check('Codex is started with the Space brief (developer_instructions), naming its project', said?.startsWith('You are working in a Real Space "Codex demo (sandbox)" (') && said.endsWith(`This chat belongs to project alpha (${path.join(WORK, 'alpha')}).`), JSON.stringify(launches().at(-1)));
+  check('Codex is started with the Space brief (developer_instructions), naming its project and Real\'s command line', said?.startsWith('You are working in a Real Space "Codex demo (sandbox)" (') && said.includes(`This chat belongs to project alpha (${path.join(WORK, 'alpha')}). Real's command line is \`orbit\``) && said.includes('`orbit send <name|id> "text" [--space S]`'), JSON.stringify(launches().at(-1)));
   // As on Windows (ORBIT_CODEX_TCP=1 here): Codex and its terminal on loopback TCP, each behind its own token.
   if (process.env.ORBIT_CODEX_TCP) {
     const backend = fs.readFileSync(ARGS_LOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).findLast((x) => x[0] === 'app-server') || [];
@@ -316,6 +316,23 @@ async function main() {
   check('… the server log says why', /policy refused --dangerously-bypass-approvals-and-sandbox/.test(fs.readFileSync(path.join(SANDBOX, 'server.log'), 'utf8')));
   if (pc.data.id) await api('POST', `/api/agents/${pc.data.id}/stop`);
   fs.unlinkSync(path.join(home, 'managed-policy'));
+
+  // Ask and Auto (lib/permissions.js); a policy without the reviewer Auto needs.
+  const withMode = async (permissions, name = `cx-${permissions}`) => {
+    const r = await api('POST', '/api/agents', { spaceId: 'cxdemo', projectId: 'alpha', runIn: 'root', name, prompt: 'hi', agentKind: 'codex', permissions });
+    const argv = launches().at(-1) || [];
+    if (r.data.id) { await api('POST', `/api/agents/${r.data.id}/stop`); await api('DELETE', `/api/agents/${r.data.id}`); }
+    return { ok: r.status === 200 && r.data.attachable, argv, text: JSON.stringify(argv.filter((x) => !x.startsWith('developer_instructions'))) };
+  };
+  const asks = (argv) => argv[argv.indexOf('-s') + 1] === 'read-only' && argv[argv.indexOf('-a') + 1] === 'on-request' && argv.includes('approvals_reviewer="user"') && !argv.includes('--approve-for-me');
+  const ask = await withMode('ask');
+  check('Codex with Ask: read-only, on-request, the user answers', ask.ok && asks(ask.argv), ask.text);
+  let auto = await withMode('auto');
+  check('Codex with Auto: --approve-for-me', auto.ok && auto.argv.includes('--approve-for-me') && !auto.argv.includes('-s'), auto.text);
+  fs.writeFileSync(path.join(home, 'no-reviewer'), '');
+  auto = await withMode('auto', 'cx-auto-2');
+  check('… not available there: it starts with Ask instead', auto.ok && asks(auto.argv), auto.text);
+  fs.unlinkSync(path.join(home, 'no-reviewer'));
 
   const empty = await api('POST', '/api/agents', { spaceId: 'cxdemo', projectId: 'alpha', name: 'cx-persistent', agentKind: 'codex', persistEmpty: true });
   const blank = empty.data;

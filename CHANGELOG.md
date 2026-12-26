@@ -5,6 +5,89 @@ Improved and Fixed lists in What's New before the user updates (`app/release.sh`
 one). How to write it: `.claude/skills/release/SKILL.md`. Releases before 0.5.0 are on the
 [releases page](https://github.com/RazinAleksandr/real-app/releases).
 
+## 0.13.0 — 2026-12-26
+
+### New
+
+- **Choose what an agent may do without asking.** New chat has **Permissions**: Ask (it asks before edits and commands),
+  Auto (it does routine actions itself and asks about risky ones) or Full Access (it never asks). Settings → Chats sets
+  the default. A new Real starts with Auto; if you used Real before, your chats start as they did. OpenCode has no such
+  choice at its start.
+- **A tour of your first task.** It starts a chat with you, then shows it on the Map, in Inbox and in search. If you have
+  used Real already, open it with **?** → Take the tour.
+- **Report a Problem…** in Help, in ⌘K and in Settings → About opens the bug form on GitHub with Real's version, your
+  system and your agents filled in. You read it and send it yourself. **Report by Email…** is there if you have no GitHub
+  account.
+
+### Improved
+
+- **Real uses much less processor time while nothing happens,** most of all with several Claude accounts.
+- **Claude Code's warning about Full Access opens in Real.** Before, your first chat did not start until you had
+  accepted it in a terminal. Read it, answer it, and the chat starts with what you typed.
+
+### Fixed
+
+- **A newly installed agent appears without a restart.** Real now also finds OpenCode and Kimi Code, and on Windows
+  Codex and Antigravity, where their own installers put them.
+- **Trusting a folder no longer goes in circles.** When Claude Code has a question of its own first, Real says what to
+  run and keeps your message.
+- **A slow start no longer shows sample chats** in place of yours. Real waits for its server.
+- **A Space on a linked folder keeps its chats.** Before, they went to the hidden Other.
+- **Dictated text and emoji reach the terminal** after you leave it with a shortcut and come back.
+
+## 0.12.0 — 2026-12-21
+
+### New
+
+- **Qwen Code, Kimi Code and OpenCode.** Pick them in the New chat form, next to Claude Code, Codex and Antigravity.
+  Install the agent's CLI on the computer, then sign in or add a provider in its own chat: `/auth` in Qwen Code,
+  `/login` in Kimi Code, `/connect` in OpenCode (which also works without signing in, on its free models). Real lists
+  their chats, shows them in Chat view and finds them in search.
+- **Claude on another provider.** Settings → Accounts → Add Account… → Claude → Another provider adds a Claude Code
+  account that runs on DeepSeek, Kimi, GLM, Qwen or another service, with its address and an API key. Choose it for a
+  Space or for one chat. Usage counts its tokens; its limits and prices are the provider's.
+- **A chat can hand work to another chat.** Ask a chat to pass something on to a chat in any Space, and it sends it with
+  `orbit send`: a stopped chat starts, a working one gets it after the step it is on. New chats know how to do it;
+  chats started before this update do not.
+
+### Improved
+
+- **Proactive sends on Yes.** Yes, send puts the suggested message in the chat right away, as if you had sent it: a
+  stopped chat wakes up, and a working one takes it the way it takes a message you send while it works. A draft that
+  needs your words, such as an answer to the chat's own question, is still only typed in.
+- **A violet ring on a chat Proactive sent to.** Its row, tab, pane and dot on the Map wear it, in every window and on
+  the phone page, until you look at the chat after it finished. The iPhone app gets the ring and the new agents' marks
+  separately, through TestFlight.
+
+### Fixed
+
+- **A first message that starts with "-" reaches a new Antigravity chat** as the message; before, it could be taken
+  for one of Antigravity's options and lost.
+
+## 0.11.0 — 2026-12-20
+
+### New
+
+- **Spaces on your other computers.** New Space → **Where** lists This Mac (This PC on Windows), the computers you
+  added and the hosts in your `~/.ssh/config`. Pick one, and Real connects to it over SSH with your keys; Choose… then
+  browses that computer's folders. Its Spaces and chats show next to your own, with the computer's name in grey.
+  Settings → Computers renames and removes them.
+- **Real on a server.** Real runs on a Linux machine without a screen, also in Docker or a Coder workspace, and you use
+  it from a browser, from Real on your Mac and from the phone. Add it with **Add Computer…**, or run `orbit pair` there
+  and paste the link it prints.
+- **Connect iPhone… in one place.** **+** → Connect iPhone… shows the code to pair your iPhone. The iPhone app that
+  lists several computers in one list comes separately, through TestFlight.
+
+### Improved
+
+- **Change or turn off ⌥Space.** In Settings → Keyboard Shortcuts → Palette from any app, click the keys and type new
+  ones, or choose Turn Off. If another app already uses the keys, Real says so and keeps the old ones.
+
+### Fixed
+
+- **Trust and Start works with Claude Code 2.1.353,** which now asks "Trust this repository?" in a new folder.
+- **A long chat name in a Home card ends in "…"** on macOS 15 instead of running past the card.
+
 ## 0.10.1 — 2026-12-17
 
 ### Improved

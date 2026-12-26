@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { REPORT_LABEL, BY_EMAIL_LABEL, loadAbout, openReport, openSupport } from '../report.js';
 import Icon from '../icons.jsx';
 import { api, RELAY_MODE } from '../api.js';
 import {
@@ -17,7 +18,7 @@ import { bestScore, fuzzyScore, relTime, cx, MOD, CLOSE_ALL_KBD, WALL_KBD, isMac
 import { StatusDot, Spinner, Marked } from './common.jsx';
 import { parseQuestion, answerQuestion } from '../questions.js';
 import { Dialog } from './Overlays.jsx';
-import { notePaletteShown } from '../tour.js';
+import { notePaletteResult, getTour, openedResult, useTourExample } from '../tour.js';
 
 let opener = null; // where the keyboard was when the palette opened
 
@@ -45,7 +46,6 @@ export function PalettePage() {
     const show = () => {
       if (Date.now() - lastShow < 300) return;
       lastShow = Date.now();
-      notePaletteShown(); // the tour's ⌥Space step, in the main window
       setNonce((n) => n + 1);
       syncTheme();
       refresh().catch(() => {});
@@ -247,6 +247,8 @@ function buildCommands(s) {
     { id: 'settings', label: 'Open Settings', kbd: `${MOD},`, run: () => openSettings() },
     { id: 'usage', label: 'Open Usage (Limits and Cost)', run: () => openUsage() },
     { id: 'add-account', label: 'Add Account… (Claude, Codex or Antigravity)', run: () => openAddAccount('claude') },
+    { id: 'report', label: REPORT_LABEL, run: openReport },
+    { id: 'support', label: BY_EMAIL_LABEL, run: openSupport },
     { id: 'refresh', label: 'Reload Chats', run: () => refresh().catch((e) => errorToast(e)) },
   );
   return cmds;
@@ -265,6 +267,8 @@ const isWholeName = (query, label) => label.toLowerCase().replace(/…$/, '') ==
 
 function PaletteInner({ initial, panel = false, onDone }) {
   const [text, setText] = useState(initial);
+  useTourExample('palette', setText);
+  useEffect(() => { if (!panel) loadAbout(); }, [panel]); // for Report a Problem
   const [picked, setPicked] = useState(null); // the row chosen with the keys or the mouse, until you type on
   const first = useRef({}); // the first row found by its name when this was typed: { query, item }
   const [found, setFound] = useState(null); // the chat search's answer: { key, text, results, indexing, error }
@@ -564,6 +568,7 @@ function PaletteInner({ initial, panel = false, onDone }) {
         panelCreate(item.target, query, how === 'send');
         return;
       case 'agent':
+        if (query) notePaletteResult(item.agent.id);
         openInMain(item.agent.id, '', onDone, !!item.found); // a found chat opens to be read, not typed into
         return;
       case 'space':
@@ -605,7 +610,10 @@ function PaletteInner({ initial, panel = false, onDone }) {
         if (!agentById(item.agent.id)) rememberHistoryAgent(item.agent); // an older chat, outside the chat list
         close({ refocus: false });
         if (how === 'wall') addToWall([item.agent.id]);
-        else openAgent(item.agent.id, { side: how === 'send' });
+        else {
+          openAgent(item.agent.id, { side: how === 'send' });
+          if (query) openedResult(item.agent.id, agentById(getTour().previewId));
+        }
         return;
       case 'project':
         close();
@@ -778,6 +786,7 @@ function PaletteInner({ initial, panel = false, onDone }) {
 function PaletteItem({ item, selected, spaces, onHover, onClick }) {
   const spaceTitle = (id) => spaces.find((s) => s.id === id)?.title || id;
   const common = {
+    'data-agent': item.type === 'agent' ? item.agent.id : undefined,
     className: cx('pal-item', selected && 'sel', item.type.startsWith('route') && 'route', item.rank === 0 && 'top'),
     onMouseMove: onHover,
     onMouseDown: (e) => e.preventDefault(),

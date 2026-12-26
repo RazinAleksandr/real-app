@@ -20,7 +20,7 @@ process.env.PATH = [bin, process.env.PATH].join(path.delimiter);
 process.env.ORBIT_CODEX_BIN = 'codex-rpc'; // the stand-in for the server's short `codex app-server` launches, below
 
 const { resolveCommand, shimTarget, clearCommandCache, IS_WINDOWS } = await import('../lib/launch.js');
-const { run } = await import('../lib/util.js');
+const { run, extraPath } = await import('../lib/util.js');
 
 // A script that prints the arguments it got, as JSON.
 const ECHO = 'process.stdout.write(JSON.stringify(process.argv.slice(2)));\n';
@@ -100,6 +100,17 @@ if (IS_WINDOWS) {
   check('arguments reach the program unchanged', r.code === 0 && r.stdout === JSON.stringify(tricky), `${r.code} ${r.stdout} ${r.stderr}`);
   const missing = await run('not-installed-cli', []);
   check('a missing program: code -1 and ENOENT', missing.code === -1 && /ENOENT/.test(missing.stderr), JSON.stringify(missing));
+}
+
+// Where the installers of Claude Code, Codex, Antigravity, OpenCode and Kimi Code put their commands (each script's own
+// default folder), and npm's and Homebrew's.
+{
+  const mac = extraPath({ windows: false, home: '/Users/dev', env: {} });
+  const macWant = ['/Users/dev/.local/bin', '/Users/dev/.opencode/bin', '/Users/dev/.kimi-code/bin', '/opt/homebrew/bin', '/usr/local/bin'];
+  check('the folders of the installers are searched (Mac, Linux)', macWant.every((d) => mac.includes(d)), mac.join(' '));
+  const win = extraPath({ windows: true, home: 'C:\\Users\\dev', env: { LOCALAPPDATA: 'C:\\Users\\dev\\AppData\\Local', APPDATA: 'C:\\Users\\dev\\AppData\\Roaming' } });
+  const winWant = ['.local\\bin', '.opencode\\bin', '.kimi-code\\bin', 'AppData\\Local\\Programs\\OpenAI\\Codex\\bin', 'AppData\\Local\\agy\\bin', 'AppData\\Roaming\\npm'].map((d) => `C:\\Users\\dev\\${d}`);
+  check('the folders of the installers are searched (Windows)', winWant.every((d) => win.includes(d)), win.join(' '));
 }
 
 // Voice notes are transcribed through a short `codex app-server` on stdio (lib/voice-codex-rpc.js). It starts like

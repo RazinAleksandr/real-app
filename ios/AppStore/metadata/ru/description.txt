@@ -28,9 +28,9 @@ AJOURNAL
 Чтобы сначала посмотреть, нажмите Try the Demo.
 
 ПРИВАТНОСТЬ
-Без аккаунта и аналитики. Телефон и компьютер общаются со сквозным шифрованием (протокол Noise на CryptoKit от Apple); relay между ними передаёт байты, которые не может прочитать. Код открыт, лицензия MIT: github.com/RazinAleksandr/real-app
+Без аккаунта и аналитики. Перед первым сообщением, фото или заметкой приложение говорит, каким ИИ-сервисом пользуется каждый агент, и просит разрешения. Отозвать его можно в About Real. Телефон и компьютер общаются со сквозным шифрованием (протокол Noise на CryptoKit от Apple); relay между ними передаёт байты, которые не может прочитать. Код открыт, лицензия MIT: github.com/RazinAleksandr/real-app
 
 ЧТО НУЖНО
-Real работает на Mac с Apple silicon и macOS 13.3 или новее, где выполнен вход в Claude Code или Codex.
+Real работает на Mac с Apple silicon и macOS 13.3 или новее, где есть хотя бы один агент: Claude Code, Codex, Antigravity, Qwen Code, Kimi Code или OpenCode, под вашим аккаунтом.
 
-Claude Code создан Anthropic, Codex — OpenAI. Real — независимое приложение, не связанное с ними и не одобренное ими.
+Claude Code создан Anthropic, Codex — OpenAI, Antigravity — Google, Qwen Code — Alibaba, Kimi Code — Moonshot AI. Real — независимое приложение, не связанное с ними и не одобренное ими.

@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { getState, accountById, createFromForm, openChatDraft, closeNewForm, openAgent, errorToast, defaultRunIn, rememberRunIn, defaultRunInCopy, rememberRunInCopy, newChatKind, rememberAgentKind } from '../state.js';
-import { MOD, cx, isSignedOut, rootLabel, projectFolderLabel, shortPath, spaceAccount, notInstalled, claudeInstall, AGENT_KINDS, AGENT_NAMES } from '../lib.js';
+import { MOD, cx, isSignedOut, rootLabel, projectFolderLabel, shortPath, spaceAccount, notInstalled, claudeInstall, AGENT_KINDS, AGENT_NAMES, AGENT_INSTALL } from '../lib.js';
+import { inProjectFolder, markStep, useTourExample } from '../tour.js';
 import { Spinner } from './common.jsx';
 import { useFocusReturn } from '../focus.js';
+import { PermissionsField, usePermissions } from './Permissions.jsx';
 import { AcceptPermissions, AgentMark, InstallClaude, NewChatAccount } from './Accounts.jsx';
 
 // What is typed in the open form: it stays when the layout changes and the form moves between the sidebar and the
@@ -30,6 +32,10 @@ export default function NewAgentForm({ form, space }) {
   // The account picked for this chat, per agent; unset = the Space's.
   const [picked, setPicked] = useState({});
   const account = picked[agentKind] || spaceAccount(space, agentKind)?.id || null;
+  // Per agent too; unset = the default in Settings.
+  const [allowed, setAllowed] = useState({});
+  const permissionsInfo = usePermissions(space.id)?.agents[agentKind];
+  const permissions = allowed[agentKind] ?? permissionsInfo?.mode;
   // Claude Code refused to start on this account until the user accepts its warning: {account, where, command}.
   const [toAccept, setToAccept] = useState(null);
   const nameRef = useRef(null);
@@ -56,6 +62,12 @@ export default function NewAgentForm({ form, space }) {
   const choose = (value) => (copies.length ? setCopyPick({ ...copyPick, [projectId]: value }) : setRunIn(value));
   const outside = copies.length > 0 && effectiveRunIn !== 'checkout';
 
+  const inProject = inProjectFolder(space, projectId, effectiveRunIn);
+  useEffect(() => {
+    if (inProject) markStep('project');
+  }, [inProject]);
+  useTourExample('chat', setPrompt);
+
   const submit = async () => {
     if (busy || missingCli(agentKind)) return;
     setBusy(true);
@@ -63,7 +75,7 @@ export default function NewAgentForm({ form, space }) {
     try {
       const options = {
         spaceId: space.id, projectId: projectId || null, runIn: effectiveRunIn, checkout,
-        name: name.trim(), prompt: prompt.trim(), agentKind, account,
+        name: name.trim(), prompt: prompt.trim(), agentKind, account, permissions: permissions || undefined,
       };
       let agent;
       // A signed-out account keeps an empty chat as a draft tab until its first message. The narrow window shows no
@@ -100,7 +112,7 @@ export default function NewAgentForm({ form, space }) {
   const copyLabel = (c) => `${c.path === project?.path ? project.id : under(project?.path, c.path) || under(space.root, c.path) || shortPath(c.path)}/`;
   const mainName = copies[0] ? copies[0].path.split('/').pop() : '';
   // Outside the copies Claude still loads the main copy's CLAUDE.md (Real adds it); Codex reads no AGENTS.md there.
-  const outsideTitle = !outside || agentKind === 'antigravity' ? '' : isCodex ? ` Codex will not read the repository's AGENTS.md here.` : ` Claude also loads ${mainName}'s CLAUDE.md.`;
+  const outsideTitle = !outside || (agentKind !== 'claude' && !isCodex) ? '' : isCodex ? ` Codex will not read the repository's AGENTS.md here.` : ` Claude also loads ${mainName}'s CLAUDE.md.`;
 
   // the project's folder: after the copies when it holds them (a clone's folder is its first copy)
   const projectButton = !copies.some((c) => c.path === project?.path) && (
@@ -146,7 +158,7 @@ export default function NewAgentForm({ form, space }) {
                   className={cx('ri-opt', agentKind === k && 'on')}
                   disabled={missing}
                   onClick={() => setPickedKind(k)}
-                  title={missing ? (k === 'claude' ? `Install Claude Code to use it here (${claudeInstall().command})` : k === 'antigravity' ? 'Install the Antigravity CLI (agy) to use it here' : 'Install the Codex CLI to use it here (npm i -g @openai/codex)') : `Run this chat with ${AGENT_NAMES[k]}`}
+                  title={missing ? (k === 'claude' ? `Install Claude Code to use it here (${claudeInstall().command})` : `Install ${AGENT_NAMES[k]} to use it here (${AGENT_INSTALL[k]})`) : `Run this chat with ${AGENT_NAMES[k]}`}
                 >
                   <span className="ri-agent">
                     <AgentMark kind={k} /> {AGENT_NAMES[k]}
@@ -195,6 +207,7 @@ export default function NewAgentForm({ form, space }) {
           <button
             type="button"
             role="radio"
+            data-root="true"
             aria-checked={effectiveRunIn === 'root'}
             className={cx('ri-opt', effectiveRunIn === 'root' && 'on')}
             onClick={() => choose('root')}
@@ -220,6 +233,7 @@ export default function NewAgentForm({ form, space }) {
         onChange={(e) => setPrompt(e.target.value)}
       />
       <NewChatAccount space={space} kind={agentKind} value={account} onChange={(id) => setPicked({ ...picked, [agentKind]: id })} />
+      <PermissionsField kind={agentKind} info={permissionsInfo} value={permissions} onChange={(v) => setAllowed({ ...allowed, [agentKind]: v })} />
       {toAccept && agentKind === 'claude' && toAccept.account === account && <AcceptPermissions where={toAccept.where} command={toAccept.command} />}
       <div className="new-form-actions" ref={endRef}>
         <span className="muted small" title={`Enter in the name field, or ${MOD}Enter in the prompt`}>Enter to create</span>

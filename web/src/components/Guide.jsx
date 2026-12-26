@@ -7,6 +7,7 @@ import { takeTour, showChecklist } from '../tour.js';
 import { isApp } from '../app.js';
 import { MOD, cx, hostCaps } from '../lib.js';
 import { useFocusReturn } from '../focus.js';
+import { REPORT_LABEL, BY_EMAIL_LABEL, loadAbout, openReport, openSupport } from '../report.js';
 
 const BASE = import.meta.env.BASE_URL;
 const LANG_KEY = 'real.guideLang';
@@ -20,7 +21,7 @@ const TEXT = {
       ['terminal', 'Open a chat', 'Click a chat: you are in the agent’s real session, not a copy.'],
       ['search', '⌥Space anywhere', 'Type a task: Real opens the right chat with your text typed. Or ask “who needs me?”'],
       ['home', 'Enter a Space', 'Its own desktop: browser tabs, VS Code and agent terminals as you left them.'],
-      ['user', 'Agent accounts', 'Choose Claude and Codex accounts per Space. Antigravity uses the same Google account in all Spaces.'],
+      ['user', 'Agent accounts', 'Choose Claude and Codex accounts per Space. Antigravity uses the same Google account in all Spaces, Qwen Code, Kimi Code and OpenCode the setup made in their chat (/auth, /login, /connect).'],
     ],
     legend: [['open', 'open'], ['working', 'working'], ['needs', 'needs you']],
     demo: 'Watch the video',
@@ -29,6 +30,8 @@ const TEXT = {
     secs: '40 s',
     help: 'Guide',
     close: 'Close',
+    report: REPORT_LABEL,
+    byEmail: BY_EMAIL_LABEL,
     keysInBrowser: `In a browser: ${MOD}K instead of ⌥Space`,
     keysOnWindows: `${MOD}K anywhere in Real`,
   },
@@ -40,7 +43,7 @@ const TEXT = {
       ['terminal', 'Открой чат', 'Клик по чату — и ты в настоящей сессии агента, а не в копии.'],
       ['search', '⌥Space откуда угодно', 'Напиши задачу — Real откроет нужный чат с твоим текстом. Или спроси «кому я нужен?»'],
       ['home', 'Войди в пространство', 'Свой рабочий стол: вкладки, VS Code и терминалы агентов — как оставил.'],
-      ['user', 'Аккаунты агентов', 'Аккаунты Claude и Codex можно выбрать для каждого пространства. У Antigravity один аккаунт Google на все пространства.'],
+      ['user', 'Аккаунты агентов', 'Аккаунты Claude и Codex можно выбрать для каждого пространства. У Antigravity один аккаунт Google на все пространства, у Qwen Code, Kimi Code и OpenCode — настройка, сделанная в их чате (/auth, /login, /connect).'],
     ],
     legend: [['open', 'открыт'], ['working', 'работает'], ['needs', 'ждёт тебя']],
     demo: 'Смотреть видео',
@@ -49,6 +52,8 @@ const TEXT = {
     secs: '40 с',
     help: 'Гайд',
     close: 'Закрыть',
+    report: 'Сообщить о проблеме…',
+    byEmail: 'Сообщить по почте…',
     keysInBrowser: `В браузере: ${MOD}K вместо ⌥Space`,
     keysOnWindows: `${MOD}K в любом месте Real`,
   },
@@ -131,7 +136,7 @@ export function GuideCard({ className }) {
               <b>{onWindows && icon === 'search' ? t.keysOnWindows : title}</b>
               <span className="guide-body">{body}</span>
               {i === 0 && (
-                <button type="button" className="guide-link" onClick={() => openMapAt()}>
+                <button type="button" className="guide-link" onClick={() => { closeGuide(); openMapAt(); }}>
                   {lang === 'ru' ? 'Открыть карту' : 'Open the Map'} <span className="muted">{MOD}G</span>
                 </button>
               )}
@@ -185,6 +190,7 @@ export function HelpLayer() {
   useEsc(demo, closeDemo);
   useFocusReturn(box, guide && !demo);
   useFocusReturn(box, demo);
+  useEffect(() => { if (guide) loadAbout(); }, [guide]); // for Report a Problem
   useEffect(() => close.current?.focus({ preventScroll: true }), [guide, demo]);
   useEffect(() => {
     if (demo) video.current?.play?.().catch(() => { /* autoplay may be blocked: controls are shown */ });
@@ -196,6 +202,9 @@ export function HelpLayer() {
           <div ref={box} className="modal guide-modal" role="dialog" aria-label={TEXT[lang].title}>
             <GuideCard />
             <div className="guide-modal-foot">
+              <button type="button" className="btn" onClick={openReport}>{TEXT[lang].report}</button>
+              <button type="button" className="btn" onClick={openSupport}>{TEXT[lang].byEmail}</button>
+              <span className="spacer" />
               <button type="button" className="btn" ref={close} onClick={closeGuide}>{TEXT[lang].close}</button>
             </div>
           </div>

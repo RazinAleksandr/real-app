@@ -20,18 +20,36 @@ Everything the app does, screen by screen. For a short tour, see the [README](..
 
 ## Getting started
 
-- The first time Real opens with no Space, a short tour points at the real controls, one step at a time: pick the
-  folder you work in (it becomes a Space), start a chat in a project, give an agent its first task, see who needs you
-  on the Map, and (optional) ⌥Space from any app. Doing the thing moves the tour on; there is no Next button.
-- The dim does not block anything. Click outside, press Esc or **Skip Tour**, and the tour turns into a **Get started**
-  list at the foot of the sidebar: "N of 5", every step, the next one with its button and **Show Me**. Steps check off
-  by themselves when you do them, with or without the list. Once the four main steps are done the list goes (⌥Space
-  is optional). Click its title to fold it; × closes it.
-- **How Real works** (on the start screen and in Help, the "?" at the top right) has **Take the tour** and **Show
-  checklist**, to see either again. Show checklist always brings the list back, even after × or with every step done
-  (then it shows 5 of 5 and stays until you close it). Real remembers the steps between launches.
+The first time you open Real without a Space, the tour highlights the controls as you use them.
+
+1. Choose a folder to make a **Space**. Its folders become projects. Existing chats in those folders move into the Space.
+2. Click **+** beside a project. Check **Run in** to see where the agent will work. For work across the whole Space, use **General**.
+3. Choose an agent, write a first prompt and click **Create**. You can also start an empty chat and send its first message later.
+4. Open **Map**. Click a chat once to preview it or twice to open it. Amber means the agent needs you.
+5. If a chat is waiting, read the question in its preview. Send an answer there or choose **Skip Step** to continue without sending anything.
+6. Open **Inbox** to check questions, finished work and due reminders across your Spaces. An empty Inbox counts too.
+7. Open the command palette with ⌘K on Mac or Ctrl+K on Windows. Search for the chat you previewed and open the result.
+   On Mac, you can also use your shortcut from another app (⌥Space by default). Turning it off in Settings
+   removes the search step. You can skip the search at any time.
+
+The last card links to **AJournal** for notes and reminders, **Board** for sketches and **Wall** for watching several
+chats together. Pick one to open it or click **Done**.
+
+- Click outside the highlight, press Esc or choose **Skip Tour** to switch to the **Get started** checklist.
+  **Show Me** resumes the tour. Click the title to fold the list or × to close it. It closes itself when you finish the required steps.
+- **How Real works** on the start screen or in Help (**?**) has **Take the tour** and **Show checklist**.
+  Real remembers your progress between launches. You can reopen a completed checklist until you close it again.
 - On a phone the page has three steps: Space, chat, Map. The iPhone app has its own short tour (see
   [Real for iPhone](#real-for-iphone)).
+
+<details>
+<summary>See the Map step and the final card</summary>
+
+![The tour highlights an amber chat on the Map so you can preview the question.](../demo/assets/tour/map-light.png)
+
+![The last card opens AJournal, Board or Wall.](../demo/assets/tour/finish-dark.png)
+
+</details>
 
 ## Main screen and settings
 
@@ -47,6 +65,10 @@ Everything the app does, screen by screen. For a short tour, see the [README](..
   zoom, the chat font (family, size, weight, line height, letter spacing, cursor, scrollback, Option as Meta, with a
   live preview), the guide, chat lists, notifications and the list of keyboard shortcuts. Changes apply at once; a
   changed row can be reset alone.
+- **The palette's shortcut over any app** (Mac): Settings → Keyboard Shortcuts → *Palette from any app*. Click the keys,
+  then type the new shortcut (Esc cancels). It needs ⌘, ⌥ or ⌃, and works at once. If macOS or another app already uses
+  it, the row says so and the old one stays. **Turn Off** removes it; the reset button next to the name brings ⌥Space
+  back. ⌘K inside Real stays as it is.
 - **Zoom**: ⌘+ / ⌘− / ⌘0 make the whole interface larger or smaller (in a browser: the browser's zoom).
 
 ## Map
@@ -133,11 +155,10 @@ In a narrow window the Wall shows as many columns as fit, at least one. On the p
   [Lay out your folders](#lay-out-your-folders)). The name is optional: left empty, the agent names the chat
   (Claude Code and Codex from your first message), and you can rename it later. Leave the first prompt empty to start
   writing in the chat. An agent that is not installed on the computer cannot be picked; for Claude Code the form shows
-  the install command, and offers it a few seconds after the install, without a restart.
-  Real starts Claude Code without permission questions (`--dangerously-skip-permissions`): it edits files and runs
-  commands on its own. Claude Code asks you to accept that once on each computer. Until you do, the form shows the
-  command to run in a terminal: read its warning, accept it if you agree, leave Claude Code and press Create again.
-  Codex and Antigravity open their regular terminals in a new Real tab, ready for your first message. A signed-out Claude account keeps a draft until you send. On a phone, Create asks you to sign in first and then opens the chat. The choice is remembered per Space. With no Space yet, ⌘N
+  the install command. Real offers an agent a few seconds after you install it, without a restart. If you put its
+  command in a folder of your own, restart Real once: it reads your terminal's `PATH` when it starts.
+  **Permissions** says what the chat may do without asking (see [Permissions of the agents](#permissions-of-the-agents)).
+  Codex, Antigravity, Qwen Code and Kimi Code open their regular terminals in a new Real tab, ready for your first message. A signed-out Claude account keeps a draft until you send. On a phone, Create asks you to sign in first and then opens the chat. The choice is remembered per Space. With no Space yet, ⌘N
   opens New Space.
 - **Google Antigravity** uses the [Antigravity CLI](https://antigravity.google/docs/cli/) on the computer running Real.
   Install `agy`, press **⌘N**, select **Antigravity**, choose a project and press **Create**. You can leave both
@@ -148,6 +169,29 @@ In a narrow window the Wall shows as many columns as fit, at least one. On the p
   The dot stays blue while a command, background task or subagent runs. After your first message you can stop and
   resume the conversation, or use **Copy Resume Command** to open it from a terminal. Real lists the Antigravity
   conversations you started here. Closing a tab leaves the terminal running. Stopping an empty session discards it.
+- **Qwen Code** uses the [Qwen Code CLI](https://github.com/QwenLM/qwen-code) on the computer running Real. Install it
+  (`npm i -g @qwen-code/qwen-code`), press **⌘N**, select **Qwen Code**, choose a project and press **Create**. Qwen
+  Code signs in inside its own chat: on the first run it asks how to sign in, and `/auth` changes it later (an API key
+  of Alibaba Cloud Model Studio, OpenRouter or any OpenAI-compatible service). All Spaces use that one setup; the Space
+  header shows the model it runs. Real lists every Qwen Code chat on the computer, shows it in Chat view and finds it in
+  search. The dot is blue while it works and amber when it asks for an approval. A chat open in another terminal shows
+  as running there: **Move here** closes it there and continues it in Real. **Copy Resume Command** gives
+  `qwen --resume <id>`. Branch is not available for Qwen Code chats.
+- **Kimi Code** uses the [Kimi Code CLI](https://github.com/MoonshotAI/kimi-code) the same way. Install it
+  (`npm i -g @moonshot-ai/kimi-code`), press **⌘N**, select **Kimi Code** and press **Create**. Type `/login` in its chat
+  to sign in with a Kimi account, or add a provider's key in `~/.kimi-code/config.toml`; the Space header shows the
+  model it runs. The first time Kimi opens a folder it asks whether to trust it: the chat turns amber, and your first
+  message is sent once you answer in the terminal. Kimi gives a chat its id with the first message, so a new tab
+  follows it then. Real lists every Kimi Code chat on the computer, shows it in Chat view and finds it in search;
+  **Copy Resume Command** gives `kimi --session <id>` (run it in the chat's folder). Branch is not available.
+- **OpenCode** uses [OpenCode](https://github.com/sst/opencode) 2 the same way. Install it (`npm i -g @opencode/cli`),
+  press **⌘N**, select **OpenCode** and press **Create**. It works without signing in, on OpenCode's free models; type
+  `/connect` in its chat to add a provider, and set `model` in `~/.config/opencode/opencode.json` to choose the one the
+  Space header shows. Real lists every OpenCode chat on the computer, shows it in Chat view and finds it in search. A chat
+  can be open in your own terminal and in Real at once. **Stop** also stops the answer OpenCode is writing.
+  **Copy Resume Command** gives `opencode -s <id>`. Branch is not available.
+  On iPhone, New Chat lists Qwen Code, Kimi Code and OpenCode when the computer has them installed, and their chats
+  carry the agent's name in the chat list, as Codex and Antigravity chats do.
 - **A screen per Space**: each Space keeps its own tabs and split. Switching Spaces switches the screen, framed in
   the Space's colour with its name at the start of the tabs; a chat of another Space (from the Inbox, the Map, ⌥Space
   or a notification) opens on its Space's screen. A mark under a Space in the left bar means its screen has tabs.
@@ -200,7 +244,8 @@ The palette also answers questions in English and Russian.
 Esc (or ⌘K again) closes it, and you go on typing where you were: in a note, in *Filter chats* or in the chat. Other
 windows do the same; while one is open, Tab and ⇧Tab move between its fields and buttons.
 
-On a Mac the same palette opens over any app with ⌥Space.
+On a Mac the same palette opens over any app with ⌥Space. Another app uses ⌥Space? Change the shortcut or turn it
+off in Settings → Keyboard Shortcuts → *Palette from any app*.
 
 ## Spaces: enter and close
 
@@ -286,7 +331,7 @@ Its repository and all its copies (the clone, worktrees) live in that folder, or
 
 Click the agent’s name in the Space header or choose **… → Accounts…**. Each installed agent has a tab.
 Claude Code and Codex support separate accounts for each Space. Antigravity uses the Google account on the
-computer running Real. **Sign in** opens the selected agent’s browser sign-in.
+computer running Real, Qwen Code, Kimi Code and OpenCode the setup made in their chat (`/auth`, `/login`, `/connect`). **Sign in** opens the selected agent’s browser sign-in.
 
 - Every Space can use its own Claude account: a separate `CLAUDE_CONFIG_DIR` made by `ctx account <space> --new`.
   Signing in or out in one Space does not touch the others.
@@ -295,6 +340,12 @@ computer running Real. **Sign in** opens the selected agent’s browser sign-in.
 - New chats start on the Space's account. With more than one account, the New chat form has an **Account** list:
   pick another one to run just this chat on it. Chats already running keep the account they started with; Real
   lists every account's sessions together.
+- **Claude Code on another provider**: many model services (DeepSeek, Kimi, GLM, Qwen, a company gateway) accept
+  Claude Code with an Anthropic-compatible address and a key. **Add Account… → Claude → Another provider** asks for
+  the address from the provider's docs, the key and, optionally, the model, and adds an account in a folder of its own
+  (`~/.claude-accounts/<provider>`), with its own copy of your settings. Choose it for a Space in **Accounts…**, or for
+  one chat in the New chat form. It shows as "model · address"; Usage counts its tokens but shows no Anthropic limits
+  or prices. An account you set up this way by hand (`env` in its `settings.json`) shows the same.
 - Two accounts of one organization are shown by their email, so you can tell them apart. One email in two
   organizations of the same name adds the start of the organization id.
 - Every account Real knows is in the list, also one no Space uses yet (added with **Add Account…** on the Usage page).
@@ -477,13 +528,19 @@ Every Space starts at **Off**: nothing is looked at until you pick a level. `"fe
   choose **Proactive: …** to give it its own level.
 - **A moment** shows as a card over its chat (and a small orb on the chat's row). It says what and why, shows the
   message it would send, and **Why this?** quotes what it found in the chat.
-  - **Yes, send** sends the message to the chat as yours. **Edit first** types it into the chat for you to change.
-  - **Yes, type it** (a question you owe, or a chat that waits on its own question) only types it: you finish and send.
+  - **Yes, send** sends the message to the chat as yours, and the agent starts on it, as if you had sent it from the
+    message field: a stopped chat wakes up first, a working chat takes it the way it takes a message you send while it
+    works. **Edit first** types it into the chat for you to change.
+  - **Yes, type it** (a chat that waits on its own question, or a message that ends on a blank "…") only types it: you
+    finish and send. On the phone, text you typed in that chat and did not send stays; the message goes below it.
   - **Yes, new chat…** (an idea) opens the New chat form in its project with the first message; you start it. Cancel
     keeps the idea for later.
   - **Later**: in an hour, this evening or tomorrow morning. **No**: already done, not useful, or no more like this in
     the Space (the panel lists those; click one to take it back).
   - After a Yes, the chat asks how useful it was, 0 to 5, with a comment if you like. Real reads it.
+- **A thin violet ring** (the orb's violet) marks a chat Proactive sent a message to: its row in the lists, its tab, its
+  pane and its dot on the Map, in every window and on the phone. It stays while the chat works on it and until you look
+  at that chat after it finished; then it goes everywhere.
 - A moment goes away by itself after 3 days, when you carry on in that chat, or when you turn its Space down or off. The
   panel keeps **Later** (never back inside quiet hours) and **Earlier** (answered, with their rating).
 - **Quiet hours** (22:00–9:00 unless you change them at the bottom of the panel): no looks and no moments; what comes
@@ -493,7 +550,8 @@ Every Space starts at **Off**: nothing is looked at until you pick a level. `"fe
   look every 20 minutes per Space and a few a day (the panel shows today's looks and their cost). It only reads.
 - **On the iPhone** the orb is at the top left of the home. Tap it for what waits now, each Space's level and the quiet
   hours; tap a moment to open its chat with the card over the message field. The arrow on the card folds it, and so does
-  typing; over the terminal it folds to the orb. A moment's notification opens its chat with the card. While the Mac is
+  typing; over the terminal it folds to the orb. A moment's notification opens its chat with the card. A chat Proactive
+  sent a message to has the violet ring on its row until you open it after it finished. While the Mac is
   offline the card says so and takes no answers: nothing is sent later behind your back.
 - Why it proposed something or kept quiet: `~/.config/orbit/brain/log.jsonl`.
 
@@ -528,7 +586,7 @@ Every Space starts at **Off**: nothing is looked at until you pick a level. `"fe
   title folds it, × closes it. **About Real** (in the computer menu) has **Take the Tour** and **Show Checklist**. An
   iPhone paired before this version never starts it on its own.
 - Tap the pencil at the top of Spaces, a Space or a project to open **New Chat**. The first message and name
-  are optional. Pick Claude Code, Codex or Antigravity when available. The agent picker shows the sign-in
+  are optional. Pick Claude Code, Codex, Antigravity, Qwen Code, Kimi Code or OpenCode when available. The agent picker shows the sign-in
   status on your computer. Choose the Space, the project and where the chat runs (a copy of the
   project's repository, the main one first; the project's folder; or the Space folder). **Start** starts it on the Mac and opens it. **Branch…** in a chat's **…** menu starts a new chat
   with its conversation so far, as on the Mac.
@@ -578,9 +636,14 @@ Every Space starts at **Off**: nothing is looked at until you pick a level. `"fe
   `~/.config/orbit/uploads` for a week, as a screenshot pasted on the Mac) and shows above the field; send pastes
   their paths before your text. Claude Code and Codex attach an image (`[Image #1]`) and read any other file at its
   path.
+- **Before the first thing you send** (a message, an answer, a key in the terminal, a photo, a note, a name), the
+  iPhone asks once: *Send to AI Services?* It lists what is sent and which AI service each agent uses. **Allow** sends
+  what you were sending. **Not Now** sends nothing: your message stays in the field, a new note stays on the iPhone, and
+  you can read everything; the next try asks again. One answer covers every computer. Change it in **About Real** → **AI
+  Services**. The demo never asks, as it sends nothing.
 - Without a Mac, **Try the Demo** on the iPhone app's pairing screen opens sample Spaces, chats and notes. Everything
   can be tried there and nothing is sent; leave it with *Leave* in the banner or the menu at the top right of Spaces.
-  The same menu has **About Real**: the version, the privacy policy, support and the source code.
+  The same menu has **About Real**: the version, **AI Services**, the privacy policy, support and the source code.
 - When the iPhone can't reach the Mac (any of its machines), the banner under the title says why: *No connection* (the iPhone's network or
   the relay) or *offline* (the Mac is asleep, off, or Real isn't running there). It reconnects by itself. If the Mac
   removed the iPhone, the app goes back to pairing and says so. With the camera off for Real, Paste takes the pairing
@@ -680,7 +743,7 @@ window. You can switch at any moment: the chat, what you are typing, a recording
 
 | Keys | Action |
 |---|---|
-| ⌥Space | palette over any app (Mac) |
+| ⌥Space | palette over any app (Mac; change or turn off in Settings) |
 | ⌘K | send a request to the right chat |
 | ⌘N | new chat |
 | ⌘G | map |
@@ -701,6 +764,11 @@ window. You can switch at any moment: the chat, what you are typing, a recording
 `orbit agents|new|send|tail|spaces|notes|note|boards|board|sticky` (the CLI keeps the app's former name), see
 [server/README.md](../server/README.md). Chats use the same commands when asked; `orbit notes` lists the Journal notes
 about the folder it runs in, `orbit board` reads a board.
+
+Ask a chat to pass something on ("give these instructions to the chat site-chat in Personal") and it sends it with
+`orbit send`: the other chat can be in any Space, and a stopped one starts. A working chat gets the message after the
+step it is on, as when you type while it works. Real puts `orbit` in `~/.config/orbit/bin` and tells every new chat in
+a Space about it, so you do not have to.
 
 ## Usage: limits and cost per account
 
@@ -770,21 +838,55 @@ Now and then, when a chat has just finished, Real asks for a star on GitHub ("En
 the same ask in one line. **Later** asks again in two days, five times at most; **Don't ask again** ends it, and so
 does a star.
 
+## Report a problem
+
+**Report a Problem…** is in Settings → About, in ⌘K (Ctrl+K on Windows), in Help (**?**) and in the Mac's Help menu. It
+opens the bug form on GitHub in your browser, with Real's version, your system and the installed agents filled in. Say
+what happened, change or delete anything you like, and submit it yourself: Real sends nothing. The issue is public, so
+leave out private code and names. On a phone or in a browser, the form has the version and system of the computer Real
+runs on.
+
+No GitHub account? **Report by Email…** next to it opens the [support page](https://real-agents.dev/support/),
+which has an email address.
+
 ## Permissions of the agents
 
-Real starts its chats with the agents' permission questions off: Claude Code with `--dangerously-skip-permissions`,
-Codex with `--dangerously-bypass-approvals-and-sandbox`. They edit files and run commands in the project without asking
-first. In a Claude Code chat, the line at the bottom shows the mode and Shift+Tab changes it for that chat.
+**Permissions** in New Chat says what a new chat may do without asking you:
 
-To start new chats with the agents' own questions, put this into `~/.config/orbit/config.json` (on Windows
-`%USERPROFILE%\.config\orbit\config.json`), next to what is there, then quit Real and open it again:
+- **Ask**: the agent asks before it edits files or runs commands. The chat then shows that it needs your input. Answer in
+  its terminal, or with the keys in Chat view and on the phone.
+- **Auto**: the agent does routine actions itself and asks about risky ones.
+- **Full Access**: the agent never asks.
+
+Settings → Chats → **Permissions of new chats** sets the default. Chats from ⌘K, ⌥Space, the `orbit` command, AJournal and
+the phone start with it too. In a new Real it is Auto. If you used Real before this choice came, it is Full Access for
+Claude Code and Codex, as it was. The other agents then start as you set them up yourself, until you pick a default.
+
+The choice is for the chat's start. In a Claude Code chat, the line at the bottom shows the mode it is in now, and
+Shift+Tab changes it.
+
+| Agent | Ask | Auto | Full Access |
+|---|---|---|---|
+| Claude Code | `--permission-mode default` | `--permission-mode auto` | `--dangerously-skip-permissions` |
+| Codex | read-only, asks for the rest | `--approve-for-me`: writes in the project; a reviewer model decides on the rest, such as network access and Git commits | `--dangerously-bypass-approvals-and-sandbox` |
+| Antigravity | requests a review | its auto mode | `--dangerously-skip-permissions` |
+| Qwen Code | `--approval-mode default` | `--approval-mode auto` | `--approval-mode yolo` |
+| Kimi Code | its default mode | `--yolo` (Kimi's "Ask When Needed") | `--auto` (Kimi's "Never Ask") |
+
+OpenCode has no such choice when it starts: its rules are in its own config, so the form shows none. Where Auto is not
+available (your account, plan, model or company policy), Claude Code, Codex and Antigravity start with Ask.
+
+**Claude Code's warning.** Claude Code runs with Full Access only after you have accepted its warning, once per account.
+When you create such a chat, Real opens the warning in a window. Read it and answer it there; if you accept, the chat
+starts as you typed it. Real never accepts it for you.
+
+To start Claude Code or Codex with arguments of your own, put them into `~/.config/orbit/config.json` (on Windows
+`%USERPROFILE%\.config\orbit\config.json`), next to what is there, then quit Real and open it again. They are used
+instead of the choice, and New Chat does not show it for that agent:
 
 ```json
-{ "claudeArgs": [], "codexArgs": [] }
+{ "claudeArgs": ["--permission-mode", "acceptEdits"], "codexArgs": [] }
 ```
-
-Claude Code asks once on each computer to accept this mode. If a first chat does not start, run
-`claude --dangerously-skip-permissions` in a terminal, accept, and try again.
 
 ## Limits
 

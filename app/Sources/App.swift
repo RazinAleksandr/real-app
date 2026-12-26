@@ -42,7 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let mainWindow: MainWindowController
     private let palette: PaletteController
     private var statusMenu: StatusMenuController?
-    private var hotKey: HotKey?
+    private var paletteShortcut: PaletteShortcut?
     private var spacesPoll: Task<Void, Never>?
     private var hasReachedServer = false
     private var launchedAsLoginItem = false
@@ -72,11 +72,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         NSApp.mainMenu = MainMenu.build(MainMenu.Actions(
             settings: #selector(openSettings(_:)), checkForUpdates: #selector(checkForUpdates(_:)), reload: #selector(reloadPage),
             zoomIn: #selector(zoomIn(_:)), zoomOut: #selector(zoomOut(_:)), actualSize: #selector(actualSize(_:)),
-            switchLayout: #selector(switchLayout(_:))))
+            switchLayout: #selector(switchLayout(_:)), reportProblem: #selector(reportProblem(_:)),
+            openSupport: #selector(openSupport(_:))))
         wire()
         statusMenu = makeStatusMenu()
-        hotKey = HotKey.optionSpace { [weak self] in self?.palette.toggle() }
-        hotKey?.register()
+        paletteShortcut = PaletteShortcut { [weak self] in self?.palette.toggle() }
+        paletteShortcut?.start()
         if options.uiSmokeSeconds == nil { notifications.activate() }
 
         if options.uiSmokeSeconds != nil {
@@ -99,7 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        hotKey?.unregister()
+        paletteShortcut?.stop()
         events.stop()
         Task {
             // First the page saves what it has not saved yet (a board's last strokes, the note being written): a
@@ -179,8 +180,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             quit: { NSApp.terminate(nil) })
         return StatusMenuController(state: state, actions: actions) { [weak self] in
             StatusMenuController.Settings(
-                hotKeyName: self?.hotKey?.displayName ?? "⌥Space",
-                hotKeyRegistered: self?.hotKey?.isRegistered ?? false,
+                hotKey: self?.paletteShortcut?.combo,
+                hotKeyRegistered: self?.paletteShortcut?.state == .registered,
                 launchAtLogin: self?.loginItem.state ?? .disabled,
                 launchAtLoginError: self?.loginItem.lastError,
                 accessibilityGranted: self?.desktops.isAvailable ?? false)
@@ -312,13 +313,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             if page == .main { mainWindow.barPressed() }
         case .theme(let dark):
             if page == .main { mainWindow.setTheme(dark: dark) }
+        case .paletteShortcut(let change):
+            guard page == .main, let paletteShortcut else { return }
+            sendPaletteShortcut(refused: paletteShortcut.apply(change))
         case .ready(let name):
             Log.bridge.info("\(page == .main ? "main" : "palette") page ready (page=\(name ?? "-"))")
             if page == .main {
                 mainWindow.bridge.call(.zoomChanged(zoom.level, announce: false))
                 updateChanged(updater.phase, announce: false) // a reloaded page learns where the update is
+                sendPaletteShortcut(refused: nil)
             }
         }
+    }
+
+    /// The page's Settings row and tour step show the shortcut as it is now; `refused` says why a change was not made.
+    private func sendPaletteShortcut(refused: String?) {
+        guard let paletteShortcut else { return }
+        mainWindow.bridge.call(.paletteShortcut(name: paletteShortcut.combo?.name, state: paletteShortcut.state,
+                                                message: refused ?? paletteShortcut.takenMessage))
     }
 
     // MARK: Updates
@@ -405,6 +417,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         mainWindow.bridge.call(.switchLayout())
     }
 
+    @objc private func reportProblem(_ sender: Any?) {
+        Task {
+            let page = await mainWindow.bridge.problemReportURL(timeout: 1.5)
+            NSWorkspace.shared.open(ProblemReport.url(fromPage: page))
+        }
+    }
+
+    @objc private func openSupport(_ sender: Any?) { NSWorkspace.shared.open(ProblemReport.support) }
+
     @objc private func zoomIn(_ sender: Any?) { zoom.apply(.zoomIn) }
     @objc private func zoomOut(_ sender: Any?) { zoom.apply(.zoomOut) }
     @objc private func actualSize(_ sender: Any?) { zoom.apply(.reset) }
@@ -448,7 +469,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 ("state.spaces", "\(state.visibleSpaces.map(\.id))"),
                 ("state.agents", "\(state.agents.count)"),
                 ("statusItem", "\(statusMenu?.isInstalled ?? false)"),
-                ("hotKey.registered", "\(hotKey?.isRegistered ?? false) (status \(hotKey?.lastStatus ?? 0))"),
+                ("hotKey", "\(paletteShortcut?.combo?.name ?? "off") \(paletteShortcut?.state.rawValue ?? "-") (status \(paletteShortcut?.lastStatus ?? 0))"),
                 ("activationPolicy", "\(NSApp.activationPolicy().rawValue)"),
             ]
             for (key, value) in report { print("ui-smoke \(key) = \(value)") }
@@ -469,6 +490,8 @@ enum MainMenu {
         let zoomOut: Selector
         let actualSize: Selector
         let switchLayout: Selector
+        let reportProblem: Selector
+        let openSupport: Selector
     }
 
     @MainActor
@@ -533,6 +556,10 @@ enum MainMenu {
             item("Bring All to Front", #selector(NSApplication.arrangeInFront(_:))),
         ])
         NSApp.windowsMenu = window
+        NSApp.helpMenu = submenu("Help", [
+            item("Report a Problem…", actions.reportProblem),
+            item("Report by Email…", actions.openSupport),
+        ])
         return main
     }
 }

@@ -68,7 +68,23 @@ final class AppModel {
   /// The demo's other machines (`-RealFixtureMachines YES`): their Spaces and chats carry their suffix.
   private(set) var demoMachines: [(suffix: String, info: MachineInfo)] = []
 
+  /// Something of yours is about to go to an agent or another AI: true when that is allowed, asking first when it was
+  /// not yet. The demo sends nothing, so it never asks.
+  func maySend() async -> Bool { isDemo ? true : await AIConsent.shared.ask() }
+
+  /// The same for a tap: does it now, or once Allow is tapped.
+  func sending(_ action: @escaping @MainActor () -> Void) {
+    if isDemo || AIConsent.shared.allowed { return action() }
+    Task { if await maySend() { action() } }
+  }
+
   init() {
+    AIConsent.shared.onAsk = { ConsentWindow.shared.show() }
+    // notes kept here until then
+    AIConsent.shared.onAllowed = { [weak self] in
+      guard let self else { return }
+      Task { await self.journal.flush(self.api) }
+    }
     #if DEBUG
       if Fixtures.enabled {
         startDemo()
@@ -223,6 +239,27 @@ final class AppModel {
   }
 
   func seen(_ id: String) { done[id] = nil }
+
+  /// The demo's Yes on a moment: its chat works on the message for a while, wearing Proactive's ring.
+  func demoProactiveSent(_ id: String) {
+    withAnimation(.snappy) { agents = agents.map { $0.id == id ? $0.patched(["status": "working", "proactiveAt": Date.now.timeIntervalSince1970 * 1000]) : $0 } }
+    Task {
+      try? await Task.sleep(for: .seconds(8))
+      withAnimation(.snappy) { agents = agents.map { $0.id == id && $0.status == "working" ? $0.patched(["status": "idle"]) : $0 } }
+    }
+  }
+
+  /// The chat is on screen: Proactive's ring on it goes once its turn is over. The Mac decides and clears it for every
+  /// window and phone; the demo clears it here.
+  func proactiveSeen(_ id: String) {
+    guard let a = agent(id), a.proactiveAt != nil, a.status != "working" else { return }
+    if isDemo {
+      withAnimation(.snappy) { agents = agents.map { $0.id == id ? $0.patched(["proactiveAt": NSNull()]) : $0 } }
+      return
+    }
+    guard let api else { return }
+    Task { try? await api.seen(id) }
+  }
 
   /// The chats opened on this iPhone, the last one first: the switcher's Recent and "Back to".
   private(set) var opened: [String] = UserDefaults.standard.stringArray(forKey: "recentChats") ?? []

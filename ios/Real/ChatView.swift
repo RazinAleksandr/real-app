@@ -364,8 +364,10 @@ struct ChatView: View {
             QuestionCard(
               message: m, answered: answered, chosen: chat.chosen[m.id], enabled: chat.keysAllowed
             ) { n in
-              sent += 1
-              Task { await chat.pick(m, option: n, api: chatAPI) }
+              model.sending {
+                sent += 1
+                Task { await chat.pick(m, option: n, api: chatAPI) }
+              }
             }
           }
         }
@@ -380,6 +382,7 @@ struct ChatView: View {
     .defaultScrollAnchor(.bottom)
     .sheet(item: $selecting) { SelectTextSheet(text: $0.text) }
     .onChange(of: agent?.status, initial: true) { _, s in chat.fast = s == "working" }
+    .onChange(of: "\(agent?.status ?? "")|\(agent?.proactiveAt ?? 0)", initial: true) { model.proactiveSeen(agentId) }
     .defaultScrollAnchor(.bottom, for: .sizeChanges)
     .scrollPosition($scroll)
     .scrollEdgeEffectStyle(.hard, for: .all)
@@ -471,9 +474,11 @@ struct ChatView: View {
       // the keys a phone keyboard lacks are the terminal's; Chat answers with its own buttons, as chat apps do
       if mode == .terminal && (keysAllowed || focused) {
         KeyRow(keys: keysAllowed, hides: focused) { seq in
-          sent += 1
-          if termOpen, term.key(seq) { return }
-          Task { await chat.key(seq, api: chatAPI) }
+          model.sending {
+            sent += 1
+            if termOpen, term.key(seq) { return }
+            Task { await chat.key(seq, api: chatAPI) }
+          }
         } hide: {
           focused = false
         }
@@ -482,9 +487,10 @@ struct ChatView: View {
       Composer(
         text: $draft, focused: $focused, enabled: termOpen || chat.canSend, busy: trusting,
         attached: attached.count, attachedReady: attached.allSatisfy { $0.path != nil },
-        pickPhotos: { pickingPhotos = true }, pickFiles: { pickingFiles = true }, pickSkill: pickSkill,
+        // a photo or file goes to the Mac as it is picked, so this asks before the picker
+        pickPhotos: { model.sending { pickingPhotos = true } }, pickFiles: { model.sending { pickingFiles = true } }, pickSkill: pickSkill,
         placeholder: chat.loaded && !chat.canSend && !termOpen ? (chat.reason ?? "Read-only") : "Message"
-      ) { send() }
+      ) { model.sending { send() } }
     }
     .animation(.snappy(duration: 0.2), value: slashQuery == nil && !browsing)
     .animation(.snappy(duration: 0.2), value: attached.isEmpty)
@@ -531,14 +537,14 @@ struct ChatView: View {
         model.demoFirstMessage(agentId, text)
       }
     }
-    if termOpen, term.submit(text, files: sending, codex: agent?.isCodex == true || agent?.isAntigravity == true) { return }
+    if termOpen, term.submit(text, files: sending, codex: agent?.typesPaths == true) { return }
     Task { await deliver(text, sending) }
   }
 
   /// Through the Mac's /send (which wakes a chat that isn't running). Refused: the message goes back in the composer,
   /// and a folder to trust is asked first.
   private func deliver(_ text: String, _ files: [ChatAttachment], trusted: Bool = false) async {
-    if await chat.send(text, files: files, codex: agent?.isCodex == true || agent?.isAntigravity == true, trusted: trusted, api: chatAPI) { return }
+    if await chat.send(text, files: files, codex: agent?.typesPaths == true, trusted: trusted, api: chatAPI) { return }
     draft = text
     attached = files
     if let e = chat.untrusted {
@@ -730,7 +736,7 @@ struct ChatView: View {
             model.tab = .map
           }
           // As on the Mac: a new chat with this conversation so far; a chat with no message yet has nothing to copy.
-          if !agent.isAntigravity {
+          if agent.canBranch {
             Button("Branch…", systemImage: "arrow.triangle.branch") {
               branchName = ""
               branching = true
@@ -747,6 +753,7 @@ struct ChatView: View {
   }
 
   private func branch() async {
+    if !branchName.trimmingCharacters(in: .whitespaces).isEmpty, !(await model.maySend()) { return branching = true }
     do {
       openChat(try await model.branchChat(agentId, name: branchName))
     } catch {

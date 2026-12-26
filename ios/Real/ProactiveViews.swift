@@ -498,7 +498,7 @@ struct MomentCard: View {
   @State private var whole = false
 
   private var busy: Bool { model.proactive.busy.contains(moment.id) }
-  /// A message goes to a chat only when it is not working (the Mac refuses it too).
+  /// A working chat gets the message too, the way it gets one sent from the composer while it works.
   private var chatWorks: Bool { moment.canEdit && moment.agentId.flatMap { model.agent($0)?.status } == "working" }
 
   var body: some View {
@@ -586,7 +586,7 @@ struct MomentCard: View {
         .foregroundStyle(model.proactiveAway ? AnyShapeStyle(.secondary) : AnyShapeStyle(Theme.failed))
         .accessibilityIdentifier("moment-problem")
     } else if chatWorks {
-      Text("The chat is working. Send it when it stops, or edit it first.").font(.footnote).foregroundStyle(.secondary)
+      Text("The chat is working. It gets the message the way it gets one you send while it works.").font(.footnote).foregroundStyle(.secondary)
     }
   }
 
@@ -636,7 +636,6 @@ struct MomentCard: View {
     }
     .buttonStyle(.borderedProminent)
     .tint(Theme.proactive)
-    .disabled(chatWorks)
     .accessibilityHint(moment.yesHint)
     .accessibilityIdentifier("moment-yes")
   }
@@ -905,8 +904,16 @@ private struct MomentComment: ViewModifier {
       Button("Cancel", role: .cancel) { text = "" }
       Button("Send") {
         let said = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        text = ""
-        if !said.isEmpty { Task { await model.answer(mo, .comment(said)) } }
+        guard !said.isEmpty else { return text = "" }
+        Task {
+          // Not Now: the comment is still there to send
+          if await model.maySend() {
+            text = ""
+            await model.answer(mo, .comment(said))
+          } else {
+            moment = mo
+          }
+        }
       }
     } message: { mo in
       Text(mo.title)

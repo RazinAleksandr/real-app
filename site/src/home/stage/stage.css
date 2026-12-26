@@ -28,7 +28,7 @@ html:not(.whole) #root {
   max-width: none;
   border: 0;
 }
-.piece[data-piece='journal'] .jn-pane-close {
+.piece[data-piece='journal'] .jh-bar-new + .jh-bar-btn {
   display: none;
 }
 html.quiet .piece * {
@@ -50,13 +50,6 @@ html.quiet .jn-scroll {
 .piece[data-piece='proactive'] .moment {
   flex: none;
   box-shadow: none;
-}
-/* the window's bar says the name already */
-.piece[data-piece='journal'] .jn-pane-name {
-  display: none;
-}
-.piece[data-piece='journal'] .jn-pane-sub {
-  font-size: 14px;
 }
 /* taller than its window, so the app lays the Spaces out side by side (stage.jsx mapShape) */
 .piece[data-piece='map'] .map-canvas,

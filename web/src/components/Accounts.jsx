@@ -1,16 +1,17 @@
 // The Space header, Accounts, browser sign-in, and New Chat use the same account data.
-// Claude and Codex allow separate accounts per Space. Antigravity shares the computer's Google sign-in.
+// Claude and Codex allow separate accounts per Space. Antigravity shares the computer's Google sign-in; Qwen Code, Kimi
+// Code and OpenCode their own setup, made in their terminal (/auth, /login, /connect).
 
 import { useEffect, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import { api } from '../api.js';
 import { copy } from '../menus.js';
 import {
-  useApp, closeAccountDialog, closeSignIn, openSignIn, openAccountDialog, setSpaceAccount, accountSignedIn, accountById, errorToast, loadAccounts,
+  useApp, closeAccountDialog, closeSignIn, openSignIn, openAccountDialog, setSpaceAccount, accountSignedIn, accountById, errorToast, loadAccounts, toast,
 } from '../state.js';
 import {
   cx, accountLabel, accountWho, accountDetail, accountTooltip, accountDir, accountKind, accountProblem, isDefaultAccount, isSignedOut, notInstalled, spaceAccount, claudeInstall,
-  AGENT_KINDS, AGENT_NAMES, AGENT_SHORT, agentKindOf, isServerHost,
+  AGENT_KINDS, AGENT_NAMES, AGENT_SHORT, agentKindOf, isServerHost, sharedAccount, signsInTerminal, SIGN_IN_COMMAND,
 } from '../lib.js';
 import { Spinner } from './common.jsx';
 import { useFocusReturn } from '../focus.js';
@@ -55,14 +56,14 @@ function OneChip({ kind, acc, space }) {
       type="button"
       className={cx('acct-chip', acc.loggedIn == null && 'unchecked')}
       data-agent={kind}
-      title={`${accountTooltip(acc)}\n${space.machine ? `The ${name} account on that machine; change it there` : kind === 'antigravity' ? 'View the Google account' : `Click to change the ${name} account of ${space.title}`}`}
+      title={`${accountTooltip(acc)}\n${space.machine ? `The ${name} account on that machine; change it there` : sharedAccount(kind) ? `View the ${kind === 'antigravity' ? 'Google' : name} account` : `Click to change the ${name} account of ${space.title}`}`}
       disabled={!!space.machine}
       onClick={() => openAccountDialog(space.id, kind)}
     >
       <AgentMark kind={kind} />
       <span className="acct-text">
         <span className="acct-k">{name} · </span>
-        {kind === 'antigravity' && acc.loggedIn == null ? accountProblem(acc) || 'Checking sign-in…' : kind === 'codex' ? acc.email || accountLabel(acc) : accountWho(acc)}
+        {sharedAccount(kind) && (acc.loggedIn == null || (signsInTerminal(acc) && acc.loggedIn === false)) ? accountProblem(acc) || 'Checking sign-in…' : kind === 'codex' ? acc.email || accountLabel(acc) : accountWho(acc)}
       </span>
     </button>
   );
@@ -74,6 +75,28 @@ export function AgentMark({ kind, size = 12, className }) {
     return (
       <svg className={cx('agent-mark', kind, className)} width={size} height={size} viewBox="0 0 16 16" aria-hidden="true">
         <path d="M1 13C5 13 5 3 8 3s3 10 7 10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  if (kind === 'qwen') {
+    return (
+      <svg className={cx('agent-mark', kind, className)} width={size} height={size} viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M8 1.5 13.6 4.75v6.5L8 14.5 2.4 11.25v-6.5Z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+        <path d="M8 8v6.5M8 8l5.6-3.25M8 8 2.4 4.75" fill="none" stroke="currentColor" strokeWidth="1.2" />
+      </svg>
+    );
+  }
+  if (kind === 'opencode') {
+    return (
+      <svg className={cx('agent-mark', kind, className)} width={size} height={size} viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M3.5 2.5h9v11h-9zM6.5 8.5h3v5h-3z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+      </svg>
+    );
+  }
+  if (kind === 'kimi') {
+    return (
+      <svg className={cx('agent-mark', kind, className)} width={size} height={size} viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M3.5 2v12M12.5 2.5 3.5 9.5M7 7l5.5 6.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
       </svg>
     );
   }
@@ -112,13 +135,13 @@ export function InstallClaude() {
   );
 }
 
-// Claude Code has not been told yet that it may run without permission questions (409 permissions_not_accepted): what to
-// run, as above. The user accepts its warning there; Real does not do it for them.
+// Claude Code has not been told yet that it may run with Full Access (409 permissions_not_accepted from a server that
+// cannot show its warning in Real): what to run, as above. The user accepts it there; Real does not do it for them.
 export function AcceptPermissions({ where, command }) {
   return (
     <p className="install-cli accept-cli" role="alert">
-      <b>Claude Code has a warning for you to accept first.</b> Real starts it without permission questions: it edits files and
-      runs commands on its own. On the computer with Real, run this in {where}, accept if you agree, then press Create again:
+      <b>Claude Code has a warning for you to accept first.</b> With Full Access it edits files and
+      runs commands without asking. On the computer with Real, run this in {where}, accept if you agree, then press Create again:
       <button type="button" title="Copy" onClick={() => copy(command, 'Copied')}>
         <code>{command}</code>
       </button>
@@ -138,6 +161,7 @@ export function NewChatAccount({ space, kind = 'claude', value, onChange }) {
   const out = isSignedOut(acc);
   const identity = kind === 'antigravity'
     ? ['Google', acc.email || (acc.loggedIn == null ? problem || 'Checking sign-in…' : null)].filter(Boolean).join(' · ')
+    : signsInTerminal(acc) ? (acc.loggedIn === false ? `${problem}. It asks in the terminal.` : `Model: ${accountLabel(acc)}`)
     : `Account: ${accountLabel(acc)}`;
   const pick = choices.length > 1 && (
     <label className="nf-field">
@@ -228,7 +252,7 @@ function AccountDialogInner({ spaceId, kind, setKind }) {
   const space = spaces.find((x) => x.id === spaceId) || null;
   const spaceAcc = spaceAccount(space, kind);
   const current = spaceAcc?.id || (kind === 'claude' ? 'default' : kind);
-  const google = kind === 'antigravity';
+  const google = sharedAccount(kind); // one sign-in for the computer: nothing to choose
   const [choice, setChoice] = useState(current);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -368,7 +392,9 @@ function AccountDialogInner({ spaceId, kind, setKind }) {
         </div>
         {missing && kind === 'claude' && <InstallClaude />}
         <p className="acct-note">
-          {google ? 'All Spaces use the Google account signed in through the Antigravity CLI on this computer.' : kind === 'codex'
+          {kind === 'antigravity' ? 'All Spaces use the Google account signed in through the Antigravity CLI on this computer.'
+            : google ? `All Spaces use ${AGENT_NAMES[kind]}'s own setup on this computer (${accountDir(spaceAcc)}). Change it with ${SIGN_IN_COMMAND[kind]} in ${/^[AEIOU]/.test(AGENT_NAMES[kind]) ? 'an' : 'a'} ${AGENT_NAMES[kind]} chat.`
+            : kind === 'codex'
             ? 'New Codex chats in this Space use this account. A Codex chat keeps the account it started with: its history lives there.'
             : 'New Claude chats in this Space use this account. Chats already running in the background keep the account they started with. VS Code windows of the Space switch within a few seconds (new terminals and new Claude sessions).'}
         </p>
@@ -413,7 +439,8 @@ function SignInInner({ si }) {
   const [started, setStarted] = useState(null); // the account POST …/login answered with
   const known = useApp((s) => accountById(accountId, s));
   const accounts = useApp(s => s.accounts);
-  const kinds = accounts ? AGENT_KINDS.filter((k) => accounts.some((a) => accountKind(a) === k && !notInstalled(a))) : ['claude'];
+  // Agents that sign in inside their own chat have nothing to sign in to here.
+  const kinds = accounts ? AGENT_KINDS.filter((k) => accounts.some((a) => accountKind(a) === k && !notInstalled(a) && !signsInTerminal(a))) : ['claude'];
   const newKind = kinds.includes(pickedKind) ? pickedKind : kinds[0] || pickedKind;
   const space = spaces.find((x) => x.id === si.spaceId) || null;
   const kind = isNew ? newKind : known ? accountKind(known) : String(si.accountId).startsWith('codex-') ? 'codex' : accountKind({ id: si.accountId });
@@ -421,8 +448,9 @@ function SignInInner({ si }) {
   const missing = kind === 'claude' && (accounts || []).some((a) => accountKind(a) === kind && notInstalled(a)); // nothing to sign in with
   const loginCommand = google ? 'agy login' : kind === 'codex' ? 'codex login' : 'claude auth login';
   const sharedWith = spaces.filter((x) => x.id !== si.spaceId && spaceAccount(x, kind)?.id === accountId).map((x) => x.title);
-  const [method, setMethod] = useState('claude'); // 'claude' | 'sso'
+  const [method, setMethod] = useState('claude'); // 'claude' | 'sso' | 'provider'
   const [email, setEmail] = useState('');
+  const [provider, setProvider] = useState({ baseUrl: '', token: '', model: '' }); // another provider's address, key, model
   const [loginId, setLoginId] = useState(null);
   const [status, setStatus] = useState(null); // GET /api/logins/:id
   const [starting, setStarting] = useState(false);
@@ -505,10 +533,27 @@ function SignInInner({ si }) {
 
   if (si.spaceId && !space) return null;
 
+  // Another provider: no sign-in, the account is ready once its folder holds the address and the key.
+  const addProvider = async () => {
+    const res = await api.saveProvider({ baseUrl: provider.baseUrl.trim(), token: provider.token.trim(), model: provider.model.trim() });
+    await accountSignedIn(res.account.id, res.account);
+    toast({ title: `Added ${accountLabel(res.account)}`, body: 'Choose it in a Space’s Accounts…' });
+    closeSignIn(true);
+  };
+
   const start = async () => {
     if (starting) return;
     setStarting(true);
     setError('');
+    if (kind === 'claude' && method === 'provider') {
+      try {
+        await addProvider();
+      } catch (e) {
+        setError(e?.message || String(e));
+        setStarting(false);
+      }
+      return;
+    }
     setCode('');
     setCodeSent(false);
     try {
@@ -642,6 +687,7 @@ function SignInInner({ si }) {
               {[
                 ['claude', 'Claude account', 'Claude subscription, claude.ai login'],
                 ['sso', 'SSO', "Your organization's single sign-on"],
+                ...(isNew ? [['provider', 'Another provider', 'DeepSeek, Kimi, GLM, Qwen… with an API key']] : []),
               ].map(([k, label, hint]) => (
                 <button key={k} type="button" role="radio" aria-checked={method === k} className={cx('acct-opt', method === k && 'on')} onClick={() => setMethod(k)}>
                   <span className="ao-line">
@@ -651,25 +697,52 @@ function SignInInner({ si }) {
                 </button>
               ))}
             </div>
-            <label className="si-field">
-              <span className="si-label">Email</span>
-              <input
-                className="input si-email"
-                type="email"
-                placeholder="optional: fills in the login page"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                spellCheck={false}
-                autoComplete="email"
-              />
-            </label>
+            {method === 'provider' ? (
+              <>
+                {[
+                  ['baseUrl', 'Address', 'https://api.example.com/anthropic', 'url'],
+                  ['token', 'API key', 'the key the provider gave you', 'password'],
+                  ['model', 'Model', 'optional: the provider’s model name', 'text'],
+                ].map(([k, label, placeholder, type]) => (
+                  <label key={k} className="si-field">
+                    <span className="si-label">{label}</span>
+                    <input
+                      className={cx('input', `si-provider-${k}`)}
+                      type={type}
+                      placeholder={placeholder}
+                      value={provider[k]}
+                      onChange={(e) => setProvider((p) => ({ ...p, [k]: e.target.value }))}
+                      spellCheck={false}
+                      autoComplete="off"
+                    />
+                  </label>
+                ))}
+                <p className="si-codex">
+                  The provider’s address for Claude Code is in its docs. Its limits and prices are its own: Usage shows only
+                  the tokens used.
+                </p>
+              </>
+            ) : (
+              <label className="si-field">
+                <span className="si-label">Email</span>
+                <input
+                  className="input si-email"
+                  type="email"
+                  placeholder="optional: fills in the login page"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  spellCheck={false}
+                  autoComplete="email"
+                />
+              </label>
+            )}
             {error && <div className="acct-error">{error}</div>}
             <div className="btn-row right">
               <button type="button" className="btn" onClick={cancel}>
                 Cancel
               </button>
               <button type="button" ref={startRef} className="btn primary si-start" disabled={starting} onClick={start}>
-                {starting && <Spinner size={10} />} Start
+                {starting && <Spinner size={10} />} {method === 'provider' ? 'Add' : 'Start'}
               </button>
             </div>
           </>

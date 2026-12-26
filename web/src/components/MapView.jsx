@@ -5,16 +5,17 @@ import { Markdown, MessagePreview } from './Markdown.jsx';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import cytoscape from 'cytoscape';
 import Icon from '../icons.jsx';
+import { registerMap, previewChat, markStep, useTourExample } from '../tour.js';
 import { api } from '../api.js';
 import {
   useApp, getState, openAgent, openContextMenu, agentById, patchAgent, openInVscode, sendToAgent, takeOverAgent,
   updateSettings, counts, inboxItems, openPalette, newAgentHere, showSidebarView, toast, assignProject, getFixtures,
-  openNewForm, scopeSpaces, accountNameOf, openAccountDialog, branchedFrom, branchSource,
+  openNewForm, scopeSpaces, accountNameOf, openAccountDialog, branchedFrom, branchSource, proactiveMarked,
 } from '../state.js';
 import { agentMenuItems, pickProject, pickSpace, canMoveProject } from '../menus.js';
 import {
   store as ls, cx, STATE_LABEL, stateOf, relTime, runsInOf, runsInLabel, projectTitle, projectSourceOf, rootLabel,
-  spaceAccent, MOD, shortPath, hasWindows, hostCaps, windowsOpen, windowsSummary, savedAgoText, agentOtherAccount, accountLabel, accountWho,
+  spaceAccent, MOD, shortPath, hasWindows, hostCaps, windowsOpen, windowsSummary, savedAgoText, agentOtherAccount, accountLabel, accountWho, accountProblem,
   isSignedOut, AGENT_KINDS, AGENT_SHORT, spaceAccount, agentKindOf,
 } from '../lib.js';
 import { enterSpace, closeSpace, saveSpace, isBusyOp } from '../app.js';
@@ -106,6 +107,7 @@ function chatData(a, now, colors, kind) {
     halo: Math.round(Math.max(2, size * 0.32) * 10) / 10,
     ring: size >= 10 ? 1.6 : 1.3,
     root: runsInOf(a) === 'root',
+    proactive: proactiveMarked(a), // Proactive sent it a message: a violet ring (style.js)
     op: Math.round(op * 100) / 100,
     spaceId: a.spaceId,
   };
@@ -422,7 +424,7 @@ export default function MapView({ visible, mobile = false }) {
             n.scratch('orbitKey', null);
           }
           // data, only where something changed
-          const k = `${d.kind}|${d.label}|${d.age}|${d.state}|${d.color}|${d.size}|${d.root}|${d.orch}|${d.op}`;
+          const k = `${d.kind}|${d.label}|${d.age}|${d.state}|${d.color}|${d.size}|${d.root}|${d.orch}|${d.op}|${d.proactive}`;
           if (n.scratch('orbitKey') !== k) {
             n.data(d);
             n.scratch('orbitKey', k);
@@ -1015,7 +1017,23 @@ export default function MapView({ visible, mobile = false }) {
   const st = getState();
   const accentOf = (sid) => spaceAccent(spaces, sid, theme);
   const spaceOf = (sid) => spaces.find((s) => s.id === sid) || null;
+  useEffect(() => {
+    if (!visible || mobile) return;
+    return registerMap((id) => {
+      const cy = cyRef.current;
+      const node = cy?.getElementById(id);
+      if (!node?.length || !node.visible()) return null;
+      const el = containerRef.current.getBoundingClientRect();
+      const b = node.renderedBoundingBox({ includeLabels: false });
+      if (b.x1 < 0 || b.y1 < 0 || b.x2 > el.width || b.y2 > el.height) return null;
+      return { x: el.left + b.x1, y: el.top + b.y1, w: b.w, h: b.h };
+    });
+  }, [visible, mobile]);
+
   const pickedAgent = picked ? agents.find((a) => a.id === picked) || null : null;
+  useEffect(() => {
+    if (visible && !mobile && pickedAgent) previewChat(pickedAgent.id, pickedAgent.status === 'needs_input');
+  }, [visible, mobile, pickedAgent?.id]);
   const hoverAgent = hover && hover.id !== picked ? agents.find((a) => a.id === hover.id) || null : null;
   const crumbSpace = focus.spaceId ? spaceOf(focus.spaceId) : null;
   const crumbRegion = focus.regionId ? labels.regions.find((r) => r.id === focus.regionId) || null : null;
@@ -1268,7 +1286,8 @@ function accountLine(space) {
   return AGENT_KINDS.map(k => {
     const acc = spaceAccount(space, k);
     if (!acc || acc.problem === 'not_installed') return '';
-    const who = isSignedOut(acc) ? `not signed in (${accountLabel(acc)})` : acc.loggedIn == null ? 'status unavailable' : accountWho(acc);
+    const who = isSignedOut(acc) ? `not signed in (${accountLabel(acc)})` : acc.loggedIn == null ? 'status unavailable'
+      : acc.loggedIn === false ? accountProblem(acc) : accountWho(acc); // an agent that signs in inside its chat, not set up yet
     return `\n${AGENT_SHORT[k]}: ${who}`;
   }).join('');
 }
@@ -1428,6 +1447,7 @@ function ChatCard({ agent: a, space, mobile, onClose }) {
   const narrow = useApp((s) => s.narrow);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
+  useTourExample('reply', setText);
   const movable = canMoveProject(a);
   const send = async () => {
     const t = text.trim();
@@ -1445,10 +1465,13 @@ function ChatCard({ agent: a, space, mobile, onClose }) {
     setBusy(true);
     const ok = await sendToAgent(a.id, t, { submit: true });
     setBusy(false);
-    if (ok) setText('');
+    if (ok) {
+      setText('');
+      if (a.status === 'needs_input') markStep('reply');
+    }
   };
   return (
-    <aside className={cx('map-card', (mobile || narrow) && 'sheet')} aria-label={`${a.name} details`}>
+    <aside data-agent={a.id} className={cx('map-card', (mobile || narrow) && 'sheet')} aria-label={`${a.name} details`}>
       <div className="mc-head">
         <StatusDot agent={a} />
         <span className="mc-name" title={a.name}>

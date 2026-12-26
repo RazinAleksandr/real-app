@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import {
   CLAUDE_BIN, CLAUDE_DIR, CODEX_DIR, HttpError, ORBIT_HOME, VERSION, WEB_DIST, claudeEnv, isUnder, loadConfig, loadState, newToken,
-  run, saveRemoteConfig, saveState,
+  run, saveRemoteConfig, saveState, writeCliCommand,
 } from './lib/util.js';
 import { Registry } from './lib/registry.js';
 import { Agents, branchFlags, terminalRuntime, trustFolder } from './lib/agents.js';
@@ -21,10 +21,13 @@ import { addViewer, closeAllSenders, refit, spawnAttach } from './lib/pty.js';
 import { flushCache } from './lib/transcripts.js';
 import { flushTopics } from './lib/topics.js';
 import {
-  AGENT_KINDS, accountEvents, accountForSpace, cancelLogin, claudeAccountsNow, claudeStateFile, getLogin, keepLoginChange, listAccounts, loginChanges, markCodexExpired, refreshStatus, sendLoginCode, setSpaceAccount, startLogin, stopAllLogins,
+  AGENT_KINDS, SHARED_KINDS, accountEvents, agentChoices, accountForSpace, cancelLogin, claudeAccountsNow, claudeStateFile, getLogin, keepLoginChange, listAccounts, loginChanges, markCodexExpired, refreshStatus, saveProviderAccount, sendLoginCode, setSpaceAccount, startLogin, stopAllLogins,
 } from './lib/accounts.js';
 import { codexRuntime } from './lib/codex.js';
 import { antigravityRuntime } from './lib/antigravity.js';
+import { qwenHasHistory, qwenRuntime } from './lib/qwen.js';
+import { kimiRuntime } from './lib/kimi.js';
+import { opencodeHasHistory, opencodeRuntime } from './lib/opencode.js';
 import { allIPv4, isLoopback, redeemPairCode, remoteInfo, requestToken } from './lib/remote.js';
 import { addTerminalClient } from './lib/deliver.js';
 import { listCommands } from './lib/commands.js';
@@ -37,15 +40,19 @@ import { Journal } from './lib/journal.js';
 import { Boards, MAX_SCENE } from './lib/boards.js';
 import { checkPaths, fallbackDirs, openInVscode, spaceFile } from './lib/files.js';
 import { listDirs } from './lib/dirs.js';
+import { about } from './lib/about.js';
 import { starRepo, starStatus } from './lib/star.js';
 import { HEADLESS, LISTEN_HOST, PUBLIC_URL, capabilities, hasCtx } from './lib/host.js';
 import { Usage } from './lib/usage.js';
 import { machines } from './lib/machines.js';
 import { sshHosts, fetchInvite } from './lib/ssh.js';
 import { Brain } from './lib/brain.js';
+import { initPermissions, permissionsPayload, setDefaultMode } from './lib/permissions.js';
+import { acceptTerminal } from './lib/accept.js';
 import { judge as brainJudge, makeContext as brainContext } from './lib/brain-io.js';
 
 const config = loadConfig();
+initPermissions(config);
 // A headless server is used only from other machines: the token is always on and remote access cannot be turned off.
 if (HEADLESS) {
   if (!config.remote.enabled || !config.remote.token) {
@@ -190,7 +197,7 @@ function spaceAccount(spaceId, kind = 'claude') {
   const a = accountForSpace(spaceId, kind);
   return {
     id: a.id, agent: a.agent, configDir: a.configDir, path: a.path, label: a.label, loggedIn: a.loggedIn, email: a.email, orgName: a.orgName,
-    plan: a.plan, problem: a.problem,
+    plan: a.plan, problem: a.problem, ...(a.signIn && { signIn: a.signIn }), ...(a.provider && { provider: a.provider }),
   };
 }
 
@@ -212,7 +219,7 @@ function spacesPayload(windows) {
       savedAt: windows?.get(s.id)?.savedAt || null,
       autosave: { everySec: config.autosaveSeconds || 0 },
       account: spaceAccount(s.id),
-      accounts: { claude: spaceAccount(s.id, 'claude'), codex: spaceAccount(s.id, 'codex'), antigravity: spaceAccount(s.id, 'antigravity') },
+      accounts: Object.fromEntries(AGENT_KINDS.map((k) => [k, spaceAccount(s.id, k)])),
     };
   });
   out.push({ id: OTHER_SPACE, title: 'Other', root: null, chromeProfile: null, folders: [], projects: [], windows: null, virtual: true });
@@ -335,6 +342,8 @@ async function api(req, res, url, auth = {}) {
 
   // A pasted image or a file dropped outside Real.app: the body is the file, ?name= its name. → { path }
   if (m === 'POST' && p === '/api/uploads') return saveUpload(req, q.get('name'));
+  // Report a Problem: this computer's system and installed agents, with their versions
+  if (m === 'GET' && p === '/api/about') return about();
   // "Star Real on GitHub" through the user's own gh: GET → { starred: true|false|null }, POST → { ok }
   if (m === 'GET' && p === '/api/star') return starStatus();
   if (m === 'POST' && p === '/api/star') return starRepo();
@@ -406,7 +415,7 @@ async function api(req, res, url, auth = {}) {
     if (r) return r.machine.call('POST', '/api/agents', b);
     return agents.create({
       spaceId: b.spaceId, projectId: b.projectId ?? null, name: b.name, prompt: b.prompt, parent: b.parent, from: b.from, runIn: b.runIn, checkout: b.checkout,
-      agentKind: b.agentKind || 'claude', account: b.account || null, persistEmpty: b.persistEmpty === true,
+      agentKind: b.agentKind || 'claude', account: b.account || null, persistEmpty: b.persistEmpty === true, permissions: b.permissions,
     });
   }
   if ((mm = p.match(/^\/api\/agents\/([^/]+)$/))) {
@@ -435,8 +444,13 @@ async function api(req, res, url, auth = {}) {
   if (m === 'POST' && (mm = p.match(/^\/api\/agents\/([^/]+)\/branch$/))) {
     return agents.branch(decodeURIComponent(mm[1]), await readBody(req));
   }
-  if (m === 'POST' && (mm = p.match(/^\/api\/agents\/([^/]+)\/(resume|stop|send|vscode|take-over)$/))) {
+  if (m === 'POST' && (mm = p.match(/^\/api\/agents\/([^/]+)\/(resume|stop|send|vscode|take-over|seen)$/))) {
     const id = decodeURIComponent(mm[1]);
+    // The user has the chat on screen: a Proactive mark goes once its turn is over.
+    if (mm[2] === 'seen') {
+      const a = registry.seenProactive(agents.require(id).id);
+      return { ok: true, proactiveAt: a?.proactiveAt ?? null };
+    }
     if (mm[2] === 'take-over') return agents.takeOver(id);
     if (mm[2] === 'vscode') return agents.openInVscode(id);
     if (mm[2] === 'resume') return agents.resume(id, { free: !!(await readBody(req)).free });
@@ -493,15 +507,11 @@ async function api(req, res, url, auth = {}) {
     if ((mm = p.match(/^\/api\/proactive\/moments\/([^/]+)\/(yes|later|no|seen|closed|feedback)$/)) && m === 'POST') {
       const id = decodeURIComponent(mm[1]);
       const b = await readBody(req);
-      // Yes is the user's word: only now does a moment's draft reach its chat (sent, or typed in for the user to finish).
-      // An idea's Yes only opens the New chat form; it is taken when its chat starts (`started`: the new chat's id), so
+      // Yes is the user's word: only now does a moment's draft reach its chat, sent the way the composer sends (it wakes
+      // a sleeping chat; a working one takes it as it takes any message then), or typed in for the user to finish. An
+      // idea's Yes only opens the New chat form; it is taken when its chat starts (`started`: the new chat's id), so
       // Cancel leaves it waiting.
-      if (mm[2] === 'yes') {
-        const plan = brain.plan(id, { edit: b.edit === true });
-        if (plan.action === 'new_chat' && typeof b.started !== 'string') return plan;
-        if (plan.action === 'send') await brain.sendOnce(id, () => agents.send(plan.agentId, plan.draft, true));
-        return { ...plan, moment: brain.accept(id, { via: plan.action === 'send' ? 'sent' : plan.action, agentId: plan.action === 'new_chat' ? b.started : null }) };
-      }
+      if (mm[2] === 'yes') return brain.yes(id, { edit: b.edit === true, started: b.started }, (agentId, text) => agents.send(agentId, text, true));
       if (mm[2] === 'later') return brain.later(id, { until: b.until });
       if (mm[2] === 'no') return brain.dismiss(id, { reason: b.reason, comment: b.comment });
       if (mm[2] === 'seen') return brain.seen(id);
@@ -567,16 +577,35 @@ async function api(req, res, url, auth = {}) {
   }
   // The folder picker of a page without Real.app: folder names in one folder of the home folder or a Space.
   if (m === 'GET' && p === '/api/dirs') return listDirs(q.get('path') || '', { hidden: q.get('hidden') === '1' });
+  // What new chats may do without asking (lib/permissions.js): the default and each agent's modes. ?space= of another
+  // machine: that machine's.
+  if (p === '/api/permissions') {
+    if (m === 'GET') {
+      const r = machines.route(q.get('space'));
+      return r ? r.machine.call('GET', p) : permissionsPayload(config);
+    }
+    if (m === 'PUT') {
+      setDefaultMode(config, (await readBody(req)).mode);
+      broadcast({ type: 'permissions' });
+      return permissionsPayload(config);
+    }
+  }
   if (m === 'GET' && p === '/api/accounts') {
-    await refreshStatus(null, 'antigravity');
+    await Promise.all([...SHARED_KINDS].map((k) => refreshStatus(null, k)));
     return { accounts: listAccounts(), loginChanges: loginChanges() };
+  }
+  // A Claude account on another provider: its address, key and model (the key is never sent back).
+  if (m === 'POST' && p === '/api/accounts/provider') {
+    const account = saveProviderAccount(await readBody(req));
+    broadcast({ type: 'spaces' });
+    return { account };
   }
   mm = p.match(/^\/api\/accounts\/login-changes\/([^/]+)\/keep$/);
   if (m === 'POST' && mm) return keepLoginChange(decodeURIComponent(mm[1]));
   if (m === 'PUT' && (mm = p.match(/^\/api\/spaces\/([^/]+)\/account$/))) {
     const b = await readBody(req);
     if (typeof b.account !== 'string' || !b.account) throw new HttpError(400, { error: 'bad_account', message: 'account is required' });
-    if (b.agent && !AGENT_KINDS.includes(b.agent)) throw new HttpError(400, { error: 'bad_agent', message: 'Choose Claude Code, Codex or Antigravity.' });
+    if (b.agent && !AGENT_KINDS.includes(b.agent)) throw new HttpError(400, { error: 'bad_agent', message: `Choose ${agentChoices()}.` });
     const account = await setSpaceAccount(decodeURIComponent(mm[1]), b.account, b.agent || 'claude');
     broadcast({ type: 'spaces' });
     return { ok: true, account };
@@ -788,8 +817,10 @@ function onUpgrade(req, socket, head) {
     if (url.pathname === '/ws/events' && url.searchParams.get('client') === 'vscode' && !ws.isExternal) addTerminalClient(ws);
     else if (url.pathname === '/ws/events') eventsSocket(ws);
     else {
-      const r = machines.route(url.searchParams.get('agent'));
+      const accept = url.searchParams.get('accept'); // not a chat: Claude Code's warning (lib/accept.js)
+      const r = machines.route(url.searchParams.get(accept ? 'space' : 'agent'));
       if (r) remoteTermSocket(ws, url, r);
+      else if (accept) acceptSocket(ws, url, accept);
       else termSocket(ws, url);
     }
   });
@@ -882,6 +913,40 @@ antigravityRuntime.on('renamed', ({ from, to, pending }) => {
   broadcast({ type: 'agent_renamed', from, to, reuse: true });
   registry.refresh(true).catch(() => {});
 });
+qwenRuntime.on('exit', (proc) => {
+  // a new chat closed before its first message is gone, its name with it
+  if (proc.fresh && !qwenHasHistory(proc)) registry.dropFlags(proc.id);
+  registry.refresh().catch(() => {});
+});
+qwenRuntime.on('notice', ev => registry.notifyNative(ev));
+qwenRuntime.on('activity', () => registry.rebuild());
+kimiRuntime.on('exit', (proc) => {
+  // a chat closed before its first message is gone, its name with it
+  if (proc.pending) registry.dropFlags(proc.id);
+  registry.refresh().catch(() => {});
+});
+kimiRuntime.on('notice', ev => registry.notifyNative(ev));
+kimiRuntime.on('activity', () => registry.rebuild());
+// The first message started its session, or /new or /resume in the terminal switched to another: the tab follows.
+kimiRuntime.on('renamed', ({ from, to, pending }) => {
+  if (pending) {
+    journalWork.rename(from, to);
+    registry.moveFlags(from, to);
+  }
+  broadcast({ type: 'agent_renamed', from, to, reuse: true });
+  registry.refresh(true).catch(() => {});
+});
+opencodeRuntime.on('exit', async (proc) => {
+  // a chat closed before its first message is gone, its name with it
+  if (proc.fresh && !(await opencodeHasHistory(proc))) registry.dropFlags(proc.id);
+  registry.refresh().catch(() => {});
+});
+opencodeRuntime.on('notice', ev => registry.notifyNative(ev));
+// A finished turn is in OpenCode's database a moment after its report: Real's copy of the chat is brought up to date.
+opencodeRuntime.on('activity', (proc) => {
+  registry.rebuild();
+  if (proc.status === 'idle' || proc.status === 'needs_input') setTimeout(() => registry.refresh().catch(() => {}), 300);
+});
 // A suggestion the gate let through: Real.app posts it as a macOS notification; the phone gets a push when nobody is
 // at the Mac. Its tap opens ./?suggestion=<id>, which asks the server what to open.
 // Every window and the phone redraw the orb and the cards from one frame; a moment the level lets interrupt is also
@@ -945,7 +1010,7 @@ const CLOSE = { 404: 4404, 409: 4409, 400: 4400, 504: 4504 };
 // are (text stays text, bytes stay bytes).
 function remoteTermSocket(ws, url, { machine, id }) {
   const q = new URLSearchParams(url.search);
-  q.set('agent', id);
+  q.set(q.has('accept') ? 'space' : 'agent', id);
   const queue = [];
   const r = machine.status === 'online' ? machine.client.socket(`/ws/term?${q}`) : null;
   if (!r) return ws.close(4503, 'offline');
@@ -958,6 +1023,36 @@ function remoteTermSocket(ws, url, { machine, id }) {
     else queue.push(data);
   });
   ws.on('close', () => r.close());
+  ws.on('error', () => {});
+}
+
+// Claude Code's warning in a terminal of its own. Closes with 4200 once the user accepted it, 1000 when Claude ended
+// without that; closing the socket ends that Claude.
+function acceptSocket(ws, url, key) {
+  const num = (k, or) => Math.max(5, Math.min(500, Number(url.searchParams.get(k)) || or));
+  let t;
+  try {
+    t = acceptTerminal(key, { cols: num('cols', 100), rows: num('rows', 30) }, (yes) => {
+      termPtys.delete(t.pty);
+      if (ws.readyState === 1) ws.close(yes ? 4200 : 1000, yes ? 'accepted' : 'ended');
+    });
+  } catch (e) {
+    return ws.close(4500, String(e.message).slice(0, 100));
+  }
+  if (!t) return ws.close(4404, 'not_found');
+  const p = t.pty;
+  termPtys.add(p);
+  p.onData((d) => { if (ws.readyState === 1) ws.send(d); });
+  ws.on('message', (data, isBinary) => {
+    const s = data.toString('utf8');
+    let size = null;
+    if (!isBinary && s.startsWith('{"type":"resize"')) try { size = JSON.parse(s); } catch {}
+    try {
+      if (size) p.resize(Math.max(10, Math.min(500, size.cols | 0)), Math.max(5, Math.min(200, size.rows | 0)));
+      else p.write(s);
+    } catch { /* it has just ended */ }
+  });
+  ws.on('close', () => t.stop());
   ws.on('error', () => {});
 }
 
@@ -1067,6 +1162,7 @@ local.on('error', (e) => {
 });
 local.listen(config.port, listenHost, () => {
   console.log(`[orbit] ${VERSION} listening on http://${listenHost.includes(':') ? `[${listenHost}]` : listenHost}:${config.port}${HEADLESS ? ' (headless; sign in with `orbit access`)' : ''}`);
+  writeCliCommand(config.port, ['0.0.0.0', '::'].includes(listenHost) ? '127.0.0.1' : listenHost);
   startRelay(config.port);
   machines.start();
   if (HEADLESS) firstStartPairing().catch((e) => console.error('[orbit] pairing code:', e.message));
@@ -1132,6 +1228,9 @@ function shutdown() {
   for (const ws of wss.clients) ws.close(1001, 'server stopping'); // before their terminals end: the page attaches again (1012 is unknown to WebKit)
   codexRuntime.stopAll();
   antigravityRuntime.stopAll();
+  qwenRuntime.stopAll();
+  kimiRuntime.stopAll();
+  opencodeRuntime.stopAll();
   for (const p of termPtys) { try { p.kill(); } catch {} }
   closeExternal();
   stopRelay();

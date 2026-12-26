@@ -80,7 +80,7 @@ class AntigravityRuntime extends PtyRuntime {
     super.stopAll();
   }
 
-  async start({ cwd, id, prompt, startedAt }) {
+  async start({ cwd, id, prompt, startedAt, args: extra = [] }) {
     if (id && this.get(id)) return this.get(id);
     if (id && !conversationId.test(id)) throw new HttpError(400, { error: 'bad_agent', message: 'Invalid Antigravity conversation ID.' });
     if (!fs.existsSync(cwd)) throw new HttpError(400, { error: 'bad_root', message: 'This chat’s folder no longer exists.' });
@@ -93,9 +93,13 @@ class AntigravityRuntime extends PtyRuntime {
     const command = process.platform === 'win32'
       ? 'more > "%REAL_AGY_STATUS%" && echo Antigravity'
       : 'cat > "$REAL_AGY_STATUS" && printf Antigravity';
-    const args = ['--settings', JSON.stringify({ title: { type: 'command', command } })];
+    // Real's own settings and the chat's permissions (permissions.js) in one --settings.
+    const at = extra.indexOf('--settings');
+    const settings = { title: { type: 'command', command }, ...(at >= 0 && JSON.parse(extra[at + 1])) };
+    const args = ['--settings', JSON.stringify(settings), ...(at >= 0 ? extra.toSpliced(at, 2) : extra)];
     if (id) args.push('--conversation', id);
-    if (prompt?.trim()) args.push('--prompt-interactive', prompt);
+    // One argument with '=', so a prompt that starts with a dash stays the prompt, not one of agy's flags.
+    if (prompt?.trim()) args.push(`--prompt-interactive=${prompt}`);
     let watch, proc;
     const cleanup = () => {
       watch?.close();
@@ -140,17 +144,8 @@ class AntigravityRuntime extends PtyRuntime {
       this.procs.set(id, proc);
       this.emit('renamed', { from, to: id, pending });
     }
-    const before = proc.status;
-    proc.status = antigravityStatus(ev);
     if (ev.agent_state === 'idle') proc.setReady(true);
-    if (before === proc.status) return;
-    if ((proc.status === 'working' || proc.status === 'needs_input') && !proc.turn) proc.turn = { turnId: randomUUID(), since: Date.now() };
-    this.emit('activity', proc);
-    if (proc.turn && ['idle', 'needs_input'].includes(proc.status)) {
-      this.emit('notice', { agentId: proc.id, kind: proc.status === 'idle' ? 'done' : 'needs_input',
-        turnId: proc.turn.turnId, workedMs: Date.now() - proc.turn.since });
-    }
-    if (proc.status === 'idle' || proc.status === 'failed') proc.turn = null;
+    this.setStatus(proc, antigravityStatus(ev));
   }
 }
 

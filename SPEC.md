@@ -59,7 +59,7 @@ which the existing `ctx` tool already handles.
   - `{"type":"last-prompt", ...}` holds the user's last prompt (inspect the field name).
   - `user`/`assistant` lines carry `cwd` and `timestamp`.
 - `claude -p --model haiku --output-format json --json-schema '<schema>' --no-session-persistence "<prompt>"` gives structured output and writes no transcript.
-- The user normally runs Claude with `--dangerously-skip-permissions`. Agents Orbit creates get the args from `config.claudeArgs`.
+- What a new chat may do without asking is its **permissions**: Ask, Auto or Full Access ([Permissions](#permissions-of-new-chats)).
 
 ## Files
 
@@ -77,6 +77,8 @@ which the existing `ctx` tool already handles.
   Only changes to the discovered list (ids, titles or paths) or its Space send an event, not edits inside a project.
   An agent's project is the first path segment of its cwd under `root`. An agent whose cwd is the root itself is a
   Space-level agent (`projectId: null`). Agents outside every root go to a virtual Space `other` (hidden by default).
+  A root or a project may be a link (`~/work` → `/Volumes/Disk/work`, a junction on Windows): agents record the resolved
+  cwd, which counts as the folder the link stands for.
 
   **Copies of one repository are one project** (`spaces.js` `groupCopies`), read from Git's files, never by running
   `git` (discovery runs on every refresh): a folder's `.git` folder is its repository; a worktree's `.git` file says `gitdir: X`, and
@@ -90,8 +92,8 @@ which the existing `ctx` tool already handles.
   stays. A cwd outside every Space whose repository is a project's (a worktree of the Codex app or Conductor) belongs
   to that project, not to Other. Folders not in Git stay one project each.
 - `~/.config/orbit/state.json` (server-owned):
-  `{ agents: { [sessionId]: { pinned?, archived?, parent?: sessionId, name? /* Codex */ } }, settings: {...}, routerExamples: [...], proactive: { spaces: {[spaceId]: level}, projects: {["space/project"]: level}, muted: {[spaceId]: [kind]}, quiet: {from, to} \| null } }`
-- `~/.config/orbit/config.json` (optional): `{ port: 47800, claudeArgs: ["--dangerously-skip-permissions"], codexArgs: ["--dangerously-bypass-approvals-and-sandbox"], activeDays: 21, remote: {enabled:false, token:"...", pushWhen:"away"|"always"} }`
+  `{ agents: { [sessionId]: { pinned?, archived?, parent?: sessionId, name? /* Codex */, permissions? /* what it was created with */ } }, settings: {...}, routerExamples: [...], proactive: { spaces: {[spaceId]: level}, projects: {["space/project"]: level}, muted: {[spaceId]: [kind]}, quiet: {from, to} \| null } }`
+- `~/.config/orbit/config.json` (optional): `{ port: 47800, permissions: "ask"|"auto"|"full", claudeArgs?: [...], codexArgs?: [...], activeDays: 21, remote: {enabled:false, token:"...", pushWhen:"away"|"always"} }`
 - `~/.config/orbit/cache/chat-search.sqlite` (with `-wal`, `-shm`): the chat search index ("Chat search"); it can be
   deleted at any time and is built again on the next search.
 - `~/.config/orbit/push.json` (0600): VAPID keys and the phones subscribed to Web Push.
@@ -120,11 +122,16 @@ Space   = { id, title, root, chromeProfile, folders: string[], projects: Project
             savedAt: ISO string | null,      // last snapshot (manual Save, Close or autosave)
             autosave: { everySec: number },  // 0 = autosave off
             account: SpaceAccount,                           // the Claude account (older clients read only this)
-            accounts: { claude: SpaceAccount, codex: SpaceAccount, antigravity: SpaceAccount } }
-SpaceAccount = { id, agent: "claude"|"codex"|"antigravity", configDir: string|null, path, label, loggedIn: boolean|null, email, orgId,
-            orgName, plan, problem: null|"expired"|"not_installed"|"unavailable" }
-Account = { id: "default"|"codex"|"antigravity"|string, agent, configDir: string|null, isDefault, path, label, loggedIn: boolean|null,
-            email, orgId, orgName, plan, problem, authMethod, spaces: string[] }  // configDir null = agent's default
+            accounts: { claude: SpaceAccount, codex: SpaceAccount, antigravity: SpaceAccount, qwen: SpaceAccount, kimi: SpaceAccount, opencode: SpaceAccount } }
+SpaceAccount = { id, agent: "claude"|"codex"|"antigravity"|"qwen"|"kimi"|"opencode", configDir: string|null, path, label, loggedIn: boolean|null, email, orgId,
+            orgName, plan, problem: null|"expired"|"not_installed"|"outdated"|"unavailable", signIn?: "terminal", provider?: {host, model} }
+Account = { id: "default"|"codex"|"antigravity"|"qwen"|"kimi"|"opencode"|string, agent, configDir: string|null, isDefault, path, label, loggedIn: boolean|null,
+            email, orgId, orgName, plan, problem, authMethod, signIn?, provider?, spaces: string[] }  // configDir null = agent's default
+// signIn "terminal": the agent signs in inside its own chat (Qwen Code's /auth, Kimi Code's /login, OpenCode's /connect); Real starts no sign-in for it.
+// problem "outdated": the CLI is too old for Real (OpenCode 1).
+// provider: a Claude account whose settings.json sets env.ANTHROPIC_BASE_URL (another provider with an
+// Anthropic-compatible API): {host, model: env.ANTHROPIC_MODEL or null}; its label is "<model> · <host>". Usage asks it
+// for no Anthropic limits (limits.source "provider") and prices none of its tokens.
 // Accounts: the default, the config dirs Spaces name, and every folder in ~/.claude-accounts (CLAUDE_ACCOUNTS_DIR) and
 // ~/.codex-accounts, used by a Space or not (spaces: []). Ids are folder names ("codex-<name>" for Codex). Not
 // accounts, and never run claude/codex with: hidden entries, files and `*.lock` folders (Claude Code
@@ -139,7 +146,7 @@ Account = { id: "default"|"codex"|"antigravity"|string, agent, configDir: string
 Project = { id, title, path, agentCount, lastActive: number|null }
 Agent   = { id: sessionId, short: id8, name, spaceId, projectId: string|null, cwd,
             spaceSource: "folder"|"manual", folderSpaceId,  // manual = moved to another Space (Move to Space); folderSpaceId = its folder's
-            agentKind: "claude"|"codex"|"antigravity", pending?: boolean,  // Codex: short = the id's last 8 hex digits (Codex ids share their head)
+            agentKind: "claude"|"codex"|"antigravity"|"qwen"|"kimi"|"opencode", pending?: boolean,  // Codex: short = the id's last 8 hex digits (Codex ids share their head)
             parent: string|null,  // the chat that started it (`orbit new` from inside a chat)
             branchOf: string|null,  // a branch: the chat it was branched from (Branch… in Real: a flag; /branch: transcript
                                     // `forkedFrom`; Codex: rollout `forked_from_id`). Lists
@@ -159,7 +166,10 @@ Agent   = { id: sessionId, short: id8, name, spaceId, projectId: string|null, cw
             job: string|null,         // the id `claude attach`/`claude stop` take (the job's; stays when /clear,
                                       // compaction or /branch gives the job a new session); null unless attachable
             pid: number|null, lastActive: number /*ms*/, lastPrompt: string|null,
-            pinned: boolean, archived: boolean }
+            pinned: boolean, archived: boolean,
+            proactiveAt: number|null }  // Proactive sent it a message (Yes on a moment), ms; null again once the user
+                                        // looked at the chat after that turn (POST /api/agents/:id/seen); an older
+                                        // client ignores it
 ```
 
 `lastActive` is the time of the chat's last message (a prompt, a tool result or a reply; for Codex its response items
@@ -229,11 +239,12 @@ regardless.
 | GET | `/api/dirs?path=&hidden=1` | | `{path, home, parent, dirs, truncated}`: the folder picker of a page without Real.app. The names of the folders in `path` (empty: the home folder; `~/…` or a full path), never files; hidden ones only with `hidden=1`; at most 2000. Only the home folder of the user Real runs as and the Spaces' folders: the path is resolved to its real path first, so `..` and links cannot lead outside, and a link inside that points outside is left out. `parent` is null at the top of what may be shown. 400 `bad_path` (relative), `not_a_folder`; 403 `outside_home`, `unreadable`; 404 `not_found` With `&machine=<short>`: the same on that other computer, through it ([Machines](#machines)). |
 | GET | `/api/agents` | `?space=&all=1` | `Agent[]` |
 | GET | `/api/graph` | `?space=` | `{nodes:[{id,type:"space"|"project"|"agent",label,spaceId,projectId,status}], edges:[{source,target,type:"contains"|"delegates"|"branches"}]}`. A `branches` edge points from `branchOf` to the new chat when both are in the result. |
-| POST | `/api/agents` | `{spaceId, projectId|null, name?, prompt?, runIn?: "checkout"\|"project"\|"root", checkout?, agentKind?: "claude"\|"codex"\|"antigravity", account?, persistEmpty?}` | `Agent`: creates a background session in the project folder. `runIn`: `checkout` runs in `checkout`, one of the project's `checkouts` (else 400 `bad_checkout`), the default for a project with copies (its main copy); `project` its folder; `root` the Space root (the chat still belongs to the project, `projectSet`). A Claude chat outside the copies (the Space root, the folder that holds them) starts with `--add-dir <main copy> --settings '{"env":{"CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD":"1"}}'`, so it loads the repository's CLAUDE.md (an environment variable on `claude --bg` does not reach the session; the flags stay in the job's `respawnFlags`, so resume and Branch… keep them; checked live with Claude Code 2.1.346); the prompt then follows `--` (`--add-dir` takes several folders). A copy Claude has not trusted ("Added folder not trusted") starts it without them. Codex has no such option. A chat from history resumed outside its project's copies gets the same flags. `agentKind:"codex"` starts `codex` in a PTY of the server with the Space's Codex account. `prompt` is optional for both agents. Codex 0.172.0+ uses a Real-owned app-server per account and the native remote TUI. A new chat receives its real ID before the first message, even without a rollout. Closing an empty chat drops it unless `persistEmpty:true` named and persisted it. `name` is optional: without one the agent names the chat (Claude Code from its first prompt, `claude --bg` without `-n`; Codex its thread name, else its first message, else `codex`), and only a given name is checked (409 `name_taken`). `persistEmpty` needs a name (400 `bad_name`). `account`: an account id of that agent (`GET /api/accounts`) to run this chat on instead of the Space's; unknown or another agent's → 400 `bad_account`. 409 `untrusted` is then answered with `POST /api/trust {path, account}`, which trusts the folder for that account |
+| POST | `/api/agents` | `{spaceId, projectId|null, name?, prompt?, runIn?: "checkout"\|"project"\|"root", checkout?, agentKind?: "claude"\|"codex"\|"antigravity"\|"qwen"\|"kimi"\|"opencode", account?, persistEmpty?, permissions?: "ask"\|"auto"\|"full"}` | `Agent`: creates a background session in the project folder. `runIn`: `checkout` runs in `checkout`, one of the project's `checkouts` (else 400 `bad_checkout`), the default for a project with copies (its main copy); `project` its folder; `root` the Space root (the chat still belongs to the project, `projectSet`). A Claude chat outside the copies (the Space root, the folder that holds them) starts with `--add-dir <main copy> --settings '{"env":{"CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD":"1"}}'`, so it loads the repository's CLAUDE.md (an environment variable on `claude --bg` does not reach the session; the flags stay in the job's `respawnFlags`, so resume and Branch… keep them; checked live with Claude Code 2.1.346); the prompt then follows `--` (`--add-dir` takes several folders). A copy Claude has not trusted ("Added folder not trusted") starts it without them. Codex has no such option. A chat from history resumed outside its project's copies gets the same flags. `agentKind:"codex"` starts `codex` in a PTY of the server with the Space's Codex account. `prompt` is optional for both agents. Codex 0.172.0+ uses a Real-owned app-server per account and the native remote TUI. A new chat receives its real ID before the first message, even without a rollout. Closing an empty chat drops it unless `persistEmpty:true` named and persisted it. `name` is optional: without one the agent names the chat (Claude Code from its first prompt, `claude --bg` without `-n`; Codex its thread name, else its first message, else `codex`), and only a given name is checked (409 `name_taken`). `persistEmpty` needs a name (400 `bad_name`). `account`: an account id of that agent (`GET /api/accounts`) to run this chat on instead of the Space's; unknown or another agent's → 400 `bad_account`. 409 `untrusted` is then answered with `POST /api/trust {path, account}`, which trusts the folder for that account |
 | POST | `/api/agents/:id/branch` | `{name?}` | `Agent`: Branch…, a new running chat with this chat's conversation so far, in the same folder, Space, project and account; the first chat goes on as it was. Claude: `claude --resume <id> --fork-session --bg [-n name]` with the chat's options (a new session id and a new job). Codex: `thread/fork` (`codex app-server`), then `thread/name/set` when named, and the fork runs in a PTY like a resumed chat; Codex keeps the history in the first chat's rollout (`history_base`), so the branch's `/messages` start at the fork (its terminal shows all). No name: the agent's (both keep the first chat's name; a Codex chat without a thread name shows its first message). Its `branchOf` names the first chat. 409 `name_taken`, 409 `nothing_to_branch` (no message yet), 400 `bad_root` (its folder is gone), 409 `untrusted`, 401 `not_signed_in`, 500 `branch_failed` with the agent's own first line, 504 `create_timeout` |
-| POST | `/api/agents/:id/resume` | `{free?: true}` | `Agent`: `claude --resume <id> --bg` (`-n <name>` and `claudeArgs` when no background service knows it). 409 `job_taken` (`other`: the chat its job runs now, `running`) when its job runs another session after `/branch` or `/clear`; with `free: true` (the user confirmed) Real stops and removes that job and starts both under their own ids (SPEC above); 409 `job_not_removed` when Claude refuses to remove the job. 409 `live_elsewhere` (with `pid` for Codex) while it runs in another terminal; 500 `resume_failed` with Claude's own first line in `message` and its output in `output` |
+| POST | `/api/agents/:id/resume` | `{free?: true}` | `Agent`: `claude --resume <id> --bg` (`-n <name>`, and the flag of Full Access for a chat that has it, when no background service knows it). 409 `job_taken` (`other`: the chat its job runs now, `running`) when its job runs another session after `/branch` or `/clear`; with `free: true` (the user confirmed) Real stops and removes that job and starts both under their own ids (SPEC above); 409 `job_not_removed` when Claude refuses to remove the job. 409 `live_elsewhere` (with `pid` for Codex) while it runs in another terminal; 500 `resume_failed` with Claude's own first line in `message` and its output in `output` |
 | POST | `/api/agents/:id/take-over` | | `Agent`: "Move here", only when the user explicitly picks it and confirms. Opening a chat (list, Map, palette, notification) leaves it running in its other terminal. Ends the chat in the terminal it runs in (SIGHUP, then SIGTERM; never SIGKILL) and resumes it in Real under the same id. Claude: the pid in its session file, if its start time still matches (Claude Code records it in UTC). Codex: the `codex` process that holds its rollout open (`lsof`); Codex does not restore its terminal, so the server then writes a reset to that tty (keyboard protocol, focus events, synchronized output off; cursor on). 409 `not_found` (no process to end), `still_running` (it ignored both signals) |
 | POST | `/api/agents/:id/stop` | | `{ok}` |
+| POST | `/api/agents/:id/seen` | | `{ok, proactiveAt}`: the user has the chat on screen. Its Proactive mark (`proactiveAt`) goes once its turn is over: not while it works, and not before it started working (a Yes sends while the user looks at the chat), unless it did not start within 2 minutes. 404 `not_found` |
 | POST | `/api/agents/:id/send` | `{text, submit: boolean}` | `{ok, via}`: types the text into the agent; `submit` adds Enter; multi-line text goes in as a bracketed paste. `via`: `attach` (live background session, server-side attach PTY), `resume` (dormant: `claude --resume --bg` first), `vscode` (interactive in a VS Code terminal: the Contexts extension types it, see below). 409 `not_reachable` when no VS Code window owns that terminal |
 | POST | `/api/agents/:id/paths` | `{paths: [text], bases?: [text]}` (≤ 200 paths, ≤ 20 bases) | `{links: [{text, path, line, col, space, code, dir}]}`: which of the texts the page found in the chat are files or folders that exist (`server/lib/files.js`). A text is a path, absolute, `~/…` or relative, with an optional `:line` or `:line:col` (a file only). A relative path is looked for in the chat's folder, then its project's folder, then its Space's root and other folders; the first hit wins, and a hit outside the chat's own folder counts only inside a Space. `bases`: folders named in the same message (or block of terminal lines), looked for the same way; a bare file name (no `/`) is also looked for in each of them that is a folder inside a Space. `dir`: a folder, only inside a Space. Missing files are left out. `space`: inside a Space's folders (its real path, so a symlink out of the Space does not count). `code`: a text file in a Space, and VS Code's `code` command is installed. 400 `bad_paths` when `paths` or `bases` is not a list |
 | GET | `/api/files` | `path` · `token` off this Mac | the file, read-only, for a page without Real.app (a browser, the phone) and for the Markdown and HTML viewer. Only inside a Space's folders, except for Real's own page on this Mac (loopback and not `Sec-Fetch-Site: cross-site`/`same-site`), which may read any file Quick Look could show: 403 `outside_space`, 404 `not_found`, 413 `too_large` (over 30 MB). Images, PDF, audio and video go out as themselves, other text as `text/plain` (never HTML), anything else as a download; always `nosniff`, `no-store` and a sandboxing CSP, so nothing in a file runs on Real's origin |
@@ -300,18 +311,20 @@ regardless.
 | PUT | `/api/proactive/quiet` | `{quiet: {from, to} \| null}` | Quiet hours, whole hours 0–23 (`from > to` spans midnight); `null` turns them off (400 `bad_quiet`) |
 | POST | `/api/proactive/unmute` | `{spaceId, kind}` | Takes back a "No more like this": the kind is proposed in the Space again |
 | POST | `/api/proactive/run` | `{spaceId}` | One judge call for that Space now (400 `bad_space`), past the 20-minute gap; the gate still decides what is shown. `{moments, costUsd, model, silentReason}` or `{skipped}` |
-| POST | `/api/proactive/moments/:id/yes` | `{edit?, started?}` | The Yes. `{action: 'send'\|'draft'\|'new_chat', agentId, spaceId, projectId, draft, name, moment}`. `send`: the server sends the draft into the chat (as `/api/agents/:id/send` with submit). It becomes `draft` (nothing sent; the page types it into the chat's field) with `edit: true`, for a moment about the user's own answer, or when the chat waits on its own question. `new_chat` (an idea) only answers the plan and the moment keeps waiting; the New chat form sends Yes again with `started` (the new chat's id) once it created the chat, which takes the idea and makes that chat the one that asks for its rating. 409 `chat_working` while the chat works (only Edit First then), 409 `answering` while an earlier Yes is still being sent (a phone that lost its connection may ask twice; it is sent once), 409 `answered`, 404 `not_found` |
+| POST | `/api/proactive/moments/:id/yes` | `{edit?, started?}` | The Yes. `{action: 'send'\|'draft'\|'new_chat', agentId, spaceId, projectId, draft, name, moment}`. `send`: the server sends the draft into the chat and submits it, as `/api/agents/:id/send` with `submit: true` does for the composer: a running chat gets it at once, a stopped one is woken first (Claude resumed, Codex started with it), a working one takes it the way it takes a message sent while it works (Claude Code and Codex queue it). The chat then gets `proactiveAt`. It becomes `draft` (nothing sent; the page types it into the chat's field) with `edit: true`, for a draft that ends on a blank (`…`, written by earlier judges for `owed`), or when the chat waits on its own question (needs input). `new_chat` (an idea) only answers the plan and the moment keeps waiting; the New chat form sends Yes again with `started` (the new chat's id) once it created the chat, which takes the idea and makes that chat the one that asks for its rating. (409 `chat_working` is no longer returned: a working chat gets the message), 409 `answering` while an earlier Yes is still being sent (a phone that lost its connection may ask twice; it is sent once), 409 `answered`, 404 `not_found` |
 | POST | `/api/proactive/moments/:id/later` | `{until?}` | Back at `until` (ms, within 30 days; 400 `bad_time`), default in 3 hours, moved past quiet hours. A second Later on the same moment counts as a soft no |
 | POST | `/api/proactive/moments/:id/no` | `{reason?, comment?}` | `reason`: `done` (already done), `not_useful` (default), `mute` (no more of this kind in this Space) (400 `bad_reason`). Not shown again for 14 days; the comment goes to the Space's profile the judge reads |
 | POST | `/api/proactive/moments/:id/seen` | | The card was on screen (an unanswered seen moment is a weak no when it expires) |
 | POST | `/api/proactive/moments/:id/closed` | | Its notification was closed unopened (a weak "not now") |
 | POST | `/api/proactive/moments/:id/feedback` | `{rating?: 0–5, comment?}` | 400 `bad_rating`. Kept on the moment and in the log; a comment goes to the Space's profile |
+| GET | `/api/about` | | `{version, system: {os: "macos"\|"windows"\|"linux", version, arch, distro?}, agents: [{agent, version\|null}]}` for Report a Problem: read from files (`lib/about.js`), no agent is started; an agent's version is null when its install does not show it |
 | GET | `/api/star` | | `{starred: true\|false\|null, url}`: `gh api user/starred/RazinAleksandr/real-app` with the user's own GitHub CLI (`ORBIT_GH_BIN`); null when gh is missing or signed out. The UI asks only right before it would show the "Enjoying Real?" card, and when What's New opens (for its star line) |
 | POST | `/api/star` | | `{ok, url}`: `gh api -X PUT user/starred/…`, only on the user's click (the card, What's New's star line, or Settings → About) |
 | GET | `/api/accounts` | | `{accounts: Account[], loginChanges: LoginChange[]}`: Claude and Codex accounts plus the shared Google account when `agy` is installed. Claude and Codex use cached `claude auth status` / `codex login status` (refreshed in the background every 5 min, and as soon as the login named in a Claude folder's `.claude.json`, its `oauthAccount` e-mail and organization, is another one: a stat per folder, no `claude` run). `loginChanges`: Claude account folders now signed in to another login than the one Real knows (below) |
 | POST | `/api/accounts/login-changes/:id/keep` | | `{ok}`: the new login is that folder's login from now on (`account_login_resolved`); settled already → 404 `not_found` |
 | PUT | `/api/spaces/:id/account` | `{account: "default"\|"<accountId>"\|"new", agent?: "claude"\|"codex"}` | `{ok, account}`: Claude runs `ctx account` (without `ctx`, on Windows, the server writes `claude_config_dir` in contexts.json itself; `new`: `~/.claude-accounts/<space>` with the shared settings linked to `~/.claude`); Codex writes `codex_home` in contexts.json (`new`: `~/.codex-accounts/<space>`, with config.toml, AGENTS.md, skills, plugins, prompts and rules linked to `~/.codex`); broadcasts `{type:"spaces"}` |
-| POST | `/api/accounts/:id/login` | `{email?, sso?, agent?}` | `{loginId, accountId, account}`: `claude auth login`, `codex login` (one at a time on its fixed local port) or `agy login` in a PTY with that account. On an account that is already signed in (Sign In Again…) the login is done when the saved login changes or the CLI exits 0; a failed or cancelled one leaves the old login. `:id` = `new` adds an account (Add Account…): a new folder `account-<n>` in `~/.claude-accounts` (`agent:"codex"`: `~/.codex-accounts`), with the shared items linked like `ctx account --new`, signed in from scratch; no other folder or login is touched, and the browser's sign-in page picks the organization. If that sign-in fails or is cancelled the folder is removed again and `{type:"spaces"}` is broadcast. 400 `bad_agent`, `not_installed` |
+| POST | `/api/accounts/provider` | `{baseUrl, token, model?, name?, id?}` | `{account}`: a Claude account on another provider. A new folder in `~/.claude-accounts` named after `name` or the address's domain (`deepseek`, `deepseek-2`, …; a name another account or an agent has, such as `codex`, gets the next number), with the shared items linked as for any account except `settings.json`: its own copy of `~/.claude/settings.json` (mode 0600) whose `env` gets `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN` and `ANTHROPIC_MODEL` (left out when empty) and loses `ANTHROPIC_API_KEY`. `id` (as `/api/accounts` lists it) changes such an account; without `token` the key is kept. The key is never sent back. `{type:"spaces"}` is broadcast. 400 `bad_provider` (no http(s) address, no key, a key with spaces), 404 `not_found` |
+| POST | `/api/accounts/:id/login` | `{email?, sso?, agent?}` | `{loginId, accountId, account}`: `claude auth login`, `codex login` (one at a time on its fixed local port) or `agy login` in a PTY with that account. On an account that is already signed in (Sign In Again…) the login is done when the saved login changes or the CLI exits 0; a failed or cancelled one leaves the old login. `:id` = `new` adds an account (Add Account…): a new folder `account-<n>` in `~/.claude-accounts` (`agent:"codex"`: `~/.codex-accounts`), with the shared items linked like `ctx account --new`, signed in from scratch; no other folder or login is touched, and the browser's sign-in page picks the organization. If that sign-in fails or is cancelled the folder is removed again and `{type:"spaces"}` is broadcast. 400 `bad_agent`, `not_installed`, `sign_in_in_terminal` (Qwen Code, Kimi Code, OpenCode: they sign in inside their chat) |
 | GET | `/api/logins/:loginId` | | `{state: starting\|waiting\|done\|failed\|cancelled, url, needsCode, deviceCode, output, account}`. `deviceCode`: the one-time code of `codex login --device-auth` (headless server), to type on `url` |
 | POST | `/api/logins/:loginId/code` | `{code}` | `{ok}`: types the code into the login |
 | DELETE | `/api/logins/:loginId` | | `{ok}`: cancels |
@@ -321,9 +334,44 @@ Claude Code and Codex create and resume requests return `401 {error:"not_signed_
 the account counts as signed out (`problem:"expired"`, `{type:"spaces"}` is broadcast) until auth.json is written again.
 Without the agent's CLI they return `400 {error:"not_installed", agent, message}`; the message has the install command.
 Claude Code refuses `--dangerously-skip-permissions` in the background until the user has accepted its warning in its own
-window (kept in the account's `settings.json`, which Real's accounts share). A start, a branch and a resume then return `409
-{error:"permissions_not_accepted", agent, where, command, message}`: `command` shows the warning, with `CLAUDE_CONFIG_DIR`
+window (`skipDangerousModePermissionPrompt` in the account's `settings.json`). A start, a branch and a resume then return `409
+{error:"permissions_not_accepted", agent, where, command, accept, message}`: `accept` is the key of a terminal with the
+warning, below; `command` shows the warning, with `CLAUDE_CONFIG_DIR`
 for an account of its own, and `where` is "a terminal" or "PowerShell". Real never accepts it for the user.
+
+### Permissions of new chats
+
+`lib/permissions.js`. A chat starts with `ask`, `auto` or `full`: the one in `POST /api/agents`, else the default in
+config.json (`permissions`), so ⌘K, ⌥Space, the `orbit` CLI, notes, the proactive layer, the iPhone app and other clients
+that name none use the default of the computer the chat runs on. A mode the agent does not have here is 400
+`bad_permissions`.
+
+| Agent | `ask` | `auto` | `full` |
+|---|---|---|---|
+| Claude Code | `--permission-mode default` | `--permission-mode auto` | `--dangerously-skip-permissions` |
+| Codex | `-s read-only -a on-request -c approvals_reviewer="user"` | `--approve-for-me` | `--dangerously-bypass-approvals-and-sandbox` |
+| Antigravity | `--settings` `agentMode:""`, `toolPermission:"request-review"` | the same with `agentMode:"auto"` | `--dangerously-skip-permissions` |
+| Qwen Code | `--approval-mode default` | `--approval-mode auto` | `--approval-mode yolo` |
+| Kimi Code | none (not offered when its config.toml has another `default_permission_mode`) | `--yolo` | `--auto` |
+| OpenCode | no choice at its start: nothing is passed | | |
+
+- **Auto that is not available** (account, plan, model, policy): Claude Code and Antigravity start in their asking mode by
+  themselves. Codex refuses; Real starts it again with `ask`.
+- **First start of a version with this choice**, before the server writes anything: a Real that was used before (anything
+  but logs in `ORBIT_HOME`, or a Space in contexts.json) gets `permissions: "kept"`: Claude Code and Codex start with
+  Full Access as before, the other agents with nothing passed. Otherwise it is `"auto"`. Choosing a default replaces it.
+- **`claudeArgs` and `codexArgs`** in config.json are used as they are instead, and that agent offers no choice.
+- **Later starts.** A Claude job keeps its options (resume, Branch…). A Claude chat no job knows gets the flag of Full
+  Access when it was created with it (or the default is Full Access and nothing is recorded); otherwise no flag, and
+  Claude Code restores the mode from the transcript. A Codex thread and a Kimi session keep theirs. Qwen Code and
+  Antigravity get the recorded one again. Nothing in Real shows a chat's current mode: Shift+Tab changes it in the terminal.
+- `GET /api/permissions` → `{mode, agents: {[kind]: {modes, mode, custom?}}}` (`?space=`: of that Space's computer).
+  `modes` is empty for an agent without a choice; `mode: null`: it starts as it is set up itself; `custom`: config.json has
+  its arguments. `PUT` `{mode}` sets the default and broadcasts `{type:"permissions"}`.
+- **`/ws/term?accept=<key>&cols=&rows=`** (`&space=` for another computer): Claude Code's warning, `claude
+  --dangerously-skip-permissions` for the refused chat's account in its folder (`lib/accept.js`). The user answers it; Real
+  only watches the account's settings and then ends that Claude. Closes with 4200 when accepted, 1000 when not, 4404 for
+  an unknown key. A key works until the warning is accepted, for an hour at most.
 
 **Google Antigravity** uses the same server PTY and terminal WebSocket as Codex. The local `agy` executable
 (`ORBIT_AGY_BIN` overrides it) reports sign-in through `agy login --status`. All Spaces use one Google account.
@@ -334,7 +382,8 @@ token totals. Setup, permissions and workspace trust stay in the Google terminal
 Missing CLI returns `not_installed`, an invalid agent returns `bad_agent`, and a failed
 terminal launch returns `start_failed`. Branch, VS Code attach and programmatic trust return `not_supported`.
 
-Real starts `agy` in the selected folder with an optional `--prompt-interactive`. Its session-only title command
+Real starts `agy` in the selected folder with an optional `--prompt-interactive=<text>` (one argument, so a prompt
+that starts with a dash is not read as a flag). Its session-only title command
 reports the native conversation ID, activity, pending tool confirmations, background tasks and running subagents.
 Until the first message the ID is temporary (`pending: true`). The existing `agent_renamed` event moves the
 tab, flags and journal links to the conversation ID. A stopped conversation resumes with
@@ -343,8 +392,59 @@ Chat view and history search read user requests and visible model replies from t
 view also includes tool calls. An idle report with running tasks, queued input or active subagents stays
 `working`. An approval prompt takes priority as `needs_input`. An unrecognized state stays `unknown`.
 
+**Qwen Code** (`lib/qwen.js`) uses the same server PTY and terminal WebSocket. The local `qwen` executable
+(`ORBIT_QWEN_BIN` overrides it) has no sign-in command: it is set up inside its chat with `/auth`, which writes
+`~/.qwen/settings.json` (`QWEN_HOME` moves the folder). The account `qwen` is signed in when that file names an auth type;
+its label is the model it runs, and it has `signIn: "terminal"`, so `POST /api/accounts/qwen/login` returns 400
+`sign_in_in_terminal`. Like Antigravity, all Spaces use it, and Usage shows no card for it (Qwen reports no limits).
+Real starts a new chat with a session id of its own (`--session-id <uuid>`), so the chat has its id at once, and the first
+message as `--prompt-interactive=<text>` (one argument, so a message that starts with a dash is not read as a flag); a stopped chat resumes with `qwen --resume <id>` in its folder. Qwen reports its
+state through OSC 7501 (`PI_PROGRAM_STATUS=1`): `working`, `blocked` (`needs_input`), `done`/`idle` and `error`;
+reports of a subagent (`id=`) are ignored. The first idle report and a quiet screen mean its prompt takes input, so a
+message sent to a stopped chat is typed only then. Every chat in `~/.qwen/projects/*/chats/*.jsonl` is listed (the
+folder is in each record; a title set with `/rename` is the name), shown in the Chat view with its tool calls and
+indexed for search. A chat that a `qwen` outside Real holds (`~/.qwen/sessions/<pid>.json`) is `live_elsewhere`; Move
+here ends that process and resumes the chat. A chat Real opened and closed before its first message is dropped.
+Branch, VS Code attach and programmatic trust return `not_supported`.
+
+**Kimi Code** (`lib/kimi.js`) runs the same way. The local `kimi` executable (`ORBIT_KIMI_BIN` overrides it) keeps its
+setup, sessions and locks in `~/.kimi-code` (`KIMI_CODE_HOME` moves it). The account `kimi` is signed in when a `/login`
+is saved in `credentials/` or `config.toml` gives a provider's `api_key`; its label is `default_model`, it has
+`signIn: "terminal"`, and Usage shows no card for it. Real starts it with `PI_PROGRAM_STATUS=1` (OSC 7501, read as for
+Qwen Code) and `KIMI_CODE_NO_AUTO_UPDATE=1`. Kimi makes a session only at its first message and takes no id from the
+caller, so a new chat has a temporary id (`pending: true`) until then; Real types the first message once Kimi's prompt
+takes input, after the folder trust question when Kimi asks it (the chat is `needs_input` meanwhile). The session's id
+(`session_<uuid>`) comes from the lock Kimi holds for an open session, `locks/sessions/<id>.lock`, which names the PTY's
+own pid; `agent_renamed` then moves the tab, flags and journal links to it, and again when `/new` or `/resume` in the
+terminal switches the process to another session. A stopped chat resumes with `kimi --session <id>` in its folder. Every
+session in `sessions/*/session_*/` that Kimi has not archived is listed (folder and a title the user set from
+`state.json`, the conversation from `agents/main/wire.jsonl`: the user's prompts, visible replies and tool calls), shown in
+the Chat view and indexed for search. A session whose lock another live process holds is `live_elsewhere`; Move here
+ends that process and resumes it. Branch, VS Code attach and programmatic trust return `not_supported`.
+
+**OpenCode** (`lib/opencode.js`) runs the same way, version 2 only (`--version` prints `opencode v2…`; a bare `1.x` gives
+the account `problem: "outdated"`, and a new chat 400 `not_installed`). The local `opencode` executable
+(`ORBIT_OPENCODE_BIN` overrides it) is a client of one OpenCode service per user, where the chats run and are stored, in
+`$XDG_DATA_HOME/opencode/opencode.db` (default `~/.local/share/opencode`, `OPENCODE_DB` moves it). The account `opencode`
+is always set up (OpenCode has free models; providers are connected with `/connect` in its chat); its label is `model`
+from `opencode.json[c]` in `~/.config/opencode` (`XDG_CONFIG_HOME`, `OPENCODE_CONFIG_DIR`), it has `signIn: "terminal"`,
+and Usage shows no card for it. Real starts it with `OPENCODE_DISABLE_AUTOUPDATE=1` and without its own `ORBIT_*`
+variables (the first terminal starts the shared service with its environment). A new chat gets an id from Real shaped like
+OpenCode's (`ses_` + 12 hex digits of descending time + 14 letters or digits) and starts with `--session <id>
+--prompt=<text>`; OpenCode submits the prompt and makes the session under that id at the first message. A stopped chat
+resumes with `opencode -s <id>`. Status comes from OpenCode's own OSC 7501 reports (the ones without a session id).
+Closing a terminal does not end a turn in the service, so Stop on a working or waiting chat first asks the service to
+interrupt it (`POST <url>/api/session/<id>/interrupt`, Basic `opencode:<password>`, both from
+`$XDG_STATE_HOME/opencode/service.json`). Real reads `opencode.db` read-only: every session in `session_v2` that is not a
+sub-agent's (`parent_id`) or archived is listed in its `directory`; its finished messages (the user's prompts, visible
+replies and tool calls from `session_message` and `session_part`, not thinking or text OpenCode adds) are copied as JSONL
+to `ORBIT_HOME/cache/opencode/<id>.jsonl`, which the Chat view, search and the rest read like any transcript. The copy
+grows as the chat goes on, starts again when OpenCode takes messages back (`/undo`), and goes with the session. A chat may
+be open in several OpenCode terminals at once, so there is no `live_elsewhere` for it. Branch, VS Code attach and
+programmatic trust return `not_supported`.
+
 Codex sessions: Codex has no background service, so the server runs each Codex chat it opens as a `codex` TUI in a PTY
-of its own (`lib/codex.js`), with `config.codexArgs` (default `--dangerously-bypass-approvals-and-sandbox`) and
+of its own (`lib/codex.js`), with the chat's [permissions](#permissions-of-new-chats) and
 `check_for_update_on_startup=false`. An admin policy for Codex may allow only read-only and workspace-write; Codex then
 refuses full access and exits at once. Real then starts it once more without that flag (Codex's own settings apply) and,
 when that works, keeps doing so for that Codex account until the server restarts. A new Codex chat that exits before it
@@ -376,6 +476,11 @@ is told, at launch, how the Space is laid out: "You are working in a Real Space 
 user's work. Each first-level folder of the Space is a project. Keep everything that belongs to a project (copies of
 its repository, branches, data, notes) inside that project's folder; do not create new folders at the Space level
 unless the user asks. This chat belongs to project <title> (<folder>)." (General chats: without the last sentence.)
+Then Real's command line (`chatBrief` in `agents.js`): "Real's command line is `orbit` (<ORBIT_HOME/bin/orbit> when it
+is not on PATH): `orbit agents --all` lists the user's chats in every Space …; `orbit send <name|id> "text" [--space S]`
+sends one a message and starts it if it is stopped. When the user asks to tell, ask or give something to another chat,
+send it with these instead of asking the user to paste it. `orbit help` lists the rest." A job started before keeps
+the brief it was started with (a known resume adds no flags).
 Nothing is written to the user's folders. Claude gets it as `--append-system-prompt` (not saved in the conversation,
 so a resume does not repeat it; the job keeps it in `respawnFlags`, so a known resume, which adds no flags, and
 Branch… keep it; a chat from history gets it when it resumes). Codex gets `-c developer_instructions="…"` on start
@@ -400,8 +505,12 @@ WebSocket:
   anew: the terminals on screen whose chat still runs, the one with the keyboard first, three at a time, up to five
   tries in a row. What was typed meanwhile is sent once the chat has drawn itself. After any other code it waits for
   **Reconnect**.
-- `/ws/events[?token=]` pushes `{"type":"agents","agents":Agent[]}` whenever anything changes (poll `claude agents --json` every 2 s
-  and diff), and `{"type":"notify","agentId","kind":"needs_input"|"done","name"}` on transitions working→needs_input and working→idle/done for Claude. Codex notifications follow protocol events and include `turnId`.
+- When the page opens and `/api/health` does not answer, the UI stays on "Connecting to Real…" and asks again every
+  second until it does. The sample world opens by itself only under `npm run dev` with no server; a built page shows it
+  only with `?fixtures=1`.
+- `/ws/events[?token=]` pushes `{"type":"agents","agents":Agent[]}` whenever anything changes (a scan every 2 s and
+  diff; an account's `claude agents --json` runs again only when its `sessions/*.json` or `jobs/*/state.json` change, a
+  process it listed ends, its list is 30 s old, or after the user's own action: each run costs a tenth of a CPU second), and `{"type":"notify","agentId","kind":"needs_input"|"done","name"}` on transitions working→needs_input and working→idle/done for Claude. Codex notifications follow protocol events and include `turnId`.
   `{"type":"note","note":Note}` when a note is made, changed or placed; `{"type":"note","id","deleted":true}` when one is deleted;
   `{"type":"reminder","note":Note}` when a note's reminder comes (the page shows a toast, Real.app a notification).
   `{"type":"board","board":Board & {by, sceneChanged, elements?, files?}}` when a board is made, renamed, moved or saved
@@ -544,10 +653,18 @@ ciphertext; nothing new is trusted. The tokens are in `ORBIT_HOME/machines.json`
 - **Router**: `/api/route` searches the request among its candidates (`ids`, waiting up to 0.8 s) and puts the chats
   whose history matches first in its prompt and its fallback.
 
-## CLI for chats (`server/bin/orbit.js`, linked as `~/.local/bin/orbit`; Orbit was the app's first name)
+## CLI for chats (`server/bin/orbit.js`; Orbit was the app's first name)
+
+The server writes `ORBIT_HOME/bin/orbit` (`orbit.cmd` on Windows) at every start (`util.js writeCliCommand`): it runs
+this server's `orbit.js` with the Node that runs the server (Real.app's bundled one) and sets `ORBIT_URL` (this
+server's address) and `ORBIT_HOME` (its token, when headless) unless the caller set them. That folder is on the server's PATH, so the chats and terminals Real starts have
+`orbit`; a Claude chat runs under Claude's background service, whose environment is that of whoever started it, so the
+chat brief (below) also gives the full path. A source checkout can still link `~/.local/bin/orbit`.
 
 `orbit agents [--space S] [--json]` · `orbit new --space S [--project P] --name N [--prompt T]` (records `parent` = `$ORBIT_AGENT_ID`) ·
-`orbit send <name|id> "text"` (submits) · `orbit tail <name|id>` (= `claude logs`) · `orbit spaces`.
+`orbit send <name|id> "text" [--space S] [--json]` (submits, through `POST /api/agents/:id/send` as the composer does: a
+stopped chat is started (`via: "resume"`), a working one gets it typed in and Claude queues it; it prints what
+happened: `Sent to «X» (Personal · site); it was stopped, now running.`) · `orbit tail <name|id>` (= `claude logs`) · `orbit spaces`.
 `orbit notes [--space S] [--project P|general] [--chat NAME|ID] [--all] [--search T] [--json]`: the Journal notes about
 the place (by default the cwd's Space and project; `--chat`: that chat's project), with attachment paths ·
 `orbit note "text" [--space] [--project] [--chat] [--attach FILE]...` (`--chat`: into that chat's project; `--attach`: copies files
@@ -565,7 +682,9 @@ Computer… in Real on a Mac; `--json` prints only `{link, expiresAt, relay}` (w
 (headless, no device on the relay) turns the relay on and prints the same text to its log (`docker compose logs`,
 `journalctl --user -u real`, `orbit serve`); later starts print nothing (`server/lib/pair-text.js`).
 The CLI sends the token from `config.json` (or `ORBIT_TOKEN`); a headless server wants it from loopback too.
-These are thin HTTP clients of the server. Any chat can use them when asked ("start a chat in alpha for …").
+These are thin HTTP clients of the server. A chat is found by name or id in every Space (`--space` by id or title
+narrows `send` and `tail`); an ambiguous name is an error listing the matches with Space · project and status. Any chat
+can use them when asked ("start a chat in alpha for …", "give this to the chat site-chat").
 
 ## UI (web/, served by the server from web/dist)
 
@@ -586,34 +705,33 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   never mentions Git.
 - **First start** (no Space): the sidebar shows *Start with a Space* (what a Space is, New Space…, the suggestions, "See all
   N chats first" → Other); the main screen's first row is New Space…; ⌘N opens New Space.
-- **Getting started** (`tour.js`, `components/Tour.jsx`): one record of the steps done and how they are shown, two
-  views of it. Steps in the window: **Space** (New Space… and the suggestions, then the New Space dialog; done when a
-  Space exists), **Project** (the project rows; done when New chat opens), **Chat** (the New chat form; done when a chat
-  is made; a signed-out Claude account shows Sign In… in the card), **Map** (the activity bar's Map with the status
-  colours; done when the Map opens), and **⌥Space** (optional; ⌘K in a browser and on Windows; done when the palette or the ⌥Space
-  panel opens, which the panel reports through `localStorage`). The phone's page has three: Space, Chat, Map. The
-  mobile layout on a computer has the five, pointing into its list; a narrow window's New chat form and open chat hide the
-  card. A step
-  is checked off by doing it, whichever view is on (or none).
-  - **Tour**: starts by itself once, on the first load of a Real with no Space (a Real that has Spaces never starts it
-    on its own). A spotlight on the real control and a card beside it (kicker, "n of 5" — "5 of 5 · optional" on ⌥Space —, one or two lines, a bar per step, Skip Tour; Done on the last);
-    no Next button. The dim does not block: a click outside the spotlight and the card, Esc (when no dialog, form,
-    terminal or field wants it) or Skip Tour hands over to the checklist. Dialogs, menus and the palette hide it while
-    open. Spotlight and card move with a short transition, none with Reduce Motion.
-  - **Checklist** *Get started*: after the tour is cut short or ends with steps left. At the foot of the sidebar (next to
-    the activity bar when the sidebar is hidden; at the foot of the mobile layout's list; over the bottom on the phone and
-    in a narrow window): "N of 5" with a bar, every step,
-    the next one with its line, its button (New Space…, New Chat, Sign In…, Open Map, Try It) and Show Me (the
-    spotlight from that step). The header folds it; × closes it. It stays until every step but the optional one is
-    done (the count still has it: "4 of 5"), or until it is closed. It hides while New Space or New chat is open. The
-    tour, its bars and the list count the same steps.
-  - **Again**: *How Real works* (on the start screen and Home, and in Help) has **Take the tour** (the spotlight from the
-    start; a Space that exists stays checked off) and **Show checklist**. Nothing else opens them. Show checklist always
-    shows the list, unfolded: after ×, after the tour, or with every step done ("5 of 5", nothing left to do). A list
-    opened with its steps done already stays until ×; it goes by itself only when its last step is done while it is on
-    screen.
-  - Kept in `localStorage` (`orbit.gettingStarted`: `{view: tour|list|closed|done|off, done: [...], collapsed}`; the
-    fixture worlds use `orbit.gettingStartedFixtures`, so a demo never marks the real one).
+- **Getting started** (`tour.js`, `components/Tour.jsx`). The spotlight and the **Get started** checklist share one
+  record. Real starts the tour once on a first load without a Space. Existing Spaces and dismissed or completed tours
+  stay quiet. **How Real works** on Start, Home and in Help offers **Take the tour** (reset progress, keep an existing
+  Space checked) and **Show checklist** (unfold the saved list even if it is complete).
+  - The desktop and its mobile layout have six steps, seven when a chat needs an answer. The progress bar and count
+    follow the same list. A narrow window hides the card over the New chat form and the open session.
+    The phone page keeps three steps — create a Space, create a chat and open the Map.
+  - **Space** checks off when a Space exists. **Project** highlights the project + even without hover, then Project
+    and Run in when needed. Choose a project folder or copy, or General for work across the Space (a project's chat
+    run in the Space root does not count).
+    **Chat** follows the first prompt and Create. A blank session waits for its first message.
+  - **Map** follows the highlighted chat as the canvas moves. A single click previews a chat and counts the step.
+    If no chat is in view, the user can continue without a preview. **Reply** appears for a waiting chat and checks
+    off on a successful send from its preview. **Inbox** checks off when visible, even when empty.
+  - **Search** highlights the palette, query and matching result. Open the previewed chat from a search, or any
+    matching chat if the previous one is unavailable. The Mac panel reports a result through local storage. The step uses the shortcut
+    from Settings (⌥Space by default) and is left out when that shortcut is turned off.
+    Reply and search can be skipped. The last card links to AJournal (including Remind Me), Board and Wall.
+    A link opens that tool and ends the tour. **Done** closes the card.
+  - The spotlight lets clicks through. A click outside, Esc when no field or dialog needs it, or **Skip Tour** hands
+    unfinished work to the checklist. The list sits at the foot of the sidebar or mobile list, folds via its header
+    and closes with ×. Each step can be completed outside the tour. **Show Me** resumes the spotlight.
+    The checklist closes when its last required step is completed while it is open. An already complete list stays open.
+  - `orbit.gettingStarted` stores the view, completed and skipped steps, fold state, and ids of the preview and empty chat.
+    Fixtures have their own `orbit.gettingStartedFixtures`. Use `?fixtures=1&demo=tour&proactive=off` for the first-run
+    sample with a waiting chat and example text buttons, or `?fixtures=1&demo=new` for the route with no waiting chat.
+    Each example fills a field. Create and Send always require a separate user action.
   - **Try the Demo** (Real for Windows only: `canTryDemo()`), on the first screen while there are no Spaces and in Settings →
     About, loads `?fixtures=1&demo=app`: the sample world in the app's own window, with its own `localStorage` keys
     (`orbit.demo.*`). A bar above every layout says "Sample chats, not yours" and has
@@ -641,9 +759,12 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   changes while it is open), and for Claude Code a line gives the official install command for Real's computer. With no
   agent installed Create is off. Nothing else offers to sign in to it: no chip in the Space header, no tab in Accounts…
   and Add Account…, no Sign In in the tour or the checklist, and Usage says it is not installed.
-- **New chat form**, `permissions_not_accepted`: the form stays as typed, with a line that says why and the command to run (a
-  click copies it); Create tries again. Elsewhere (Resume, Branch…, a message to a dormant chat) the error notice stays until
-  closed and has Copy Command.
+- **New chat form**, **Permissions**: the modes the agent has, the default picked; hidden for an agent without a choice. "As
+  set in Qwen Code" is first while nobody has chosen a default. Settings → Chats has the default.
+- `permissions_not_accepted` (Create, Resume, Branch…, a message to a dormant chat): a window with Claude Code's warning in a
+  terminal. Accepted, the request is sent again once; Cancel, Esc or No leaves the form as typed. In the palette panel, or
+  from a server without `accept`, the form shows the command to run (a click copies it), elsewhere a notice that stays
+  until closed has Copy Command.
 - **New chat form**: name, project (or General), **Run in**: the Space root or the project folder, shown as real paths. Sends
   `runIn`. Default: the last choice in this Space, else where most of the Space's chats run. A project with
   `checkouts` lists them first (the folder from the project's folder, or the Space root's, else the full path; the
@@ -879,8 +1000,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   Status: open (idle and attachable) = steady green with a halo, `live_elsewhere` = the same with an outline, working = blue
   blinking on a 1.2 s cycle, needs input = amber blinking faster, failed = red, not running = grey ring;
   dashed `delegates` edges show delegation. A solid `branches` arrow points from each visible source to its branch.
-  The tooltip names the source and the card opens it through *Branched from*. One shared clock drives every blinking dot (sidebar, tabs, status bar, mobile, Map); it stops while
-  the page is hidden and with reduced motion. Click a region to zoom (breadcrumb, Esc
+  The tooltip names the source and the card opens it through *Branched from*. One shared clock drives every blinking dot (sidebar, tabs, status bar, mobile, Map); it runs only while
+  some chat works or waits for input, and stops while the page is hidden and with reduced motion. Click a region to zoom (breadcrumb, Esc
   steps out), hover for a tooltip, click a chat for a card (Open, Open to the Side, Open in VS Code, Move to project, Pin,
   Send), double-click opens. Search and Today/Week/Month/All chips filter (the phone page and a narrow window: one
   menu, Today / 7 days / 30 days / All time, as on the iPhone; no legend and no hints there). Dragging a root chat onto a project reassigns it.
@@ -965,6 +1086,18 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   - Questions are answered in place, never routed (`questions.js`, English and Russian): *who needs me?*, *what was
     done today?*, and *the last chat about X* / *chat where we …*, which searches X with `latest` (or by relevance for
     "chat where") and shows the same rows.
+  - **Over any app** (Real.app on the Mac): the same palette in a floating panel on a global shortcut, ⌥Space unless
+    changed. Settings → Keyboard Shortcuts → *Palette from any app* shows it as a button: a click records the next key
+    combination (*Type a shortcut…*; a modifier alone waits for the key, Esc cancels, a click elsewhere too) and posts
+    it to the app (`paletteShortcut`, APP.md), which checks it, registers it at once and answers with the shortcut as it
+    now is. *Turn Off* removes it (the button then reads *Off*; a click records one again); a changed or turned-off
+    shortcut has the row's mark and *Reset to ⌥Space*, and Restore defaults resets it too. The combination needs ⌘, ⌥
+    or ⌃ (⇧ alone is not enough), not one macOS uses (⌘Space, ⌃Space, ⌃⌥Space, ⌥⌘Space, ⌃⌘Space, ⌃⌘Q, ⇧⌘3/4/5) and not
+    ⌘ with a key alone (⌘Q, ⌘C: every app's own); keys: letters, digits, punctuation, Space, F1–F12. A refused one, or
+    one another app holds, leaves the old shortcut working; the row says why in one line ("Another app uses ⌥⌘P. Pick
+    another."), also while another app holds the shortcut chosen before. The menu-bar item's Palette and the tour's
+    step show the current shortcut; with it off the tour leaves its step out. Cmd+K in the window does not change.
+    Real for Windows has no panel over other apps, so no such row.
 - **Windows over the page** (dialogs, questions, the guide, What's New, a picture, a file, the narrow window's screens)
   take the keyboard when they open and keep it: Tab and Shift+Tab go around the window's own controls, buttons too
   (WebKit's own Tab passes them over), and never reach the chat under it. One listener does it for all of them
@@ -974,7 +1107,7 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   take the keyboard from it: both ask the same `windowOpen`. The palette is the exception, the shortcuts work in it.
   In the narrow window a note, a chat's notes and a file are screens, not windows: Cmd+K opens Go to Chat over them
   (layer 350). Esc goes back to them; a chat picked there closes the note, which saves its words.
-- **Usage tab** (the gauge in the activity bar, *Open Usage* in Cmd+K): one card per signed-in account (`GET /api/usage`),
+- **Usage tab** (the gauge in the activity bar, *Open Usage* in Cmd+K): one card per signed-in account (`GET /api/usage`; none for Qwen Code, Kimi Code or OpenCode),
   also accounts no Space uses ("No Space uses it"). **Add Account…** (also in Settings → General → Accounts and in Cmd+K)
   opens the sign-in dialog without a Space. Antigravity shows the computer’s Google login or starts
   `POST /api/accounts/antigravity/login`. Claude Code and Codex use `POST /api/accounts/new/login`. A hint says that
@@ -997,6 +1130,14 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   `/api/star` when it opens). The counters are in localStorage `orbit.starAsk` (`{v: 2, turns, firstAt, next, until,
   asks, done, never}`); counters from before version 2 (`step`, doubled by each Later) move over: a Later pressed then
   counts as a showing and is followed by the new rhythm, `done` and `never` stay.
+- **Report a Problem** (`report.js`): Settings → About, ⌘K, Help (**?**) and Real.app's Help menu open GitHub's bug form
+  (`.github/ISSUE_TEMPLATE/bug_report.yml`) in the browser, filled in through the address: `version` (Real's, and where
+  the page runs: Mac app, Windows app, browser, phone browser, the demo; "on a server" for a headless one), `system` and
+  `agents` of the computer the server runs on (GET `/api/about`, asked when Settings, ⌘K or Help opens). Real sends
+  nothing. `report-url.js` puts only names from its own lists and numbers there, never a path, a name or a log, so the
+  address stays under 1,000 characters. Without an answer the form opens with the version and system the page knows; the
+  demo asks nothing and has them from its own address (`&version=`, `&host=`). The field ids are used by released
+  apps and do not change. **Report by Email…** next to it opens the support page, which has the email address.
 - **Orbit.app**: one native window; Spaces switch in place (an earlier per-Space window mode was removed at the user's request).
 - **Keys**: Cmd+K palette · Cmd+1..9 tabs (on the Wall: its tiles) · Cmd+W close tab · Cmd+N new chat in the current project · Cmd+G map · Cmd+E Wall · Cmd+Shift+I next chat that needs input · Cmd+I inbox.
 - **Mobile** (a phone's browser: under 768 px with touch and no mouse; a computer and a tablet have *The mobile layout*
@@ -1278,6 +1419,22 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   off. A file outside every Space says to open it on the Mac; the Mac's refusals (`outside_space`, `not_found`,
   `too_large`) show in its words. The demo has its own files (`Fixtures.fileLinks`, `Fixtures.file`: the
   atlas-streaming chat).
+- <a id="iphone-consent"></a>**iPhone app: permission to send** (`ios/RealKit/Sources/RealKit/Consent.swift`,
+  `ios/Real/Consent.swift`): nothing the user writes, picks or records leaves the iPhone before they allow it once.
+  `RelayClient.send`, which every request and socket message goes through, drops what `AISharing.needsConsent` names
+  (`request` throws `RelayError.notAllowed`): any non-GET call that is not on its list of harmless ones, and any `/ws/term`
+  text that is not a resize, a mouse-wheel tick or the terminal's own reply. Harmless: reading, chat search (the computer
+  does it), pairing, `/api/push/*`, trust, seen, resume, paths, pin and archive, a chat or branch with neither message
+  nor name, a note's reminder, place, hand-off and file for a chat, deletes, Proactive Off, quiet hours, unmute, Later,
+  No, rating and Edit first. Held back though it carries no new words: Transcribe, Split, Keep One Note, Place
+  Automatically, Look Now, a Proactive level and Yes, as the computer then calls an AI. Names (chat, project, Space) are
+  held back too: the computer lists them to the model that files notes.
+  The screens ask first (`AppModel.sending`, `maySend`, `JournalStore`, `TerminalSession`): *Send to AI Services?* with
+  **Allow** and **Not Now**, in a window over whatever is open. Allow goes on with the action that asked, once; Not Now
+  keeps the draft, and a new note stays in the outbox, which goes after Allow. Photos and files ask before their picker,
+  as they upload when picked. One answer for all machines, in `UserDefaults` `aiConsentVersion`; it counts only while it
+  equals `AIConsent.version`, raised when the text's services or data change. **About Real → AI Services** shows the same
+  text and turns it on or off, in the demo too; the demo itself never asks.
 - <a id="iphone-machines"></a>**iPhone app: several machines** (`ios/Real/Machines.swift`, `MachinesView.swift`,
   `RealKit/Machines.swift`): the app keeps one pairing per machine (a Mac, Real on a server, a Coder workspace), each
   its own relay session, in the Keychain (`app.real.pairing`/`machines`: `[{pairing, nickname}]`; the single pairing
@@ -1371,13 +1528,22 @@ with the first version's answer (`{levels, suggestions}`), the same way.
   unfolded, or the sheet when the moment has no chat. While the Mac is away the last picture stays, dimmed, and nothing
   can be answered: an answer is never kept to be sent later. One that got no reply is marked on the card, and the
   Mac's next picture says whether it went through.
-- **5. The answer**: **Yes** (`send`: the server sends the draft into the chat; `draft`: typed into the chat's field
-  for the user to finish, used for `owed`, a draft with "…", Edit First, and a chat waiting on its own question;
+- **5. The answer**: **Yes** (`send`: the server sends the draft into the chat and submits it, so the agent starts at
+  once; a stopped chat wakes first, a working one takes it as it takes a message sent from the composer then; `draft`:
+  typed into the chat's field for the user to finish, used for Edit First, a draft ending on a blank "…" and a chat
+  waiting on its own question; on the phone page text the user typed there and did not send stays, the draft goes
+  below it with a toast;
   `new_chat`: the New chat form with the first message; the idea counts as taken only when the user creates the chat,
   Cancel leaves it waiting), **Later** (in 1 hour, this evening, tomorrow morning; never inside quiet hours: it comes
   back when they end), **No** (already done, not useful, no more like this). After a Yes the chat shows "How useful?"
   0–5 with a comment. A moment unanswered for 3 days expires; a chat that moved on resolves it; one its level no longer
   allows (the Space or project turned off or down, its kind muted) is dropped at once, so the orb stops counting it.
+- **A chat Proactive sent a message to** gets `proactiveAt` (kept in state.json with the chat's flags) and a thin
+  violet ring (`--proactive`, the orb's violet: `#a274ff` dark, `#7d4fe0` light; 1 px with a soft glow, one fade-in,
+  none with reduced motion) on its row in the sidebar, the Inbox and the phone's lists, its tab, its pane and its node
+  on the Map; the iPhone app rings its row. The ring stays while the chat works on it and until the user looks at
+  the chat after the turn: a window with the focus that shows it (a tab of either group, the Wall's focused tile, the
+  phone's chat screen) calls `POST /api/agents/:id/seen`, and the server clears the mark for every window and phone.
 - **6. Memory**, in `ORBIT_HOME/brain/`: `moments.json` (the last 500: `pending` → `shown` → `accepted` \| `dismissed` \|
   `snoozed` (back to `pending` at its time) \| `resolved` \| `expired` \| `dropped`; answer, rating, comment;
   `suggestions.json` of the first version is migrated), `learning.json` (a Beta(a, b) per Space and kind, prior 3/3,
@@ -1391,6 +1557,6 @@ with the first version's answer (`{levels, suggestions}`), the same way.
 Machines in a Mac's Real beyond the [MVP](#machines): Journal, Usage, Map and search across machines, a phone that
 reaches an always-on machine without the Mac (the iPhone app pairs with each machine itself, [above](#iphone-machines)). The phone chat view reads transcripts and types into the real session, it is not a separate chat backend; Codex rollouts go through their own parser into the same message shape.
 
-Claude folder trust (`POST /api/trust`) runs interactive `claude` in a PTY in the folder and answers its trust prompt: "Trust this folder?", or "Trust this repository?" (Claude Code 2.1.353+) for a folder inside a git repository, where the trust is recorded for the repository root. Real finds the option list by its text and moves to the "Yes, I trust this folder" / "Yes, I trust this repository" option wherever it stands (the default is "No, exit"), then checks the account's `.claude.json`.
+Claude folder trust (`POST /api/trust`) runs interactive `claude` in a PTY in the folder and answers its trust prompt: "Trust this folder?", or "Trust this repository?" (Claude Code 2.1.353+) for a folder inside a git repository, where the trust is recorded for the repository root. Real finds the option list by its text and moves to the "Yes, I trust this folder" / "Yes, I trust this repository" option wherever it stands (the default is "No, exit"), then checks the account's `.claude.json` (the folder as given, or the one a link leads to). `ok: false` comes with a `message`: Claude Code showed another question first (its first-run screens, an API key), which only the user can answer, so it says what to run and where. The web UI shows it once and does not ask for trust again; the New chat form stays as typed.
 
 Codex folder trust uses the same explicit confirmation as Claude. A pre-thread trust prompt returns 409 `untrusted` with `agent:"codex"`; `POST /api/trust` with `agentKind:"codex"` writes trust through Codex config/value/write for the selected account.

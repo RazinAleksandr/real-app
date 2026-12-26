@@ -142,6 +142,8 @@ func offline() throws {
   // a branch: the chat it came from and when (the iPhone's ⑂ and its Chat view's line)
   let branch = try! JSONDecoder().decode(Agent.self, from: Data(#"{"id":"b","status":"idle","branchOf":"src","branchedAt":1797000000000}"#.utf8))
   check("a branch decodes the chat it came from and when (branchOf, branchedAt)", branch.branchOf == "src" && branch.branchedAt == 1_797_000_000_000)
+  let sent = try! JSONDecoder().decode(Agent.self, from: Data(#"{"id":"p","status":"working","proactiveAt":1797000000000}"#.utf8))
+  check("a chat Proactive sent a message to decodes when (proactiveAt); a Mac without it gives nil", sent.proactiveAt == 1_797_000_000_000 && branch.proactiveAt == nil)
   // a project in Git: its copies, the main one first (New chat's Runs in)
   let inGit = try! JSONDecoder().decode(Project.self, from: Data(#"{"id":"api","title":"api","path":"/w/api","checkouts":[{"path":"/w/api/api-main","branch":"main","main":true},{"path":"/w/api/api-fix","branch":"fix"}]}"#.utf8))
   let plain = try! JSONDecoder().decode(Project.self, from: Data(#"{"id":"notes","title":"notes"}"#.utf8))
@@ -247,6 +249,29 @@ func offline() throws {
     others.allSatisfy { !$0.isUntrusted } && others[0].spaceId == "acme" && others[2].status == 502 && others[2].code == nil)
   let chat = try! JSONDecoder().decode(Agent.self, from: Data(#"{"id":"c1","status":"dormant","agentKind":"codex","account":"codex-work"}"#.utf8))
   check("a chat's account decodes (trusting its folder for it)", chat.account == "codex-work" && chat.isCodex)
+  // the agents Real runs: each chat's mark and Branch…, a kind from a newer Mac decodes and shows as Claude Code
+  let kinds = ["claude", "codex", "antigravity", "qwen", "kimi", "opencode", "future-agent"].map { k in
+    try! JSONDecoder().decode(Agent.self, from: Data(#"{"id":"k","status":"idle","agentKind":"\#(k)"}"#.utf8))
+  }
+  let unnamed = try! JSONDecoder().decode(Agent.self, from: Data(#"{"id":"k","status":"idle"}"#.utf8))
+  check("chats of every agent decode; their marks are Codex, Antigravity, Qwen, Kimi, OpenCode, none for Claude Code",
+    kinds.map { $0.mark ?? "-" } == ["-", "Codex", "Antigravity", "Qwen", "Kimi", "OpenCode", "-"] && unnamed.mark == nil)
+  check("an agent this app does not know yet is Claude Code to it (a newer Mac's chat)", kinds[6].kind == "claude" && unnamed.kind == "claude")
+  check("Branch… only for Claude Code and Codex (web canBranch)", kinds.map(\.canBranch) == [true, true, false, false, false, false, true])
+  check("bare file paths for Codex, Antigravity, Kimi and OpenCode; Claude Code and Qwen Code read \"@…\"",
+    kinds.map(\.typesPaths) == [false, true, true, false, true, true, false])
+  let six = try! JSONDecoder().decode(Space.self, from: Data(#"""
+    {"id":"n","title":"N","accounts":{"claude":{"loggedIn":true},"codex":{"loggedIn":true},"antigravity":{"problem":"not_installed"},
+     "qwen":{"loggedIn":true,"signIn":"terminal","label":"qwen3-coder-plus","agent":"qwen"},"kimi":{"loggedIn":false,"signIn":"terminal"},
+     "opencode":{"problem":"outdated"},"future-agent":{"loggedIn":true}}}
+    """#.utf8))
+  let old = try! JSONDecoder().decode(Space.self, from: Data(#"{"id":"o","title":"O","accounts":{"claude":{"loggedIn":true},"codex":{"loggedIn":true}}}"#.utf8))
+  check("New chat offers the agents the Mac has installed, Claude Code first; an unknown one is left out",
+    six.agentKinds == ["claude", "codex", "qwen", "kimi"] && !six.offers("future-agent") && !six.offers("opencode"))
+  check("a Mac without the new agents offers none of them", old.agentKinds == ["claude", "codex"] && Space(id: "x", title: "x", root: nil, projects: nil, virtual: nil, accounts: nil).agentKinds == ["claude"])
+  check("an agent that signs in inside its chat: how, and the model it runs",
+    six.accounts?["qwen"]?.signIn == "terminal" && six.accounts?["qwen"]?.label == "qwen3-coder-plus" && six.accounts?["kimi"]?.loggedIn == false
+      && AgentKind.signInCommand("kimi") == "/login" && AgentKind.name("opencode") == "OpenCode")
   // Notifications: a payload sealed by the Mac (server/lib/relay.js sealPush, key 00…1f, nonce 07×12) opens here.
   let pushKey = Data(0..<32)
   let sealed = "BwcHBwcHBwcHBwcH3XbpjQkQPuDQ8JeEeZ+9jznQ456FIgSDGo9YFfrwmbJI0fI1Ka6JyfMoAqTfbIb6LgWWDnRjpjkuwo+bSl+pddvCtMCv18n4SqaolnCz7AXCvXNeuv23Jm9K1hlkS0R2Sk65KNKxBwpZytPnX5I="
@@ -435,6 +460,9 @@ func e2e(_ link: String, second: String? = nil) async {
     "Swift phone pairs with the Mac through the relay (Noise NK + one-time secret → device token)",
     c.state == .ready && paired?.token.count == 43, "\(c.state.rawValue) \(c.error ?? "")")
   let api = RealAPI(relay: c)
+  // everything after this is with permission to send, in memory of this run only
+  await consentE2E(api, c)
+  let allowed = c.consent
   do {
     let health = try await api.call("GET", "/api/health")
     // At the same time, as the app asks on every start.
@@ -644,6 +672,7 @@ func e2e(_ link: String, second: String? = nil) async {
   // the stored pairing works again (the app's next start)
   guard let p = paired else { return }
   let again = RelayClient(pairing: p)
+  again.consent = allowed
   again.start()
   await again.whenSettled(timeout: .seconds(15))
   check("the next start uses the stored token", again.state == .ready, again.state.rawValue)
@@ -655,7 +684,7 @@ func e2e(_ link: String, second: String? = nil) async {
     "the QR secret works once", thief.state == .failed && ["offer_expired", "bad_secret"].contains(thief.error ?? ""),
     "\(thief.state.rawValue) \(thief.error ?? "")")
   thief.stop()
-  if let second { await machinesE2E(first: p, link: second) }
+  if let second { await machinesE2E(first: p, link: second, consent: allowed) }
 }
 
 /// Wait up to `seconds` for a condition the relay sessions reach by themselves.
@@ -671,11 +700,13 @@ func until(_ seconds: Double, _ ok: () -> Bool) async -> Bool {
 /// when it goes away the Mac still answers, and it comes back by itself. Lines starting with "@@" ask e2e.mjs to stop
 /// and start the server.
 @MainActor
-func machinesE2E(first: Pairing, link: String) async {
+func machinesE2E(first: Pairing, link: String, consent: AIConsent) async {
   guard let offer = Offer.parse(link) else { return check("the second machine's link parses", false, link) }
   let mac = RelayClient(pairing: first)
+  mac.consent = consent
   mac.start()
   let server = RelayClient(base: offer.base, hostId: offer.hostId, key: offer.key, auth: .pair(secret: offer.secret, label: "iPhone"))
+  server.consent = consent
   server.start()
   await mac.whenSettled(timeout: .seconds(15))
   await server.whenSettled(timeout: .seconds(15))
@@ -799,6 +830,7 @@ do {
     attachmentChecks()
     fileLinkChecks()
     await fileLinkCacheChecks()
+    await consentChecks()
     chatTextChecks()
     proactiveChecks()
     journalHomeChecks()

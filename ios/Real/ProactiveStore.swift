@@ -126,6 +126,10 @@ extension AppModel {
     }
     if answer != .seen { store.busy.insert(mo.id) }
     defer { store.busy.remove(mo.id) }
+    switch answer {
+    case .yes(edit: false), .comment: guard await maySend() else { return nil }
+    default: break
+    }
     do {
       let out = isDemo ? (plan: try await demoPlan(mo, answer), moment: nil) : try await api?.answerMoment(mo.id, answer)
       store.apply(answer, to: mo.id, plan: out?.plan, moment: out?.moment)
@@ -171,7 +175,7 @@ extension AppModel {
 
   /// nil: done; else why not. The change shows at once and goes back if the Mac refuses it.
   func setProactiveLevel(_ spaceId: String, _ level: ProactiveLevel) async -> String? {
-    await changeProactive { $0.spaces[spaceId] = level.rawValue } send: { try await $0.setProactiveLevel(spaceId, level) }
+    await changeProactive(sends: level != .off) { $0.spaces[spaceId] = level.rawValue } send: { try await $0.setProactiveLevel(spaceId, level) }
   }
 
   func setProactiveQuiet(_ quiet: Proactive.Quiet?) async -> String? {
@@ -182,9 +186,15 @@ extension AppModel {
     await changeProactive { $0.muted?[spaceId]?.removeAll { $0 == kind } } send: { try await $0.unmuteProactive(spaceId, kind: kind) }
   }
 
-  private func changeProactive(_ edit: (inout Proactive) -> Void, send: (RealAPI) async throws -> Void) async -> String? {
+  /// `sends`: with this change the Mac gives chats and notes to an AI, so it may have to ask first.
+  private func changeProactive(sends: Bool = false, _ edit: (inout Proactive) -> Void, send: (RealAPI) async throws -> Void) async -> String? {
     if proactiveAway { return "\(macName) is offline. Nothing was changed." }
+    let before = proactive.picture
     proactive.change(edit)
+    if sends, !(await maySend()) {
+      if let before { proactive.change { $0 = before } }
+      return nil
+    }
     if isDemo {
       demoDropDisallowed()
       return nil
@@ -202,6 +212,7 @@ extension AppModel {
   /// Look Now: what the look found, or why there was none.
   func proactiveLook(_ spaceId: String) async -> String {
     if proactiveAway { return "\(macName) is offline." }
+    guard await maySend() else { return "Nothing was sent." }
     if isDemo {
       proactive.change { $0.looking = [spaceId] }
       try? await Task.sleep(for: .seconds(2))
@@ -229,9 +240,8 @@ extension AppModel {
     let chat = mo.agentId.flatMap { agent($0) }
     var action = mo.action ?? "send"
     if action == "send", edit || chat?.status == "needs_input" { action = "draft" }
-    if action == "send", chat?.status == "working" {
-      throw APIError(status: 409, code: "chat_working", message: "\(chat?.title ?? "The chat") is working now. Answer when it stops, or choose Edit First.")
-    }
+    // as the Mac: sent (a working chat takes it too), the chat works on it and wears Proactive's ring
+    if action == "send", let id = chat?.id { demoProactiveSent(id) }
     return MomentPlan(action: action, agentId: mo.agentId, spaceId: mo.spaceId, projectId: mo.projectId, draft: mo.draft, name: mo.agentId == nil ? mo.title : nil)
   }
 

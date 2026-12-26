@@ -81,6 +81,7 @@ function Limits({ a, now }) {
   if (L.error) return <p className="us-msg us-error">Limits unavailable: {L.error}</p>;
   if (!L.available) {
     if (a.agent === 'antigravity') return <p className="us-msg">Google quota is unavailable. Try Refresh.</p>;
+    if (a.provider) return <p className="us-msg">Runs on {a.provider.host}: its limits and prices are the provider’s. Real counts the tokens.</p>;
     return (
       <p className="us-msg">
         {a.agent === 'codex' ? 'No Codex turn in the last week: the limits show after the next one.' : 'No plan limits for this account (an API key).'}

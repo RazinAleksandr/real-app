@@ -7,6 +7,11 @@
 //           Space names in contexts.json ("codex_home", written here). config.toml, AGENTS.md, skills, plugins, prompts
 //           and rules are symlinks to ~/.codex; the login and the sessions are per account.
 //   antigravity: the Google login managed by agy on this computer, shared by every Space.
+//   qwen:   Qwen Code's own setup in ~/.qwen (a key or a plan, chosen with /auth in its terminal), shared by every Space.
+//   kimi:   Kimi Code's own setup in ~/.kimi-code (/login in its terminal, or a provider's key in config.toml), shared
+//           by every Space.
+//   opencode: OpenCode's own setup (its free models, or providers connected with /connect in its terminal), shared by
+//           every Space.
 // Every account is listed whether a Space uses it or not, so one person can stay signed in to several logins, and to
 // several organizations of one login (each sign-in picks its organization in the browser), at once.
 //
@@ -18,7 +23,8 @@ import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import {
   AGY_BIN, CLAUDE_ACCOUNTS_DIR, CLAUDE_BIN, CLAUDE_DIR, CODEX_ACCOUNTS_DIR, CODEX_BIN, CODEX_DIR, CONTEXTS_FILE, CTX_BIN, HOME, HttpError, ORBIT_HOME,
-  claudeEnv, codexEnv, readJson, run, stripAnsi, writeJsonAtomic,
+  QWEN_BIN, QWEN_DIR, KIMI_BIN, KIMI_DIR, OPENCODE_BIN, OPENCODE_CONFIG_DIR,
+  claudeEnv, codexEnv, readJson, renameReplacing, run, stripAnsi, writeJsonAtomic,
 } from './util.js';
 import { getSpace, loadSpaces, OTHER_SPACE } from './spaces.js';
 import { spawnPty } from './pty.js';
@@ -29,12 +35,24 @@ const STATUS_TTL_MS = 5 * 60 * 1000;
 const MISSING_TTL_MS = 5000; // a CLI that is not there: one installed while Real runs is found within seconds
 const LOGIN_TIMEOUT_MS = 10 * 60 * 1000;
 
-export const AGENT_TITLES = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' };
+export const AGENT_TITLES = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', qwen: 'Qwen Code', kimi: 'Kimi Code', opencode: 'OpenCode' };
 export const AGENT_KINDS = Object.keys(AGENT_TITLES);
+// Agents with one sign-in on this computer, kept by their CLI and shared by every Space. Real lists it but never
+// switches it; the account's id is the agent's.
+export const SHARED_KINDS = new Set(['antigravity', 'qwen', 'kimi', 'opencode']);
+// "Claude Code, Codex, Antigravity, Qwen Code, Kimi Code or OpenCode": the agents an error offers.
+export function agentChoices() {
+  const titles = Object.values(AGENT_TITLES);
+  return `${titles.slice(0, -1).join(', ')} or ${titles.at(-1)}`;
+}
 
 const KINDS = {
   // agy manages one local Google sign-in itself. It is never a target of Real's account switcher.
-  antigravity: { defaultDir: path.join(HOME, '.gemini', 'antigravity-cli') },
+  antigravity: { defaultDir: path.join(HOME, '.gemini', 'antigravity-cli'), label: 'Google account' },
+  // Qwen Code is set up in its own terminal (/auth): signIn 'terminal' tells the client there is no sign-in to start.
+  qwen: { defaultDir: QWEN_DIR, label: 'Qwen Code', signIn: 'terminal', signInCommand: '/auth' },
+  kimi: { defaultDir: KIMI_DIR, label: 'Kimi Code', signIn: 'terminal', signInCommand: '/login' },
+  opencode: { defaultDir: OPENCODE_CONFIG_DIR, label: 'OpenCode', signIn: 'terminal', signInCommand: '/connect' },
   claude: {
     defaultDir: CLAUDE_DIR,
     accountsDir: CLAUDE_ACCOUNTS_DIR,
@@ -79,6 +97,9 @@ const NOT_INSTALLED = {
     : 'Claude Code is not installed. Install it in a terminal: curl -fsSL https://claude.ai/install.sh | bash',
   codex: 'The Codex CLI is not installed (npm i -g @openai/codex, or brew install codex).',
   antigravity: 'Install the Antigravity CLI (agy) to sign in.',
+  qwen: 'Qwen Code is not installed (npm i -g @qwen-code/qwen-code).',
+  kimi: 'Kimi Code is not installed (npm i -g @moonshot-ai/kimi-code).',
+  opencode: 'OpenCode is not installed (npm i -g @opencode/cli).',
 };
 const notInstalled = (kind) => new HttpError(400, { error: 'not_installed', agent: kind, message: NOT_INSTALLED[kind] });
 
@@ -144,18 +165,18 @@ const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch { retu
 // every Claude account (the default first, then the ones Spaces use, then the other folders of the accounts dir),
 // then every Codex account the same way, then the shared Google login if installed.
 export function listAccounts(kind) {
-  const used = new Set(['antigravity']);
+  const used = new Set(SHARED_KINDS);
   const out = [];
   const spaces = loadSpaces();
   for (const k of AGENT_KINDS) {
-    if (k === 'antigravity') {
+    if (SHARED_KINDS.has(k)) {
       if (!kind || kind === k) {
         const a = describe(k, k, null, spaces.map(s => s.id));
         if (a.problem !== 'not_installed') out.push(a);
       }
       continue;
     }
-    if (kind === 'antigravity') continue;
+    if (SHARED_KINDS.has(kind)) continue;
     const byDir = new Map([['', { configDir: null, spaces: [] }]]);
     for (const s of spaces) {
       const dir = KINDS[k].spaceDir(s);
@@ -201,11 +222,25 @@ function distinctLabels(list) {
   }
 }
 
+// A Claude account on another provider: its settings.json sets ANTHROPIC_BASE_URL for Claude Code (often with a key and
+// a model, as Chinese model services document it). Real reads only the address and the model; the key stays there.
+export function claudeProvider(configDir) {
+  const env = readJson(path.join(configDir || CLAUDE_DIR, 'settings.json'), null)?.env;
+  const url = typeof env?.ANTHROPIC_BASE_URL === 'string' ? env.ANTHROPIC_BASE_URL.trim() : '';
+  if (!url) return null;
+  let host = url;
+  try { host = new URL(url).host || url; } catch {}
+  const model = typeof env.ANTHROPIC_MODEL === 'string' && env.ANTHROPIC_MODEL.trim() ? env.ANTHROPIC_MODEL.trim() : null;
+  return { host, model };
+}
+
 function describe(kind, id, configDir, spaces) {
   const st = status.get(key(configDir, kind));
   if (statusOld(configDir, kind)) refreshStatus(configDir, kind);
-  const fallback = kind === 'antigravity' ? 'Google account' : configDir ? path.basename(configDir) : 'Default';
-  const label = kind === 'codex' ? st?.email || fallback : st?.orgName || st?.email || fallback;
+  const provider = kind === 'claude' ? claudeProvider(configDir) : null;
+  const fallback = KINDS[kind].label || (configDir ? path.basename(configDir) : 'Default');
+  const label = provider ? [provider.model, provider.host].filter(Boolean).join(' · ')
+    : kind === 'codex' ? st?.email || fallback : st?.orgName || st?.email || st?.label || fallback;
   return {
     id,
     agent: kind,
@@ -220,7 +255,9 @@ function describe(kind, id, configDir, spaces) {
     authMethod: st?.authMethod || null,
     plan: st?.plan || null,
     problem: st?.problem || null,
+    ...(provider && { provider }),
     spaces,
+    ...(KINDS[kind].signIn && { signIn: KINDS[kind].signIn }),
   };
 }
 
@@ -230,7 +267,7 @@ export function getAccount(id) {
 
 // The account of a Space for one agent (the default for unknown Spaces and for "other").
 export function accountForSpace(spaceId, kind = 'claude') {
-  if (kind === 'antigravity') return describe(kind, kind, null, []);
+  if (SHARED_KINDS.has(kind)) return describe(kind, kind, null, []);
   kind = kindOf(kind);
   const space = spaceId && spaceId !== OTHER_SPACE ? getSpace(spaceId) : null;
   const dir = (space && KINDS[kind].spaceDir(space)) || null;
@@ -238,7 +275,7 @@ export function accountForSpace(spaceId, kind = 'claude') {
 }
 
 export function accountIdForDir(configDir, kind = 'claude') {
-  if (kind === 'antigravity') return kind;
+  if (SHARED_KINDS.has(kind)) return kind;
   kind = kindOf(kind);
   return listAccounts(kind).find((a) => (a.configDir || '') === (configDir || ''))?.id || KINDS[kind].idOf(configDir);
 }
@@ -259,16 +296,17 @@ export async function claudeAccountsNow() {
 }
 
 // What open windows show of a sign-in state: they are told when it changes, not at every check.
-const shown = (st) => JSON.stringify(st && [st.loggedIn, st.email, st.orgId, st.orgName, st.plan, st.problem].map((v) => v ?? null));
+const shown = (st) => JSON.stringify(st && [st.loggedIn, st.email, st.orgId, st.orgName, st.plan, st.label, st.problem].map((v) => v ?? null));
 
 // Sign-in state of one account; concurrent calls share one run.
 export function refreshStatus(configDir, kind = 'claude') {
   kind = kindOf(kind);
-  if (kind === 'antigravity') configDir = null;
+  if (SHARED_KINDS.has(kind)) configDir = null;
   const k = key(configDir, kind);
   if (checking.has(k)) return checking.get(k);
   const login = kind === 'claude' ? savedLogin(configDir) : ''; // before the check: one saved during it is checked again
-  const p = (kind === 'antigravity' ? antigravityStatus() : kind === 'codex' ? codexStatus(configDir) : claudeStatus(configDir))
+  const check = { antigravity: antigravityStatus, qwen: qwenStatus, kimi: kimiStatus, opencode: opencodeStatus, codex: codexStatus }[kind] || claudeStatus;
+  const p = check(configDir)
     .then((st) => {
       const before = shown(status.get(k));
       if (st) status.set(k, { ...st, checkedAt: Date.now(), savedLogin: login });
@@ -287,6 +325,48 @@ async function antigravityStatus() {
   if (r.code !== 0 && r.code !== 1) return { loggedIn: null, problem: 'unavailable' };
   const email = stripAnsi(r.stdout + r.stderr).match(/Signed in as ([^\s()]+@[^\s()]+)/i)?.[1];
   return { loggedIn: r.code === 0, email: r.code === 0 ? email || null : null, authMethod: r.code === 0 ? 'google' : null };
+}
+
+// Qwen Code has no sign-in check: it is set up when its settings name a way to sign in (/auth writes it). The model it
+// runs names the account.
+async function qwenStatus() {
+  const r = await run(QWEN_BIN, ['--version'], { timeout: 10000 });
+  if (notFound(r)) return { loggedIn: false, problem: 'not_installed' };
+  const settings = readJson(path.join(QWEN_DIR, 'settings.json'), null);
+  const type = settings?.security?.auth?.selectedType;
+  const model = settings?.model?.name;
+  return { loggedIn: typeof type === 'string' && !!type, authMethod: typeof type === 'string' ? type : null, label: typeof model === 'string' && model ? model : null };
+}
+
+// Kimi Code has no sign-in check either: it is signed in with a saved /login (credentials/) or a provider's key in
+// config.toml. Its default model names the account.
+async function kimiStatus() {
+  const r = await run(KIMI_BIN, ['--version'], { timeout: 10000 });
+  if (notFound(r)) return { loggedIn: false, problem: 'not_installed' };
+  let config = '';
+  try { config = fs.readFileSync(path.join(KIMI_DIR, 'config.toml'), 'utf8'); } catch {}
+  let saved = [];
+  try { saved = fs.readdirSync(path.join(KIMI_DIR, 'credentials')).filter((n) => n.endsWith('.json')); } catch {}
+  const key = /^\s*api_key(?:_env)?\s*=\s*"[^"]+"/m.test(config);
+  const model = config.match(/^\s*default_model\s*=\s*"([^"]+)"/m)?.[1] || null;
+  return { loggedIn: saved.length > 0 || key, authMethod: saved.length ? 'kimi' : key ? 'api_key' : null, label: model };
+}
+
+// OpenCode needs no sign-in (it has free models), and Real runs only OpenCode 2 (1.x prints a bare version). The
+// model in its settings names the account.
+async function opencodeStatus() {
+  const r = await run(OPENCODE_BIN, ['--version'], { timeout: 10000 });
+  if (notFound(r)) return { loggedIn: false, problem: 'not_installed' };
+  const major = Number(String(r.stdout).match(/(\d+)\.\d+\.\d+/)?.[1]);
+  if (major < 2) return { loggedIn: false, problem: 'outdated' };
+  let model = null;
+  for (const n of ['opencode.jsonc', 'opencode.json', 'config.json']) {
+    let text = '';
+    try { text = fs.readFileSync(path.join(OPENCODE_CONFIG_DIR, n), 'utf8'); } catch { continue; }
+    model = text.match(/^\s*"model"\s*:\s*"([^"]+)"/m)?.[1] || null;
+    if (model) break;
+  }
+  return { loggedIn: true, authMethod: null, label: model };
 }
 
 async function claudeStatus(configDir) {
@@ -353,7 +433,7 @@ export function markCodexExpired(home) {
 
 // choice: 'default' | '<accountId>' | 'new'.
 export async function setSpaceAccount(spaceId, choice, kind = 'claude') {
-  if (kind === 'antigravity') throw new HttpError(400, { error: 'bad_account', message: 'Antigravity uses the same Google account in every Space.' });
+  if (SHARED_KINDS.has(kind)) throw new HttpError(400, { error: 'bad_account', message: `${AGENT_TITLES[kind]} uses the same sign-in in every Space.` });
   kind = kindOf(kind);
   const space = getSpace(spaceId);
   if (!space || spaceId === OTHER_SPACE) throw new HttpError(404, { error: 'not_found', message: `no Space ${spaceId}` });
@@ -409,9 +489,11 @@ function linkCodexShared(home) {
 }
 
 // A new Claude account folder: the shared items of ~/.claude linked, ~/.claude.json copied without the login.
-function linkClaudeShared(dir) {
+// `except`: items the account keeps its own copy of.
+function linkClaudeShared(dir, except = []) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   for (const name of CLAUDE_SHARED) {
+    if (except.includes(name)) continue;
     const src = path.join(CLAUDE_DIR, name);
     const dst = path.join(dir, name);
     let exists = false;
@@ -424,6 +506,62 @@ function linkClaudeShared(dir) {
     const kept = Object.fromEntries(Object.entries(base).filter(([k]) => !CLAUDE_ACCOUNT_KEYS.has(k)));
     fs.writeFileSync(state, JSON.stringify(kept, null, 2), { mode: 0o600 });
   }
+}
+
+// Add a Claude account on another provider (an Anthropic-compatible address and its key), or change one (`id`; the key
+// is kept when none is given). It is a folder in ~/.claude-accounts like any other, except that its settings.json is
+// its own: a copy of ~/.claude/settings.json whose env points Claude Code at the provider. Claude Code then runs on it
+// wherever it starts with that folder, in Real, a terminal or the background service.
+export function saveProviderAccount({ id, name, baseUrl, token, model } = {}) {
+  const bad = (message) => new HttpError(400, { error: 'bad_provider', message });
+  let url;
+  try { url = new URL(String(baseUrl || '').trim()); } catch {}
+  if (!url || !/^https?:$/.test(url.protocol)) throw bad('Enter the provider’s address for Claude Code, such as https://api.example.com/anthropic.');
+  const apiKey = typeof token === 'string' ? token.trim() : '';
+  if (/\s/.test(apiKey)) throw bad('The API key cannot contain spaces.');
+  let dir;
+  if (id) {
+    // The id the account list gives it, which is not always its folder's name (listAccounts).
+    const acc = getAccount(String(id));
+    dir = acc?.agent === 'claude' ? acc.configDir : null;
+    if (!dir || path.dirname(dir) !== CLAUDE_ACCOUNTS_DIR || !claudeProvider(dir)) throw new HttpError(404, { error: 'not_found', message: 'No such provider account.' });
+  } else {
+    if (!apiKey) throw bad('Enter the API key the provider gave you.');
+    const parts = url.hostname.split('.').filter((x) => x && x !== 'api' && x !== 'www');
+    const base = String(name || '').trim().toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '')
+      || (parts.length > 1 ? parts[parts.length - 2] : parts[0]) || 'provider';
+    fs.mkdirSync(CLAUDE_ACCOUNTS_DIR, { recursive: true, mode: 0o700 });
+    // A folder named like an agent (api.kimi.com → kimi) or another account would be listed under another id: skip it.
+    const taken = new Set([...AGENT_KINDS, ...listAccounts().map((a) => a.id)]);
+    for (let i = 1; ; i++) {
+      dir = path.join(CLAUDE_ACCOUNTS_DIR, i === 1 ? base : `${base}-${i}`);
+      if (taken.has(KINDS.claude.idOf(dir))) continue;
+      try {
+        fs.mkdirSync(dir, { mode: 0o700 }); // fails if it exists: never reuses someone's folder
+        break;
+      } catch (e) {
+        if (e.code !== 'EEXIST') throw e;
+      }
+    }
+    linkClaudeShared(dir, ['settings.json']);
+  }
+  const file = path.join(dir, 'settings.json');
+  const settings = readJson(file, null) || readJson(path.join(CLAUDE_DIR, 'settings.json'), null) || {};
+  const env = { ...(settings.env || {}) };
+  // A key of Anthropic's own would be sent instead of the provider's.
+  delete env.ANTHROPIC_API_KEY;
+  env.ANTHROPIC_BASE_URL = url.href.replace(/\/$/, '');
+  if (apiKey) env.ANTHROPIC_AUTH_TOKEN = apiKey;
+  const m = typeof model === 'string' ? model.trim() : '';
+  if (m) env.ANTHROPIC_MODEL = m;
+  else delete env.ANTHROPIC_MODEL;
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify({ ...settings, env }, null, 2) + '\n', { mode: 0o600 }); // it holds the key
+  renameReplacing(tmp, file);
+  status.delete(key(dir));
+  accountEvents.emit('changed');
+  refreshStatus(dir, 'claude');
+  return listAccounts('claude').find((a) => a.configDir === dir) || describe('claude', KINDS.claude.idOf(dir), dir, []);
 }
 
 // A new, empty account folder in the agent's accounts dir (account-1, account-2, …), for "Add Account".
@@ -517,9 +655,12 @@ const loginOf = (st) => (st?.loggedIn ? [st.email, st.orgName, st.authMethod].jo
 export function startLogin(accountIdArg, { email, sso, agent } = {}) {
   let created = null;
   // The Google CLI has one login on this computer, including when opened from Add Account.
-  if (accountIdArg === 'new' && agent === 'antigravity') accountIdArg = 'antigravity';
+  if (accountIdArg === 'new' && SHARED_KINDS.has(agent)) accountIdArg = agent;
+  if (KINDS[accountIdArg]?.signIn === 'terminal') {
+    throw new HttpError(400, { error: 'sign_in_in_terminal', agent: accountIdArg, message: `${AGENT_TITLES[accountIdArg]} signs in inside its chat: start a ${AGENT_TITLES[accountIdArg]} chat and type ${KINDS[accountIdArg].signInCommand}.` });
+  }
   if (accountIdArg === 'new') {
-    if (agent && !AGENT_KINDS.includes(agent)) throw new HttpError(400, { error: 'bad_agent', message: 'Choose Claude Code, Codex or Antigravity.' });
+    if (agent && !AGENT_KINDS.includes(agent)) throw new HttpError(400, { error: 'bad_agent', message: `Choose ${agentChoices()}.` });
     if (getAccount(KINDS[kindOf(agent)].idOf(null))?.problem === 'not_installed') throw notInstalled(kindOf(agent));
     created = newAccountDir(kindOf(agent));
   }

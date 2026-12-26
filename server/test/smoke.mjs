@@ -287,7 +287,18 @@ async function main() {
     sp2.filter((x) => x.account).map((x) => `${x.id}:${x.account.id}`).join(' '));
   const blocked = await api('POST', '/api/agents', { spaceId: 'demo2', name: 'smoke-signed-out' });
   check('create in a signed-out Space → 401 not_signed_in (nothing started)', blocked.status === 401 && blocked.data.error === 'not_signed_in', `${blocked.status} ${blocked.data.error}`);
+  // A provider account whose name is an agent's (api.codex.example → codex): the id it is added under is the one the
+  // list gives it, and a Space can choose it by that id.
+  const prov = await api('POST', '/api/accounts/provider', { baseUrl: 'https://api.codex.example/anthropic', token: 'sk-smoke' });
+  const provId = prov.data.account?.id;
+  const provListed = (await api('GET', '/api/accounts')).data.accounts || [];
+  const provSet = provId ? await api('PUT', '/api/spaces/demo2/account', { account: provId }) : { status: 0, data: {} };
+  check('POST /api/accounts/provider named like an agent → its id is the listed one, and a Space can choose it',
+    prov.status === 200 && provListed.some((a) => a.id === provId && a.configDir === prov.data.account.configDir) && provListed.find((a) => a.id === 'codex')?.agent === 'codex'
+      && provSet.status === 200 && provSet.data.account?.id === provId,
+    `${prov.status} ${provId} → ${provSet.status} ${provSet.data.account?.id || provSet.data.error} | ${provListed.map((a) => `${a.id}:${a.agent}`).join(' ')}`);
   const back = await api('PUT', '/api/spaces/demo2/account', { account: 'default' });
+  if (prov.data.account?.configDir?.startsWith(path.join(HOME_DIR, 'accounts') + path.sep)) fs.rmSync(prov.data.account.configDir, { recursive: true, force: true });
   const ctxNow = JSON.parse(fs.readFileSync(path.join(HOME_DIR, 'contexts.json'), 'utf8')).contexts.demo2;
   check('PUT account default → back to ~/.claude', back.status === 200 && back.data.account?.id === 'default' && !('claude_config_dir' in ctxNow), `${back.status} ${back.data.account?.id} cfg=${JSON.stringify(ctxNow).slice(0, 80)}`);
   const reuse = await api('PUT', '/api/spaces/demo2/account', { account: 'nope' });

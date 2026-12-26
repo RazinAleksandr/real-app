@@ -84,8 +84,8 @@ struct ChatRow: View {
           Text(agent.title)
             .font(.body.weight(.semibold))
             .lineLimit(1)
-          if agent.isCodex || agent.isAntigravity {
-            Text(agent.isCodex ? "Codex" : "Antigravity")
+          if let mark = agent.mark {
+            Text(mark)
               .font(.caption2.weight(.semibold))
               .foregroundStyle(.secondary)
               .padding(.horizontal, 5)
@@ -125,6 +125,18 @@ struct ChatRow: View {
     }
     .padding(.vertical, 3)
     .contentShape(.rect)
+    .overlay {
+      // Proactive sent it a message: a thin ring in the orb's violet until the chat is looked at after that turn
+      if agent.proactiveAt != nil {
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
+          .strokeBorder(Theme.orb[2], lineWidth: 1)
+          .shadow(color: Theme.orb[2].opacity(0.35), radius: 3)
+          .padding(.horizontal, -8)
+          .padding(.vertical, -4)
+          .allowsHitTesting(false)
+          .accessibilityHidden(true)
+      }
+    }
   }
 }
 
@@ -316,6 +328,8 @@ struct MacMenu: View {
     #if DEBUG
       .onAppear {
         if Fixtures.route == "machines" { list = true }
+        if Fixtures.route == "about" { about = true }
+        if Fixtures.route == "consent" { ConsentWindow.shared.show() }
         if Fixtures.route == "add-computer" { adding = true }
       }
     #endif

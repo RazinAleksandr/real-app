@@ -8,7 +8,7 @@ import { noteFinishedTurn } from './star.js';
 import { dropTake, eachLeftTake, fileKey } from './takes.js';
 import { ALT_CLICK, setHostCaps, hostCaps, MOD, store as ls, PROJECT_SORTS, runsInOf, projectTitle, stateOf, isOpenState, STATUS_ORDER, accountLabel, accountWho, isSignedOut, notInstalled, spaceAccount, AGENT_KINDS, AGENT_SHORT, shortPath, IN_DEMO, relTime } from './lib.js';
 import { DEFAULTS as SETTING_DEFAULTS } from './settings.js';
-import { markStep } from './tour.js';
+import { markStep, createdChat, inProjectFolder } from './tour.js';
 
 const mq = (q) => (typeof matchMedia === 'function' ? matchMedia(q) : { matches: false, addEventListener() {} });
 const darkMq = mq('(prefers-color-scheme: dark)');
@@ -175,6 +175,8 @@ let state = {
   phoneDialog: null, // Connect iPhone…: { nonce }
   projectForm: null, // New Project, the name field at the top of a Space's Projects: { spaceId, nonce }
   quickPick: null, // { title, placeholder, items: [{ id, label, detail, current }], onPick }
+  permissionsRev: 0, // the default permissions of new chats changed (components/Permissions.jsx reads them again)
+  paletteShortcut: null, // Real.app on the Mac: the palette's shortcut over any app, { name, state: registered | off | taken, message } (app.js)
   appUpdate: null, // Real.app's own update: { phase, current, version, notesUrl, notes, message, canInstall, store } (app.js)
   whatsNew: false, // What's New: the notes of the update on offer (WhatsNew.jsx)
   dialog: null, // { kind: 'trust', path, message, resolve } | { kind: 'confirm', title, body, ok, resolve }
@@ -365,7 +367,14 @@ export async function boot({ palette = false } = {}) {
   let reason = fixtures ? (IN_DEMO ? 'the demo' : 'requested with ?fixtures=1') : '';
   let version = '';
   if (!fixtures) {
-    const probe = await probeServer();
+    let probe = await probeServer();
+    // This page came from Real's server, so a server that is slow to answer (a busy computer, a sleeping one, a phone on
+    // a weak network) is waited for: the sample world would pass for the user's own chats. Only `vite` has a page
+    // without a server.
+    while (!probe.ok && !import.meta.env.DEV) {
+      await new Promise((r) => setTimeout(r, 1000));
+      probe = await probeServer(10000);
+    }
     if (!probe.ok) {
       fixtures = true;
       reason = `server unreachable (${probe.reason})`;
@@ -681,6 +690,8 @@ function startEvents() {
         renameAgent(msg.from, msg.to, msg.reuse);
       } else if (msg.type === 'notify') {
         onNotify(msg);
+      } else if (msg.type === 'permissions') {
+        setState((s) => ({ permissionsRev: s.permissionsRev + 1 }));
       } else if (msg.type === 'spaces') {
         refreshAccounts(); // a Space switched an account, or a sign-in state changed
       } else if (msg.type === 'account_login_changed') {
@@ -854,6 +865,34 @@ export function dayTime(t, now = Date.now()) {
   if (days === 0) return `today at ${hm}`;
   if (days === 1) return `tomorrow at ${hm}`;
   return `${d.toLocaleDateString([], { weekday: 'short' })} at ${hm}`;
+}
+
+// Chats Proactive sent a message to (`proactiveAt`, from the server, so every window and the phone agree) wear a violet
+// ring while they work on it and until the user looks at them after the turn. Looking: the chat is on screen in a
+// window that has the focus (a tab of either group, the Wall's focused tile, the phone's chat screen); the server
+// decides whether the turn is over and clears the mark for everyone.
+export const proactiveMarked = (a) => !!a?.proactiveAt;
+export function chatsOnScreen(s = state) {
+  if (s.isMobile) return mobileChatId(s) ? [mobileChatId(s)] : [];
+  const ids = [];
+  s.groups.forEach((g, gi) => {
+    if (g.active?.startsWith('agent:')) ids.push(g.active.slice(6));
+    else if (g.active === 'wall' && wallOf(wallSpaceOf(gi, s), s).focus) ids.push(wallOf(wallSpaceOf(gi, s), s).focus);
+  });
+  return ids;
+}
+const seenAsked = new Map(); // agentId -> what was last reported (its mark and status), so a look is said once
+export function noteProactiveSeen(s = state) {
+  if (typeof document === 'undefined' || document.visibilityState !== 'visible' || !document.hasFocus()) return;
+  for (const id of chatsOnScreen(s)) {
+    const a = agentById(id, s);
+    if (a?.status === 'working') seenAsked.delete(id); // its turn: the look after it counts
+    if (!proactiveMarked(a) || a.status === 'working') continue;
+    const key = `${a.proactiveAt}|${a.status}`;
+    if (seenAsked.get(id) === key) continue;
+    seenAsked.set(id, key);
+    api.agentSeen(id).catch(() => {});
+  }
 }
 
 // A notification of a moment was clicked (macOS, a push, the browser): open its chat, where the card is; an idea has
@@ -1648,7 +1687,6 @@ export function openTab(key, { group, focus = true } = {}) {
 
 // Open (or focus) the Map, optionally zoomed to a Space or a project region.
 export function openMapAt(spaceId = null, projectId = null) {
-  markStep('map');
   if (state.isMobile) {
     setState({ mobile: { ...state.mobile, screen: 'map' }, mapFocus: spaceId ? { spaceId, projectId, nonce: Date.now() } : null });
     return;
@@ -2152,7 +2190,6 @@ export function openUsage() {
 // ------------------------------------------------------------------ overlays
 
 export function openPalette(text = '') {
-  markStep('palette');
   setState({ palette: { text, nonce: Date.now() }, contextMenu: null, quickPick: null });
 }
 export function closePalette() {
@@ -2176,7 +2213,6 @@ export function closeContextMenu() {
 }
 
 export function openNewForm(form) {
-  markStep('project');
   const spaceId = form.spaceId || state.selectedSpaceId;
   // the mobile layout and the phone show the form as a screen of its own (MobileCreate.jsx NewChatScreen)
   if (state.isMobile || state.simple) return setState({ newForm: { projectId: null, ...form, spaceId, nonce: Date.now() } });
@@ -2360,22 +2396,32 @@ export const isNotSignedIn = (e) => e instanceof ApiError && e.status === 401 &&
 
 // Wraps requests that start or resume a chat. They may fail with
 // - 409 {error:"untrusted", path}: asks the user, trusts the folder, retries;
+// - 409 {error:"permissions_not_accepted", accept}: Claude Code's warning about Full Access opens in a window of its own;
+//   once the user has accepted it there, retries once;
 // - 401 {error:"not_signed_in", agent, account}: that account is signed out: opens the sign-in dialog and
 //   retries once it is done. spaceId names the Space (the dialog title); cancelling throws a `cancelled` error.
 // account: the chat runs on that account, not the Space's: the folder is trusted for it.
 async function withTrust(fn, spaceId, account) {
+  let accepted = false;
   for (let attempt = 0; ; attempt++) {
     try {
       return await fn();
     } catch (e) {
       if (attempt >= 3) throw e;
-      if (e instanceof ApiError && e.status === 409 && e.code === 'untrusted') {
+      // not in the palette panel (no room), and not from a server without `accept`: its message says what to run
+      if (e?.code === 'permissions_not_accepted' && e.body.accept && !accepted && !state.paletteMode) {
+        accepted = await new Promise((resolve) => setState({ dialog: { kind: 'accept', key: e.body.accept, spaceId, resolve } }));
+        setState({ dialog: null });
+        if (!accepted) throw cancelledError();
+      } else if (e instanceof ApiError && e.status === 409 && e.code === 'untrusted') {
         const ok = await new Promise((resolve) => {
           setState({ dialog: { kind: 'trust', path: e.body.path || '', message: e.body.message || '', resolve } });
         });
         setState({ dialog: null });
         if (!ok) throw cancelledError();
-        await api.trust(e.body.path, account, e.body.agent);
+        const r = await api.trust(e.body.path, account, e.body.agent);
+        // not trusted after all: say what to do, instead of asking the same question again
+        if (r?.ok === false) throw new ApiError(409, { error: 'trust_failed', message: r.message || `${shortPath(e.body.path)} is still not trusted. Run claude in that folder, choose Yes, then try again.` });
       } else if (isNotSignedIn(e)) {
         const kind = Object.hasOwn(AGENT_SHORT, e.body.agent) ? e.body.agent : 'claude';
         const space = state.spaces.find((s) => s.id === spaceId) || state.spaces.find((s) => spaceAccount(s, kind)?.id === e.body.account);
@@ -2386,6 +2432,11 @@ async function withTrust(fn, spaceId, account) {
       } else throw e;
     }
   }
+}
+
+// The default for new chats (Settings); every open window reads it again.
+export function setDefaultPermissions(mode) {
+  api.setPermissions(mode).catch((e) => errorToast(e, 'Could not save'));
 }
 
 // A yes/no question in the modal. → true when the user confirms.
@@ -2449,9 +2500,10 @@ export async function sendChatDraft(key) {
 
 // `account`: run on that account instead of the Space's (the New chat form's Account list).
 // runIn: 'root', 'project' or 'checkout' (with `checkout`, a copy's path); none for a project: the server's default
-// (its main copy when it is in Git, else its folder).
-export async function createAgent({ spaceId, projectId = null, name, prompt, runIn, checkout, agentKind = 'claude', account, persistEmpty }) {
+// (its main copy when it is in Git, else its folder). permissions: 'ask', 'auto' or 'full'; none: the default in Settings.
+export async function createAgent({ spaceId, projectId = null, name, prompt, runIn, checkout, agentKind = 'claude', account, persistEmpty, permissions }) {
   const body = { spaceId, projectId };
+  if (permissions) body.permissions = permissions;
   if (!projectId || runIn === 'root') body.runIn = 'root';
   else if (runIn === 'checkout' && checkout) Object.assign(body, { runIn, checkout });
   else if (runIn) body.runIn = 'project';
@@ -2462,8 +2514,12 @@ export async function createAgent({ spaceId, projectId = null, name, prompt, run
   if (account) body.account = account;
   const agent = await withTrust(() => api.createAgent(body), spaceId, account);
   upsertAgent(agent);
-  markStep('project');
-  markStep('chat');
+  if (state.isMobile) markStep('chat');
+  // The tour offers General for work across the Space, so a chat there counts as one in a project folder.
+  else if (!projectId || inProjectFolder(state.spaces.find((s) => s.id === spaceId), projectId, runIn)) {
+    markStep('project');
+    createdChat(agent, prompt);
+  }
   return agent;
 }
 
@@ -2767,7 +2823,7 @@ export function refreshAccounts() {
 export function accountById(id, s = state) {
   if (!id) return null;
   const fromSpace = (kind) => s.spaces.map((sp) => spaceAccount(sp, kind)).find((a) => a?.id === id);
-  return s.accounts?.find((a) => a.id === id) || fromSpace('claude') || fromSpace('codex') || fromSpace('antigravity') || null;
+  return s.accounts?.find((a) => a.id === id) || fromSpace('claude') || fromSpace('codex') || fromSpace('antigravity') || fromSpace('qwen') || fromSpace('kimi') || fromSpace('opencode') || null;
 }
 export function accountNameOf(id, s = state) {
   const acc = accountById(id, s);

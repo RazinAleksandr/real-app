@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { claudeGone } from './accounts.js';
+import { offerAccept } from './accept.js';
 import { IS_WINDOWS, notFound } from './launch.js';
 import { CLAUDE_BIN, CLAUDE_DIR, HOME, HttpError, claudeEnv, pidAlive, run, sleep } from './util.js';
 
@@ -17,40 +18,80 @@ async function start(args, opts) {
   const r = await claude(args, { ...opts, timeout: 30000 });
   if (notFound(r) && fs.existsSync(opts.cwd)) throw claudeGone(opts.configDir);
   const output = r.stdout + r.stderr;
-  if (!parseBackgrounded(output) && /disclaimer/i.test(output) && output.includes(SKIP_PERMISSIONS)) throw notAccepted(opts.configDir, output);
+  if (!parseBackgrounded(output) && /disclaimer/i.test(output) && output.includes(SKIP_PERMISSIONS)) throw notAccepted(opts, output);
   return r;
 }
 
-// Claude Code starts without permission questions (Real's default, `claudeArgs`) only after the user has accepted its
-// warning about it, once per settings file and only in its own window. Real never accepts it for them: the error has the
-// command that shows the warning, for the account the chat runs on.
+// Claude Code starts without permission questions (Full Access, permissions.js) only after the user has accepted its
+// warning about it, once per settings file and only in its own window. Real never accepts it for them: the error has
+// `accept`, the key of a terminal in Real that shows the warning (accept.js), and the command that shows it elsewhere,
+// both for the account the chat runs on.
 const SKIP_PERMISSIONS = '--dangerously-skip-permissions';
-function notAccepted(configDir, output) {
+// `claude` as the user types it, on the account of `configDir`; `where`: the program to type it in.
+export function claudeByHand(configDir, args = '') {
   const dir = claudeEnv(configDir, {}).CLAUDE_CONFIG_DIR;
-  const command = `${dir ? (IS_WINDOWS ? `$env:CLAUDE_CONFIG_DIR = '${dir.replace(/'/g, "''")}'; ` : `CLAUDE_CONFIG_DIR='${dir.replace(/'/g, "'\\''")}' `) : ''}claude ${SKIP_PERMISSIONS}`;
-  const where = IS_WINDOWS ? 'PowerShell' : 'a terminal';
+  const env = !dir ? '' : IS_WINDOWS ? `$env:CLAUDE_CONFIG_DIR = '${dir.replace(/'/g, "''")}'; ` : `CLAUDE_CONFIG_DIR='${dir.replace(/'/g, "'\\''")}' `;
+  return { command: `${env}claude${args && ` ${args}`}`, where: IS_WINDOWS ? 'PowerShell' : 'a terminal' };
+}
+function notAccepted({ configDir, cwd }, output) {
+  const { command, where } = claudeByHand(configDir, SKIP_PERMISSIONS);
   return new HttpError(409, {
-    error: 'permissions_not_accepted', agent: 'claude', where, command,
-    message: `Claude Code has a warning for you to accept first. Real starts it without permission questions: it edits files and runs commands on its own. On the computer with Real, run this in ${where}, accept if you agree, then try again: ${command}`,
+    error: 'permissions_not_accepted', agent: 'claude', where, command, accept: offerAccept(configDir, cwd),
+    message: `Claude Code has a warning for you to accept first. With Full Access it edits files and runs commands without asking. On the computer with Real, run this in ${where}, accept if you agree, then try again: ${command}`,
     output: output.trim().slice(0, 500),
   });
 }
 
+// One `claude agents` run costs about a tenth of a CPU second, and the registry asks every account every 2 s: with
+// five accounts that kept a quarter of a core busy while nothing happened. Claude builds the list from files that
+// change when a session does (<config dir>/sessions/<pid>.json holds its status, jobs/<id>/state.json its job) and
+// from which of its processes are alive. So an account's last list is kept while those files and pids stay the same,
+// and asked for again at least every LIST_MAX_AGE_MS in case Claude learns something another way.
+const LIST_MAX_AGE_MS = 30_000;
+const lists = new Map(); // configDir|'' -> {sig, at, list, alive}
+
+// Names, times and sizes of the files `claude agents` reads: a stat each, no reading.
+function listSignature(configDir) {
+  const base = configDir || CLAUDE_DIR;
+  const parts = [];
+  for (const [sub, inner] of [['sessions', ''], ['jobs', 'state.json']]) {
+    let names;
+    try { names = fs.readdirSync(path.join(base, sub)).sort(); } catch { parts.push(`${sub}:none`); continue; }
+    for (const n of names) {
+      try {
+        const st = fs.statSync(path.join(base, sub, n, inner));
+        parts.push(`${n}:${st.mtimeMs}:${st.size}`);
+      } catch {
+        parts.push(`${n}:none`);
+      }
+    }
+  }
+  return parts.join('|');
+}
+
 // `claude agents --json --all` (cwd = $HOME) for one account; entries carry `configDir`.
-// Returns null on failure so callers keep the last good list.
+// Returns null on failure so callers keep the last good list. `fresh` always runs it: after the user's own action, or
+// while waiting for a session just started.
 // A stopped job is listed under the session it started with, but waking it (`claude attach`, `--resume --bg`)
 // continues the session it ran last (`resumeSessionId` in its state file): after /branch or /clear inside it, another
 // conversation. Such an entry is given that session, so the chat that opens it is the one that comes back.
-export async function listAgents(configDir = null) {
+export async function listAgents(configDir = null, { fresh = false } = {}) {
+  const key = configDir || '';
+  const sig = listSignature(configDir);
+  const kept = lists.get(key);
+  if (!fresh && kept && kept.sig === sig && Date.now() - kept.at < LIST_MAX_AGE_MS &&
+    kept.list.every((e, i) => (e.pid ? pidAlive(e.pid) : false) === kept.alive[i])) return kept.list;
   const r = await claude(['agents', '--json', '--all'], { configDir, timeout: 10000 });
   if (r.code !== 0) return null;
   try {
     const data = JSON.parse(r.stdout);
     if (!Array.isArray(data)) return null;
-    return data.map((e) => {
+    const list = data.map((e) => {
       const next = e.kind === 'background' && e.id && !(e.pid && pidAlive(e.pid)) ? readJob(e.id, configDir)?.resumeSessionId : null;
       return { ...e, ...(next && next !== e.sessionId ? { sessionId: next } : {}), configDir };
     });
+    lists.set(key, { sig, at: Date.now(), list, alive: list.map((e) => (e.pid ? pidAlive(e.pid) : false)) });
+    return list;
   } catch {
     return null;
   }
@@ -116,7 +157,7 @@ function untrustedError(cwd, output) {
   return new HttpError(409, {
     error: 'untrusted',
     path: cwd,
-    message: `Claude Code does not trust ${cwd} yet. Confirm with the user, then POST /api/trust {path}.`,
+    message: `Claude Code does not trust ${cwd} yet. Start the chat in Real and choose Trust there, or run claude in that folder once and choose Yes.`,
     output: output.trim().slice(0, 500),
   });
 }
@@ -138,7 +179,7 @@ function parseBackgrounded(output) {
 async function waitForSession(match, configDir, timeoutMs = 15000) {
   const until = Date.now() + timeoutMs;
   while (Date.now() < until) {
-    const list = await listAgents(configDir);
+    const list = await listAgents(configDir, { fresh: true });
     const hit = list?.find((e) => e.pid && match(e));
     if (hit) return hit;
     await sleep(400);
@@ -193,7 +234,7 @@ export async function forkBackground({ sessionId, cwd, name, args = [], configDi
 }
 
 // A session the background supervisor already knows keeps its saved options: it must be resumed with no
-// extra flags, or Claude starts a copy under a new id. Plain transcripts get -n, claudeArgs and the prompt file.
+// extra flags, or Claude starts a copy under a new id. Plain transcripts get -n, the arguments and the prompt file.
 //   known:   claude --resume <sessionId> --bg
 //   unknown: claude --resume <sessionId> --bg -n <name> [...args] [--append-system-prompt-file F]
 // Right after `claude stop` the supervisor may still count the session as running and start a copy instead;
