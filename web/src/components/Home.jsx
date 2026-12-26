@@ -2,11 +2,12 @@
 // An empty editor group shows it, and so does the Home tab (the Real mark in the title bar). Before the first Space it
 // is the welcome: the start keys and the guide.
 import { MessagePreview } from './Markdown.jsx';
+import { canShareHere, showShare } from './ShareChat.jsx';
 import Icon from '../icons.jsx';
 import { GuideCard } from './Guide.jsx';
 import {
   useApp, openAgent, selectSpace, openNewSpace, openPalette, newAgentHere, openMapAt, showSidebarView, openContextMenu,
-  realSpaces, visibleSpaces, inboxItems, counts, openNote,
+  realSpaces, visibleSpaces, inboxItems, reminderNotes, counts, openNote,
   machineFor, machineLine, openConnectServer,
 } from '../state.js';
 import { RELAY_MODE } from '../api.js';
@@ -61,6 +62,7 @@ function StartKeys({ className, noSpaces }) {
           {k && <Kbd>{k}</Kbd>}
         </button>
       ))}
+      {canShareHere() && <button type="button" className="home-more" onClick={() => showShare()}>Open shared chat…</button>}
     </div>
   );
 }
@@ -89,7 +91,7 @@ function NeedsYou() {
   const done = useApp((s) => s.done);
   const spaces = useApp((s) => s.spaces);
   const theme = useApp((s) => s.resolvedTheme);
-  const notes = useApp((s) => s.notes);
+  const notes = useApp(reminderNotes); // a note whose reminder has come counts too
   const now = useNow();
   const items = inboxItems({ agents, done, notes }, now);
   return (

@@ -170,11 +170,17 @@ const CONFIG_DEFAULTS = {
   activeDays: 21,
   autosaveSeconds: 15, // ctx autosave interval for Spaces with open windows; 0 turns it off
   remote: { enabled: false, token: null },
+  // Features with a switch: on, unless config.json turns one off ("features": {"journalActions": false}).
+  // journalActions: AJournal captures from chats (⇧⌘J, Remember This…), Work on this, reminders.
+  // sessionSearch: the chat search (⌘K, Go to Chat, the iPhone) and the router's history matches.
+  // proactive: the proactive layer (lib/brain.js): the orb, its moments in their chats, the levels.
+  features: { journalActions: true, sessionSearch: true, proactive: true },
 };
 
 export function loadConfig() {
   const file = readJson(CONFIG_FILE, {});
   const cfg = { ...CONFIG_DEFAULTS, ...file, remote: { ...CONFIG_DEFAULTS.remote, ...(file.remote || {}) } };
+  cfg.features = Object.fromEntries(Object.entries(CONFIG_DEFAULTS.features).map(([k, on]) => [k, typeof file.features?.[k] === 'boolean' ? file.features[k] : on]));
   if (process.env.ORBIT_PORT) cfg.port = Number(process.env.ORBIT_PORT);
   // the user's own arguments for an agent, or null: what the chat's permissions say (lib/permissions.js)
   if (!Array.isArray(cfg.claudeArgs)) cfg.claudeArgs = null;
@@ -187,6 +193,11 @@ export function saveRemoteConfig(remote) {
   const file = readJson(CONFIG_FILE, {});
   file.remote = { ...(file.remote || {}), ...remote };
   writeJsonAtomic(CONFIG_FILE, file);
+}
+
+// A feature that is off answers like a route that is not there.
+export function requireFeature(config, name) {
+  if (!config.features?.[name]) throw new HttpError(404, { error: 'feature_off', message: 'This feature is off in this version of Real.' });
 }
 
 export function newToken() {

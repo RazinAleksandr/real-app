@@ -1,5 +1,5 @@
 import Icon from '../icons.jsx';
-import { useApp, counts, openPalette, showSidebarView, activeAgent, inboxItems, openMapAt, openTab, remoteAccess, switchLayout } from '../state.js';
+import { useApp, counts, openPalette, showSidebarView, activeAgent, inboxItems, reminderNotes, openMapAt, openTab, remoteAccess, switchLayout } from '../state.js';
 import { appHost, leaveDemo } from '../app.js';
 import { MOD, cx, STATUS_LABEL, IN_DEMO } from '../lib.js';
 import { StatusDot } from './common.jsx';
@@ -96,7 +96,7 @@ export function DemoBar() {
 export function StatusBar() {
   const agents = useApp((s) => s.agents);
   const done = useApp((s) => s.done);
-  const notes = useApp((s) => s.notes); // a note whose reminder has come counts too
+  const notes = useApp(reminderNotes); // a note whose reminder has come counts too
   const space = useApp((s) => s.spaces.find((sp) => sp.id === s.selectedSpaceId) || null);
   const remote = useApp(remoteAccess);
   const fixtures = useApp((s) => s.fixtures);
