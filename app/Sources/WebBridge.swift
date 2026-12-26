@@ -290,17 +290,27 @@ final class WebBridge {
     /// page gets no pagehide when the app quits) and waits for its answer `{saved, failed}`, at most `timeout`
     /// seconds. Nil when the page is not ready, has no saveAll, fails or is too slow: Quit goes on either way.
     func saveAll(timeout: TimeInterval) async -> [String: Any]? {
+        await ask("saveAll", timeout: timeout)
+    }
+
+    /// Help → Report a Problem…: the bug form's address from the page (`orbitApp.problemReportUrl()`), or nil.
+    func problemReportURL(timeout: TimeInterval) async -> String? {
+        await ask("problemReportUrl", timeout: timeout)
+    }
+
+    /// Calls a method of `orbitApp` that returns a value and waits for it, at most `timeout` seconds.
+    private func ask<Value>(_ method: String, timeout: TimeInterval) async -> Value? {
         guard isReady, let webView else { return nil }
-        let script = "return window.orbitApp && window.orbitApp.saveAll ? await window.orbitApp.saveAll() : null"
+        let script = "return window.orbitApp && window.orbitApp.\(method) ? await window.orbitApp.\(method)() : null"
         let once = Once()
-        return await withCheckedContinuation { (continuation: CheckedContinuation<[String: Any]?, Never>) in
-            let finish: @MainActor ([String: Any]?) -> Void = { value in
+        return await withCheckedContinuation { (continuation: CheckedContinuation<Value?, Never>) in
+            let finish: @MainActor (Value?) -> Void = { value in
                 guard !once.done else { return }
                 once.done = true
                 continuation.resume(returning: value)
             }
             webView.callAsyncJavaScript(script, arguments: [:], in: nil, in: .page) { result in
-                MainActor.assumeIsolated { finish((try? result.get()) as? [String: Any]) }
+                MainActor.assumeIsolated { finish((try? result.get()) as? Value) }
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + timeout) {
                 MainActor.assumeIsolated { finish(nil) }
@@ -317,7 +327,7 @@ final class WebBridge {
     }
 }
 
-/// Whether a wait (saveAll) has been answered: by the page or by its timeout, whichever comes first.
+/// Whether a wait (`ask`) has been answered: by the page or by its timeout, whichever comes first.
 @MainActor
 private final class Once {
     var done = false

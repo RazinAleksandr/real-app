@@ -840,6 +840,17 @@ Now and then, when a chat has just finished, Real asks for a star on GitHub ("En
 the same ask in one line. **Later** asks again in two days, five times at most; **Don't ask again** ends it, and so
 does a star.
 
+## Report a problem
+
+**Report a Problem…** is in Settings → About, in ⌘K (Ctrl+K on Windows), in Help (**?**) and in the Mac's Help menu. It
+opens the bug form on GitHub in your browser, with Real's version, your system and the installed agents filled in. Say
+what happened, change or delete anything you like, and submit it yourself: Real sends nothing. The issue is public, so
+leave out private code and names. On a phone or in a browser, the form has the version and system of the computer Real
+runs on.
+
+No GitHub account? **Report by Email…** next to it opens the [support page](https://real-agents.dev/support/),
+which has an email address.
+
 ## Permissions of the agents
 
 Real starts its chats with the agents' permission questions off: Claude Code with `--dangerously-skip-permissions`,
