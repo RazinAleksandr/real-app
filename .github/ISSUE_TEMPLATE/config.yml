@@ -3,6 +3,9 @@ contact_links:
   - name: Questions and ideas
     url: https://github.com/RazinAleksandr/real-app/discussions
     about: How to set something up, how others use Real, ideas that aren't a concrete request yet.
+  - name: Write privately, by email
+    url: https://real-agents.dev/support/
+    about: The support page has the author's email address.
   - name: Security problem
     url: https://github.com/RazinAleksandr/real-app/security/advisories/new
     about: Report a vulnerability privately, not as a public issue.

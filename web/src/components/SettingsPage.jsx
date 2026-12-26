@@ -12,7 +12,8 @@ import { setGuideLang, useGuideLang, openGuide, openDemo } from './Guide.jsx';
 import { Kbd } from './common.jsx';
 import { PERMISSIONS, usePermissions } from './Permissions.jsx';
 import { AGENT_KINDS, AGENT_NAMES, cx, isMac, MOD, IN_DEMO } from '../lib.js';
-import { starNow, openRepo, openSupport } from '../star.js';
+import { starNow, openRepo } from '../star.js';
+import { REPORT_LABEL, BY_EMAIL_LABEL, loadAbout, openReport, openSupport } from '../report.js';
 
 const SECTIONS = [
   ['general', 'General', 'settings'],
@@ -606,7 +607,7 @@ function useRows() {
         id: 'about',
         label: 'Real',
         wide: true,
-        keywords: 'version server token star github update upgrade',
+        keywords: 'version server token star github update upgrade report problem bug issue support email',
         control: (
           <div className="sp-about">
             <div className="kv">
@@ -630,7 +631,8 @@ function useRows() {
               <button type="button" className="btn small" onClick={openDemo}>Watch the video</button>
               {canTryDemo() && <button type="button" className="btn small" onClick={tryDemo} title="A sample Real to look around in, without an agent signed in">Try the Demo</button>}
               {IN_DEMO && <button type="button" className="btn small" onClick={() => leaveDemo()}>Leave the Demo</button>}
-              <button type="button" className="btn small" onClick={openSupport}>Report a Problem</button>
+              <button type="button" className="btn small" onClick={openReport} title="Opens GitHub's bug form in the browser, with the versions filled in. You send it.">{REPORT_LABEL}</button>
+              <button type="button" className="btn small" onClick={openSupport} title="Opens the support page, with an email address">{BY_EMAIL_LABEL}</button>
               <button type="button" className="btn small sp-star" onClick={starFromSettings}>
                 <Icon name="star" size={12} /> Star on GitHub
               </button>
@@ -702,6 +704,8 @@ export default function SettingsPage() {
     rows: rows.filter((r) => r.section === id && matches(r, title, words)),
   })).filter((sec) => sec.rows.length);
   const anyModified = rows.some((r) => r.modified);
+
+  useEffect(() => void loadAbout(), []); // for Report a Problem
 
   useEffect(() => {
     if (!confirmReset) return undefined;

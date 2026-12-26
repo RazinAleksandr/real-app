@@ -40,6 +40,7 @@ import { Journal } from './lib/journal.js';
 import { Boards, MAX_SCENE } from './lib/boards.js';
 import { checkPaths, fallbackDirs, openInVscode, spaceFile } from './lib/files.js';
 import { listDirs } from './lib/dirs.js';
+import { about } from './lib/about.js';
 import { starRepo, starStatus } from './lib/star.js';
 import { HEADLESS, LISTEN_HOST, PUBLIC_URL, capabilities, hasCtx } from './lib/host.js';
 import { Usage } from './lib/usage.js';
@@ -341,6 +342,8 @@ async function api(req, res, url, auth = {}) {
 
   // A pasted image or a file dropped outside Real.app: the body is the file, ?name= its name. → { path }
   if (m === 'POST' && p === '/api/uploads') return saveUpload(req, q.get('name'));
+  // Report a Problem: this computer's system and installed agents, with their versions
+  if (m === 'GET' && p === '/api/about') return about();
   // "Star Real on GitHub" through the user's own gh: GET → { starred: true|false|null }, POST → { ok }
   if (m === 'GET' && p === '/api/star') return starStatus();
   if (m === 'POST' && p === '/api/star') return starRepo();

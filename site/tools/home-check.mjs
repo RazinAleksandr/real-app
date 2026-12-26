@@ -1,6 +1,6 @@
 // The home page's checks: the built page in a browser, as a visitor uses it. It loads nothing from outside its own address.
 //   node site/build.mjs && node site/tools/serve.mjs   (or any static server over site/dist), then
-//   node site/tools/home-check.mjs http://127.0.0.1:47830/real-app/ [chromium|webkit] [--only first,rail,dot,board,proactive,ask,duo,page,head,old,windows,phone,widths]
+//   node site/tools/home-check.mjs http://127.0.0.1:47830/real-app/ [chromium|webkit] [--only first,rail,dot,board,proactive,ask,duo,page,head,old,windows,phone,widths,newyear]
 // Playwright comes from web/node_modules, or from the folder in PLAYWRIGHT_FROM (its package.json's folder), so a clean
 // clone can be checked without npm install. Prints one line per check; exits 1 when one fails.
 import { createRequire } from 'node:module';
@@ -507,6 +507,66 @@ await part('widths', async () => {
       await p.context().close();
     }
   }
+});
+
+// src/home/newyear.js: a few days a year, by the visitor's date (the clock is set here, so this works all year)
+if (cfg.newYear) await part('newyear', async () => {
+  const at = async (date, o = {}, more = {}) => {
+    const p = await open({ viewport: { width: 1440, height: 900 }, ...o }, { lang: more.lang, init: `{ const T = +new Date(${date}); const now = Date.now(); const D = Date; window.__skip = 0; Date = class extends D { constructor(...a) { a.length ? super(...a) : super(T + D.now() - now + window.__skip); } static now() { return T + D.now() - now + window.__skip; } }; new PerformanceObserver((l) => l.getEntries().forEach((e) => (window.__cls = (window.__cls || 0) + (e.hadRecentInput ? 0 : e.value)))).observe({ type: 'layout-shift', buffered: true }); }` });
+    await p.waitForTimeout(more.wait ?? 700);
+    return p;
+  };
+  const sees = (p) => p.evaluate(() => ({ snow: document.querySelectorAll('.ny-snow').length, box: document.querySelectorAll('.ny-lights').length, wish: document.querySelector('.ny-wish')?.textContent || '' }));
+  const picture = (p) => p.evaluate(() => document.querySelector('.ny-snow').toDataURL());
+  const moves = async (p) => { const a = await picture(p); await p.waitForTimeout(400); return a !== await picture(p); };
+  for (const [name, date, on] of [['5 December, the clock of the link pictures', '2026, 11, 5, 9, 41', false], ['26 December', '2026, 11, 26, 12', true], ['7 January, the last minute', '2027, 0, 7, 23, 58', true], ['8 January', '2027, 0, 8, 0, 0, 1', false]]) {
+    for (const [lang, words] of [['', 'Happy New Year!'], ['ru/', 'С Новым годом!']]) {
+      const p = await at(date, {}, { lang });
+      const s = await sees(p);
+      t(`${lang || 'en/'}${name}: ${on ? 'it is there' : 'nothing of it'}`, on ? s.snow === 1 && s.box === 1 && s.wish === words : !s.snow && !s.box && !s.wish, s);
+      await p.context().close();
+    }
+  }
+  const p = await at('2027, 0, 7, 12');
+  await p.waitForFunction(() => document.documentElement.classList.contains('thread-done'), null, { timeout: 30000 });
+  await p.waitForTimeout(800);
+  const look = await p.evaluate(() => {
+    const words = (e) => { const l = document.createRange(); l.selectNodeContents(e); return l; }; // a line of text ends where its words end
+    const r = (e) => (e.matches('p') ? words(e) : e).getBoundingClientRect();
+    const c = document.querySelector('.ny-snow');
+    const k = c.width / r(c).width;
+    const g = c.getContext('2d');
+    const lit = [...document.querySelectorAll('.say .btn, .say .lede-w, .say .watch, .say .meta')].filter((e) => r(e).width).filter((e) => g.getImageData((r(e).left - r(c).left) * k, (r(e).top - r(c).top) * k, r(e).width * k, r(e).height * k).data.some((v, i) => i % 4 === 3 && v)).length;
+    const hidden = [c, document.querySelector('.ny-lights')].every((e) => e.getAttribute('aria-hidden') === 'true' && getComputedStyle(e).pointerEvents === 'none');
+    return { lit, hidden, lights: document.querySelectorAll('.ny-lights i').length, on: document.querySelectorAll('.ny-lights i.on').length, cls: window.__cls || 0 };
+  });
+  t('no flake on a button or on small text', look.lit === 0, look);
+  t('every light is on when the thread is drawn', look.lights > 15 && look.on === look.lights, look);
+  t('hidden from screen readers and from the mouse', look.hidden, look);
+  t('nothing on the page moves for it', look.cls < 0.001, look);
+  t('the snow falls', await moves(p));
+  await p.evaluate(() => scrollTo({ top: 3000, behavior: 'instant' }));
+  await p.waitForTimeout(300);
+  t('it stops when the first screen is out of view', !(await moves(p)));
+  await p.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+  await p.waitForTimeout(300);
+  t('and goes on when it is back', await moves(p));
+  const hide = (v) => p.evaluate((x) => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => x }); document.dispatchEvent(new Event('visibilitychange')); }, v);
+  await hide(true);
+  t('it stops in a hidden tab', !(await moves(p)));
+  await p.evaluate(() => (window.__skip = 864e5));
+  await hide(false);
+  const late = await sees(p);
+  t('a page left open takes it away on 8 January', !late.snow && !late.box && !late.wish, late);
+  await p.context().close();
+  const q = await at('2026, 11, 26, 12', { reducedMotion: 'reduce' }, { wait: 6000 });
+  const calm = await q.evaluate(() => ({ snow: getComputedStyle(document.querySelector('.ny-snow')).opacity, on: document.querySelectorAll('.ny-lights i.on').length, runs: document.getAnimations().filter((a) => a.effect.target.closest?.('.ny-lights, .ny-snow, .ny-wish')).length }));
+  t('less motion: no snow, and the lights are still', calm.snow === '0' && calm.on > 15 && !calm.runs && !(await moves(q)), calm);
+  await q.context().close();
+  const f = await at('2026, 11, 26, 12', PHONE, { wait: 14000 });
+  const small = await f.evaluate(() => ({ on: document.querySelectorAll('.ny-lights i.on').length, over: document.documentElement.scrollWidth - innerWidth, cls: window.__cls || 0, snow: getComputedStyle(document.querySelector('.ny-snow')).display }));
+  t('a phone: the lights are on its thread, no snow, nothing sideways, nothing moves', small.on > 5 && small.over <= 0 && small.cls < 0.001 && small.snow === 'none' && !(await moves(f)), small);
+  await f.context().close();
 });
 
 t('no errors and nothing loaded from outside', !errors.length, [...new Set(errors)].slice(0, 6).join(' | '));
