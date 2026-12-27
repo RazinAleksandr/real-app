@@ -18,6 +18,7 @@ import { bestScore, fuzzyScore, relTime, cx, MOD, CLOSE_ALL_KBD, WALL_KBD, isMac
 import { StatusDot, Spinner, Marked } from './common.jsx';
 import { parseQuestion, answerQuestion } from '../questions.js';
 import { Dialog } from './Overlays.jsx';
+import { openArchive, openTidyReview } from '../tidy.js';
 import { notePaletteResult, getTour, openedResult, useTourExample } from '../tour.js';
 
 let opener = null; // where the keyboard was when the palette opened
@@ -245,6 +246,8 @@ function buildCommands(s) {
     { id: 'theme-l', label: 'Theme: Light (Solarized)', run: () => setTheme('light') },
     { id: 'theme-s', label: 'Theme: Follow System', run: () => setTheme('system') },
     { id: 'settings', label: 'Open Settings', kbd: `${MOD},`, run: () => openSettings() },
+    { id: 'tidy', label: 'Tidy Up Chats…', run: () => openTidyReview() },
+    { id: 'archive', label: 'Open Archive', run: () => openArchive() },
     { id: 'usage', label: 'Open Usage (Limits and Cost)', run: () => openUsage() },
     { id: 'add-account', label: 'Add Account… (Claude, Codex or Antigravity)', run: () => openAddAccount('claude') },
     { id: 'report', label: REPORT_LABEL, run: openReport },

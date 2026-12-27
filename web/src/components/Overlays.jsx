@@ -266,14 +266,14 @@ export function Dialog() {
       <div className="modal-backdrop" onKeyDown={onKey} onMouseDown={(e) => e.target === e.currentTarget && resolveDialog(false)}>
         <div ref={box} className="modal" role="alertdialog" aria-labelledby="dlg-title" aria-describedby="dlg-body">
           <h3 id="dlg-title">{dialog.title}</h3>
-          <p id="dlg-body" className="muted">
-            {dialog.body}
-          </p>
+          <div id="dlg-body" className="muted">
+            {[dialog.body].flat().map((text, i) => <p key={i}>{text}</p>)}
+          </div>
           <div className="btn-row right">
-            <button type="button" className="btn" onClick={() => resolveDialog(false)} data-back>
+            <button type="button" ref={dialog.danger ? okRef : undefined} className="btn" onClick={() => resolveDialog(false)} data-back>
               Cancel
             </button>
-            <button type="button" ref={okRef} className="btn primary" onClick={() => resolveDialog(true)}>
+            <button type="button" ref={dialog.danger ? undefined : okRef} className={cx('btn', dialog.danger ? 'danger' : 'primary')} onClick={() => resolveDialog(true)}>
               {dialog.ok || 'OK'}
             </button>
           </div>

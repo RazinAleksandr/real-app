@@ -6,6 +6,7 @@ import { searchMessages } from '../../server/lib/history-rank.js';
 import { queryTerms } from '../../server/lib/history-text.js';
 import { hostCaps, slugify, IN_DEMO } from './lib.js';
 import { newElement, layoutLabel, fitText, reroute, bindEnd, emptyScene, STICKY } from './board.js';
+import { TIDY, TIDY_AGENT_DEFS, makeTidyFixture } from './fixtures-tidy.js';
 
 const HOME = '/Users/dev';
 // `?fixtures=1&demo=simple`: the small made-up world of the video guide (demo/record.mjs). Without it nothing changes.
@@ -255,7 +256,7 @@ function buildState() {
       // the account whose background service knows the chat (running or stopped); null = plain history.
       // Everything here started before Northwind got its own account. Codex chats belong to their Codex home.
       account: extra.codex ? 'codex' : status === 'dormant' ? null : DEMO ? DEMO_SPACE_ACCOUNT[spaceId] : 'default',
-      agentKind: extra.codex ? 'codex' : 'claude',
+      agentKind: extra.kind || (extra.codex ? 'codex' : 'claude'),
       lastActive: now - age * MIN - Math.floor(rnd() * 40) * 1000,
       lastPrompt,
       lastReply: extra.reply || defaultReply(status, lastPrompt),
@@ -263,6 +264,9 @@ function buildState() {
       pinned: !!extra.pinned,
       pinnedAt: extra.pinned ? now - (extra.pinnedAgo ?? 3 * D) * MIN : null,
       archived: !!extra.archived,
+      ...(extra.archived && { archivedAt: now - (extra.archived === true ? 3 : extra.archived) * D * MIN, archivedWhy: extra.why || 'you' }),
+      ...(extra.gone && { _gone: true }),
+      ...(TIDY && !extra.codex && !extra.kind && { expiresAt: now - age * MIN + 30 * D * MIN }), // Claude Code's own 30 days
       _parentName: extra.parent || null,
       _branchName: extra.branch || null, // a /branch copy of that chat
       _holds: !!extra.holds, // ...whose background job has that chat's id
@@ -271,7 +275,7 @@ function buildState() {
     byName[name] = a;
     return a;
   };
-  const agents = (NEW_USER ? NEW_USER_AGENT_DEFS : DEMO ? DEMO_AGENT_DEFS : MACHINES ? [...AGENT_DEFS, ...LAB_AGENT_DEFS] : AGENT_DEFS).map(makeAgent);
+  const agents = (NEW_USER ? NEW_USER_AGENT_DEFS : DEMO ? DEMO_AGENT_DEFS : MACHINES ? [...AGENT_DEFS, ...LAB_AGENT_DEFS] : TIDY ? [...AGENT_DEFS, ...TIDY_AGENT_DEFS] : AGENT_DEFS).map(makeAgent);
   // ?scale=N pads the demo with dormant root chats (performance checks with 125-210 chats)
   const scale = Math.min(400, Number(new URLSearchParams(globalThis.location?.search || '').get('scale')) || 0);
   for (let i = 0; agents.length < scale; i++) {
@@ -1797,6 +1801,7 @@ async function proactiveRequest(method, path, body) {
   return { ...mo };
 }
 
+let tidyRequest = null;
 export async function fixtureRequest(method, rawPath, body, { keepalive = false } = {}) {
   const d = getDb();
   const url = new URL(rawPath, 'http://fixtures.local');
@@ -1835,6 +1840,7 @@ export async function fixtureRequest(method, rawPath, body, { keepalive = false 
     if (IN_DEMO) return { version: new URLSearchParams(location.search).get('version'), system: { os }, agents: [] };
     return { version: null, system: null, agents: [] };
   }
+  if (/^\/api\/(tidy|archive)(\/|$)/.test(path)) return (tidyRequest ||= makeTidyFixture({ db: getDb, emit, emitAgents, HttpError: FixtureHttpError }))(method, path, body);
   if (path === '/api/proactive' || path.startsWith('/api/proactive/')) return proactiveRequest(method, path, body);
   // "Star Real on GitHub": the smoke test sets globalThis.__orbitFixtureStar = { starred, ok } to play gh's answers,
   // and counts the GETs in __orbitFixtureStarGets (What's New asks once per opening)

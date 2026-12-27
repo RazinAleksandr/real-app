@@ -131,6 +131,9 @@ let state = {
   // moments, today: {spaces: {id: {looks, costUsd}}}, looking: [spaceId]}; null until loaded or when the server has it
   // off. proactivePanel: the orb's panel is open (proactiveFocus: the moment to show first).
   proactive: null,
+  // Tidy Up (tidy.js): {days, auto, snoozedUntil, items: [{id, reason}], last}; null when the server has none
+  tidy: null,
+  tidyReview: false,
   proactivePanel: false,
   proactiveFocus: null,
   proactiveSpace: null,
@@ -657,6 +660,7 @@ async function loadAll(palette) {
   setState({ boot: 'ready', pairError: null });
   if (palette) return;
   loadProactive();
+  if (!state.isMobile) api.tidy().then((tidy) => setState({ tidy }), () => {});
   loadRemote();
   loadMachines();
   if (!RELAY_MODE) loadRelay();
@@ -772,6 +776,8 @@ function startEvents() {
         onReminder(msg.note);
       } else if (msg.type === 'proactive' && msg.proactive) {
         setState({ proactive: msg.proactive });
+      } else if (msg.type === 'tidy') {
+        api.tidy().then((tidy) => setState({ tidy }), () => {});
       } else if (msg.type === 'suggestion' && msg.suggestion) {
         onSuggestion(msg.suggestion);
       } else if (msg.type === 'board') {
@@ -2509,9 +2515,10 @@ export function setDefaultPermissions(mode) {
   api.setPermissions(mode).catch((e) => errorToast(e, 'Could not save'));
 }
 
-// A yes/no question in the modal. → true when the user confirms.
-export async function confirmDialog({ title, body, ok }) {
-  const yes = await new Promise((resolve) => setState({ dialog: { kind: 'confirm', title, body, ok, resolve }, contextMenu: null, quickPick: null }));
+// A yes/no question in the modal. → true when the user confirms. body: text, or several paragraphs. danger: it cannot be
+// undone, so the keyboard starts on Cancel.
+export async function confirmDialog({ title, body, ok, danger = false }) {
+  const yes = await new Promise((resolve) => setState({ dialog: { kind: 'confirm', title, body, ok, danger, resolve }, contextMenu: null, quickPick: null }));
   setState({ dialog: null });
   return yes;
 }

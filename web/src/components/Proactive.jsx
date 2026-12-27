@@ -10,6 +10,7 @@ import {
 } from '../state.js';
 import { cx, relTime, initials, spaceAccent, projectTitle } from '../lib.js';
 import { useNow, Spinner } from './common.jsx';
+import { TidyCard } from './Tidy.jsx';
 
 // What each level does, in one sentence each (the slider shows the one under the thumb).
 export const LEVEL_TEXT = {
@@ -175,6 +176,7 @@ export function ProactivePanel({ mobile = false }) {
       )}
 
       <div className="pv-body">
+        {!mobile && <TidyCard />}
         {now.length > 0 && (
           <section className="pv-section">
             <div className="pv-section-title">Now <span className="pv-count">{now.length}</span></div>
