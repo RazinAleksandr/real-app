@@ -290,53 +290,6 @@ struct ConnectionBanner: View {
   }
 }
 
-/// The computers in the toolbar: each with how it is, Computers… (rename, remove), Add Computer…, About; in the demo,
-/// leaving it.
-struct MacMenu: View {
-  @Environment(AppModel.self) private var model
-  @State private var list = false
-  @State private var adding = false
-  @State private var about = false
-
-  var body: some View {
-    Menu {
-      if model.isDemo {
-        Section("Demo") {
-          Button("Leave the Demo", systemImage: "xmark.circle") { model.leaveDemo() }
-        }
-      } else {
-        Section(model.machines.count == 1 ? model.macName : "Computers") {
-          if model.machines.count > 1 {
-            ForEach(model.machines) { m in
-              Button { list = true } label: {
-                Label(m.name, systemImage: m.isReady ? "circle.fill" : "circle")
-                Text(m.status)
-              }
-            }
-          }
-          Button("Computers…", systemImage: "list.bullet") { list = true }
-          Button("Add Computer…", systemImage: "plus") { adding = true }
-        }
-      }
-      Button("About Real", systemImage: "info.circle") { about = true }
-    } label: {
-      Image(systemName: model.isDemo && model.demoBadge ? "play.rectangle.on.rectangle" : "laptopcomputer")
-        .accessibilityLabel(model.isDemo ? "Demo" : model.machines.count == 1 ? model.macName : "Computers")
-    }
-    .sheet(isPresented: $about) { AboutView() }
-    .sheet(isPresented: $list) { MachinesView() }
-    #if DEBUG
-      .onAppear {
-        if Fixtures.route == "machines" { list = true }
-        if Fixtures.route == "about" { about = true }
-        if Fixtures.route == "consent" { ConsentWindow.shared.show() }
-        if Fixtures.route == "add-computer" { adding = true }
-      }
-    #endif
-    .sheet(isPresented: $adding) { AddMachineView() }
-  }
-}
-
 /// "~/work/northwind" for a Space's folder.
 func shortPath(_ path: String?) -> String? {
   guard let path else { return nil }
