@@ -1579,7 +1579,8 @@ archive (one Undo brings them back), and only the user deletes. Plain rules, no 
 - **Asking**: the card in the orb's panel (desktop layout) with Archive, Review and Not Now, and `Tidy Up Chats…` in ⌘K, which
   works at any time. After the first batch the card offers "Archive old chats by itself" (off until the user turns it on;
   also in Settings → Chats): once in 24 hours, from 10 minutes after the start, without a notification; the panel shows
-  "Archived N chats · Undo" for a day.
+  "Archived N chats · Undo" for a day. With `features.proactive` off there is no orb: the archive page says it at the
+  top, while the batch can be undone (`last`, null once none of its chats is archived).
 - **A batch** checks every chat again right before; running ones are stopped first, and one that started to work stays. Each
   write to state.json has the archived chats and the batch together, so an Undo after a restart brings back exactly what was
   archived; the daily run goes on in its batch. Changes run one at a time.

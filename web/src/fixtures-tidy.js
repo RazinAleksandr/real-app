@@ -37,6 +37,7 @@ const CAN_DELETE = new Set(['codex', 'antigravity', 'opencode']);
 
 export function makeTidyFixture({ db, emit, emitAgents, HttpError }) {
   const t = { days: 14, auto: false, snoozedUntil: 0, keep: new Set(), last: null, batch: [] };
+  let held = new Set();
   const items = () => (!TIDY ? [] : db().agents.flatMap((a) => {
     if (a.archived || a.pinned || a.status !== 'dormant' || t.keep.has(a.id) || held.has(a.id)) return [];
     const age = Date.now() - a.lastActive;
@@ -44,8 +45,14 @@ export function makeTidyFixture({ db, emit, emitAgents, HttpError }) {
     if (a.userCount === 1 && age > 3 * DAY) return [{ id: a.id, reason: 'try' }];
     return t.days && age > t.days * DAY ? [{ id: a.id, reason: 'quiet' }] : [];
   }));
-  let held = new Set();
-  const view = (look) => ({ days: t.days, auto: t.auto, snoozedUntil: t.snoozedUntil, items: look || (t.days && !t.auto) ? items() : [], last: t.last });
+  // `?tidy=auto`: Real archived some by itself two hours ago
+  if (TIDY === 'auto') {
+    const at = Date.now() - 2 * 3600e3;
+    const list = items().slice(0, 6);
+    for (const { id, reason } of list) Object.assign(db().agents.find((a) => a.id === id), { archived: true, archivedAt: at, archivedWhy: reason });
+    Object.assign(t, { auto: true, batch: list.map((x) => x.id), last: { id: 'by-itself', at, count: list.length, auto: true } });
+  }
+  const view = (look) => ({ days: t.days, auto: t.auto, snoozedUntil: t.snoozedUntil, items: look || (t.days && !t.auto) ? items() : [], last: db().agents.some((a) => a.archived && t.batch.includes(a.id)) ? t.last : null });
   const both = (extra) => {
     setTimeout(() => { emitAgents(); emit({ type: 'tidy' }); }, 30);
     return { agents: db().agents.map((a) => ({ ...a })), tidy: view(), ...extra };

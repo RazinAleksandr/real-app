@@ -12804,6 +12804,17 @@ body.mod-held .wall-index {
 .td-icon {
   color: var(--fg-muted);
 }
+.td-by-itself {
+  margin-bottom: 14px;
+  padding: 9px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 12.5px;
+}
+.td-ago {
+  flex: 1;
+  color: var(--fg-muted);
+}
 .td-line-text {
   flex: 1;
   padding: 0;
@@ -12819,6 +12830,7 @@ body.mod-held .wall-index {
   text-decoration: underline;
 }
 .td-card .link,
+.td-by-itself .link,
 .td-picked .link {
   padding: 0;
   border: 0;

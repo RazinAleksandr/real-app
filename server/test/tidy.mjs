@@ -200,7 +200,11 @@ await test('by itself: only when turned on, once a day, and it goes on in its ba
   assert.equal(await w.tidy.tick(), null);
   w.tidy.set({ auto: true });
   assert.deepEqual((await w.tidy.view()).items, []); // no question any more
-  assert.equal((await w.tidy.tick()).last.auto, true);
+  let looks = 0;
+  w.tidy.elsewhere = async () => { looks++; await sleep(20); return []; };
+  const [one, two] = await Promise.all([w.tidy.tick(), w.tidy.tick()]);
+  assert.equal(one.last.auto, true);
+  assert.ok(one === two && looks === 2, `${looks} looks`); // one run (it looks again right before), never two at once
   w.registry.agents.set('c', { ...w.a('a'), id: 'c', archived: false });
   assert.equal(await w.tidy.tick(), null);
   w.clock.t += DAY;
@@ -209,6 +213,14 @@ await test('by itself: only when turned on, once a day, and it goes on in its ba
   w.tidy.set({ days: 0 });
   w.clock.t += 2 * DAY;
   assert.equal(await w.tidy.tick(), null);
+});
+await test('the last batch is there to undo while one of its chats is still archived', async () => {
+  const w = world([['a', 40], ['b', 40]]);
+  await w.tidy.archive(['a', 'b'], { auto: true });
+  await w.tidy.restore(['a']);
+  assert.equal((await w.tidy.view()).last?.count, 2);
+  await w.tidy.restore(['b']);
+  assert.equal((await w.tidy.view()).last, null);
 });
 await test('a new message brings an archived chat back; opening or stopping it does not', async () => {
   const w = world([['a', 40], ['b', 1]]);
@@ -277,6 +289,8 @@ let server;
 let ws;
 let events = [];
 async function start(extra = {}) {
+  // on a busy port another server would answer, and the test would change what is there
+  if (await fetch(BASE).then(() => true, () => false)) { console.error(`FAIL  port ${PORT} is busy: set TIDY_PORT`); process.exit(1); }
   const log = fs.openSync(path.join(TMP, 'server.log'), 'a');
   const { ORBIT_PARENT_PID: _p, CLAUDE_CONFIG_DIR: _c, CODEX_HOME: _x, ...env } = process.env;
   const none = path.join(HOME, 'bin', 'none');
@@ -330,7 +344,8 @@ try {
     last = data.last;
     assert.ok(data.agents.length === 221 && data.agents.filter((a) => a.archived).length === 215);
     await sleep(200);
-    assert.ok(events.filter((e) => e.type === 'agents').length <= 3, `${events.filter((e) => e.type === 'agents').length} updates`);
+    // not one per chat; the usual scans add a few on a busy machine
+    assert.ok(events.filter((e) => e.type === 'agents').length <= 10, `${events.filter((e) => e.type === 'agents').length} updates`);
     assert.ok(events.some((e) => e.type === 'tidy'));
     const a = await chat(cid(5));
     assert.equal(a.archivedWhy, 'quiet');

@@ -147,6 +147,21 @@ function Review() {
 
 const OLD_MS = 30 * DAY;
 
+// Real tidied up by itself, and without Proactive there is no orb to say so: said here while it can be undone.
+function ByItself() {
+  const last = useApp((s) => (s.proactive === null && s.tidy?.last?.auto ? s.tidy.last : null));
+  useNow(60000);
+  if (!last) return null;
+  return (
+    <div className="td-line td-by-itself" role="status">
+      <Icon name="archive" size={14} className="td-icon" />
+      <span>Archived {chats(last.count)}</span>
+      <span className="td-ago">{ago(last.at)}</span>
+      <button type="button" className="link" onClick={() => undoTidy(last.id)}>Undo</button>
+    </div>
+  );
+}
+
 export function ArchivePage() {
   const spaces = useApp((s) => s.spaces);
   const agents = useApp((s) => s.agents);
@@ -207,6 +222,7 @@ export function ArchivePage() {
       </header>
       <div className="us-body">
         <div className="td-wrap">
+          <ByItself />
           <div className="td-tools">
             <div className="filter-box td-find">
               <Icon name="search" size={13} />

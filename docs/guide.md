@@ -132,7 +132,7 @@ In a narrow window the Wall shows as many columns as fit, at least one. On the p
   asks again in a month. **Undo** brings the whole batch back. ⌘K → *Tidy Up Chats…* does the same at any time, also with
   Proactive off. Pinned chats, chats that work or wait for you, and the ones with a tab, a Wall tile, unsent text or a
   reminder always stay. After the first time you can turn on *Archive old chats by itself*: once a day, with one line in
-  the panel. The period and the switch are in Settings → Chats.
+  the panel (at the top of the archive when Proactive is off for all of Real). The period and the switch are in Settings → Chats.
 - **The archive**: ⌘K → *Open Archive*, or the box on the sidebar's *Archived* line. It shows when and why each chat was
   archived; tick several to bring them back. ⌘K finds archived chats too and marks them. Write in one and it is back in
   the list.
