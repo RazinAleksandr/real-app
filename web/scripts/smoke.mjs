@@ -5162,6 +5162,65 @@ try {
     }
   });
 
+  await check('new feature: the newest one once, in a quiet moment; not to someone new, not over Needs you or the palette; Esc and Not Now close it; an older one never follows', async () => {
+    const entry = (id, version, more) => ({ id, version, title: `Title ${id}`, text: 'One sentence.', image: `${id}.png`, button: 'Try It', action: id, clients: ['web'], ...more });
+    const list = [entry('old', '0.9.0'), entry('new', '0.10.0'), entry('phone', '0.11.0', { clients: ['iphone'] }), entry('server', '0.12.0', { needs: 'notThere' })];
+    const start = async (ctx, opts) => {
+      const p = await ctx.newPage();
+      watch(p);
+      await p.addInitScript((o) => { globalThis.__orbitIntros = o; }, { list, start: 300, quiet: 300, known: true, ...opts });
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.home');
+      return p;
+    };
+    const seen = (p) => p.evaluate(() => JSON.parse(localStorage.getItem('orbit.introsSeen.fixtures') || '[]'));
+    const box = '.modal.intro';
+    const world = () => browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'dark', reducedMotion: 'reduce' });
+    const [one, two, three] = await Promise.all([world(), world(), world()]);
+    try {
+      await Promise.all([
+        (async () => {
+          let p = await start(one);
+          await wait(1200);
+          expect((await p.locator(box).count()) === 0, 'opened over Needs you');
+          await p.keyboard.press('Meta+,');
+          await p.waitForSelector(box);
+          expect((await p.locator(`${box} h3`).innerText()) === 'Title new', 'not the newest this client and server have');
+          expect(await p.evaluate(() => document.activeElement?.textContent === 'Try It'), 'Try It has no keyboard');
+          await p.keyboard.press('Escape');
+          await p.waitForSelector(box, { state: 'detached' });
+          expect((await seen(p)).join() === 'new', `seen: ${await seen(p)}`);
+          await p.close();
+          p = await start(one);
+          await p.keyboard.press('Meta+,');
+          await wait(1200);
+          expect((await p.locator(box).count()) === 0, 'shown again, or an older one after it');
+        })(),
+        (async () => {
+          const p = await start(two, { known: false });
+          await p.keyboard.press('Meta+,');
+          await wait(1200);
+          expect((await p.locator(box).count()) === 0, 'shown to someone new');
+          expect((await seen(p)).length === list.length, 'what exists does not count as seen');
+        })(),
+        (async () => {
+          const p = await start(three, { start: 1500 });
+          await p.keyboard.press('Meta+,');
+          await p.keyboard.press('Meta+k');
+          await p.waitForSelector('.pal-input');
+          await wait(2200);
+          expect((await p.locator(box).count()) === 0, 'opened over the palette');
+          await p.keyboard.press('Escape');
+          await p.waitForSelector(box);
+          await p.click(`${box} .btn:has-text("Not Now")`);
+          await p.waitForSelector(box, { state: 'detached' });
+        })(),
+      ]);
+    } finally {
+      await Promise.all([one, two, three].map((c) => c.close()));
+    }
+  });
+
   await check('star ask: 5 replies and an hour in, when a chat finishes and you are not typing; Later: 2 days and 15 more; at most 5 times; old counters move over; gh, the browser, never, already starred', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
     const p = await ctx.newPage();
@@ -10926,6 +10985,7 @@ try {
         await p.waitForSelector('.toast');
         await press(p, '.toast .btn:has-text("What\'s new")');
       }, '.whats-new'],
+      ['a new feature', (p) => p.evaluate(() => window.__orbitOpenIntro({ id: 'x', title: 'A feature', text: 'One sentence.', image: '../icon.svg', button: 'Try It' })), '.modal.intro'],
       ['a note\'s picture', async (p) => {
         await p.keyboard.press('Meta+KeyJ');
         await p.click('.journal-panel button[aria-label="New Note"]');
