@@ -7928,10 +7928,10 @@ try {
       await p.click('.journal-panel button[aria-label="New Note"]');
       await p.waitForSelector('.jn-sheet');
       await p.keyboard.type('A note in the demo');
-      await p.waitForFunction(() => localStorage.getItem('orbit.demo.noteDraft')?.includes('A note in the demo'));
+      await p.waitForFunction(() => Object.entries(localStorage).some(([k, v]) => k.startsWith('orbit.demo.noteDraft/') && v.includes('A note in the demo')));
       await p.keyboard.press('Escape');
       await p.waitForSelector('.jn-sheet', { state: 'detached' });
-      await p.waitForFunction(() => !localStorage.getItem('orbit.demo.noteDraft'));
+      await p.waitForFunction(() => !Object.keys(localStorage).some((k) => k.startsWith('orbit.demo.noteDraft')));
       await p.keyboard.press('Meta+j');
       await p.waitForSelector('.journal-panel', { state: 'detached' });
       expect(await own() === before, 'the demo changed what the user\'s Real remembers');
@@ -9649,7 +9649,7 @@ try {
       await p.waitForSelector('.toast:has-text("Your changes to a note were saved")');
       const kept = await p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'PATCH' && /^\/api\/notes\//.test(r.path)).map((r) => r.body.text));
       expect(kept.some((t) => t?.endsWith('Also book the room.')), `the edit: ${JSON.stringify(kept)}`);
-      expect(!(await p.evaluate(() => localStorage.getItem('orbit.noteDraft'))), 'the draft stayed after it was saved');
+      expect(!(await p.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith('orbit.noteDraft')))), 'the draft stayed after it was saved');
       // A copy of words the server has already (saved as they were typed; the page went before the answer came back):
       // dropped at the next start without a word.
       await p.reload();
@@ -9664,7 +9664,7 @@ try {
       await p.evaluate((d) => localStorage.setItem('orbit.noteDraft', JSON.stringify(d)), { id: noteId, fresh: false, ...words, place: null, source: null, remindAt: null });
       await p.reload();
       await p.waitForSelector('.journal-panel .jh-bar');
-      await p.waitForFunction(() => !localStorage.getItem('orbit.noteDraft'));
+      await p.waitForFunction(() => !Object.keys(localStorage).some((k) => k.startsWith('orbit.noteDraft')));
       await p.waitForTimeout(600);
       expect(!(await p.locator('.toast:has-text("were saved"), .toast:has-text("was saved")').count()), 'a toast about words the server had');
       const sentAgain = await p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'PATCH' && /^\/api\/notes\//.test(r.path)).length);
@@ -9724,7 +9724,7 @@ try {
       await p.waitForSelector('.jn-sheet', { state: 'detached' });
       expect((await reqs('POST', `^/api/notes/${id}/place$`)).length === 1, 'Done did not place it by its words');
       expect((await reqs('POST', '^/api/notes$')).length === 1, 'Done made another note');
-      expect(!(await p.evaluate(() => localStorage.getItem('orbit.noteDraft'))), 'the draft stayed after Done');
+      expect(!(await p.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith('orbit.noteDraft')))), 'the draft stayed after Done');
       // Discard Note on a note whose words were saved already: it is gone.
       await p.click('.journal-panel button[aria-label="New Note"]');
       await p.waitForFunction(() => document.activeElement?.matches('.jn-sheet .jn-text'));
@@ -9754,7 +9754,7 @@ try {
           if (i === words.length) (clearInterval(tick), done());
         }, 60);
       }));
-      const copy = await p.evaluate(() => JSON.parse(localStorage.getItem('orbit.noteDraft') || 'null'));
+      const copy = await p.evaluate(() => JSON.parse(Object.entries(localStorage).find(([k]) => k.startsWith('orbit.noteDraft/'))?.[1] || 'null'));
       expect(copy?.text?.startsWith('Nobody answers'), `no copy on this device: ${JSON.stringify(copy)}`);
     } finally {
       await ctx.close();
@@ -9822,13 +9822,13 @@ try {
       answer = await p.evaluate(() => window.orbitApp.saveAll());
       let sent = await saves();
       expect(answer?.saved === 1 && answer.failed === 0 && sent.at(-1) === 'Ask the lab for the A100 slot', `new note: ${JSON.stringify({ answer, sent })}`);
-      expect(!(await p.evaluate(() => localStorage.getItem('orbit.noteDraft'))), 'a copy stayed on this device after the quit save');
+      expect(!(await p.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith('orbit.noteDraft')))), 'a copy stayed on this device after the quit save');
       // A note the server does not answer for: it counts as failed before the app's 2 s are up, and the copy on this
       // device stays for the next start.
       await p.keyboard.type(' on Tuesday');
       await p.evaluate(() => (globalThis.__orbitFixtureSilent = true));
       answer = await p.evaluate(() => Promise.race([window.orbitApp.saveAll(), new Promise((r) => setTimeout(() => r('waited 2 s'), 2000))]));
-      const copy = await p.evaluate(() => JSON.parse(localStorage.getItem('orbit.noteDraft') || 'null'));
+      const copy = await p.evaluate(() => JSON.parse(Object.entries(localStorage).find(([k]) => k.startsWith('orbit.noteDraft/'))?.[1] || 'null'));
       expect(answer?.failed === 1 && copy?.text === 'Ask the lab for the A100 slot on Tuesday', `silent server: ${JSON.stringify({ answer, copy })}`);
     } finally {
       await ctx.close();

@@ -425,7 +425,7 @@ export async function bootRelay({ inBrowser = false, scanned = null } = {}) {
   const offer = scanned || readOffer();
   const saved = loadPairing();
   if (saved && ls.get('noteDraft', null)) {
-    ls.set(noteDraftKey(saved.hostId), ls.get('noteDraft', null)); // kept before drafts were one per computer
+    ls.set(`noteDraft@${saved.hostId}`, ls.get('noteDraft', null)); // kept before drafts were one per computer
     ls.remove('noteDraft');
   }
   let fresh = offer && !(saved && saved.hostId === offer.hostId);
@@ -1078,69 +1078,148 @@ function onReminder(note) {
 
 // Notes live on the server (lib/journal.js); every page keeps all of them, newest first, and the 'note' events keep
 // them in step across the Mac and the phone.
+let notesOf; // the computer the notes in `state` came from (relayHost; undefined: none yet)
 export async function loadNotes() {
+  const host = relayHost();
   try {
     const r = await api.notes({ limit: 5000 });
+    if (host !== relayHost()) return; // paired with another computer meanwhile
+    notesOf = host;
     setState({ notes: Array.isArray(r?.notes) ? r.notes : [], notesLoaded: true });
-    restoreNoteDraft().then(restoreTakes);
+    sendKept();
   } catch {
     setState({ notesLoaded: true }); // an older server without the journal
   }
 }
 
-// The note being written is kept on this device as it is typed, so a reload, a closed window or Quit loses nothing:
-// the next start saves it (Open shows it). Its words only; its files have copies of their own (takes.js).
-// Through the relay each computer has its own: a phone paired with another one neither sends it there nor loses it.
-const noteDraftKey = (host = relayHost()) => (host ? `noteDraft@${host}` : 'noteDraft');
-export function keepNoteDraft(draft) {
-  if (draft) ls.set(noteDraftKey(), { ...draft, at: Date.now() });
-  else ls.remove(noteDraftKey());
+// A note being written is kept on this device as it is typed, so a reload, a closed window or Quit loses nothing. Its
+// words only; its files have copies of their own (takes.js). Each note has its own copy, by its id, so one that could
+// not be sent waits there while others are written. Through the relay the name has the computer too: a phone paired
+// with another one neither sends it there nor loses it.
+const draftStart = (host) => `noteDraft${host ? `@${host}` : ''}/`;
+export const noteDraftName = (id) => draftStart(relayHost()) + id;
+export const noteDraft = (name) => ls.get(name, null);
+export function keepNoteDraft(name, draft) {
+  if (draft) ls.set(name, { ...draft, at: Date.now() });
+  else ls.remove(name);
 }
-let draftRestored = false;
-async function restoreNoteDraft() {
-  if (draftRestored || state.noteSheet || !maySend()) return; // once a start, never under the note being written, nor before it may be sent
-  draftRestored = true;
-  const d = ls.get(noteDraftKey(), null);
-  if (d && !d.id && d.newId && state.notes.some((n) => n.id === d.newId)) d.id = d.newId; // made; the page went before the answer
-  if (!d || (!d.title?.trim() && !d.text?.trim()) || (d.id && !state.notes.some((n) => n.id === d.id))) return keepNoteDraft(null);
-  // The server got the words already (saved as they were typed; the page went before it heard back): nothing to say.
-  // A new note set to Auto is placed by them, as Done would have.
-  const there = d.id && state.notes.find((n) => n.id === d.id);
-  if (there && (there.title || '') === (d.title || '').trim() && (there.text || '') === (d.text || '')) {
-    keepNoteDraft(null);
-    if (d.place === 'auto' || d.place?.within) await saveNote({ id: d.id, title: d.title || '', text: d.text || '', place: d.place });
+// The note open in an editor is that editor's to send, in this window or another (its lock). Where a browser has no
+// locks, in this window. → the end of it; unsent: the editor could not send it, so it goes with the kept ones
+const openDrafts = new Map(); // name → how many editors
+const draftLock = (name) => `orbit-draft:${name}`;
+export function holdNoteDraft(name) {
+  let over = false;
+  let unlock = null;
+  openDrafts.set(name, (openDrafts.get(name) || 0) + 1);
+  navigator.locks?.request(draftLock(name), () => over || new Promise((done) => (unlock = done))).catch(() => {});
+  return (unsent = false) => {
+    if (over) return;
+    over = true;
+    unlock?.();
+    const left = openDrafts.get(name) - 1;
+    if (left) openDrafts.set(name, left);
+    else openDrafts.delete(name);
+    if (unsent && state.events === 'open') sendKept();
+  };
+}
+
+// What waits on this device goes to its computer: at a start, when the connection is back, and once it may be sent
+// (consent.js). The notes first, then the recordings and files, which look for their notes.
+let sending = false;
+let sendAgain = false;
+async function sendKept() {
+  if (!maySend() || notesOf === undefined || notesOf !== relayHost()) return;
+  if (sending) {
+    sendAgain = true;
     return;
   }
-  const note = await saveNote({ id: d.id || undefined, newId: d.newId || undefined, title: d.title || '', text: d.text || '', place: d.place || undefined, source: d.source || null, remindAt: d.remindAt || undefined });
-  if (!note) return; // kept for the next start
-  keepNoteDraft(null);
-  toast({
-    title: d.id && !d.fresh ? 'Your changes to a note were saved' : 'The note you were writing was saved',
-    body: (note.title || note.text || '').slice(0, 80),
-    timeout: 8000,
-    actions: [{ label: 'Open', run: () => { openNote(note.id); openNoteSheet({ id: note.id }); } }],
-  });
+  sending = true;
+  try {
+    await sendDrafts();
+    await restoreTakes();
+  } catch {
+    /* it stays on this device */
+  }
+  sending = false;
+  if (!sendAgain) return;
+  sendAgain = false;
+  sendKept();
+}
+whenAllowed(() => sendKept());
+
+async function sendDrafts() {
+  const host = relayHost();
+  // one copy for all notes, as it was kept before
+  for (const old of ['noteDraft', ...(host ? [`noteDraft@${host}`] : [])]) {
+    const d = noteDraft(old);
+    if (d) keepNoteDraft(draftStart(host) + (d.id || d.newId || 'old'), d);
+    ls.remove(old);
+  }
+  const names = ls.keys(draftStart(host)).sort((x, y) => (noteDraft(x)?.at || 0) - (noteDraft(y)?.at || 0));
+  const saved = [];
+  let failed = 0;
+  for (const name of names) {
+    if (host !== relayHost()) return;
+    if (openDrafts.has(name)) continue;
+    const send = async () => {
+      const r = await sendDraft(name);
+      if (r?.note) saved.push(r);
+      else if (r?.failed) failed++;
+    };
+    if (navigator.locks) await navigator.locks.request(draftLock(name), { ifAvailable: true }, (lock) => lock && send());
+    else await send();
+  }
+  if (saved.length === 1) {
+    const { note, edited } = saved[0];
+    toast({
+      title: edited ? 'Your changes to a note were saved' : 'The note you were writing was saved',
+      body: (note.title || note.text || '').slice(0, 80),
+      timeout: 8000,
+      actions: [{ label: 'Open', run: () => { openNote(note.id); openNoteSheet({ id: note.id }); } }],
+    });
+  } else if (saved.length) {
+    toast({ title: `${saved.length} notes kept on this device were saved`, body: saved.map(({ note }) => (note.title || note.text || '').slice(0, 30)).join(' · '), timeout: 8000 });
+  }
+  if (failed) toast({ key: 'kept-notes', kind: 'warn', title: failed === 1 ? 'A note is not saved yet' : `${failed} notes are not saved yet`, body: 'Real did not answer. What you wrote stays on this device and is saved when it does.', timeout: 12000 });
+}
+// → { note, edited } saved, { failed }, or null when there was nothing to say
+async function sendDraft(name) {
+  const d = noteDraft(name);
+  const was = JSON.stringify(d);
+  // gone, unless an editor opened meanwhile wrote more
+  const drop = () => JSON.stringify(noteDraft(name)) === was && keepNoteDraft(name, null);
+  const id = d?.id || (state.notes.some((n) => n.id === d?.newId) ? d.newId : null); // made; the page went before the answer
+  const there = id && state.notes.find((n) => n.id === id);
+  if (!d || (!d.title?.trim() && !d.text?.trim()) || (id && !there)) return drop(), null;
+  // The server got the words already (saved as they were typed; the page went before it heard back): nothing to say.
+  // A new note set to Auto is placed by them, as Done would have.
+  if (there && (there.title || '') === (d.title || '').trim() && (there.text || '') === (d.text || '')) {
+    drop();
+    if (d.place === 'auto' || d.place?.within) await saveNote({ id, title: d.title || '', text: d.text || '', place: d.place }, { quiet: true });
+    return null;
+  }
+  const note = await saveNote({ id: id || undefined, newId: d.newId || undefined, title: d.title || '', text: d.text || '', place: d.place || undefined, source: d.source || null, remindAt: d.remindAt || undefined }, { quiet: true });
+  if (!note) return { failed: true };
+  drop();
+  return { note, edited: !!id && !d.fresh };
 }
 // A recording or a file a page left without its note (a reload, a crash, Quit with no answer in time): in its note now,
 // or in a note of its own when that one is gone. The server transcribes a recording as any other.
-// Allowed to send again (consent.js): what waited on this device goes, but not from under an open note, which sends its own.
-whenAllowed(() => {
-  if (!state.notesLoaded || state.noteSheet) return;
-  draftRestored = false;
-  restoreNoteDraft().then(restoreTakes);
-});
 function restoreTakes() {
   if (!maySend()) return Promise.resolve();
   return eachLeftTake(async ({ file, about }) => {
+    if (notesOf !== relayHost()) return false;
     const there = about.id && state.notes.find((n) => n.id === about.id);
     if (there?.attachments.some((f) => f.key === fileKey(file) || (!about.file && f.name === file.name))) return true; // it got there; the page went before the answer
     const note = await saveNote(there
       ? { id: there.id, files: [file] }
       : { ...(about.fresh ? { newId: about.id || undefined, source: about.source, remindAt: about.remindAt || undefined } : {}), place: about.place || 'auto', files: [file] }, { quiet: true });
     if (!note) {
-      toast({ kind: 'warn', title: `${about.file ? file.name : 'A recording'} is not in its note yet`, body: 'Real did not take it. It stays on this device and is saved at the next start.', timeout: 12000 });
+      toast({ kind: 'warn', title: `${about.file ? file.name : 'A recording'} is not in its note yet`, body: 'Real did not take it. It stays on this device and is saved when it does.', timeout: 12000 });
       return false;
     }
+    const told = about.id && state.toasts.find((t) => t.key === `unsent:${about.id}`); // Journal.jsx said it was not there
+    if (told) dismissToast(told.id);
     toast({
       ...(about.file ? { key: `files:${note.id}` } : {}), // several files of one note: one message
       title: about.file ? 'What you were adding to a note was saved' : 'The recording you were making was saved',

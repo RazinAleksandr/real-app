@@ -256,6 +256,13 @@ export const store = {
       /* private mode */
     }
   },
+  keys(start) {
+    try {
+      return Object.keys(localStorage).filter((k) => k.startsWith(STORE_PREFIX + start)).map((k) => k.slice(STORE_PREFIX.length));
+    } catch {
+      return [];
+    }
+  },
 };
 
 export function initials(title) {
