@@ -29,16 +29,24 @@ enum AppTheme: String, CaseIterable, Identifiable {
 
 /// The gear at the top right of Spaces.
 struct SettingsButton: View {
+  @Environment(Intros.self) private var intros
   @State private var open = false
+  @State private var page: SettingsView.Page?
 
   var body: some View {
     Button("Settings", systemImage: "gearshape") { open = true }
       .accessibilityIdentifier("settings")
-      .sheet(isPresented: $open) { SettingsView() }
+      .sheet(isPresented: $open, onDismiss: { page = nil }) { SettingsView(start: $page) }
+      .onChange(of: intros.action) { _, action in
+        guard action == "app-icon" else { return }
+        intros.action = nil
+        page = .icon
+        open = true
+      }
       #if DEBUG
         .onAppear {
           if Fixtures.route == "consent" { ConsentWindow.shared.show() }
-          if ["settings", "about", "machines", "add-computer"].contains(Fixtures.route) { open = true }
+          if ["settings", "app-icon", "about", "machines", "add-computer"].contains(Fixtures.route) { open = true }
         }
       #endif
   }
@@ -46,13 +54,15 @@ struct SettingsButton: View {
 
 /// Settings: how the app looks and opens chats, notifications, the computers, and what the app says about itself.
 struct SettingsView: View {
-  enum Page: Hashable { case computers, ai, about }
+  enum Page: Hashable { case icon, computers, ai, about }
 
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var phase
   @Environment(AppModel.self) private var model
   @AppStorage(AppTheme.key) private var theme: AppTheme = .system
   @AppStorage("chatMode") private var chatMode: ChatMode = .terminal
+  /// The page to open at (Try It in the "new feature" window).
+  var start: Binding<Page?> = .constant(nil)
   @State private var path: [Page] = []
   @State private var notifications: UNAuthorizationStatus?
 
@@ -64,6 +74,16 @@ struct SettingsView: View {
             ForEach(AppTheme.allCases) { Text($0.title).tag($0) }
           } label: {
             Label("Theme", systemImage: "circle.lefthalf.filled")
+          }
+          NavigationLink(value: Page.icon) {
+            LabeledContent {
+              HStack(spacing: 8) {
+                Text(AppIcon.current.title)
+                Image(AppIcon.current.image).resizable().frame(width: 28, height: 28).clipShape(.rect(cornerRadius: 6.5, style: .continuous))
+              }
+            } label: {
+              Label("App Icon", systemImage: "app.badge.checkmark")
+            }
           }
         }
         Section {
@@ -130,6 +150,7 @@ struct SettingsView: View {
       }
       .navigationDestination(for: Page.self) { page in
         switch page {
+        case .icon: AppIconView()
         case .computers: MachinesView()
         case .ai: ConsentSettings()
         case .about: AboutView { dismiss() }
@@ -139,8 +160,10 @@ struct SettingsView: View {
     .onChange(of: theme) { _, t in t.apply() }
     // back from iOS Settings, the answer there may be another
     .task(id: phase) { notifications = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus }
+    .onAppear { if let page = start.wrappedValue { path = [page] } }
     #if DEBUG
       .onAppear {
+        if Fixtures.route == "app-icon" { path = [.icon] }
         if Fixtures.route == "about" { path = [.about] }
         if Fixtures.route == "machines" || Fixtures.route == "add-computer" { path = [.computers] }
       }

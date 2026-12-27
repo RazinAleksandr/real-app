@@ -9,6 +9,7 @@ import {
 } from './state.js';
 import { jumpToAgent, dropPaths } from './terminals.js';
 import { setChatDraft } from './components/Chat.jsx';
+import { APP_ICONS } from './app-icons.js';
 import { windowsOpen, releaseSummary, hostCaps, IN_DEMO } from './lib.js';
 import { problemReportUrl } from './report.js';
 
@@ -23,7 +24,7 @@ export const appHost = () => (window.webkit?.messageHandlers?.orbit ? 'mac' : wi
 
 // Web → native. Returns false when there is no bridge (browser). The demo speaks only for its own look and Real's
 // update: its files and Spaces are made up.
-const DEMO_MESSAGES = new Set(['ready', 'theme', 'zoom', 'update']);
+const DEMO_MESSAGES = new Set(['ready', 'theme', 'zoom', 'update', 'appIcon']);
 export function post(type, payload = {}) {
   const h = handler();
   if (!h || (IN_DEMO && !DEMO_MESSAGES.has(type))) return false;
@@ -358,6 +359,12 @@ export function clearPaletteShortcutMessage() {
 
 // orbitApp.paletteShortcut: { name ('⌥Space'; none when off), state ('registered' | 'off' | 'taken'), message (why a
 // change was refused, or that another app holds it) }. Sent when the page is ready and after each change.
+// Settings → App Icon: the app wears it and answers with orbitApp.appIcon. An app without the choice never says it.
+export const setAppIcon = (id) => post('appIcon', { id });
+function appIcon(id) {
+  if (APP_ICONS.some((i) => i.id === id)) setState({ appIcon: id });
+}
+
 function paletteShortcut(sc) {
   if (!sc || !['registered', 'off', 'taken'].includes(sc.state)) return;
   setState({ paletteShortcut: { name: sc.state === 'off' ? null : String(sc.name || ''), state: sc.state, message: sc.message ? String(sc.message) : '' } });
@@ -460,6 +467,9 @@ export function initBridge({ page = 'main' } = {}) {
     },
     paletteShortcut(sc) {
       paletteShortcut(sc);
+    },
+    appIcon(id) {
+      appIcon(id);
     },
     // A reminder's notification was clicked: its note, in the AJournal pane.
     openNote(id) {

@@ -1,1 +1,13 @@
-[]
+[
+  {
+    "id": "app-icon",
+    "version": "0.14.0",
+    "title": "Pick your Real icon",
+    "text": "Choose how Real looks. Change it any time in Settings.",
+    "image": "app-icon.png",
+    "button": "Try It",
+    "action": "app-icon",
+    "clients": ["mac", "windows", "iphone"],
+    "needs": "appIcon"
+  }
+]

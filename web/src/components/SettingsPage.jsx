@@ -2,16 +2,17 @@
 // at once and is saved. A changed row shows a mark and a reset button, as in VS Code.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
-import { useApp, setTheme, updateSettings, resetSettings, setDefaultPermissions, toast, openWhatsNew, openAddAccount, openUsage, openConnectServer, openConnectPhone, renameMachine, removeMachine, machineStatus } from '../state.js';
+import { useApp, setState, setTheme, updateSettings, resetSettings, setDefaultPermissions, toast, openWhatsNew, openAddAccount, openUsage, openConnectServer, openConnectPhone, renameMachine, removeMachine, machineStatus } from '../state.js';
 import { RELAY_MODE } from '../api.js';
 import { DEFAULTS, LIMITS, FONT_PRESETS, fontLabel, clampSetting, isFontInstalled, termFontFamily } from '../settings.js';
 import {
-  appHost, isApp, zoomApp, updateApp, canTryDemo, tryDemo, leaveDemo, setPaletteShortcut, shortcutKeys, clearPaletteShortcutMessage, PALETTE_SHORTCUT,
+  appHost, isApp, zoomApp, updateApp, canTryDemo, tryDemo, leaveDemo, setPaletteShortcut, shortcutKeys, clearPaletteShortcutMessage, PALETTE_SHORTCUT, setAppIcon,
 } from '../app.js';
 import { setGuideLang, useGuideLang, openGuide, openDemo } from './Guide.jsx';
 import { Kbd } from './common.jsx';
 import { PERMISSIONS, usePermissions } from './Permissions.jsx';
 import { AGENT_KINDS, AGENT_NAMES, cx, isMac, MOD, IN_DEMO } from '../lib.js';
+import { APP_ICONS } from '../app-icons.js';
 import { starNow, openRepo } from '../star.js';
 import { REPORT_LABEL, BY_EMAIL_LABEL, loadAbout, openReport, openSupport } from '../report.js';
 
@@ -79,6 +80,29 @@ function Segmented({ value, options, onChange, label }) {
       {options.map(([v, l]) => (
         <button key={String(v)} type="button" role="radio" aria-checked={v === value} className={cx(v === value && 'on')} onClick={() => onChange(v)}>
           {l}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// The app's icons as pictures: one stop for Tab, arrows move the choice, as in any radio group.
+function IconPicker({ value, onChange }) {
+  const onKey = (e) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const at = APP_ICONS.findIndex((i) => i.id === value);
+    const next = (at + step + APP_ICONS.length) % APP_ICONS.length;
+    e.currentTarget.children[next].focus();
+    onChange(APP_ICONS[next].id);
+  };
+  return (
+    <div className="sp-icons" role="radiogroup" aria-label="App Icon" onKeyDown={onKey}>
+      {APP_ICONS.map(({ id, name }) => (
+        <button key={id} type="button" role="radio" aria-checked={id === value} tabIndex={id === value ? 0 : -1} className={cx(id === value && 'on')} onClick={() => onChange(id)}>
+          <img src={`${import.meta.env.BASE_URL}app-icons/${id}.png`} alt="" width="64" height="64" loading="lazy" />
+          <span>{name}</span>
         </button>
       ))}
     </div>
@@ -305,6 +329,7 @@ function useRows() {
   const machines = useApp((st) => st.machines);
   const lang = useGuideLang();
   const paletteKeys = useApp((st) => st.paletteShortcut);
+  const appIcon = useApp((st) => st.appIcon);
   const app = isApp();
   const mac = appHost() === 'mac';
   const permissions = usePermissions();
@@ -396,6 +421,19 @@ function useRows() {
         reset: () => resetSettings(['layout']),
         control: <Segmented label="Layout" value={s.layout} options={[['auto', 'Automatic'], ['mobile', 'Mobile']]} onChange={(layout) => updateSettings({ layout })} />,
       },
+      ...(appIcon ? [{
+        section: 'appearance',
+        id: 'appIcon',
+        label: 'App Icon',
+        desc: mac
+          ? 'The Dock shows it. Finder and Spotlight, and the Dock when Real is closed and not kept there, show Classic.'
+          : 'The window, the taskbar, the notification area and your shortcuts to Real show it. The installer and Installed apps show Classic.',
+        keywords: 'logo dock taskbar shortcut picture look classic',
+        wide: true,
+        modified: appIcon !== 'classic',
+        reset: () => setAppIcon('classic'),
+        control: <IconPicker value={appIcon} onChange={setAppIcon} />,
+      }] : []),
       app
         ? {
             section: 'appearance',
@@ -641,7 +679,7 @@ function useRows() {
         ),
       },
     ];
-  }, [s, theme, zoom, version, fixtures, reason, events, machines, lang, app, paletteKeys, permissions]);
+  }, [s, theme, zoom, version, fixtures, reason, events, machines, lang, app, paletteKeys, appIcon, permissions]);
 }
 
 // Real.app's own update (Updater.swift): where it is, and the one button that moves it on. The version from the
@@ -707,6 +745,15 @@ export default function SettingsPage() {
 
   useEffect(() => void loadAbout(), []); // for Report a Problem
 
+  const row = useApp((st) => st.settingsRow);
+  useEffect(() => {
+    const el = row && body.current?.querySelector(`[data-setting="${row}"]`);
+    if (!el) return;
+    setState({ settingsRow: null });
+    el.scrollIntoView({ block: 'center' });
+    el.querySelector('.sp-control [tabindex="0"], .sp-control button')?.focus();
+  }, [row]);
+
   useEffect(() => {
     if (!confirmReset) return undefined;
     const t = setTimeout(() => setConfirmReset(false), 3000);
@@ -733,6 +780,7 @@ export default function SettingsPage() {
     resetSettings();
     setTheme('system');
     if (isApp()) zoomApp('reset');
+    if (rows.some((r) => r.id === 'appIcon' && r.modified)) setAppIcon('classic');
     if (appHost() === 'mac') setPaletteShortcut({ action: 'reset' });
     toast({ title: 'Settings restored to defaults' });
     return undefined;

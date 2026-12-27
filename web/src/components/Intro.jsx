@@ -1,6 +1,6 @@
 // The "new feature" window (intro.js has the rules): a picture, a title, a sentence, Try It and Not Now.
 import { useEffect, useRef } from 'react';
-import { useApp, getState, activeTabKey, agentById } from '../state.js';
+import { useApp, getState, activeTabKey, agentById, openSettings } from '../state.js';
 import { useIntro, closeIntro, startIntros, holdIntros } from '../intro.js';
 import { useFocusReturn, windowOpen } from '../focus.js';
 import { getTour } from '../tour.js';
@@ -8,7 +8,9 @@ import { appHost } from '../app.js';
 import { hostCaps } from '../lib.js';
 
 // Try It opens the feature's place: action (intros.json) → what it does.
-const ACTIONS = {};
+const ACTIONS = {
+  'app-icon': () => openSettings('appIcon'),
+};
 
 // A chat on screen that waits for your answer, or for a permission.
 const chatWaits = (s) => {
@@ -39,7 +41,7 @@ export function Intro() {
   useEffect(() => {
     if (boot !== 'ready') return undefined;
     const client = appHost() || (getState().isMobile ? 'phone' : 'web');
-    return startIntros({ fixtures, client, caps: () => hostCaps, quiet });
+    return startIntros({ fixtures, client, caps: () => ({ ...hostCaps, appIcon: !!getState().appIcon }), quiet });
   }, [boot, fixtures]);
   const box = useRef(null);
   const go = useRef(null);

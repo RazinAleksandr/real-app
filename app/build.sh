@@ -67,6 +67,29 @@ compile() {
     "$APP_DIR"/Sources/*.swift
 }
 
+# The Dock's side of Settings → App Icon (DockTile/RealDockTile.swift).
+stage_dock_tile() {
+  step "Compiling the Dock tile plugin"
+  local plugin=$STAGE/Contents/PlugIns/RealDockTile.docktileplugin
+  mkdir -p "$plugin/Contents/MacOS"
+  swiftc -O -swift-version 5 -parse-as-library -emit-library -module-name RealDockTile \
+    -target arm64-apple-macosx$MIN_MACOS -o "$plugin/Contents/MacOS/RealDockTile" "$APP_DIR/DockTile/RealDockTile.swift"
+  cat > "$plugin/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleName</key><string>Real</string>
+  <key>CFBundleIdentifier</key><string>$BUNDLE_ID.docktile</string>
+  <key>CFBundleExecutable</key><string>RealDockTile</string>
+  <key>CFBundlePackageType</key><string>BNDL</string>
+  <key>CFBundleShortVersionString</key><string>$VERSION</string>
+  <key>CFBundleVersion</key><string>$VERSION</string>
+  <key>NSPrincipalClass</key><string>RealDockTile</string>
+</dict></plist>
+PLIST
+  plutil -lint -s "$plugin/Contents/Info.plist"
+}
+
 stage_node() {
   step "Bundling node ($NODE)"
   cp -p "$NODE" "$RES/node"             # keeps its own Developer ID signature and entitlements
@@ -150,6 +173,7 @@ write_info_plist() {
   <key>CFBundleVersion</key><string>$(date +%Y%m%d.%H%M)</string>
   <key>OrbitVersion</key><string>$VERSION</string>
   $icon_entry
+  <key>NSDockTilePlugIn</key><string>RealDockTile.docktileplugin</string>
   <key>LSMinimumSystemVersion</key><string>$MIN_MACOS</string>
   <key>LSUIElement</key><false/>
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
@@ -244,6 +268,7 @@ sign_developer_id() {
     codesign "${opts[@]}" "$f" || return 1
   done
   codesign "${opts[@]}" --entitlements "$APP_DIR/node.entitlements" "$RES/node" || return 1
+  codesign "${opts[@]}" "$STAGE/Contents/PlugIns/RealDockTile.docktileplugin" || return 1
   codesign "${opts[@]}" --entitlements "$APP_DIR/Real.entitlements" "$STAGE"
 }
 
@@ -334,6 +359,7 @@ main() {
   stage_node
   stage_server
   stage_web
+  stage_dock_tile
   stage_ctx
   stage_icon
   write_info_plist

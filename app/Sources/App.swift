@@ -43,6 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let palette: PaletteController
     private var statusMenu: StatusMenuController?
     private var paletteShortcut: PaletteShortcut?
+    private let appIcon = AppIcon()
     private var spacesPoll: Task<Void, Never>?
     private var hasReachedServer = false
     private var launchedAsLoginItem = false
@@ -316,12 +317,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case .paletteShortcut(let change):
             guard page == .main, let paletteShortcut else { return }
             sendPaletteShortcut(refused: paletteShortcut.apply(change))
+        case .appIcon(let id):
+            guard page == .main else { return }
+            if appIcon.choose(id) {
+                appIcon.apply()
+                appIcon.announce()
+            }
+            mainWindow.bridge.call(.appIcon(appIcon.current))
         case .ready(let name):
             Log.bridge.info("\(page == .main ? "main" : "palette") page ready (page=\(name ?? "-"))")
             if page == .main {
                 mainWindow.bridge.call(.zoomChanged(zoom.level, announce: false))
                 updateChanged(updater.phase, announce: false) // a reloaded page learns where the update is
                 sendPaletteShortcut(refused: nil)
+                mainWindow.bridge.call(.appIcon(appIcon.current))
             }
         }
     }
@@ -386,6 +395,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     private func showMainWindow() {
         NSApp.setActivationPolicy(.regular)
+        appIcon.apply()
         NSApp.unhide(nil)
         mainWindow.show()
     }
@@ -394,7 +404,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func updateActivationPolicy() {
         let shown = mainWindow.isShown
         let policy: NSApplication.ActivationPolicy = shown ? .regular : .accessory
-        if NSApp.activationPolicy() != policy { NSApp.setActivationPolicy(policy) }
+        if NSApp.activationPolicy() != policy {
+            NSApp.setActivationPolicy(policy)
+            appIcon.apply()
+        }
         // With no window left, give the keyboard back to the app below instead of keeping an invisible focus.
         if !shown, NSApp.isActive, !palette.isVisible { NSApp.hide(nil) }
     }

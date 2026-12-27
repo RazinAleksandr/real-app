@@ -5162,6 +5162,52 @@ try {
     }
   });
 
+  await check('App Icon: only in an app that has the choice; a click and the arrows change it, Try It of its window opens it; each picture is there', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 }, colorScheme: 'dark', reducedMotion: 'reduce' });
+    await ctx.addInitScript(() => {
+      window.__posted = [];
+      window.webkit = { messageHandlers: { orbit: { postMessage: (m) => {
+        window.__posted.push(m);
+        if (m.type === 'appIcon') setTimeout(() => window.orbitApp.appIcon(m.id)); // as the app answers
+      } } } };
+    });
+    const p = await ctx.newPage();
+    watch(p);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.home');
+      await p.keyboard.press('Meta+,');
+      await p.waitForSelector('[data-setting="theme"]');
+      expect(!(await p.locator('[data-setting="appIcon"]').count()), 'offered by an app without the choice');
+      await p.evaluate(() => window.orbitApp.appIcon('classic'));
+      const icons = p.locator('[data-setting="appIcon"] [role="radio"]');
+      await icons.first().waitFor();
+      expect((await icons.count()) === 10, `${await icons.count()} icons`);
+      const on = () => p.locator('[data-setting="appIcon"] [aria-checked="true"]').innerText();
+      await icons.nth(3).click();
+      await p.waitForFunction(() => document.querySelector('[data-setting="appIcon"] [aria-checked="true"]').innerText === 'Blocks');
+      await p.keyboard.press('ArrowRight');
+      await p.waitForFunction(() => document.querySelector('[data-setting="appIcon"] [aria-checked="true"]').innerText === 'Sunrise');
+      expect(await p.evaluate(() => document.activeElement?.getAttribute('aria-checked') === 'true'), 'the keyboard stayed behind');
+      const sent = await p.evaluate(() => window.__posted.filter((m) => m.type === 'appIcon').map((m) => m.id).join());
+      expect(sent === 'blocks,sunrise', `sent: ${sent}`);
+      await p.evaluate(() => window.orbitApp.appIcon('nope'));
+      expect((await on()) === 'Sunrise', 'an unknown icon was taken');
+      await p.evaluate(async () => {
+        const imgs = [...document.querySelectorAll('.sp-icons img')];
+        imgs.forEach((i) => { i.loading = 'eager'; });
+        await Promise.all(imgs.map((i) => i.decode()));
+      });
+      await p.keyboard.press('Meta+1');
+      await p.evaluate(() => window.__orbitOpenIntro({ id: 'app-icon', title: 'T', text: 'S', image: 'app-icon.png', button: 'Try It', action: 'app-icon' }));
+      await p.waitForFunction(() => document.querySelector('.intro-art img')?.naturalWidth > 0);
+      await p.click('.modal.intro .btn.primary');
+      await p.waitForFunction(() => document.activeElement?.closest('[data-setting="appIcon"]') && document.activeElement.innerText === 'Sunrise');
+    } finally {
+      await ctx.close();
+    }
+  });
+
   await check('new feature: the newest one once, in a quiet moment; not to someone new, not over Needs you or the palette; Esc and Not Now close it; an older one never follows', async () => {
     const entry = (id, version, more) => ({ id, version, title: `Title ${id}`, text: 'One sentence.', image: `${id}.png`, button: 'Try It', action: id, clients: ['web'], ...more });
     const list = [entry('old', '0.9.0'), entry('new', '0.10.0'), entry('phone', '0.11.0', { clients: ['iphone'] }), entry('server', '0.12.0', { needs: 'notThere' })];

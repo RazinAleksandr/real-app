@@ -7116,6 +7116,20 @@ html.palette-page #root {
 .sp-desc { color: var(--fg-muted); font-size: 12px; line-height: 1.4; }
 .sp-control { flex: none; display: flex; align-items: center; gap: 8px; }
 .sp-row.wide .sp-control { display: block; }
+.sp-icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; }
+.sp-icons button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 4px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+.sp-icons button:hover { background: var(--bg-hover); }
+.sp-icons button.on { border-color: var(--accent); color: var(--fg-strong); }
 .sp-control a.btn { text-decoration: none; }
 .sp-reset {
   width: 18px;
