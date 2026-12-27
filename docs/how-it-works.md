@@ -34,6 +34,7 @@ flowchart LR
 | Qwen Code | No | No, one setup | No |
 | Kimi Code | No | No, one setup | No |
 | OpenCode 2 | No | No, one setup | No |
+| Orbit (new) | No | No, one setup | No |
 
 ## Privacy and network
 

@@ -321,7 +321,7 @@ try {
     await pg.waitForSelector('.app.mobile');
     expect((await devicesOf(OTHER)) === 1, 'not paired with the other computer');
     // allowed to send now: the note waits for its own computer and is saved there
-    await pg.evaluate(() => localStorage.setItem('real.aiConsent', '1'));
+    await pg.evaluate(() => localStorage.setItem('real.aiConsent', '2'));
     await pg.reload();
     await pg.waitForSelector('.app.mobile');
     await pg.waitForTimeout(1500);

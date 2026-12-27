@@ -158,7 +158,7 @@ In a narrow window the Wall shows as many columns as fit, at least one. On the p
   the install command. Real offers an agent a few seconds after you install it, without a restart. If you put its
   command in a folder of your own, restart Real once: it reads your terminal's `PATH` when it starts.
   **Permissions** says what the chat may do without asking (see [Permissions of the agents](#permissions-of-the-agents)).
-  Codex, Antigravity, Qwen Code and Kimi Code open their regular terminals in a new Real tab, ready for your first message. A signed-out Claude account keeps a draft until you send. On a phone, Create asks you to sign in first and then opens the chat. The choice is remembered per Space. With no Space yet, ⌘N
+  Codex, Antigravity, Qwen Code, Kimi Code and Orbit open their regular terminals in a new Real tab, ready for your first message. A signed-out Claude account keeps a draft until you send. On a phone, Create asks you to sign in first and then opens the chat. The choice is remembered per Space. With no Space yet, ⌘N
   opens New Space.
 - **Google Antigravity** uses the [Antigravity CLI](https://antigravity.google/docs/cli/) on the computer running Real.
   Install `agy`, press **⌘N**, select **Antigravity**, choose a project and press **Create**. You can leave both
@@ -190,6 +190,16 @@ In a narrow window the Wall shows as many columns as fit, at least one. On the p
   Space header shows. Real lists every OpenCode chat on the computer, shows it in Chat view and finds it in search. A chat
   can be open in your own terminal and in Real at once. **Stop** also stops the answer OpenCode is writing.
   **Copy Resume Command** gives `opencode -s <id>`. Branch is not available.
+- **Orbit** is a small coding agent made alongside Real, and it is new: expect rough edges. It is a separate program
+  ([orbit-agent](https://github.com/RazinAleksandr/orbit-agent)). Install it
+  (`npm i -g github:RazinAleksandr/orbit-agent`; needs Node 22 or later), press **⌘N**, select **Orbit** and press
+  **Create**. It has no sign-in of its own: it runs on the ChatGPT plan the Codex CLI is signed in to (`codex login`), or
+  on an API key in `~/.orbit-agent/config.json`. The Space header shows its model; `/model` changes it. Orbit remembers
+  what you correct (`/lessons` shows it, `/forget` drops a rule) and speaks up in an open chat when it notices something
+  left undone; `/proactive off` turns that off. The chat turns amber when it asks for an approval or has something urgent
+  for you. Real lists every Orbit chat on the computer, shows it in Chat view and finds it in search. A chat open in
+  another terminal shows as running there: **Move here** continues it in Real. **Copy Resume Command** gives
+  `orbit-agent --resume <id>`. Branch is not available, and the iPhone app does not offer Orbit yet.
   On iPhone, New Chat lists Qwen Code, Kimi Code and OpenCode when the computer has them installed, and their chats
   carry the agent's name in the chat list, as Codex and Antigravity chats do.
 - **A screen per Space**: each Space keeps its own tabs and split. Switching Spaces switches the screen, framed in
@@ -331,7 +341,7 @@ Its repository and all its copies (the clone, worktrees) live in that folder, or
 
 Click the agent’s name in the Space header or choose **… → Accounts…**. Each installed agent has a tab.
 Claude Code and Codex support separate accounts for each Space. Antigravity uses the Google account on the
-computer running Real, Qwen Code, Kimi Code and OpenCode the setup made in their chat (`/auth`, `/login`, `/connect`). **Sign in** opens the selected agent’s browser sign-in.
+computer running Real, Qwen Code, Kimi Code and OpenCode the setup made in their chat (`/auth`, `/login`, `/connect`), and Orbit the sign-in of Codex or an API key. **Sign in** opens the selected agent’s browser sign-in.
 
 - Every Space can use its own Claude account: a separate `CLAUDE_CONFIG_DIR` made by `ctx account <space> --new`.
   Signing in or out in one Space does not touch the others.
@@ -896,6 +906,7 @@ Shift+Tab changes it.
 | Antigravity | requests a review | its auto mode | `--dangerously-skip-permissions` |
 | Qwen Code | `--approval-mode default` | `--approval-mode auto` | `--approval-mode yolo` |
 | Kimi Code | its default mode | `--yolo` (Kimi's "Ask When Needed") | `--auto` (Kimi's "Never Ask") |
+| Orbit | `--mode ask`: asks before each change | `--mode auto`: free in the project's folder | `--mode full` |
 
 OpenCode has no such choice when it starts: its rules are in its own config, so the form shows none. Where Auto is not
 available (your account, plan, model or company policy), Claude Code, Codex and Antigravity start with Ask.
