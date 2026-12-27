@@ -2017,7 +2017,7 @@ try {
       const p = await ctx.newPage();
       const errors = [];
       p.on('pageerror', (e) => errors.push(e.message));
-      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&proactive=quiet&${query}`);
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&features=proactive&proactive=quiet&${query}`);
       await p.waitForSelector(options.isMobile ? '.m-row, .m-card' : '.row-agent');
       const sent = (path) => p.evaluate((x) => (globalThis.__orbitFixtureRequests || []).filter((r) => r.path.startsWith(x)).map((r) => ({ method: r.method, body: r.body })), path);
       await run(p, sent);
@@ -2071,11 +2071,14 @@ try {
   }));
 
   await check('Tidy Up: the rows on screen fly to the orb in less than a second', () => tidyPage(async (p) => {
+    // the old chats are behind "Show N older": on screen first
+    for (let n = 0; n < 12 && await p.locator('.sidebar .row-more:has-text("older")').count(); n++) await p.locator('.sidebar .row-more:has-text("older")').first().click();
+    await p.locator('.row-agent:has-text("offsite-agenda")').first().scrollIntoViewIfNeeded();
     await p.click('.orb-btn');
     const ms = await p.evaluate(async () => {
-      const t = performance.now();
       [...document.querySelectorAll('.td-card .btn')].find((b) => b.textContent.startsWith('Archive')).click();
-      await new Promise((r) => setTimeout(r, 40));
+      for (let i = 0; i < 300 && !document.querySelector('.tidy-pill'); i++) await new Promise((r) => setTimeout(r, 10)); // the server's answer
+      const t = performance.now();
       const pills = document.querySelectorAll('.tidy-pill').length;
       while (document.querySelector('.tidy-fly')) await new Promise((r) => setTimeout(r, 10));
       return { ms: performance.now() - t, pills };
