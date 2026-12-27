@@ -1270,14 +1270,14 @@ const startWriting = (note, sheet) => ({
   queue: { current: Promise.resolve() }, // saves go one after another, the ones of the editor before too
 });
 export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
-  const [held] = useState(() => {
+  const [carried] = useState(() => {
     if (!writing.has(sheet)) writing.set(sheet, startWriting(note, sheet));
     return writing.get(sheet);
   });
-  const { base, sent, made, sentPlace, newId, queue } = held;
-  const [title, setTitle] = useState(held.title);
-  const [text, setText] = useState(held.text);
-  const [place, setPlace] = useState(held.place);
+  const { base, sent, made, sentPlace, newId, queue } = carried;
+  const [title, setTitle] = useState(carried.title);
+  const [text, setText] = useState(carried.text);
+  const [place, setPlace] = useState(carried.place);
   // Files on their way into the note. Each is sent as it is added, as a board sends its pictures: a reload, a closed
   // window or Quit loses none. { key, file | path (a file on the Mac, dropped from Finder), name, kind, url?, saving?,
   // error?, refused? (too big: not sent again) }. Kept in refs: an upload goes on after the note is closed.
@@ -1286,9 +1286,9 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
   const urls = useRef(new Map()); // key → the picture as it was added, shown on once the note has it (no blink)
   const upload = useRef(null); // the one being sent: Discard Note cuts it short
   const [drawn, draw] = useReducer((n) => n + 1, 0);
-  const [remindAt, setRemindAt] = useState(held.remindAt);
+  const [remindAt, setRemindAt] = useState(carried.remindAt);
   useEffect(() => {
-    Object.assign(held, { title, text, place, remindAt });
+    Object.assign(carried, { title, text, place, remindAt });
   }, [title, text, place, remindAt]);
   const [picking, setPicking] = useState(!!sheet.remind);
   const [busy, setBusy] = useState(false);
