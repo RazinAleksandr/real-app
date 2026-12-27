@@ -103,12 +103,18 @@ function checkIdentity(where, email) {
   }
 }
 
-/** Commits as one `git log` stream: identity, message and first-parent diff of each. */
+/** Commits: identity, message and first-parent diff of each. In parts: the whole history's diffs do not fit one buffer. */
+const PART = 100;
 function checkCommits(revs, { identity }) {
-  if (!revs.length) return;
+  for (let i = 0; i < revs.length; i += PART) checkPart(revs.slice(i, i + PART), identity);
+}
+
+function checkPart(revs, identity) {
   const out = git(['log', '--no-walk=unsorted', '--no-color', '-p', '-U0', '--diff-merges=first-parent', '--format=%x01%H%x02%ae%x02%ce%x02%B%x03', '--stdin'],
     revs.join('\n') + '\n');
-  for (const chunk of out.split('\x01').slice(1)) {
+  const chunks = out.split('\x01').slice(1);
+  if (chunks.length < revs.length) throw new Error(`git log gave ${chunks.length} of ${revs.length} commits`);
+  for (const chunk of chunks) {
     const [head, diff = ''] = chunk.split('\x03');
     const [sha, author, committer, message] = head.split('\x02');
     const short = sha.slice(0, 7);
