@@ -30,7 +30,7 @@ moves the result into place only when every step passed. It stages:
 | `Resources/server` | `server/` without tests, `npm ci --omit=dev` (falls back to copying `node_modules` offline); node-pty is checked by spawning a PTY with the bundled node |
 | `Resources/web` | `web/dist` |
 | `Resources/ctx` | `ctx.py`, `chrome_snss.py` and a `ctx` wrapper (system Python when the Command Line Tools are installed, else `python3`) |
-| `Resources/Orbit.icns` | `web/dist/icon.svg` |
+| `Resources/Real.icns` | `Resources/AppIcon.png` and `Resources/small/icon-16/32.png` (made by `tools/make-icon.mjs` from `Resources/AppIcon.svg`) |
 
 ### Signing
 
