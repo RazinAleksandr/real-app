@@ -129,6 +129,10 @@ or `git stash pop`.
   over the page gets a line in its `windows` list, which walks it with Tab in WebKit (Real.app's engine) and Chromium.
 - The web smoke test runs against the fixture world (`?fixtures=1`): every new endpoint gets a fixture route in
   `web/src/fixtures.js`, so the test and the demos work without a server.
+- **Tests leave no chats in the person's own `~/.codex`, `~/.claude` or any other agent's folder.** A stand-in agent gets a
+  scratch `HOME` (or `CODEX_HOME`); a test on a real agent deletes the sessions it made, also when it is stopped, and
+  clears what a killed run left before it starts (`server/test/sandbox-cleanup.mjs`). `test/fake-codex.mjs` refuses to
+  write into the real `~/.codex`.
 - The live server smoke test starts its Claude sessions in `~/.config/orbit/smoke-tests/<checkout>/workspaces/`.
   Only the test server lists those chats. It removes its test sessions and transcripts after the run.
 - **Tests never stop, resume, attach to or type into anyone's own sessions**, only the ones they started. Run the
