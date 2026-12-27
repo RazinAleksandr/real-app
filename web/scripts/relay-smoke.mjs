@@ -481,8 +481,7 @@ try {
     await pg.goto(await newLink());
     await pg.waitForSelector('.app:not(.mobile)');
     const panel = async (open) => {
-      await pg.evaluate(() => document.activeElement?.blur());
-      await pg.keyboard.press('Meta+KeyJ');
+      await pg.click('.ab-journal');
       await pg.waitForSelector('.journal-panel', { state: open ? 'visible' : 'detached' });
     };
     await panel(true);
