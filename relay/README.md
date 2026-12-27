@@ -45,6 +45,8 @@ different code, which is true of any hosted web app. Self-host the relay if that
 - `src/apns.js` sends to Apple (APNs): the ES256 token from the `.p8` key, the generic alert, the answers. The local
   relay of the tests uses the same file.
 - `wrangler.jsonc` holds the config: static assets from `./public` and the Durable Object.
+- `src/lists.js` and `wrangler.lists.jsonc`: shared lists, a probe that is not deployed (`wrangler.jsonc` has no
+  bindings for it, so the relay answers `no_lists`). See `../docs/shared-lists.md`.
 - `build.mjs` builds the phone web app (`web` in `relay` mode) into `./public`.
 - `../server/test/dev-relay.mjs` is the same protocol on Node, for tests. Keep the two in step.
 
@@ -98,4 +100,5 @@ cd server && node test/relay.mjs                                # Mac ↔ local 
 cd web && npm run relay-smoke                                   # the phone web app in an emulated iPhone
 cd relay && npx wrangler dev --port 47831 --local               # the real Worker locally, then:
 cd server && RELAY_TEST_URL=http://127.0.0.1:47831 RELAY_TEST_PORT=47808 node test/relay.mjs
+cd server && node test/lists-relay.mjs                          # shared lists: starts its own wrangler dev
 ```

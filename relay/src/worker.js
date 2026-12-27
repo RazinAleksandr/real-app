@@ -9,6 +9,7 @@
 //   /.well-known/assetlinks.json  the Android apps that may open this site (ANDROID_APPS, see assetLinks).
 //   POST /relay/push?id=<hostId>  the Mac (same secret header) sends a notification to a Real iPhone app through
 //                              Apple: the payload is already encrypted for the phone (src/apns.js).
+//   /relay/list/…              shared lists, kept sealed (src/lists.js, docs/shared-lists.md)
 //   anything else              the web app (static assets, ./public).
 //
 // Frames. Mac → relay: binary [4-byte connection id][payload], text {"t":"close","c":id}.
@@ -18,6 +19,8 @@
 // Keep server/test/dev-relay.mjs (the local copy the tests use) in step with this file.
 import { DurableObject } from 'cloudflare:workers';
 import { sendApns } from './apns.js';
+import { lists } from './lists.js';
+export { SharedListRoom, ListRegistry } from './lists.js';
 
 const ID = /^[A-Za-z0-9_-]{22}$/;
 const SECRET = /^[A-Za-z0-9_-]{43}$/;
@@ -57,9 +60,10 @@ function assetLinks(spec) {
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
-    if (url.pathname === '/relay/health') return Response.json({ ok: true, relay: 'real', version: 1 });
+    if (url.pathname === '/relay/health') return Response.json({ ok: true, relay: 'real', version: 1, ...(env.LISTS && { lists: 1 }) });
     if (url.pathname === '/.well-known/assetlinks.json') return Response.json(assetLinks(env.ANDROID_APPS));
     if (url.pathname === '/relay/push') return push(req, env, url);
+    if (url.pathname.startsWith('/relay/list/')) return lists(req, env, url, hostSecretOk);
     const m = /^\/relay\/(host|client)$/.exec(url.pathname);
     if (!m) return env.ASSETS.fetch(req);
     if ((req.headers.get('upgrade') || '').toLowerCase() !== 'websocket') return new Response('expected a WebSocket', { status: 426 });

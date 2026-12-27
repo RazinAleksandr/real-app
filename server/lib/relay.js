@@ -100,6 +100,8 @@ if (process.platform === 'darwin') {
 
 // This Real as the relay knows it: its hostId, and the name other machines and phones see.
 export const hostIdentity = () => ({ hostId: keys().hostId, name: macName });
+// And what proves it to the relay (lib/lists.js).
+export const hostCredentials = () => ({ hostId: keys().hostId, secret: load().secret });
 
 // ---- pairing offers (the QR code) -----------------------------------------------------------
 
