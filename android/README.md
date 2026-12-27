@@ -14,7 +14,8 @@ web app: a change to the phone page reaches Android with the next relay deploy.
 
 - **Pair**: on the Mac, **+** under the Spaces → **Connect iPhone…**; then **Scan QR Code** or **Paste Link** in the app,
   or the phone's camera app. The link opens in Real for Android (once the relay's `assetlinks.json` names the app,
-  below) or in Chrome, which keeps the same storage as the app, so the app is paired either way.
+  below) or in Chrome, which keeps the same storage as the app, so the app is paired either way. It
+  works with the app closed, open or in the background; a link of another computer asks before it replaces the pairing.
 - **Without a computer**: **Try the Demo** on the first screen.
 - **Before the first message** it asks *Send to AI Services?*, as the iPhone app does (`web/src/consent.js`).
 - **Back** (the gesture or the button) goes back a screen or closes a sheet, as Back on the screen does

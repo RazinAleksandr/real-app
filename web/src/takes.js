@@ -4,6 +4,7 @@
 // (or adds a file) holds its lock, so another window of Real leaves it alone. Where a browser has neither, both work as
 // before, without the copy.
 import { isFixtures } from './api.js';
+import { relayHost } from './relay.js';
 
 const lockName = (id) => `orbit-take:${id}`;
 const chunksOf = (id) => IDBKeyRange.bound([id], [id, []]);
@@ -13,7 +14,7 @@ function db() {
   return (opening ||= new Promise((resolve, reject) => {
     const r = indexedDB.open(isFixtures() ? 'orbit-takes-demo' : 'orbit-takes', 1); // the demo's never reach the real journal
     r.onupgradeneeded = () => {
-      r.result.createObjectStore('takes', { keyPath: 'id' }); // { id, name, type, about }
+      r.result.createObjectStore('takes', { keyPath: 'id' }); // { id, name, type, about, host }
       r.result.createObjectStore('chunks', { keyPath: ['take', 'n'] }); // { take, n, data }
     };
     r.onsuccess = () => resolve(r.result);
@@ -71,7 +72,7 @@ export function keepTake(name, type, id = newKey()) {
       step(async () => {
         const data = await blob.arrayBuffer();
         await tx('readwrite', (takes, chunks) => {
-          if (now !== told) takes.put({ id, name, type, about });
+          if (now !== told) takes.put({ id, name, type, about, host: relayHost() });
           chunks.put({ take: id, n: k, data });
         });
         told = now;
@@ -105,6 +106,7 @@ export async function eachLeftTake(save) {
     await navigator.locks.request(lockName(id), { ifAvailable: true }, async (lock) => {
       const take = lock && (await tx('readonly', (takes) => takes.get(id)));
       if (!take) return; // being made in another window, or saved by it meanwhile
+      if (take.host && take.host !== relayHost()) return; // another computer's: it waits for that one
       const chunks = await tx('readonly', (_takes, all) => all.getAll(chunksOf(id)));
       const file = new File(chunks.map((c) => c.data), take.name, { type: take.type });
       keys.set(file, id);

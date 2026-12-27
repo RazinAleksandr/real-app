@@ -112,8 +112,30 @@ export const isIOSSafari = () =>
   (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) &&
   navigator.standalone === false;
 
+// The one-time secret of a link the user agreed to follow in place of the pairing they have: kept over the reload that
+// starts with the other computer (state.js askSwitch), for this tab only, and once.
+const SWITCH = 'real.relay.switch';
+export const allowSwitch = (offer) => sessionStorage.setItem(SWITCH, offer.secret);
+export function takeSwitch(offer) {
+  const yes = !!offer && sessionStorage.getItem(SWITCH) === offer.secret;
+  sessionStorage.removeItem(SWITCH);
+  return yes;
+}
+
+// An iPhone's Home Screen app starts from the same ?pair=… every time: that offer is answered once, not at every start.
+const ANSWERED = 'real.relay.answered';
+export function startOfferAnswered(offer) {
+  if (new URLSearchParams(location.search).get('pair') !== offerText(offer)) return false;
+  if (localStorage.getItem(ANSWERED) === offer.secret) return true;
+  localStorage.setItem(ANSWERED, offer.secret);
+  return false;
+}
+
 let client = null;
 export const relayClient = () => client;
+// The computer this page is paired with (its relay id), null outside the relay's page: what is kept on this device for a
+// computer (a note's draft, recordings) goes to that one only.
+export const relayHost = () => client?.hostId || null;
 
 export function startRelayClient(opts) {
   client?.stop();

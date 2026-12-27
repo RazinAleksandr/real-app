@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
-import { useApp, bootRelay, forgetRelayMac } from '../state.js';
+import { useApp, bootRelay, forgetRelayMac, backToPairedMac } from '../state.js';
 import { offerFromLink } from '../relay.js';
 import { tryDemo } from '../app.js';
 import { Spinner } from './common.jsx';
@@ -116,6 +116,11 @@ export function RelayPair() {
               Paste Link
             </button>
           )}
+          {relay?.back && (
+            <button type="button" className="link relay-alt" onClick={backToPairedMac}>
+              Back to {relay.back}
+            </button>
+          )}
           <button type="button" className="link relay-alt" onClick={tryDemo}>
             Try the Demo
           </button>
@@ -209,8 +214,8 @@ export function RelayWait() {
         <div className="pair-status" role="status">
           <Spinner size={12} /> {noNet ? 'Waiting for the network…' : offline ? 'Waiting for the Mac…' : 'Connecting…'}
         </div>
-        <button type="button" className="link relay-alt" onClick={forgetRelayMac}>
-          Pair with another Mac
+        <button type="button" className="link relay-alt" onClick={relay?.back ? backToPairedMac : forgetRelayMac}>
+          {relay?.back ? `Back to ${relay.back}` : 'Pair with another Mac'}
         </button>
       </div>
     </div>

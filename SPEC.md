@@ -1282,7 +1282,13 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     (a version: a new list of services asks again). Not asked in the demo. **Not paired** (`RelayScreens.jsx`): Scan QR
     Code (`BarcodeDetector`; hidden where the browser has none), Paste Link, Try the Demo, and ⓘ, About Real
     (`AboutReal.jsx`: version, tour, AI Services, privacy policy, support, Pair with Another Mac…), which is also a row
-    of This device. **Offline**: the relay's `sw.js` keeps the page (`relay/src/offline-sw.js`), so it opens and says *No
+    of This device. **A pairing link in an open page** (`onPairLink()` in `state.js`): Android brings the running app to
+    the front and only the address's hash changes, so the page listens for `hashchange`. Not paired (or in the demo): it
+    pairs. The computer it is paired with: nothing changes. Another computer, here and at a start: *Pair with the other
+    computer?* Cancel keeps everything. Pair reloads the page with that offer; the stored pairing is replaced only once
+    the other computer has answered, and until then **Back to <the paired one>** returns to it. A note's draft
+    (`orbit.noteDraft@<hostId>`) and kept recordings and files carry their computer's id and are saved only there.
+    **Offline**: the relay's `sw.js` keeps the page (`relay/src/offline-sw.js`), so it opens and says *No
     internet connection*. **Notifications**: at every start a phone that has them on tells the computer again
     (`renewPush()`), with a new subscription when the old one was made with another computer's key. **Terminal symbols**
     Android has no text font for (⏺ ✳ ⏵ ⏴ ⏸ ⏹) are drawn as ● ✱ ▶ ◀ ‖ ■ (`android-glyphs.js`).
