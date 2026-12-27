@@ -831,10 +831,14 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   deleted. A file that takes longer than a moment shows a spinner. One the server did not take is red, a line under
   the attachments says so (Try Again; it also goes again by itself every 10 s), and `saveAll` counts it as failed; one
   over 30 MB is refused before it is sent. Until the note has it, a file is also kept on the device, as a recording is
-  (below; one from Finder stays where it was), and the next start puts it in its note; its `key` makes sure it is
-  there once. What is written is also kept on the device as it is typed (`orbit.noteDraft`, with every change, as a phone
-  may end the page without a word; dropped once a save lands), for a server that does not answer: the next start saves it
-  and says so (Open). Another layout (a phone turned on its side) makes the editor anew: it goes on with the same words, note id
+  (below; one from Finder stays where it was), and goes into its note at the next start or when the connection is back; its `key` makes sure it is
+  there once. What is written is also kept on the device as it is typed (`orbit.noteDraft/<note id>`, through the relay
+  `orbit.noteDraft@<hostId>/<note id>`: a copy per note, with every change, as a phone may end the page without a word;
+  dropped once a save lands), for a server that does not answer or a phone that may not send yet. What waits goes, the
+  oldest note first, then the recordings and files, at a start, when the connection is back and once sending is allowed
+  (`sendKept()` in `state.js`), and a toast says so (Open; several notes: one toast with their number). A note open in
+  an editor is that editor's to send: it holds the Web Lock `orbit-draft:<name>`. An edit that waits is in its note
+  when that is opened again. Another layout (a phone turned on its side) makes the editor anew: it goes on with the same words, note id
   and saves (`writing` in `Journal.jsx`). A copy whose words the server has already (the page went before the answer came back) is dropped
   without a word; a new note set to Auto is placed then. Its menus, dialogs and toasts open above it (layers: note
   200, picture 300, Go to Chat 350, dialog 400, toasts 450, menu 500). The place menu (Auto, the Spaces, a Space's
@@ -851,7 +855,7 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   layout changed as the window got narrow), the recording stops and is saved in it, and a toast says so (Open); at Quit
   `saveAll` saves it. While it is made, its sound is also kept on the device (IndexedDB `orbit-takes`,
   `web/src/takes.js`, a piece every 0.25 s, dropped once the note has it): after a reload, a crash or a Quit the server
-  did not answer, the next start puts it in its note (`restoreTakes`; a note of its own when that one is gone). The page
+  did not answer, the next start, or the connection coming back, puts it in its note (`restoreTakes`; a note of its own when that one is gone). The page
   that records holds a Web Lock, so another window does not take it. A new note's id is chosen by the page (`id` of
   `POST /api/notes`), so its words and its recording restored apart are one note. A save that fails keeps the recording in
   the open note, to save again. An added file's copy is kept there the same way (`keepFile`), whole. Done saves the note with the recording, which
@@ -1288,7 +1292,7 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     pairs. The computer it is paired with: nothing changes. Another computer, here and at a start: *Pair with the other
     computer?* Cancel keeps everything. Pair reloads the page with that offer; the stored pairing is replaced only once
     the other computer has answered, and until then **Back to <the paired one>** returns to it. A note's draft
-    (`orbit.noteDraft@<hostId>`) and kept recordings and files carry their computer's id and are saved only there.
+    (`orbit.noteDraft@<hostId>/<note id>`) and kept recordings and files carry their computer's id and are saved only there.
     **Offline**: the relay's `sw.js` keeps the page (`relay/src/offline-sw.js`), so it opens and says *No
     internet connection*. **Notifications**: at every start a phone that has them on tells the computer again
     (`renewPush()`), with a new subscription when the old one was made with another computer's key. **Terminal symbols**

@@ -9,7 +9,7 @@ import Icon from '../icons.jsx';
 import {
   useApp, getState, toggleJournal, setJournalAt, onNoteMade, notesHere, saveNote, moveNote, deleteNote, defaultNotePlace,
   openContextMenu, upsertNote, toast, errorToast, activeAgent, agentById, openNote, openNoteSheet, closeNoteSheet, visibleSpaces,
-  remindNote, isDue, journalChat, openQuickPick, openNewForm, openAgent, openJournalChat, confirmDialog, toggleCollapsed, keepNoteDraft, discardNote, addNoteFile, removeNoteFile,
+  remindNote, isDue, journalChat, openQuickPick, openNewForm, openAgent, openJournalChat, confirmDialog, toggleCollapsed, keepNoteDraft, noteDraft, noteDraftName, holdNoteDraft, discardNote, addNoteFile, removeNoteFile,
 } from '../state.js';
 import { api, noteFileUrl, uploadNoteFile } from '../api.js';
 import { cx, MOD, isMac, modClick, projectTitle, spaceAccent, relTime, initials } from '../lib.js';
@@ -22,7 +22,8 @@ import { noteItems, excerptItem, messageWith, readAttached } from '../attachment
 import { Round } from './MobileBars.jsx';
 import { JournalHome } from './JournalHome.jsx';
 import { isApp, onBeforeQuit } from '../app.js';
-import { dropTake, fileKey, keepFile, keepTake, newKey } from '../takes.js';
+import { dropTake, fileKey, keepFile, keepTake, leaveTake, newKey } from '../takes.js';
+import { relayHost } from '../relay.js';
 
 
 // ------------------------------------------------------------------ helpers
@@ -1255,26 +1256,33 @@ function DatePick({ value, onSet, onCancel }) {
 // Another layout (a phone turned on its side, a narrow window) makes the editor anew for the same sheet. It goes on with
 // what was written and with what the server has of it, so words the server did not get are not lost: kept here by sheet.
 const writing = new WeakMap();
-const startWriting = (note, sheet) => ({
-  title: note?.title || '',
-  text: note?.text || '',
-  place: note ? null : sheet.place || 'auto', // null: the note's own place
-  remindAt: null, // a new note's reminder, set when it is saved
-  base: { current: { title: note?.title || '', text: note?.text || '' } }, // the words the server has
-  sent: { current: null }, // what was saved last
-  made: { current: null }, // the new note its first save made
-  sentPlace: { current: note ? null : undefined },
+const startWriting = (note, sheet) => {
   // A new note's id is chosen here, so what is saved for it twice (a copy on this device, an answer that got lost) is
   // one note. (Only a secure page can; elsewhere the server chooses.)
-  newId: globalThis.crypto?.randomUUID?.(),
-  queue: { current: Promise.resolve() }, // saves go one after another, the ones of the editor before too
-});
+  const newId = globalThis.crypto?.randomUUID?.();
+  const draft = noteDraftName(note?.id || newId || newKey()); // its copy on this device
+  const kept = note && noteDraft(draft); // changes to this note that could not be sent: they go on from here
+  return {
+    title: kept?.title ?? note?.title ?? '',
+    text: kept?.text ?? note?.text ?? '',
+    place: note ? kept?.place || null : sheet.place || 'auto', // null: the note's own place
+    remindAt: null, // a new note's reminder, set when it is saved
+    base: { current: { title: note?.title || '', text: note?.text || '' } }, // the words the server has
+    sent: { current: null }, // what was saved last
+    made: { current: null }, // the new note its first save made
+    sentPlace: { current: note ? null : undefined },
+    newId,
+    draft,
+    host: relayHost(), // the computer it is written for: never sent to another one this page is paired with later
+    queue: { current: Promise.resolve() }, // saves go one after another, the ones of the editor before too
+  };
+};
 export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
   const [carried] = useState(() => {
     if (!writing.has(sheet)) writing.set(sheet, startWriting(note, sheet));
     return writing.get(sheet);
   });
-  const { base, sent, made, sentPlace, newId, queue } = carried;
+  const { base, sent, made, sentPlace, newId, queue, draft, host } = carried;
   const [title, setTitle] = useState(carried.title);
   const [text, setText] = useState(carried.text);
   const [place, setPlace] = useState(carried.place);
@@ -1417,6 +1425,7 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
     const l = latest.current;
     let failed = null;
     for (const i of l.toSend()) {
+      if (host !== relayHost()) return i;
       if (!added.current.includes(i)) continue; // taken out, or the note dropped, meanwhile
       if (i.error && !retry) {
         failed ||= i;
@@ -1464,6 +1473,7 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
   const consentAsked = useRef(false);
   const send = (mode, { keepalive = false, recording = null, retry = mode !== 'now' } = {}) => {
     const run = queue.current.then(async () => {
+      if (host !== relayHost()) return null; // it stays on this device for its own computer
       const l = latest.current;
       // Not allowed to send to AI services yet (consent.js): Done asks, and so does the first file. Until then what is
       // written stays on this device (keepDraft) and goes once it is allowed.
@@ -1532,19 +1542,21 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
   // → whether all of it is saved
   const leave = async (recording) => {
     const r = await send('leave', { recording });
-    if (r) keepNoteDraft(null);
+    if (r || !latest.current.dirty() || latest.current.isEmpty()) keepNoteDraft(draft, null);
     const id = r?.id || made.current;
     if (id && !note && getState().noteSheet === sheet) openNoteSheet({ id }); // the same new note, shown again in another layout
     if (finished.current && !recording) return true; // Back, or dropped: what is not in it was said there
     const left = latest.current.waiting();
     const missing = recording && !r ? recording : null;
     if (missing || left.length) {
+      [missing, ...left.map((i) => i.file)].forEach((f) => f && leaveTake(f)); // they go when the connection is back
       const refused = left.length > 0 && left.every((i) => i.refused);
       toast({
+        key: `unsent:${note?.id || newId}`, // state.js restoreTakes takes it away once they are there
         kind: 'warn',
         title: missing ? 'The recording is not saved yet' : `${left.length === 1 ? left[0].name : `${left.length} files`} ${left.length === 1 ? 'is' : 'are'} not in the note${refused ? '' : ' yet'}`,
-        body: refused ? left[0].error : missing ? 'Real did not take it. It is kept on this device and saved at the next start.'
-          : left.every((i) => i.path) ? 'Real did not answer. What you dropped is still where it was.' : 'Real did not answer. What is missing is kept on this device and saved at the next start.',
+        body: refused ? left[0].error : missing ? 'Real did not take it. It is kept on this device and saved when it does.'
+          : left.every((i) => i.path) ? 'Real did not answer. What you dropped is still where it was.' : 'Real did not answer. What is missing is kept on this device and saved when it does.',
         timeout: 0,
         actions: refused ? [] : [{ label: 'Try Again', run: () => leave(missing) }],
       });
@@ -1553,6 +1565,10 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
     if (recording) toast({ title: 'The recording stopped and was saved', body: r.title || r.text.slice(0, 80) || 'Its words come when it is transcribed.', timeout: 8000, actions: [{ label: 'Open', run: () => openNote(r.id) }] });
     return !latest.current.wordsDirty() || (!!note && !latest.current.stored()); // a note deleted meanwhile has nothing to save
   };
+  const release = useRef(null);
+  useEffect(() => {
+    release.current = holdNoteDraft(draft);
+  }, []);
   useEffect(() => () => {
     gone.current = true;
     if (deleting.current) {
@@ -1564,17 +1580,17 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
     const off = onBeforeQuit(async () => {
       if (!(await left) && !(await leave())) throw new Error('The note could not be saved');
     });
-    left.then((ok) => ok && off());
+    left.then((ok) => (ok && off(), release.current(!ok)), () => release.current(true));
   }, []);
   // What is typed reaches the server as you write (a pause, and at least every 2 s), and at once as the page goes or
   // hides: Quit in Real.app tells the page nothing. It is also kept on this device as you type, for a server that does
-  // not answer, and saved at the next start (state.js restoreNoteDraft).
+  // not answer, and saved when it does (state.js sendKept).
   const keepDraft = () => {
     const l = latest.current;
     if (finished.current) return;
-    if (!l.dirty() || l.isEmpty()) return keepNoteDraft(null);
+    if (!l.dirty() || l.isEmpty()) return keepNoteDraft(draft, null);
     const p = l.payload();
-    keepNoteDraft({ id: p.id || null, newId: p.newId || null, fresh: !l.note, title: p.title, text: p.text, place: p.place || null, source: p.source || null, remindAt: p.remindAt || null });
+    keepNoteDraft(draft, { id: p.id || null, newId: p.newId || null, fresh: !l.note, title: p.title, text: p.text, place: p.place || null, source: p.source || null, remindAt: p.remindAt || null });
   };
   const since = useRef(0); // when the words began to differ from the saved ones
   useEffect(() => {
@@ -1624,7 +1640,7 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
     if (!recording && !l.dirty()) {
       setBusy(false);
       finished.current = true;
-      keepNoteDraft(null);
+      keepNoteDraft(draft, null);
       if (close) onClose();
       return note || l.stored();
     }
@@ -1633,7 +1649,7 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
     closing.current = false;
     if (!r) return null; // the note stays open; a recording or a file that did not get there is in it, to save again
     finished.current = true;
-    keepNoteDraft(null);
+    keepNoteDraft(draft, null);
     if (gone.current) return r;
     if (close || r.dropped) onClose();
     else openNoteSheet({ id: r.id }); // the note as saved, with what the server does next (the transcript)
@@ -1736,7 +1752,7 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
       const discard = async () => {
         if (rec.recording && !(await cancelRecording())) return;
         finished.current = true;
-        keepNoteDraft(null);
+        keepNoteDraft(draft, null);
         dropFiles();
         const dropped = queue.current.then(() => made.current && discardNote(made.current)); // it was saved as it was written
         const off = onBeforeQuit(() => dropped);
