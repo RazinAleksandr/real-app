@@ -122,8 +122,8 @@ export default function App() {
 
   if (boot === 'pair') return <PairScreen />;
   if (boot === 'relay-install') return <RelayInstall />;
-  if (boot === 'relay-pair') return <><RelayPair /><AboutReal /></>;
-  if (boot === 'relay-wait') return <><RelayWait /><AboutReal /></>;
+  if (boot === 'relay-pair') return <><RelayPair /><AboutReal /><Dialog /></>;
+  if (boot === 'relay-wait') return <><RelayWait /><AboutReal /><Dialog /></>;
   if (boot !== 'ready') {
     return (
       <div className="splash">

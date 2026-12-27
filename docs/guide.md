@@ -716,7 +716,9 @@ Every Space starts at **Off**: nothing is looked at until you pick a level. `"fe
   Play: [android/README.md](../android/README.md)). It runs in the phone's Chrome, full screen. Android 8 or later.
 - **Pair**: on the Mac, **+** under the Spaces → **Connect iPhone…** (the same code is for Android). On the phone tap
   **Scan QR Code** and point it at the code, or scan it with the phone's camera app, or tap **Paste Link**. The app and
-  Chrome share their storage, so pairing in one pairs both. The Mac lists the phone as *Android*.
+  Chrome share their storage, so pairing in one pairs both. The Mac lists the phone as *Android*. The camera app's link works with Real closed or
+  open. A code of another computer asks first: **Pair** switches the phone to it, **Cancel** changes nothing. Unsent
+  messages and notes stay on the phone and wait for their own computer.
 - **Try the Demo** shows sample chats without a computer. Nothing is sent. **Leave the Demo** is at the top.
 - **Permission to send**: before your first message, photo, file or note Real asks *Send to AI Services?* and lists what
   is sent and to whom. **Allow** sends it; **Not Now** keeps your text on the phone. Change it in Home → This device →

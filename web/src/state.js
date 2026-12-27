@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from 'react';
 import { api, ApiError, initToken, setToken, probeServer, setFixtures, connectEvents, isFixtures, uploadNoteFile, RELAY_MODE } from './api.js';
-import { loadPairing, savePairing, forgetPairing, readOffer, moveOfferToQuery, clearOfferFromAddress, offerText, isIOSSafari, startRelayClient, relayClient } from './relay.js';
+import { loadPairing, savePairing, forgetPairing, readOffer, moveOfferToQuery, clearOfferFromAddress, offerText, isIOSSafari, startRelayClient, relayClient, relayHost, allowSwitch, takeSwitch, startOfferAnswered } from './relay.js';
 import { maySend, whenAllowed } from './consent.js';
 import { deviceLabel } from './push.js';
 import { noteFinishedTurn } from './star.js';
@@ -355,6 +355,7 @@ const WINDOWS_CAPS = { host: 'windows', windows: false, vscode: false, lan: true
 // palette: the palette panel page loads only Spaces and chats (no events socket, no remote, never mobile);
 // it refreshes them each time the panel is shown.
 export async function boot({ palette = false } = {}) {
+  if (RELAY_MODE && !palette) window.addEventListener('hashchange', onPairLink);
   if (RELAY_MODE && !palette && !IN_DEMO) return bootRelay();
   initToken();
   if (palette) setState({ paletteMode: true, isMobile: false, simple: false, narrow: false });
@@ -407,7 +408,17 @@ export async function bootRelay({ inBrowser = false, scanned = null } = {}) {
   setFixtures(false);
   const offer = scanned || readOffer();
   const saved = loadPairing();
-  const fresh = offer && !(saved && saved.hostId === offer.hostId);
+  if (saved && ls.get('noteDraft', null)) {
+    ls.set(noteDraftKey(saved.hostId), ls.get('noteDraft', null)); // kept before drafts were one per computer
+    ls.remove('noteDraft');
+  }
+  let fresh = offer && !(saved && saved.hostId === offer.hostId);
+  // A link of another computer never replaces the pairing by itself: this phone stays with its own and asks.
+  if (fresh && saved && !scanned && !inBrowser && !isIOSSafari() && !takeSwitch(offer)) {
+    fresh = false;
+    if (!startOfferAnswered(offer)) askSwitch(offer);
+    clearOfferFromAddress();
+  }
   if (fresh && isIOSSafari() && !inBrowser) {
     // The Home Screen app has its own storage: let it pair itself from the address it is added from.
     moveOfferToQuery(offerText(offer));
@@ -421,7 +432,9 @@ export async function bootRelay({ inBrowser = false, scanned = null } = {}) {
   const target = fresh ? offer : saved;
   const auth = fresh ? { pair: offer.secret, label: deviceLabel() } : { token: saved.token };
   relayLoaded = false;
-  setState({ boot: 'relay-wait', relay: { state: 'connecting', error: null, mac: saved?.mac || null } });
+  // back: the computer this phone keeps until the new one has answered
+  const back = fresh && saved ? saved.mac || 'the other computer' : null;
+  setState({ boot: 'relay-wait', relay: { state: 'connecting', error: null, mac: (!fresh && saved?.mac) || null, back } });
   const client = startRelayClient({
     hostId: target.hostId,
     key: target.key,
@@ -434,7 +447,7 @@ export async function bootRelay({ inBrowser = false, scanned = null } = {}) {
 
 function onRelayState(st, error) {
   const c = relayClient();
-  setState({ relay: { state: st, error: error || null, mac: c?.mac || state.relay?.mac || null } });
+  setState({ relay: { state: st, error: error || null, mac: c?.mac || state.relay?.mac || null, back: st === 'ready' ? null : state.relay?.back || null } });
   if (st === 'ready') {
     const saved = loadPairing();
     if (saved && c?.mac && saved.mac !== c.mac) savePairing({ ...saved, mac: c.mac });
@@ -454,6 +467,54 @@ function onRelayState(st, error) {
     stopEvents = null;
     setState({ boot: 'relay-pair' });
   }
+}
+
+// A pairing link opened while the page is open: Android brings Real for Android to the front and only the part after #
+// changes, so nothing loads anew. Not paired: pair. Paired with that computer: nothing to do. With another one: ask.
+function onPairLink() {
+  const offer = readOffer();
+  if (!offer) return;
+  if (IN_DEMO) return location.replace(`${location.pathname}#pair=${offerText(offer)}`); // out of the demo, a start with the link
+  const c = relayClient();
+  const saved = loadPairing();
+  if (c && c.auth.pair === offer.secret && !['ready', 'failed', 'stopped'].includes(c.state)) return; // on its way
+  setState({ aboutReal: null });
+  if (!saved) return bootRelay();
+  clearOfferFromAddress();
+  if (saved.hostId === offer.hostId) {
+    if (c?.hostId !== saved.hostId || c.state === 'failed') bootRelay();
+    return;
+  }
+  askSwitch(offer);
+}
+
+// Yes starts the page anew with the other computer: nothing of this one stays on screen, and what was typed waits on the
+// phone. The pairing is replaced once the other computer has answered (savePairing), so an old code loses nothing.
+let asked = null; // the last link's offer, while the question is open
+async function askSwitch(offer) {
+  const open = !!asked;
+  asked = offer;
+  if (open) return;
+  while (state.dialog) await new Promise((r) => setTimeout(r, 200)); // under another question: after it
+  const mac = loadPairing()?.mac || 'another computer';
+  const form = state.newForm || state.projectForm || state.mobile.newSpace;
+  const yes = await confirmDialog({
+    title: 'Pair with the other computer?',
+    body: `The link is from another computer. This phone is paired with ${mac} and shows one computer at a time.${form ? ' The form you are filling in will be lost; messages and notes stay on the phone.' : ' Unsent messages and notes stay on the phone.'}`,
+    ok: 'Pair',
+  });
+  const last = asked;
+  asked = null;
+  if (!yes) return;
+  allowSwitch(last);
+  history.replaceState(null, '', `${location.pathname}#pair=${offerText(last)}`);
+  location.reload();
+}
+
+// The other computer did not answer, or its code is no good: back to the one this phone is still paired with.
+export function backToPairedMac() {
+  clearOfferFromAddress();
+  bootRelay();
 }
 
 // "Pair again" on the phone: forget this Mac and show the scan screen.
@@ -1010,17 +1071,17 @@ export async function loadNotes() {
 
 // The note being written is kept on this device as it is typed, so a reload, a closed window or Quit loses nothing:
 // the next start saves it (Open shows it). Its words only; its files have copies of their own (takes.js).
+// Through the relay each computer has its own: a phone paired with another one neither sends it there nor loses it.
+const noteDraftKey = (host = relayHost()) => (host ? `noteDraft@${host}` : 'noteDraft');
 export function keepNoteDraft(draft) {
-  if (draft) ls.set('noteDraft', { ...draft, at: Date.now() });
-  else {
-    ls.remove('noteDraft');
-  }
+  if (draft) ls.set(noteDraftKey(), { ...draft, at: Date.now() });
+  else ls.remove(noteDraftKey());
 }
 let draftRestored = false;
 async function restoreNoteDraft() {
   if (draftRestored || state.noteSheet || !maySend()) return; // once a start, never under the note being written, nor before it may be sent
   draftRestored = true;
-  const d = ls.get('noteDraft', null);
+  const d = ls.get(noteDraftKey(), null);
   if (d && !d.id && d.newId && state.notes.some((n) => n.id === d.newId)) d.id = d.newId; // made; the page went before the answer
   if (!d || (!d.title?.trim() && !d.text?.trim()) || (d.id && !state.notes.some((n) => n.id === d.id))) return keepNoteDraft(null);
   // The server got the words already (saved as they were typed; the page went before it heard back): nothing to say.
