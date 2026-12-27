@@ -145,7 +145,8 @@ export class Tidy extends EventEmitter {
   // `look`: the user asked (Tidy Up Chats…), so also while Real does it by itself or was told never.
   async view({ look = false } = {}) {
     const { auto, batch, snoozedUntil } = this.s;
-    const last = batch?.ids.length ? { id: batch.id, at: batch.at, count: batch.ids.length, auto: !!batch.auto } : null;
+    // nothing of it is archived any more (brought back or deleted one by one): nothing to undo
+    const last = batch?.ids.some((id) => this.registry.agents.get(id)?.archived) ? { id: batch.id, at: batch.at, count: batch.ids.length, auto: !!batch.auto } : null;
     return { days: this.days, auto: !!auto, snoozedUntil: snoozedUntil || 0, items: look || (!auto && this.days) ? await this.items() : [], last };
   }
 
@@ -243,7 +244,8 @@ export class Tidy extends EventEmitter {
 
   // ---- by itself -------------------------------------------------------------------------------------------------
 
-  // Once a day, when the user turned it on. Quiet: no notification, one line in the orb's panel.
+  // Once a day, when the user turned it on. Quiet: no notification, one line in the orb's panel, or in the
+  // archive when Proactive is off.
   async tick() {
     if (!this.s.auto || !this.days || this.now() - (this.s.autoAt || 0) < AUTO_EVERY_MS) return null;
     const ids = (await this.items()).map((x) => x.id);

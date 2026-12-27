@@ -210,6 +210,14 @@ await test('by itself: only when turned on, once a day, and it goes on in its ba
   w.clock.t += 2 * DAY;
   assert.equal(await w.tidy.tick(), null);
 });
+await test('the last batch is there to undo while one of its chats is still archived', async () => {
+  const w = world([['a', 40], ['b', 40]]);
+  await w.tidy.archive(['a', 'b'], { auto: true });
+  await w.tidy.restore(['a']);
+  assert.equal((await w.tidy.view()).last?.count, 2);
+  await w.tidy.restore(['b']);
+  assert.equal((await w.tidy.view()).last, null);
+});
 await test('a new message brings an archived chat back; opening or stopping it does not', async () => {
   const w = world([['a', 40], ['b', 1]]);
   await w.tidy.archive(['a']);

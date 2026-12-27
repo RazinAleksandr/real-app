@@ -2011,13 +2011,13 @@ try {
   });
 
   // Tidy Up on its own page and world (fixtures-tidy.js)
-  const tidyPage = async (run, { query = 'tidy=1', ...options } = {}) => {
+  const tidyPage = async (run, { query = 'tidy=1', proactive = 'quiet', ...options } = {}) => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', ...options });
     try {
       const p = await ctx.newPage();
       const errors = [];
       p.on('pageerror', (e) => errors.push(e.message));
-      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&features=proactive&proactive=quiet&${query}`);
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&features=proactive&proactive=${proactive}&${query}`);
       await p.waitForSelector(options.isMobile ? '.m-row, .m-card' : '.row-agent');
       const sent = (path) => p.evaluate((x) => (globalThis.__orbitFixtureRequests || []).filter((r) => r.path.startsWith(x)).map((r) => ({ method: r.method, body: r.body })), path);
       await run(p, sent);
@@ -2144,6 +2144,26 @@ try {
     const put = await untilSome(async () => { const r = (await sent('/api/tidy')).filter((x) => x.method === 'PUT' && ('days' in x.body || 'auto' in x.body)); return r.length === 2 && r; });
     expect(put && put[0].body.days === 30 && put[1].body.auto === true, JSON.stringify(put));
   }, { query: 'x=1' }));
+
+  await check('Archive: what Real archived by itself is said there, with Undo, only while there is no orb', async () => {
+    await tidyPage(async (p, sent) => {
+      expect(!(await p.locator('.orb-btn').count()), 'an orb with Proactive off');
+      await runCommand(p, 'Open Archive');
+      await p.waitForSelector('.td-by-itself:has-text("Archived 6 chats")');
+      const n = await p.locator('.td-arch').count();
+      await p.click('.td-by-itself .link:has-text("Undo")');
+      await p.waitForSelector('.td-by-itself', { state: 'detached' });
+      await p.waitForFunction((was) => document.querySelectorAll('.td-arch').length === was - 6, n);
+      expect((await sent('/api/tidy/undo'))[0].body.id === 'by-itself', 'not the batch');
+    }, { query: 'tidy=auto', proactive: 'none' });
+    await tidyPage(async (p) => {
+      await runCommand(p, 'Open Archive');
+      await p.waitForSelector('.td-arch');
+      expect(!(await p.locator('.td-by-itself').count()), 'said twice');
+      await p.click('.orb-btn');
+      await p.waitForSelector('.td-done:has-text("Archived 6 chats")');
+    }, { query: 'tidy=auto' });
+  });
 
   await check('a pinned chat Claude Code is about to delete says so; the phone has no Tidy Up card and keeps its Archived list', async () => {
     await tidyPage(async (p) => {
