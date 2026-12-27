@@ -2573,6 +2573,9 @@ mark.match {
   max-height: 120px;
   overflow: auto;
 }
+.toast-text {
+  white-space: pre-line;
+}
 .toast-text.mono {
   font-size: 11px;
 }

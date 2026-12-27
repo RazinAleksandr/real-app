@@ -197,6 +197,15 @@ async function main() {
   }, 10000);
   check('A\'s chat list has it, with machine m', !!inList && inList.id.endsWith(`~${m}`), inList?.id);
   const id = inList?.id || chatId();
+  // Tidy Up: each computer tidies its own chats, and learns what a window elsewhere holds of them
+  const ownId = id.slice(0, -(m.length + 1));
+  const heldPut = await A('PUT', '/api/tidy/held', { client: 'test-client', window: 'w1', ids: [id], viewing: [] });
+  const bTidy = () => JSON.parse(fs.readFileSync(path.join(HB.orbit, 'state.json'), 'utf8')).tidy;
+  check('Tidy Up: a tab on A with a chat of B is reported to B, by B\'s own id', heldPut.status === 200
+    && !!(await waitFor(async () => Object.values(bTidy()?.windows || {}).some((w) => w.ids.includes(ownId)), 5000)), `${heldPut.status} ${JSON.stringify(bTidy())}`);
+  const tidyA = await A('POST', '/api/tidy/archive', { ids: [id] });
+  check('… and A never archives a chat of B', !tidyA.data.archived?.length && !(await A('GET', '/api/tidy?look=1')).data.items.some((x) => x.id === id)
+    && !(await A('GET', '/api/agents')).data.find((x) => x.id === id)?.archived, JSON.stringify(tidyA.data).slice(0, 200));
   check('/ws/events on A carried B\'s chats', events.some((e) => e.type === 'agents' && e.agents.some((a) => a.machine === m)));
   const msgs = await A('GET', `/api/agents/${encodeURIComponent(id)}/messages`);
   const texts = JSON.stringify(msgs.data);

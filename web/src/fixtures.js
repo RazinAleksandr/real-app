@@ -1840,7 +1840,7 @@ export async function fixtureRequest(method, rawPath, body, { keepalive = false 
     if (IN_DEMO) return { version: new URLSearchParams(location.search).get('version'), system: { os }, agents: [] };
     return { version: null, system: null, agents: [] };
   }
-  if (/^\/api\/(tidy|archive)(\/|$)/.test(path)) return (tidyRequest ||= makeTidyFixture({ db: getDb, emit, emitAgents, HttpError: FixtureHttpError }))(method, path, body);
+  if (/^\/api\/(tidy|archive)(\/|$)/.test(path)) return (tidyRequest ||= makeTidyFixture({ db: getDb, emit, emitAgents, HttpError: FixtureHttpError }))(method, path, body, url.search);
   if (path === '/api/proactive' || path.startsWith('/api/proactive/')) return proactiveRequest(method, path, body);
   // "Star Real on GitHub": the smoke test sets globalThis.__orbitFixtureStar = { starred, ok } to play gh's answers,
   // and counts the GETs in __orbitFixtureStarGets (What's New asks once per opening)
@@ -2321,6 +2321,7 @@ export async function fixtureRequest(method, rawPath, body, { keepalive = false 
         a.attachable = false;
         a.pid = null;
       }
+      if (body && 'archived' in body && !!body.archived !== a.archived) Object.assign(a, body.archived ? { archivedAt: Date.now(), archivedWhy: 'you' } : { archivedAt: null, archivedWhy: null });
       for (const k of ['pinned', 'archived']) if (body && k in body) a[k] = body[k];
       if (body && 'pinned' in body) a.pinnedAt = body.pinned ? a.pinnedAt || Date.now() : null;
       if (body && 'spaceId' in body) {

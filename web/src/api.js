@@ -206,6 +206,7 @@ export const api = {
   about: () => request('GET', '/api/about'),
   // Tidy Up and the archive (server lib/tidy.js). `look`: also after Not Now. The changes answer { agents, tidy, … }.
   tidy: (look) => request('GET', '/api/tidy' + (look ? '?look=1' : '')),
+  held: (report) => request('PUT', '/api/tidy/held', report),
   setTidy: (patch) => request('PUT', '/api/tidy', patch),
   tidySnooze: () => request('POST', '/api/tidy/snooze'),
   tidyArchive: (ids, keep = []) => request('POST', '/api/tidy/archive', { ids, keep }),

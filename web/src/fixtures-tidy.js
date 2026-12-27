@@ -30,27 +30,35 @@ export const TIDY_AGENT_DEFS = [
   ['personal', 'contexts', 'contexts-icons', 'dormant', 66 * D, 'Draw icons for the contexts', { archived: 47, why: 'quiet', uc: 13, kind: 'antigravity' }],
 ];
 
+// `?tidy=fail`: this chat turns out to be in use when it is deleted
+const failing = new Set(TIDY === 'fail' ? ['proposal-2025-draft'] : []);
 // the agents with a command that deletes one chat
 const CAN_DELETE = new Set(['codex', 'antigravity', 'opencode']);
 
 export function makeTidyFixture({ db, emit, emitAgents, HttpError }) {
   const t = { days: 14, auto: false, snoozedUntil: 0, keep: new Set(), last: null, batch: [] };
   const items = () => (!TIDY ? [] : db().agents.flatMap((a) => {
-    if (a.archived || a.pinned || a.status !== 'dormant' || t.keep.has(a.id)) return [];
+    if (a.archived || a.pinned || a.status !== 'dormant' || t.keep.has(a.id) || held.has(a.id)) return [];
     const age = Date.now() - a.lastActive;
     if (a._gone && age > 3 * DAY) return [{ id: a.id, reason: 'folder' }];
     if (a.userCount === 1 && age > 3 * DAY) return [{ id: a.id, reason: 'try' }];
     return t.days && age > t.days * DAY ? [{ id: a.id, reason: 'quiet' }] : [];
   }));
-  const view = () => ({ days: t.days, auto: t.auto, snoozedUntil: t.snoozedUntil, items: items(), last: t.last });
+  let held = new Set();
+  const view = (look) => ({ days: t.days, auto: t.auto, snoozedUntil: t.snoozedUntil, items: look || (t.days && !t.auto) ? items() : [], last: t.last });
   const both = (extra) => {
     setTimeout(() => { emitAgents(); emit({ type: 'tidy' }); }, 30);
     return { agents: db().agents.map((a) => ({ ...a })), tidy: view(), ...extra };
   };
   const pick = (ids) => db().agents.filter((a) => (ids || []).includes(a.id));
   const back = (list) => { for (const a of list) { Object.assign(a, { archived: false, archivedAt: null, archivedWhy: null }); t.keep.add(a.id); } };
-  return (method, path, body) => {
-    if (path === '/api/tidy' && method === 'GET') return view();
+  // Real's own answers about a Codex chat: one has sub-agents, one was branched from
+  const about = (a) => (!CAN_DELETE.has(a.agentKind) ? { canDelete: false, subs: 0, why: null }
+    : a.name === 'hello' ? { canDelete: false, subs: 0, why: '“ledger-print-view” was branched from it and would lose its beginning.' }
+      : { canDelete: true, subs: a.name === 'ledger-v1-import' ? 2 : 0, why: null });
+  return (method, path, body, query) => {
+    if (path === '/api/tidy' && method === 'GET') return view(/look=1/.test(query || ''));
+    if (path === '/api/tidy/held') { held = new Set([...body.ids, ...body.viewing]); return { ok: true }; }
     if (path === '/api/tidy' && method === 'PUT') {
       for (const k of ['days', 'auto']) if (k in body) t[k] = body[k];
       return view();
@@ -72,13 +80,13 @@ export function makeTidyFixture({ db, emit, emitAgents, HttpError }) {
       return both();
     }
     if (path === '/api/archive' && method === 'GET') {
-      return { claudeDays: 30, chats: db().agents.filter((a) => a.archived).map((a) => ({ ...a, canDelete: CAN_DELETE.has(a.agentKind) })) };
+      return { claudeDays: 30, chats: db().agents.filter((a) => a.archived).map((a) => ({ ...a, ...about(a) })) };
     }
     if (path === '/api/archive/restore') { back(pick(body.ids)); return both(); }
     if (path === '/api/archive/delete') {
-      const gone = new Set(pick(body.ids).filter((a) => a.archived && CAN_DELETE.has(a.agentKind)).map((a) => a.id));
+      const gone = new Set(pick(body.ids).filter((a) => a.archived && about(a).canDelete && !failing.has(a.name)).map((a) => a.id));
       db().agents = db().agents.filter((a) => !gone.has(a.id));
-      return both({ deleted: [...gone], failed: [] });
+      return both({ deleted: [...gone], failed: pick(body.ids).filter((a) => !gone.has(a.id)).map((a) => ({ id: a.id, name: a.name, message: about(a).why || 'It is open in another terminal.' })) });
     }
     throw new HttpError(404, { error: 'not_found', message: 'Not found' });
   };

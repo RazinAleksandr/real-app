@@ -2010,6 +2010,148 @@ try {
     await page.click('.ab-space[title^="Northwind"]');
   });
 
+  // Tidy Up on its own page and world (fixtures-tidy.js)
+  const tidyPage = async (run, { query = 'tidy=1', ...options } = {}) => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', ...options });
+    try {
+      const p = await ctx.newPage();
+      const errors = [];
+      p.on('pageerror', (e) => errors.push(e.message));
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&proactive=quiet&${query}`);
+      await p.waitForSelector(options.isMobile ? '.m-row, .m-card' : '.row-agent');
+      const sent = (path) => p.evaluate((x) => (globalThis.__orbitFixtureRequests || []).filter((r) => r.path.startsWith(x)).map((r) => ({ method: r.method, body: r.body })), path);
+      await run(p, sent);
+      expect(!errors.length, `page errors: ${errors}`);
+    } finally {
+      await ctx.close();
+    }
+  };
+  const until = async (fn) => { for (let i = 0; i < 40; i++) { const v = await fn(); if (v) return v; await page.waitForTimeout(150); } return null; };
+  const command = async (p, words) => {
+    await p.keyboard.press('Meta+k');
+    await p.waitForSelector('.pal-input');
+    await p.keyboard.type(`>${words}`);
+    await p.waitForSelector(`.pal-item:has-text("${words}")`);
+    await p.keyboard.press('Enter');
+  };
+
+  await check('Tidy Up: the card in the orb’s panel says how many and why; Archive takes them all, one Undo brings them back', () => tidyPage(async (p, sent) => {
+    await p.click('.orb-btn');
+    const card = await p.locator('.td-card').innerText();
+    const n = Number(/^(\d+) chats can go to the archive/.exec(card)?.[1]);
+    expect(n > 10 && /2 without their folder/.test(card) && /3 with one message/.test(card) && /quiet for 14 days/.test(card), card);
+    await p.click('.td-card .btn:has-text("Archive")');
+    await p.waitForSelector(`.td-done:has-text("Archived ${n} chats")`);
+    const ids = (await sent('/api/tidy/archive'))[0].body.ids;
+    expect(ids.length === n, `asked for ${ids.length}`);
+    await p.click('.td-done .link:has-text("Undo")');
+    await p.waitForSelector('.td-done', { state: 'detached' });
+    expect(!(await p.locator('.td-card').count()), 'chats brought back were suggested again');
+    expect(await p.locator('.row-agent:has-text("offsite-agenda")').count() || await p.locator('.row-more').count(), 'the chats did not come back');
+  }));
+
+  await check('Tidy Up: Review keeps the unticked ones; Not Now asks nothing for a month; ⌘K “Tidy Up Chats…” always works', () => tidyPage(async (p, sent) => {
+    await p.click('.orb-btn');
+    await p.click('.td-card .btn:has-text("Not Now")');
+    await p.waitForSelector('.td-card', { state: 'detached' });
+    await p.click('.orb-btn');
+    await command(p, 'Tidy Up Chats');
+    await p.waitForSelector('.td-review');
+    const n = await p.locator('.td-review .td-row').count();
+    expect(n > 10, `${n} rows in Review`);
+    await p.click('.td-review .td-row:has-text("offsite-agenda")');
+    await p.waitForSelector('.td-foot:has-text("1 will stay")');
+    await p.click(`.td-review .btn.primary:has-text("Archive ${n - 1}")`);
+    await p.waitForSelector(`.toast:has-text("Archived ${n - 1} chats")`);
+    const { body } = (await sent('/api/tidy/archive'))[0];
+    expect(body.ids.length === n - 1 && body.keep.length === 1, JSON.stringify([body.ids.length, body.keep]));
+    await p.click('.toast:has-text("Archived") button:has-text("Undo")');
+    await p.waitForSelector('.toast:has-text("Archived")', { state: 'detached' });
+    expect((await sent('/api/tidy/undo')).length === 1, 'no Undo sent');
+  }));
+
+  await check('Tidy Up: the rows on screen fly to the orb in less than a second', () => tidyPage(async (p) => {
+    await p.click('.orb-btn');
+    const ms = await p.evaluate(async () => {
+      const t = performance.now();
+      [...document.querySelectorAll('.td-card .btn')].find((b) => b.textContent.startsWith('Archive')).click();
+      await new Promise((r) => setTimeout(r, 40));
+      const pills = document.querySelectorAll('.tidy-pill').length;
+      while (document.querySelector('.tidy-fly')) await new Promise((r) => setTimeout(r, 10));
+      return { ms: performance.now() - t, pills };
+    });
+    expect(ms.pills > 0 && ms.pills <= 14 && ms.ms < 1500, JSON.stringify(ms)); // by design 0.9 s; a busy machine is slower
+  }, { reducedMotion: 'no-preference' }));
+
+  await check('Tidy Up: this window tells what it holds: its tabs, unsent text, the chat on screen', () => tidyPage(async (p, sent) => {
+    await p.click('.row-agent:has-text("atlas-main")');
+    const id = await p.locator('.row-agent:has-text("atlas-main")').getAttribute('data-agent');
+    await p.evaluate(() => localStorage.setItem('orbit.chatDraft.some-chat', 'half a thought'));
+    const said = await until(async () => (await sent('/api/tidy/held')).map((r) => r.body).find((b) => b.ids.includes(id) && b.viewing.includes(id) && b.ids.includes('some-chat')));
+    expect(said && said.client && said.window, 'no report with the tab and the draft');
+  }));
+
+  await check('Archive: when and why, find, Unarchive several; a chat found in ⌘K says Archived', () => tidyPage(async (p, sent) => {
+    await command(p, 'Open Archive');
+    await p.waitForSelector('.td-arch');
+    const row = (name) => p.locator(`.td-arch:has-text("${name}")`);
+    expect(/Quiet for a while/.test(await row('contexts-icons').innerText()) && /By you/.test(await row('interview-questions').innerText()), 'why');
+    expect(/Claude Code deletes its own chats after 30 days without use/.test(await p.locator('.us-lead').innerText()), 'the line about Claude');
+    await row('atlas-0-9-notes').locator('input').check();
+    await row('tool-names-poll').locator('input').check();
+    await p.click('.td-picked .btn:has-text("Unarchive")');
+    await row('tool-names-poll').waitFor({ state: 'detached' });
+    expect((await sent('/api/archive/restore'))[0].body.ids.length === 2, 'Unarchive of two');
+    await p.locator('.td-find input').click();
+    await p.keyboard.type('proposal');
+    await p.waitForFunction(() => document.querySelectorAll('.td-arch').length === 1);
+    await p.keyboard.press('Meta+k');
+    await p.waitForSelector('.pal-input');
+    await p.keyboard.type('ledger-v1-import');
+    await p.waitForSelector('.pal-item:has-text("ledger-v1-import") .tag:has-text("Archived")');
+  }));
+
+  await check('Archive: Delete Older Than 30 Days… counts what goes, sub-agents too, names a failure, and is not there with nothing to delete', () => tidyPage(async (p, sent) => {
+    await command(p, 'Open Archive');
+    await p.click('.btn:has-text("Delete Older Than 30 Days…")');
+    const q = await p.locator('.modal').innerText();
+    expect(/Delete 4 chats\?/.test(q) && /2 sub-agent chats under them will go too/.test(q) && /cannot be undone/.test(q), q);
+    await p.waitForFunction(() => document.activeElement?.textContent === 'Cancel', null, { timeout: 3000 }); // Enter must not delete
+    await p.click('.modal .btn:has-text("Delete 4")');
+    const t = await p.locator('.toast:has-text("Deleted 3")').innerText();
+    expect(/1 chat stayed/.test(t) && /proposal-2025-draft: It is open in another terminal/.test(t), t);
+    expect((await sent('/api/archive/delete'))[0].body.ids.length === 4, 'asked for 4');
+    // a chat of an agent without a command has no Delete; one that cannot go now says why
+    await p.click('.td-arch:has-text("atlas-0-9-notes")', { button: 'right' });
+    await p.waitForSelector('.cm-item:has-text("Unarchive")');
+    expect(!(await p.locator('.cm-item:has-text("Delete")').count()), 'Delete on a Claude chat');
+    await p.keyboard.press('Escape');
+    await p.click('.td-arch:has-text("hello")', { button: 'right' });
+    await p.waitForSelector('.cm-item:has-text("Delete…")[disabled]');
+    await p.keyboard.press('Escape');
+  }, { query: 'tidy=fail' }));
+
+  await check('Archive with nothing old: no Delete Older button; Settings → Chats has the period and the switch', () => tidyPage(async (p, sent) => {
+    await command(p, 'Open Archive');
+    await p.waitForSelector('.td-arch:has-text("blog-draft")');
+    expect(!(await p.locator('.btn:has-text("Delete Older")').count()), 'a button with nothing to delete');
+    await p.keyboard.press('Meta+,');
+    await p.click('.sp-seg[aria-label="Tidy up chats not used for"] >> text=30 days');
+    await p.click('.sp-switch[aria-label="Archive old chats by itself"]');
+    const put = await until(async () => { const r = (await sent('/api/tidy')).filter((x) => x.method === 'PUT' && ('days' in x.body || 'auto' in x.body)); return r.length === 2 && r; });
+    expect(put && put[0].body.days === 30 && put[1].body.auto === true, JSON.stringify(put));
+  }, { query: 'x=1' }));
+
+  await check('a pinned chat Claude Code is about to delete says so; the phone has no Tidy Up card and keeps its Archived list', async () => {
+    await tidyPage(async (p) => {
+      await p.click('.row-agent:has-text("release-checklist")');
+      await p.waitForSelector('.td-expiry:has-text("A new message keeps it")');
+    });
+    await tidyPage(async (p) => {
+      expect(!(await p.locator('.td-card').count()), 'a card on the phone');
+    }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  });
+
   await check('dormant agent: Resume then attach', async () => {
     await page.click('.row-agent:has-text("evals-report")');
     await page.waitForSelector('.agent-panel:has-text("is not running")');

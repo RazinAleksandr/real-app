@@ -2,7 +2,8 @@
 // on screen fly to the orb, one Undo brings the whole batch back, and only the user deletes, from the archive
 // (SPEC.md "Tidy Up").
 import { api } from './api.js';
-import { getState, setState, toast, dismissToast, errorToast, confirmDialog, openTab, refresh, agentById } from './state.js';
+import { getState, setState, toast, dismissToast, errorToast, confirmDialog, openTab, refresh, agentById, visibleSpaces } from './state.js';
+import { reportHeld } from './held.js';
 
 // Why a chat can go, in the user's words: the card and Review say it with the period, the archive about one chat.
 export const TIDY_REASONS = ['quiet', 'try', 'folder'];
@@ -20,14 +21,16 @@ export function loadTidy() {
   return api.tidy().then((r) => setState({ tidy: r }), () => setState({ tidy: null }));
 }
 
-// The chats Real suggests to archive now, those this window still has.
+// The chats Real suggests to archive now: those this window still has, in the Spaces it shows.
 export function tidyItems(s = getState()) {
-  return (s.tidy?.items || []).filter((x) => { const a = agentById(x.id, s); return a && !a.archived; });
+  const shown = new Set(visibleSpaces(s).map((sp) => sp.id));
+  return (s.tidy?.items || []).filter((x) => { const a = agentById(x.id, s); return a && !a.archived && shown.has(a.spaceId); });
 }
 
 // Open Review: from the card, or "Tidy Up Chats…" in the palette (which looks again, also after Not Now).
 export async function openTidyReview() {
   try {
+    await reportHeld();
     const tidy = await api.tidy(true);
     setState({ tidy, tidyReview: true, proactivePanel: false });
   } catch (e) {
@@ -39,15 +42,15 @@ export async function openTidyReview() {
 export async function archiveTidy(ids, keep = []) {
   // asked while they fly, once the rows have closed up: the list and the card change as the last one lands
   const flight = flyToOrb(ids);
-  const answer = Promise.race([flight, new Promise((r) => setTimeout(r, SPREAD_MS + 160))]).then(() => api.tidyArchive(ids, keep));
+  const answer = Promise.race([flight, new Promise((r) => setTimeout(r, SPREAD_MS + 160))]).then(() => reportHeld()).then(() => api.tidyArchive(ids, keep));
   answer.catch(() => {});
   await flight;
   setState({ tidyReview: false });
   try {
     const r = await answer;
     apply(r);
-    if (r.skipped) toast({ kind: 'info', title: `${chats(r.skipped)} stayed`, body: 'They were in use again.' });
-    if (!getState().proactivePanel) {
+    if (r.skipped) toast({ kind: 'info', title: `${chats(r.skipped)} stayed`, body: r.skipped === 1 ? 'It was in use again.' : 'They were in use again.' });
+    if (r.last && !getState().proactivePanel) {
       toast({ key: 'tidy', kind: 'info', title: `Archived ${chats(r.last.count)}`, timeout: 10000, actions: [{ label: 'Undo', run: () => undoTidy(r.last.id) }] });
     }
   } catch (e) {
@@ -79,7 +82,9 @@ export function setTidy(patch) {
 // ---------------------------------------------------------------- the archive
 
 export function openArchive() {
-  if (!getState().isMobile) openTab('archive');
+  if (getState().isMobile) return;
+  setState({ proactivePanel: false }); // it would lie over the page
+  openTab('archive');
 }
 
 export async function unarchive(ids) {
@@ -91,14 +96,16 @@ export async function unarchive(ids) {
 }
 
 // Only by hand, always with a question that says how many and that it is for good. `stay`: the chats of agents that have
-// no command to delete one. true: deleted.
-export async function deleteChats(ids, { title, lead, stay = 0 } = {}) {
+// no command to delete one, or that cannot go now; `subs`: their sub-agents' chats, which the agent deletes with them.
+// true: deleted.
+export async function deleteChats(ids, { title, lead, stay = 0, subs = 0 } = {}) {
   const yes = await confirmDialog({
     title: title || `Delete ${chats(ids.length)}?`,
     body: [
       lead,
       `The conversation${ids.length === 1 ? '' : 's'} will be gone for good: this cannot be undone. Your code, worktrees, notes and boards stay.`,
-      stay ? `${chats(stay)} will stay: ${stay === 1 ? 'its agent has' : 'their agents have'} no way to delete a chat.` : '',
+      subs ? `${subs} sub-agent chat${subs === 1 ? '' : 's'} under ${ids.length === 1 ? 'it' : 'them'} will go too.` : '',
+      stay ? `${chats(stay)} will stay: Real cannot delete ${stay === 1 ? 'it' : 'them'}.` : '',
     ].filter(Boolean),
     ok: ids.length === 1 ? 'Delete' : `Delete ${ids.length}`,
     danger: true,
@@ -107,7 +114,7 @@ export async function deleteChats(ids, { title, lead, stay = 0 } = {}) {
   try {
     const r = await api.deleteChats(ids);
     apply(r);
-    if (r.failed?.length) toast({ kind: 'warn', title: `${chats(r.failed.length)} could not be deleted`, body: r.failed[0].message, timeout: 8000 });
+    if (r.failed?.length) toast({ kind: 'warn', title: `Deleted ${r.deleted.length}, ${chats(r.failed.length)} stayed`, body: failures(r.failed), timeout: 15000 });
     return true;
   } catch (e) {
     errorToast(e, 'Could not delete');
@@ -115,8 +122,12 @@ export async function deleteChats(ids, { title, lead, stay = 0 } = {}) {
   }
 }
 
+// Every failure by its name: "atlas-tests: It is open in another terminal."
+const failures = (list) => [...list.slice(0, 4).map((f) => `${f.name}: ${f.message}`), list.length > 4 && `and ${list.length - 4} more`].filter(Boolean).join('\n');
+
 function apply(r) {
-  setState({ ...(r.agents && { agents: r.agents }), ...(r.tidy && { tidy: r.tidy }), archiveRev: (getState().archiveRev || 0) + 1 });
+  // with "Show older dormant chats" on, the answer's list is the shorter one: the server's update brings the whole
+  setState({ ...(r.agents && !getState().settings.showAll && { agents: r.agents }), ...(r.tidy && { tidy: r.tidy }), archiveRev: (getState().archiveRev || 0) + 1 });
 }
 
 // ---------------------------------------------------------------- the flight

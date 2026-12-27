@@ -877,7 +877,10 @@ function PaletteItem({ item, selected, spaces, onHover, onClick }) {
             {item.sub}
             {a.projectId ? ` / ${a.projectId}` : ''}
           </span>
-          <span className="pal-right muted small">{relTime(a.lastActive)}</span>
+          <span className="pal-right muted small">
+            {a.archived && <span className="tag">Archived</span>}
+            {relTime(a.lastActive)}
+          </span>
         </div>
         {snip ? (
           <div className="pal-reason pal-snippet muted" title={snip.text}>

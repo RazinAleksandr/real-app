@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import { api } from '../api.js';
-import { useApp, setState, openAgent, agentById, toggleProactivePanel, openContextMenu } from '../state.js';
+import { useApp, setState, openAgent, agentById, rememberHistoryAgent, toggleProactivePanel, openContextMenu } from '../state.js';
 import {
   ARCHIVED_WHY, TIDY_REASONS, archiveTidy, chats, deleteChats, notNowTidy, openArchive, openTidyReview, reasonText, setTidy, tidyItems, unarchive, undoTidy,
 } from '../tidy.js';
@@ -46,7 +46,7 @@ export function TidyCard() {
       </section>
     );
   }
-  if (!items.length || tidy.snoozedUntil > Date.now()) return null;
+  if (!items.length || tidy.auto || tidy.snoozedUntil > Date.now()) return null;
   const why = TIDY_REASONS.map((r) => [r, items.filter((x) => x.reason === r).length]).filter(([, n]) => n).map(([r, n]) => `${n} ${reasonText(r, tidy.days)}`);
   return (
     <section className="td-card" aria-label="Tidy Up">
@@ -68,7 +68,7 @@ export function ExpiryLine({ agent }) {
   const days = Math.max(1, Math.ceil((agent.expiresAt - now) / DAY));
   return (
     <div className="td-expiry" role="note">
-      <Icon name="clock" size={12} /> Claude Code deletes chats nobody used for a month: this one in {days} day{days === 1 ? '' : 's'}. Write in it to keep it.
+      <Icon name="clock" size={12} /> Claude Code deletes chats not used for a while: this one in {days} day{days === 1 ? '' : 's'}. A new message keeps it.
     </div>
   );
 }
@@ -173,15 +173,20 @@ export function ArchivePage() {
   const flip = (id, on) => setSel((s) => { const n = new Set(s); on ? n.add(id) : n.delete(id); return n; });
   const remove = async (chatsToGo, opts) => {
     const can = chatsToGo.filter((a) => a.canDelete);
-    if (await deleteChats(can.map((a) => a.id), { stay: chatsToGo.length - can.length, ...opts })) setSel(new Set());
+    if (await deleteChats(can.map((a) => a.id), { stay: chatsToGo.length - can.length, subs: can.reduce((n, a) => n + (a.subs || 0), 0), ...opts })) setSel(new Set());
+  };
+  const open = (a) => {
+    if (!agentById(a.id)) rememberHistoryAgent(a); // too old for the list
+    openAgent(a.id);
   };
   const back = (ids) => { setSel(new Set()); unarchive(ids); };
   const menu = (e, a) => {
     e.preventDefault();
     openContextMenu(e.clientX, e.clientY, [
-      { label: 'Open', run: () => openAgent(a.id) },
+      { label: 'Open', run: () => open(a) },
       { label: 'Unarchive', run: () => back([a.id]) },
-      a.canDelete && { separator: true },
+      (a.canDelete || a.why) && { separator: true },
+      a.why && { label: 'Delete…', disabled: true, hint: a.why },
       a.canDelete && { label: 'Delete…', danger: true, run: () => remove([a], { title: `Delete “${a.name}”?` }) },
     ]);
   };
@@ -193,10 +198,11 @@ export function ArchivePage() {
           <p className="us-lead">{!data.chats.length ? 'Archived chats come here.' : `Write in a chat and it is back in the list.${data.claudeDays ? ` Claude Code deletes its own chats after ${data.claudeDays} days without use.` : ''}`}</p>
         </div>
         <div className="us-top-right">
-          <button type="button" className="btn" disabled={!oldGone.length} title={oldGone.length ? `${chats(oldGone.length)} archived more than 30 days ago` : 'No chat was archived more than 30 days ago'}
-            onClick={() => remove(old, { lead: 'They were archived more than 30 days ago.' })}>
-            Delete Older Than 30 Days…
-          </button>
+          {oldGone.length > 0 && (
+            <button type="button" className="btn" title={`${chats(oldGone.length)} archived more than 30 days ago`} onClick={() => remove(old, { lead: 'They were archived more than 30 days ago.' })}>
+              Delete Older Than 30 Days…
+            </button>
+          )}
         </div>
       </header>
       <div className="us-body">
@@ -220,7 +226,7 @@ export function ArchivePage() {
             <div key={a.id} className={cx('td-row td-arch', sel.has(a.id) && 'on')} data-agent={a.id} onContextMenu={(e) => menu(e, a)}>
               <input type="checkbox" checked={sel.has(a.id)} onChange={(e) => flip(a.id, e.target.checked)} aria-label={`Select ${a.name}`} />
               <ChatAgentMark agent={a} />
-              <button type="button" className="td-name" onClick={() => openAgent(a.id)} title={a.lastPrompt || 'Open the chat'}>{a.name}</button>
+              <button type="button" className="td-name" onClick={() => open(a)} title={a.lastPrompt || 'Open the chat'}>{a.name}</button>
               <span className="td-place">{placeOf(a, spaces)}</span>
               <span className="td-when" title={a.archivedAt ? `Archived ${new Date(a.archivedAt).toLocaleString()}\nLast message ${ago(a.lastActive)}` : ''}>
                 {ARCHIVED_WHY[a.archivedWhy] || ARCHIVED_WHY.you}{a.archivedAt ? ` · ${ago(a.archivedAt)}` : ''}
