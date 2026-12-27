@@ -31,9 +31,6 @@ const DAY = 864e5;
 // The open note's words are saved this long after typing stops, and at least this often while it goes on.
 const AUTOSAVE_PAUSE = 600;
 const AUTOSAVE_EVERY = 2000;
-// …and kept on this device (for a server that does not answer) this long after, and at least this often.
-const DRAFT_PAUSE = 250;
-const DRAFT_EVERY = 1000;
 const startOfDay = (ms) => {
   const d = new Date(ms);
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
@@ -1254,12 +1251,33 @@ function DatePick({ value, onSet, onCancel }) {
 // the chat it quotes, its title and text, then its attachments as cards: pictures, recordings (transcript, split),
 // files and the files a recording mentions. Pictures and files come in by Attach, a drop or a paste. Back, Esc and
 // ⌘↵ keep what you wrote (an empty new note is dropped); so does leaving it any other way.
+//
+// Another layout (a phone turned on its side, a narrow window) makes the editor anew for the same sheet. It goes on with
+// what was written and with what the server has of it, so words the server did not get are not lost: kept here by sheet.
+const writing = new WeakMap();
+const startWriting = (note, sheet) => ({
+  title: note?.title || '',
+  text: note?.text || '',
+  place: note ? null : sheet.place || 'auto', // null: the note's own place
+  remindAt: null, // a new note's reminder, set when it is saved
+  base: { current: { title: note?.title || '', text: note?.text || '' } }, // the words the server has
+  sent: { current: null }, // what was saved last
+  made: { current: null }, // the new note its first save made
+  sentPlace: { current: note ? null : undefined },
+  // A new note's id is chosen here, so what is saved for it twice (a copy on this device, an answer that got lost) is
+  // one note. (Only a secure page can; elsewhere the server chooses.)
+  newId: globalThis.crypto?.randomUUID?.(),
+  queue: { current: Promise.resolve() }, // saves go one after another, the ones of the editor before too
+});
 export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
-  const [title, setTitle] = useState(note?.title || '');
-  const [text, setText] = useState(note?.text || '');
-  const base = useRef({ title: note?.title || '', text: note?.text || '' }); // the words the server has
-  const sent = useRef(null);
-  const [place, setPlace] = useState(note ? null : sheet.place || 'auto'); // null: the note's own place
+  const [held] = useState(() => {
+    if (!writing.has(sheet)) writing.set(sheet, startWriting(note, sheet));
+    return writing.get(sheet);
+  });
+  const { base, sent, made, sentPlace, newId, queue } = held;
+  const [title, setTitle] = useState(held.title);
+  const [text, setText] = useState(held.text);
+  const [place, setPlace] = useState(held.place);
   // Files on their way into the note. Each is sent as it is added, as a board sends its pictures: a reload, a closed
   // window or Quit loses none. { key, file | path (a file on the Mac, dropped from Finder), name, kind, url?, saving?,
   // error?, refused? (too big: not sent again) }. Kept in refs: an upload goes on after the note is closed.
@@ -1268,7 +1286,10 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
   const urls = useRef(new Map()); // key → the picture as it was added, shown on once the note has it (no blink)
   const upload = useRef(null); // the one being sent: Discard Note cuts it short
   const [drawn, draw] = useReducer((n) => n + 1, 0);
-  const [remindAt, setRemindAt] = useState(null); // a new note's reminder, set when it is saved
+  const [remindAt, setRemindAt] = useState(held.remindAt);
+  useEffect(() => {
+    Object.assign(held, { title, text, place, remindAt });
+  }, [title, text, place, remindAt]);
   const [picking, setPicking] = useState(!!sheet.remind);
   const [busy, setBusy] = useState(false);
   const [over, setOver] = useState(false);
@@ -1338,8 +1359,7 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
   // What the server has from this editor: the note it opened, or the new note its first save made (made), the words
   // (base) and the place last sent. A place chosen as Auto (or Auto within a Space) is sent when the note is done: it
   // is placed by its whole words then, not by its first ones.
-  const made = useRef(null);
-  const [madeId, setMadeId] = useState(null);
+  const [madeId, setMadeId] = useState(made.current);
   const setMade = (id) => {
     made.current = id;
     setMadeId(id);
@@ -1347,10 +1367,6 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
   };
   const own = useApp((s) => (madeId ? s.notes.find((n) => n.id === madeId) || null : null));
   const shown = note || own; // what the server has of it: its attachments, and what it heard in them
-  // A new note's id is chosen here, so what is saved for it twice (a copy on this device, an answer that got lost) is
-  // one note. (Only a secure page can; elsewhere the server chooses.)
-  const [newId] = useState(() => globalThis.crypto?.randomUUID?.());
-  const sentPlace = useRef(note ? null : undefined);
   const fixedPlace = (pl) => (pl && pl !== 'auto' && !pl.within ? pl : undefined);
   // The server changes a note too (a recording's words fill an empty one): take what changed unless you changed it.
   useEffect(() => {
@@ -1445,7 +1461,6 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
   // out, nothing if all that is saved; 'leave': everything, unless saved (the editor goes away); 'done': everything
   // (Back, a recording, Add to). recording: goes with any of them. Its note was deleted on another device: it gets a
   // note of its own there. retry: the files the server did not take go again.
-  const queue = useRef(Promise.resolve());
   const consentAsked = useRef(false);
   const send = (mode, { keepalive = false, recording = null, retry = mode !== 'now' } = {}) => {
     const run = queue.current.then(async () => {
@@ -1562,23 +1577,16 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
     keepNoteDraft({ id: p.id || null, newId: p.newId || null, fresh: !l.note, title: p.title, text: p.text, place: p.place || null, source: p.source || null, remindAt: p.remindAt || null });
   };
   const since = useRef(0); // when the words began to differ from the saved ones
-  const copied = useRef(0); // when they began to differ from the copy on this device
   useEffect(() => {
+    // On this device with every letter: a phone may end the page without a word, and one written as it goes can be lost.
+    if (latest.current.dirty() && !latest.current.isEmpty()) keepDraft();
     const now = Date.now();
-    if (!copied.current) copied.current = now;
     if (!since.current) since.current = now;
-    const draft = setTimeout(() => {
-      copied.current = 0;
-      keepDraft();
-    }, Math.max(0, Math.min(DRAFT_PAUSE, copied.current + DRAFT_EVERY - now)));
     const auto = setTimeout(() => {
       since.current = 0;
       send('now').then(() => keepDraft()); // saved: the copy goes; not saved (no answer): the copy stays up to date
     }, Math.max(0, Math.min(AUTOSAVE_PAUSE, since.current + AUTOSAVE_EVERY - now)));
-    return () => {
-      clearTimeout(draft);
-      clearTimeout(auto);
-    };
+    return () => clearTimeout(auto);
   }, [title, text, place]);
   useEffect(() => {
     const flush = () => {

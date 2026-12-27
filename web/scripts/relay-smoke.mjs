@@ -333,6 +333,65 @@ try {
     await ctx.close();
   });
 
+  // Turned on its side, a phone is as wide as a small window: the other layout, with the note's editor made anew. (A page
+  // that goes away can change its layout for a moment too.)
+  await check('the phone turned while a note is written that has not left it: the words stay in the note and on the phone, there and back', async () => {
+    const { ctx, pg } = await phone(undefined, devices['Pixel 7']);
+    await pg.addLocatorHandler(pg.locator('.gs-close'), (x) => x.click());
+    await pg.goto(await newLink());
+    await pg.waitForSelector('.app.mobile');
+    await pg.click('[data-tab="journal"]');
+    await pg.locator('.m-journal button[aria-label="New Note"]').first().click();
+    await pg.waitForFunction(() => document.activeElement?.matches('.jn-sheet .jn-text'));
+    await pg.keyboard.type('Written upright');
+    const kept = () => pg.evaluate(() => Object.entries(localStorage).filter(([k]) => k.includes('noteDraft')).map(([, v]) => JSON.parse(v).text).join());
+    const { width, height } = devices['Pixel 7'].viewport;
+    for (const [size, app] of [[{ width: 900, height: width }, '.app:not(.mobile)'], [{ width, height }, '.app.mobile']]) {
+      await pg.setViewportSize(size);
+      await pg.waitForSelector(`${app} .jn-text`);
+      await pg.waitForTimeout(900); // longer than the autosave, which must not clear the copy
+      const words = await pg.locator('.jn-text').inputValue();
+      expect(words === 'Written upright' && (await kept()) === 'Written upright', `${app}: in the note "${words}", on the phone "${await kept()}"`);
+    }
+    // allowed to send: one note, with what was added after the turn
+    await pg.locator('.jn-text').click();
+    await pg.keyboard.press('End');
+    await pg.keyboard.type(', and after');
+    await pg.click('.jn-sheet .jn-m-done');
+    await pg.click('.m-consent button:has-text("Allow")');
+    await pg.waitForSelector('.jn-sheet', { state: 'detached' });
+    const made = (await api('GET', '/api/notes')).notes.filter((n) => n.text.startsWith('Written upright')).map((n) => n.text);
+    expect(made.join('|') === 'Written upright, and after', `on the computer: ${JSON.stringify(made)}`);
+    expect((await kept()) === '', `the copy stayed on the phone: ${await kept()}`);
+    await ctx.close();
+  });
+
+  // The phone ends a page without a word (memory, a swipe), and a slow one loses what is written as it goes: every
+  // letter is on the device as it is typed.
+  await check('a page killed right after the last letter of a note: the next start has all of it and saves it', async () => {
+    const { ctx, pg } = await phone(undefined, devices['Pixel 7']);
+    await pg.addLocatorHandler(pg.locator('.gs-close'), (x) => x.click());
+    await pg.goto(await newLink());
+    await pg.waitForSelector('.app.mobile');
+    await pg.click('[data-tab="journal"]');
+    await pg.locator('.m-journal button[aria-label="New Note"]').first().click();
+    await pg.waitForFunction(() => document.activeElement?.matches('.jn-sheet .jn-text'));
+    await pg.keyboard.type('Killed at the last letter');
+    const cdp = await ctx.newCDPSession(pg);
+    const crashed = pg.waitForEvent('crash');
+    cdp.send('Page.crash').catch(() => {});
+    await crashed;
+    const next = (last = await ctx.newPage());
+    await next.goto(`${relay.url}/icon.svg`); // the storage before Real starts
+    const kept = await next.evaluate(() => Object.entries(localStorage).filter(([k]) => k.includes('noteDraft')).map(([, v]) => JSON.parse(v).text));
+    expect(kept.join() === 'Killed at the last letter', `kept on the phone: ${JSON.stringify(kept)}`);
+    await next.evaluate(() => localStorage.setItem('real.aiConsent', '1'));
+    await next.goto(`${relay.url}/`);
+    await next.waitForSelector('.toast:has-text("The note you were writing was saved")', { timeout: 15000 });
+    expect((await api('GET', '/api/notes')).notes.some((n) => n.text === 'Killed at the last letter'), 'not saved at the next start');
+    await ctx.close();
+  });
+
   // Notifications were turned on with another computer: this one must hear of the phone, with a subscription of its key.
   await check('notifications already on, then paired with this computer: it gets a subscription made with its own key', async () => {
     const before = await api('GET', '/api/push');
