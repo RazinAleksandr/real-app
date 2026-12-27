@@ -16,6 +16,7 @@ import { MONO, termFontFamily } from './settings.js';
 import { findPaths, checkLinks, namedFolders, pickHits, openFileLink, localHtmlPath, openChatPage, showFileLinkMenu } from './filelinks.js';
 import { windowOpen } from './focus.js';
 import { quotePath, NOTE_REF, noteLabel, noteRef, excerptText } from './attachments.js';
+import { glyphSwapper } from './android-glyphs.js';
 
 export { MONO };
 
@@ -87,7 +88,8 @@ export function openAcceptTerminal(host, key, spaceId, done) {
   term.attachCustomKeyEventHandler((e) => e.key !== 'Escape' && e.key !== 'Tab');
   const ws = openAcceptSocket(key, spaceId, term.cols, term.rows);
   const send = (d) => ws.readyState === 1 && ws.send(d);
-  ws.onmessage = (ev) => term.write(typeof ev.data === 'string' ? ev.data : new Uint8Array(ev.data));
+  const drawn = glyphSwapper();
+  ws.onmessage = (ev) => term.write(drawn(ev.data));
   ws.onclose = (ev) => done(ev.code === 4200);
   term.onData(send);
   const sized = new ResizeObserver(() => {
@@ -922,18 +924,19 @@ class TermSession {
       this.fallbackTimer = setTimeout(() => this.flushPending(), 4000);
       if (this.lost) setTimeout(() => this.back(), 1500); // it drew nothing
     };
+    const drawn = glyphSwapper();
     ws.onmessage = (ev) => {
       if (this.ws !== ws) return;
       const d = ev.data;
       if (typeof d === 'string') {
-        this.term.write(d);
+        this.term.write(drawn(d));
         this.noteOutput(d);
       } else if (d instanceof ArrayBuffer) {
-        this.term.write(new Uint8Array(d));
+        this.term.write(drawn(d));
         this.noteOutput(this.decoder.decode(d, { stream: true }));
       } else if (d && d.arrayBuffer) {
         d.arrayBuffer().then((b) => {
-          this.term.write(new Uint8Array(b));
+          this.term.write(drawn(b));
           this.noteOutput(this.decoder.decode(b, { stream: true }));
         });
         return;

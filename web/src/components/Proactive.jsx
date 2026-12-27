@@ -140,7 +140,7 @@ export function ProactivePanel({ mobile = false }) {
             {looking ? <Spinner size={12} /> : <Icon name="refresh" size={14} />}
           </button>
         )}
-        <button type="button" className="icon-btn" title="Close" aria-label="Close" onClick={() => toggleProactivePanel(false)}>
+        <button type="button" className="icon-btn" title="Close" aria-label="Close" data-back onClick={() => toggleProactivePanel(false)}>
           <Icon name="close" size={14} />
         </button>
       </div>

@@ -263,7 +263,7 @@ function Viewer({ view: request }) {
               Open in VS Code
             </button>
           )}
-          <button type="button" ref={close} className="btn small fv-close" aria-label="Close" title="Close (Esc)" onClick={closeFileView}>
+          <button type="button" ref={close} className="btn small fv-close" aria-label="Close" title="Close (Esc)" onClick={closeFileView} data-back>
             Close
           </button>
         </div>

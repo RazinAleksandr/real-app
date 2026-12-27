@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Real for Android: the one folder the FileProvider shares with Chrome, the splash image androidbrowserhelper
+     writes there. -->
+<paths>
+    <files-path
+        name="twa_splash"
+        path="twa_splash/" />
+</paths>

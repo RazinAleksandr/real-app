@@ -33,7 +33,7 @@ function useEsc(open, leave) {
 function CreateTop({ title, sub, onCancel, action }) {
   return (
     <header className="m-create-top">
-      <button type="button" className="m-switcher-cancel" onClick={onCancel}>
+      <button type="button" className="m-switcher-cancel" onClick={onCancel} data-back="form">
         Cancel
       </button>
       <div className="m-create-title">
@@ -222,7 +222,7 @@ export function NewProjectField({ space, onDone }) {
         <button type="button" className="btn primary m-np-go" disabled={busy} onClick={submit}>
           {busy ? <Spinner size={10} /> : 'Create'}
         </button>
-        <button type="button" className="m-np-x" aria-label="Cancel" title="Cancel" onClick={onDone}>
+        <button type="button" className="m-np-x" aria-label="Cancel" title="Cancel" onClick={onDone} data-back="form">
           <Icon name="close" size={14} />
         </button>
       </div>

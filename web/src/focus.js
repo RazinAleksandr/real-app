@@ -22,7 +22,7 @@ const CONTROLS = 'a[href], button, input, select, textarea, summary, video[contr
 const layer = (el) => Number(getComputedStyle(el).zIndex) || 0;
 
 // The window the user sees: the highest one, of equals the last opened.
-const topWindow = () => [...document.querySelectorAll(WINDOWS)].reduce((top, el) => (top && layer(top) > layer(el) ? top : el), null);
+export const topWindow = () => [...document.querySelectorAll(WINDOWS)].reduce((top, el) => (top && layer(top) > layer(el) ? top : el), null);
 
 // Is a window open? Then the page's shortcuts (App.jsx, Mobile.jsx) and a chat's terminal (terminals.js) wait. The
 // palette is not one here: the shortcuts work in it. `but`: what else is not one to who asks.

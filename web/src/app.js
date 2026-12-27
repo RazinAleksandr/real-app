@@ -1,7 +1,7 @@
 // Orbit.app bridge (APP.md, "Native ↔ web bridge") and the Space enter/close actions built on it.
 // In a browser there is no bridge: post() does nothing, and Enter/Close call the server's windows API.
 
-import { api } from './api.js';
+import { api, RELAY_MODE } from './api.js';
 import {
   getState, setState, subscribeState, openMapAt, openPalette, closePalette, selectSpace, toast, dismissToast,
   loadNotes, openNote, refresh, refreshSpaces, openAgent, agentById, rememberHistoryAgent, windowAction, openSettings, openWhatsNew, switchLayout,
@@ -56,12 +56,12 @@ function folderPicked({ requestId, path } = {}) {
   resolve(typeof path === 'string' && path ? path : null);
 }
 
-// ------------------------------------------------------------------ the demo (Real for Windows)
+// ------------------------------------------------------------------ the demo (Real for Windows; the phone's pairing screen)
 
 // Try the Demo: the sample world (fixtures.js) in this window, to look around without an agent signed in. The real
 // chats go on in the server meanwhile.
 export const canTryDemo = () => appHost() === 'windows' && !IN_DEMO;
-export const tryDemo = () => location.assign(`${import.meta.env.BASE_URL}?fixtures=1&demo=app&host=${hostCaps.host}&version=${encodeURIComponent(getState().version)}`);
+export const tryDemo = () => location.assign(`${import.meta.env.BASE_URL}?fixtures=1&demo=app&host=${RELAY_MODE ? 'mac' : hostCaps.host}&version=${encodeURIComponent(getState().version)}`);
 export const leaveDemo = (params = {}) => {
   const q = new URLSearchParams(params).toString();
   location.assign(`${import.meta.env.BASE_URL}${q && `?${q}`}`);

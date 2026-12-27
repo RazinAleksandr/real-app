@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The launcher icon's background: the dark gradient and the blue glow of web/public/icon.svg. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+    <group android:translateX="16" android:translateY="16">
+        <path android:pathData="M-16,-16h96v96h-96z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="0" android:startY="-16" android:endX="0" android:endY="80" android:startColor="#FF23262E" android:endColor="#FF101216" />
+            </aapt:attr>
+        </path>
+        <path android:pathData="M48.06,47.15m-20,0a20,20 0,1 1,40 0a20,20 0,1 1,-40 0">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="radial" android:centerX="48.06" android:centerY="47.15" android:gradientRadius="20" android:startColor="#473794FF" android:endColor="#003794FF" />
+            </aapt:attr>
+        </path>
+    </group>
+</vector>

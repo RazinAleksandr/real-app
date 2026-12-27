@@ -16,6 +16,7 @@ import { cx, MOD, isMac, modClick, projectTitle, spaceAccent, relTime, initials 
 import { openFileLink, showFileLinkMenu } from '../filelinks.js';
 import { Spinner, useNow } from './common.jsx';
 import { useFocusReturn } from '../focus.js';
+import { maySend, askToSend } from '../consent.js';
 import { peekSession, jumpToAgent } from '../terminals.js';
 import { noteItems, excerptItem, messageWith, readAttached } from '../attachments.js';
 import { Round } from './MobileBars.jsx';
@@ -1024,7 +1025,7 @@ export function ImageViewer({ viewer, onClose }) {
             {i + 1} of {list.length}
           </span>
         )}
-        <button type="button" className="jn-viewer-close" ref={close} onClick={onClose} aria-label="Close">
+        <button type="button" className="jn-viewer-close" ref={close} onClick={onClose} aria-label="Close" data-back>
           <Icon name="close" size={14} />
         </button>
       </div>
@@ -1445,9 +1446,17 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
   // (Back, a recording, Add to). recording: goes with any of them. Its note was deleted on another device: it gets a
   // note of its own there. retry: the files the server did not take go again.
   const queue = useRef(Promise.resolve());
+  const consentAsked = useRef(false);
   const send = (mode, { keepalive = false, recording = null, retry = mode !== 'now' } = {}) => {
     const run = queue.current.then(async () => {
       const l = latest.current;
+      // Not allowed to send to AI services yet (consent.js): Done asks, and so does the first file. Until then what is
+      // written stays on this device (keepDraft) and goes once it is allowed.
+      if (!maySend() && (l.dirty() || recording)) {
+        if (mode !== 'done' && (consentAsked.current || mode === 'leave' || !l.toSend().length)) return null;
+        consentAsked.current = true;
+        if (!(await askToSend())) return null;
+      }
       if (mode !== 'done') {
         if (finished.current && !recording) return null; // saved or dropped on the way out
         if (!recording && !(mode === 'now' ? l.wordsDirty() || l.filesDirty() || l.hollow() : l.dirty())) return null;
@@ -1785,7 +1794,7 @@ export function NoteEditor({ note = null, sheet, onClose, mobile = false }) {
         <button type="button" className="jn-m-btn" aria-label="More" title="More" onClick={moreMenu}>
           <Icon name="more" size={18} />
         </button>
-        <button type="button" className="jn-back jn-m-btn jn-m-done" aria-label="Done" title={mobile ? 'Done: the note is kept' : 'Done (Esc): the note is kept'} onClick={back}>
+        <button type="button" className="jn-back jn-m-btn jn-m-done" data-back aria-label="Done" title={mobile ? 'Done: the note is kept' : 'Done (Esc): the note is kept'} onClick={back}>
           <Icon name="check" size={18} strokeWidth={2} />
         </button>
       </header>
@@ -2403,7 +2412,7 @@ export function ChatNotesSheet({ agent, onPick, onClose }) {
   return (
     <div ref={box} className="jn-sheet jn-picker" role="dialog" aria-label="Notes" onKeyDown={(e) => e.key === 'Escape' && (e.preventDefault(), e.stopPropagation(), onClose())}>
       <header className="m-top">
-        <button type="button" className="m-back" aria-label="Close" ref={close} onClick={onClose}>
+        <button type="button" className="m-back" aria-label="Close" ref={close} onClick={onClose} data-back>
           <Icon name="close" size={18} />
         </button>
         <div className="m-title">
