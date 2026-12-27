@@ -1123,6 +1123,16 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
 - **Status bar**: "N open · N working · N need input", remote on/off, current Space, Map. Remote is on when the local
   network or Use from anywhere (the relay) is; the activity bar's Remote icon says the same in its tooltip and dot.
 - **Space header**: "Windows: … · saved 12s ago" from `savedAt` (nothing when the field is missing).
+- **New feature** (`intro.js`, `components/Intro.jsx`; iPhone: `ios/Real/Intros.swift`): one window for a large new
+  feature: a picture, a title, a sentence, Try It (opens the feature's place) and Not Now; Esc and a click outside close
+  it. The entries are one file for every client, `web/src/intros.json`: `id`, `version`, `title`, `text`, `image`
+  (`web/public/intros/`; on the iPhone `Intro-<id>` in the asset catalog), `button`, `action`, `clients` (`mac`,
+  `windows`, `web`, `phone`, `iphone`) and `needs` (a server capability; web only so far). Only the newest entry a client
+  has is shown by itself, once per device (`orbit.introsSeen`; it counts when the window opens), at most one per launch,
+  from 20 s after the start and after 4 s without keys and clicks, never over a window, a menu, the tour, a recording,
+  text being written, a chat that waits for an answer, or Needs you on screen (Home, the Inbox, the phone's list). Someone new gets the tour, and all entries count as seen.
+  What's New lists them with Show. **One window per launch**: the tour, What's New, the new feature, the star card;
+  after one of them the later ones wait for another launch. Nothing is sent or counted.
 - **GitHub star** (`star.js`): the "Enjoying Real?" card above the toasts, never on the phone. It shows when a chat just
   finished its reply, the window is visible, no dialog is open and no key was pressed for 1.5 s; first after 5 finished
   replies and at least an hour after the first one. Each showing (and Later or ×) sets the next one at 15 more finished

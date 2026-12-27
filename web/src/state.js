@@ -6,6 +6,7 @@ import { loadPairing, savePairing, forgetPairing, readOffer, moveOfferToQuery, c
 import { maySend, whenAllowed } from './consent.js';
 import { deviceLabel } from './push.js';
 import { noteFinishedTurn } from './star.js';
+import { holdIntros, introShown } from './intro.js';
 import { dropTake, eachLeftTake, fileKey } from './takes.js';
 import { ALT_CLICK, setHostCaps, hostCaps, MOD, store as ls, PROJECT_SORTS, runsInOf, projectTitle, stateOf, isOpenState, STATUS_ORDER, accountLabel, accountWho, isSignedOut, notInstalled, spaceAccount, AGENT_KINDS, AGENT_SHORT, shortPath, IN_DEMO, relTime } from './lib.js';
 import { DEFAULTS as SETTING_DEFAULTS } from './settings.js';
@@ -1007,7 +1008,7 @@ function onNotify(msg) {
   const name = msg.name || a?.name || 'Agent';
   if (msg.kind === 'done') setState((s) => ({ done: { ...s.done, [msg.agentId]: Date.now() } }));
   if (msg.kind === 'done' && !state.paletteMode) {
-    noteFinishedTurn(() => !state.isMobile && !state.dialog && !state.accountDialog && !state.signIn && !state.palette);
+    noteFinishedTurn(() => !introShown() && !state.isMobile && !state.dialog && !state.accountDialog && !state.signIn && !state.palette);
   }
   // no toast for a chat you are looking at: its tab, or a tile (or a chip, zoomed) of the Wall in front
   const key = activeTabKey();
@@ -2907,6 +2908,7 @@ export function openAccountDialog(spaceId = state.selectedSpaceId, agent = 'clau
 }
 // What's New: the release notes of the update on offer (state.appUpdate.notes).
 export function openWhatsNew() {
+  holdIntros();
   if (state.appUpdate?.notes) setState({ whatsNew: true, contextMenu: null, palette: null, quickPick: null });
 }
 export function closeWhatsNew() {
