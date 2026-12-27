@@ -2,6 +2,7 @@
 // and not looked at yet are never archived by it. The server keeps the last report, so they stay also while this window
 // is closed.
 import { api, ApiError } from './api.js';
+import { IN_DEMO } from './lib.js';
 import { getState, subscribeState, activeTabKey, wallOf, focusedSpaceId } from './state.js';
 
 const EVERY_MS = 5 * 60e3; // a window that says nothing for a while is taken for closed when another one of its app does
@@ -42,7 +43,7 @@ export function heldNow(s = getState()) {
 
 let sent = '';
 let sentAt = 0;
-let off = false; // a server without Tidy Up
+let off = IN_DEMO; // also a server without Tidy Up; the demo has no server and leaves the user's own keys alone
 let timer = null;
 
 // Tell the server now if something changed (`force`: anyway). Never fails.
