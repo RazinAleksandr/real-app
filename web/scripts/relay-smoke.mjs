@@ -33,8 +33,9 @@ async function check(name, fn) {
 const expect = (cond, msg) => {
   if (!cond) throw new Error(msg);
 };
-const api = async (method, p, body) => {
-  const r = await fetch(`http://127.0.0.1:${PORT}${p}`, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+const api = (method, p, body) => apiOf(PORT, method, p, body);
+const apiOf = async (port, method, p, body) => {
+  const r = await fetch(`http://127.0.0.1:${port}${p}`, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
   return r.json();
 };
 
@@ -44,23 +45,27 @@ const { startDevRelay } = await import(path.join(repo, 'server', 'test', 'dev-re
 const ANDROID_APP = 'dev.example.real=aa:bb:cc';
 const relay = await startDevRelay({ staticDir: path.join(repo, 'relay', 'public'), androidApps: ANDROID_APP });
 
-const home = path.join(TMP, 'orbit');
-fs.mkdirSync(home, { recursive: true });
-fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ port: PORT, activeDays: 1, remote: { enabled: false } }));
-fs.writeFileSync(path.join(TMP, 'contexts.json'), JSON.stringify({ contexts: {} }));
 // Not ORBIT_PARENT_PID: run from a terminal inside Real, the test server would watch that Real.app and stop with it.
 const { ORBIT_PARENT_PID: _parent, ...env } = process.env;
-const server = spawn(process.execPath, ['index.js'], {
-  cwd: path.join(repo, 'server'),
-  stdio: 'ignore',
-  env: { ...env, ORBIT_HOME: home, ORBIT_CONTEXTS_FILE: path.join(TMP, 'contexts.json'), ORBIT_PORT: String(PORT), ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1', ORBIT_RELAY_URL: relay.url },
-});
-for (let i = 0; i < 60; i++) {
-  try {
-    if ((await api('GET', '/api/health')).ok) break;
-  } catch {}
-  await sleep(250);
+const servers = [];
+async function startServer(name, port) {
+  const home = path.join(TMP, name);
+  fs.mkdirSync(home, { recursive: true });
+  fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ port, activeDays: 1, remote: { enabled: false } }));
+  fs.writeFileSync(path.join(TMP, `${name}.json`), JSON.stringify({ contexts: {} }));
+  servers.push(spawn(process.execPath, ['index.js'], {
+    cwd: path.join(repo, 'server'),
+    stdio: 'ignore',
+    env: { ...env, ORBIT_HOME: home, ORBIT_CONTEXTS_FILE: path.join(TMP, `${name}.json`), ORBIT_PORT: String(port), ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1', ORBIT_RELAY_URL: relay.url },
+  }));
+  for (let i = 0; i < 60; i++) {
+    try {
+      if ((await apiOf(port, 'GET', '/api/health')).ok) break;
+    } catch {}
+    await sleep(250);
+  }
 }
+await startServer('orbit', PORT);
 
 const browser = await chromium.launch();
 const iphone = devices['iPhone 15'];
@@ -79,9 +84,9 @@ async function phone(standalone, device = iphone) {
   pg.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   return { ctx, pg, direct };
 }
-const pairLink = async () => {
+const pairLink = async (port = PORT) => {
   for (let i = 0; i < 40; i++) {
-    const r = await api('GET', '/api/relay');
+    const r = await apiOf(port, 'GET', '/api/relay');
     if (r.status === 'online' && r.pair?.link) return r.pair.link;
     await sleep(150);
   }
@@ -231,6 +236,103 @@ try {
     await ctx.close();
   });
 
+  // A link opened while the page is open changes only the part after #: Android brings Real for Android to the front, and
+  // nothing loads anew.
+  const openLink = (pg, link) => pg.evaluate((url) => { location.href = url; }, link);
+  const newLink = async (port = PORT) => (await apiOf(port, 'POST', '/api/relay/pair')).pair.link;
+  await check('a pairing link opened in the page that is already open pairs it, also after a wrong start', async () => {
+    const { ctx, pg } = await phone(undefined, devices['Pixel 7']);
+    await pg.goto(`${relay.url}/`);
+    await pg.click('.pair-about');
+    await pg.waitForSelector('.m-about');
+    const used = await newLink();
+    const good = await newLink(); // a new code: the one before is no good any more
+    await openLink(pg, used);
+    await pg.waitForSelector('.pair-error');
+    expect(!(await pg.locator('.m-about').count()), 'About Real stayed over the pairing');
+    await openLink(pg, good);
+    await pg.waitForSelector('.app.mobile');
+    expect(!pg.url().includes('pair='), `the offer stayed in the address: ${pg.url().slice(0, 60)}`);
+    // the same computer's next code changes nothing
+    await openLink(pg, await newLink());
+    await pg.waitForFunction(() => !location.hash);
+    expect(!(await pg.locator('.modal').count()) && (await pg.locator('.app.mobile').count()) === 1, 'it asked, or paired again');
+    await ctx.close();
+    // from the demo too
+    const demo = await phone(undefined, devices['Pixel 7']);
+    await demo.pg.goto(`${relay.url}/`);
+    await demo.pg.click('.pair-screen button:has-text("Try the Demo")');
+    await demo.pg.waitForSelector('.app.mobile .demo-bar');
+    await openLink(demo.pg, await newLink());
+    await demo.pg.waitForSelector('.app.mobile:not(:has(.demo-bar))');
+    expect(await demo.pg.evaluate(() => !!localStorage.getItem('real.relay')), 'not paired from the demo');
+    await demo.ctx.close();
+  });
+
+  const OTHER = PORT + 1;
+  await check('a link of another computer: it asks first, open or not; Cancel changes nothing, a used code leads back, Pair keeps the draft for its own computer', async () => {
+    await startServer('other', OTHER);
+    await apiOf(OTHER, 'POST', '/api/relay', { enabled: true });
+    await pairLink(OTHER);
+    const { ctx, pg } = await phone(undefined, devices['Pixel 7']);
+    await pg.addLocatorHandler(pg.locator('.gs-close'), (x) => x.click());
+    await pg.goto(await newLink());
+    await pg.waitForSelector('.app.mobile');
+    const host = () => pg.evaluate(() => JSON.parse(localStorage.getItem('real.relay')).hostId);
+    const devicesOf = async (port) => (await apiOf(port, 'GET', '/api/relay')).devices.length;
+    const notes = async (port) => (await apiOf(port, 'GET', '/api/notes')).notes.map((n) => n.text);
+    const first = await host();
+    // a note being written, which has not left the phone
+    await pg.click('[data-tab="journal"]');
+    await pg.locator('.m-journal button[aria-label="New Note"]').first().click();
+    await pg.waitForFunction(() => document.activeElement?.matches('.jn-sheet .jn-text'));
+    await pg.keyboard.type('For the first computer');
+    await openLink(pg, await newLink(OTHER));
+    await pg.waitForSelector('.modal:has-text("Pair with the other computer?")');
+    if (shots) {
+      for (const colorScheme of ['dark', 'light']) {
+        await pg.emulateMedia({ colorScheme });
+        await pg.waitForTimeout(400);
+        await pg.screenshot({ path: path.join(shots, `pair-other-${colorScheme}.png`) });
+      }
+    }
+    await pg.click('.modal button:has-text("Cancel")');
+    expect((await host()) === first && (await devicesOf(OTHER)) === 0, 'Cancel paired it');
+    expect((await pg.locator('.jn-sheet .jn-text').inputValue()) === 'For the first computer', 'the note is gone after Cancel');
+    await pg.reload(); // the address asks nothing again
+    await pg.waitForSelector('.app.mobile');
+    expect(!(await pg.locator('.modal').count()), 'asked again after a reload');
+    // from a closed app the link loads the page: it asks there too
+    const used = await newLink(OTHER);
+    const good = await newLink(OTHER);
+    await pg.goto('about:blank');
+    await pg.goto(used);
+    await pg.waitForSelector('.modal:has-text("Pair with the other computer?")');
+    expect((await host()) === first, 'replaced without asking');
+    await pg.click('.modal button:text-is("Pair")');
+    await pg.waitForSelector('.pair-error');
+    expect((await host()) === first, 'a used code cost the pairing');
+    if (shots) await pg.screenshot({ path: path.join(shots, 'pair-other-used.png') });
+    await pg.click('.pair-screen button:has-text("Back to")');
+    await pg.waitForSelector('.app.mobile');
+    await openLink(pg, good);
+    await pg.click('.modal button:text-is("Pair")');
+    await pg.waitForFunction((h) => JSON.parse(localStorage.getItem('real.relay')).hostId !== h, first);
+    await pg.waitForSelector('.app.mobile');
+    expect((await devicesOf(OTHER)) === 1, 'not paired with the other computer');
+    // allowed to send now: the note waits for its own computer and is saved there
+    await pg.evaluate(() => localStorage.setItem('real.aiConsent', '1'));
+    await pg.reload();
+    await pg.waitForSelector('.app.mobile');
+    await pg.waitForTimeout(1500);
+    expect(!(await notes(OTHER)).length, `the note went to the other computer: ${await notes(OTHER)}`);
+    await openLink(pg, await newLink());
+    await pg.click('.modal button:text-is("Pair")');
+    await pg.waitForSelector('.toast:has-text("The note you were writing was saved")');
+    expect((await notes(PORT)).includes('For the first computer') && !(await notes(OTHER)).length, 'the note did not reach its computer');
+    await ctx.close();
+  });
+
   // Notifications were turned on with another computer: this one must hear of the phone, with a subscription of its key.
   await check('notifications already on, then paired with this computer: it gets a subscription made with its own key', async () => {
     const before = await api('GET', '/api/push');
@@ -359,10 +461,12 @@ try {
   });
 } finally {
   await browser.close();
-  // the server writes its state as it stops: remove its folder once it is gone
-  const gone = server.exitCode !== null ? Promise.resolve() : new Promise((r) => server.once('exit', r));
-  server.kill('SIGTERM');
-  await gone;
+  // a server writes its state as it stops: remove its folder once it is gone
+  await Promise.all(servers.map((server) => {
+    const gone = server.exitCode !== null ? Promise.resolve() : new Promise((r) => server.once('exit', r));
+    server.kill('SIGTERM');
+    return gone;
+  }));
   await relay.close();
   fs.rmSync(TMP, { recursive: true, force: true, maxRetries: 5 });
 }
