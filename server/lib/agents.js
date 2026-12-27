@@ -20,6 +20,7 @@ import { GENERAL } from './registry.js';
 import { readMessages } from './chat.js';
 import { deliverToTerminal, terminalClients } from './deliver.js';
 import { hasCtx } from './host.js';
+import { NOT_ARCHIVED, archivedFlags } from './tidy.js';
 import { CLAUDE_BIN, CLAUDE_DIR, CLI_COMMAND, CODEX_DIR, CTX_BIN, HOME, HttpError, claudeEnv, isUnder, readJson, realPath, run, sleep, stripAnsi } from './util.js';
 
 export function terminalRuntime(kind) {
@@ -430,7 +431,8 @@ export class Agents {
     // The pin keeps when it was made (pinned chats stand at the top of their project in pin order); pinning a pinned chat
     // again keeps its place.
     if ('pinned' in body) patch.pinned = body.pinned ? (a.pinned ? undefined : Date.now()) : null;
-    if ('archived' in body) patch.archived = !!body.archived;
+    if (body.archived && !a.archived) patch.archived = true; // when and why: below, after it stopped
+    else if ('archived' in body && !body.archived && a.archived) Object.assign(patch, NOT_ARCHIVED, { keptAt: a.lastActive || Date.now() });
     if ('spaceId' in body) {
       // Move to Space: any chat, from any folder, into a Space; "auto" (or its folder's Space) goes back to the folder.
       // Its project was the old Space's, so it starts over in the new one (inferred from the files it touched).
@@ -473,6 +475,7 @@ export class Agents {
       const r = await this.stop(a.id);
       if (!r.ok) throw new HttpError(502, { error: 'stop_failed', message: r.output || `Could not stop ${a.name}` });
     }
+    if (patch.archived) Object.assign(patch, archivedFlags(this.registry.agents.get(a.id) || a, 'you'));
     const out = this.registry.setFlags(a.id, patch);
     if (!('projectSet' in patch) && !('spaceSet' in patch)) return out;
     await this.registry.refresh(true); // spaceId and projectId are derived in build()
