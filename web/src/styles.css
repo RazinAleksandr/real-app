@@ -12603,9 +12603,7 @@ body.mod-held .wall-index {
   .tl-spark { display: none; }
 }
 .lg-dots { width: 18px; border-top: 1.5px dotted var(--fg-muted); }
-.lg-lead { display: inline-flex; align-items: center; gap: 2px; height: 13px; padding: 0 5px; border-radius: 7px; font-size: 10px; font-weight: 600; color: var(--fg-strong); background: color-mix(in srgb, var(--fg-strong) 16%, transparent); }
-.lg-lead i { width: 3px; height: 3px; border-radius: 50%; background: currentColor; }
-.lg-lead i:last-of-type { margin-right: 3px; }
+.lg-lead { display: inline-flex; align-items: center; gap: 1px; height: 15px; padding: 0 6px 0 3px; border-radius: 7px; font-size: 10px; font-weight: 600; color: var(--fg-strong); background: color-mix(in srgb, var(--fg-strong) 16%, transparent); }
 .tip-team { margin-top: 3px; font-size: 12px; line-height: 1.5; color: var(--fg); }
 .map-mode { flex: none; box-shadow: 0 2px 10px var(--shadow); }
 
@@ -12657,7 +12655,6 @@ body.mod-held .wall-index {
 .tv-bar.silent { height: 0; top: calc(50% - 0.5px); border-top: 1px dashed var(--fg-faint); background: none; border-radius: 0; }
 .tv-ask { top: calc(50% - 5px); width: 2px; height: 10px; margin-left: -1px; border-radius: 1px; background: var(--fg-strong); }
 .tv-tick { top: calc(50% - 7px); width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; display: grid; place-items: center; color: var(--bg-editor); background: var(--fg-strong); }
-.tv-tick.old { color: var(--fg-muted); background: var(--bg-widget); box-shadow: inset 0 0 0 1px var(--fg-faint); }
 .tv-fail { top: calc(50% - 4px); width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: var(--status-failed); }
 .tv-axis { position: absolute; top: 0; bottom: 0; right: calc(var(--when) + 20px); width: calc((100% - 63px) * 0.29); pointer-events: none; }
 .tv-axis i { top: 26px; bottom: 8px; width: 0; border-left: 1px solid color-mix(in srgb, var(--fg) 9%, transparent); }

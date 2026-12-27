@@ -24,7 +24,8 @@ import { StatusDot, IconButton, Kbd, Spinner } from './common.jsx';
 import { buildModel, regionIdFor, HEAD, SPACE_HEAD, CHIP_W } from './map/layout.js';
 import { buildStyle, themeColors, stateColor } from './map/style.js';
 import { teamsOf, teamOfChat, teamSummary, WORK_LABEL } from './map/team.js';
-import { TeamLines } from './map/TeamLines.jsx';
+import { TeamLines, HubSign } from './map/TeamLines.jsx';
+import { laneGrid, routesFrom } from './map/routes.js';
 import { TeamView } from './map/TeamView.jsx';
 import { VARIANT, PROTO_BAR, VARIANTS, SETS, param, go } from './map/proto.js';
 
@@ -294,6 +295,33 @@ export default function MapView({ visible, mobile = false }) {
     cy.minZoom(Math.max(0.02, Math.min(0.25, z * 0.5)));
     fitBox(bb, pad, animate, READ_ZOOM); // one small Space (a Space window) is not blown up past reading size
     setFocus({ spaceId: null, regionId: null });
+  };
+
+  // What a team's tooltip must not cover, in the Map's own pixels: [x1, y1, x2, y2, weight]. Its chats, their lines and
+  // the names of Spaces come first, then project names and other chats.
+  const takenBy = (t) => {
+    const cy = cyRef.current;
+    const M = modelRef.current;
+    const wrap = wrapRef.current.getBoundingClientRect();
+    const out = [];
+    const ids = new Set([t.lead, ...t.helpers.map((h) => h.id)]);
+    cy.nodes('.chat').forEach((n) => {
+      const b = n.renderedBoundingBox({ includeLabels: false, includeUnderlays: false, includeOutlines: false });
+      out.push([b.x1 - 6, b.y1 - 6, b.x2 + 6, b.y2 + 6, ids.has(n.id()) ? 40 : 1]);
+    });
+    for (const el of wrapRef.current.querySelectorAll('.map-overlay > .ml, .map-top > *, .map-legend, .map-hints')) {
+      const r = el.getBoundingClientRect();
+      if (r.width) out.push([r.left - wrap.left - 4, r.top - wrap.top - 4, r.right - wrap.left + 4, r.bottom - wrap.top + 4, el.classList.contains('ml-region') ? 6 : 40]);
+    }
+    const z = cy.zoom();
+    const p = cy.pan();
+    for (const pts of routesFrom(laneGrid(M, z), t.lead, [...ids].slice(1)).values()) {
+      for (let i = 1; i < pts.length; i++) {
+        const [a, b] = [pts[i - 1], pts[i]];
+        out.push([Math.min(a[0], b[0]) * z + p.x - 3, Math.min(a[1], b[1]) * z + p.y - 3, Math.max(a[0], b[0]) * z + p.x + 3, Math.max(a[1], b[1]) * z + p.y + 3, 40]);
+      }
+    }
+    return out;
   };
 
   const zoomTo = (rid, animate = true) => {
@@ -1308,7 +1336,7 @@ export default function MapView({ visible, mobile = false }) {
         />
       )}
 
-      {hoverAgent && mode === 'map' && !mobile && !menuOpen && <Tooltip team={teams.get(hoverAgent.id)} agent={hoverAgent} space={spaceOf(hoverAgent.spaceId)} hover={hover} wrap={wrapRef.current} />}
+      {hoverAgent && mode === 'map' && !mobile && !menuOpen && <Tooltip team={teams.get(hoverAgent.id)} busy={teamOfChat(teams, hoverAgent.id) ? () => takenBy(teamOfChat(teams, hoverAgent.id)) : null} agent={hoverAgent} space={spaceOf(hoverAgent.spaceId)} hover={hover} wrap={wrapRef.current} />}
 
       {pickedAgent && <ChatCard key={pickedAgent.id} agent={pickedAgent} space={spaceOf(pickedAgent.spaceId)} mobile={mobile} teams={teams} mode={mode} onPick={setPicked} onTeam={VARIANT === 'team' ? (id) => { setLead(id); setPicked(null); setMode('team'); } : null} onClose={() => setPicked(null)} />}
 
@@ -1460,7 +1488,7 @@ function Legend() {
         </span>
         {TEAMS ? (
           <span className="lg-item" title="This chat gave work to others. The bar: reported, working, waiting for you">
-            <span className="lg-lead"><i /><i /><i />6</span> leads other chats
+            <span className="lg-lead"><svg width="16" height="15" viewBox="2 0 16 15" aria-hidden="true"><HubSign /></svg>6</span> leads other chats
           </span>
         ) : <span className="lg-item">
           <span className="legend-dash" /> delegates
@@ -1529,7 +1557,25 @@ function projectLine(a, space) {
   return `${t}${src === 'inferred' ? ' (automatic)' : src === 'manual' ? ' (moved by you)' : ''}`;
 }
 
-function Tooltip({ team, agent: a, space, hover, wrap }) {
+// The free place nearest to the chat: every spot is scored by what it would cover, then by how far it is.
+function freeSpot(taken, hover, w, h, W, H) {
+  let best = null;
+  for (let left = 8; left + w <= W - 8; left += 12) {
+    for (let top = 8; top + h <= H - 8; top += 12) {
+      let cost = 0;
+      for (const [x1, y1, x2, y2, weight] of taken) {
+        const dx = Math.min(left + w, x2) - Math.max(left, x1);
+        const dy = Math.min(top + h, y2) - Math.max(top, y1);
+        if (dx > 0 && dy > 0) cost += weight * (60 + dx * dy * 0.1);
+      }
+      cost += Math.max(0, left - hover.x - hover.s, hover.x - hover.s - left - w) + Math.max(0, top - hover.y, hover.y - top - h);
+      if (!best || cost < best.cost) best = { cost, left, top };
+    }
+  }
+  return best;
+}
+
+function Tooltip({ team, busy, agent: a, space, hover, wrap }) {
   const ref = useRef(null);
   const [pos, setPos] = useState({ left: hover.x + 14, top: hover.y + 10 });
   useLayoutEffect(() => {
@@ -1542,11 +1588,8 @@ function Tooltip({ team, agent: a, space, hover, wrap }) {
     let left = hover.x + hover.s + 12;
     let top = hover.y - 18;
     if (left + w > W - 8) left = hover.x - hover.s - 12 - w;
-    if (team) {
-      // a lead's own summary goes over or under its chip, so its lines and helpers stay in view
-      left = Math.min(hover.x - hover.s, W - 8 - w);
-      top = hover.y - 24 - h > 48 ? hover.y - 24 - h : hover.y + 24;
-    }
+    const spot = busy && freeSpot(busy(), hover, w, h, W, H);
+    if (spot) ({ left, top } = spot);
     if (top + h > H - 8) top = H - 8 - h;
     setPos({ left: Math.max(8, left), top: Math.max(8, top) });
   }, [hover, wrap]);

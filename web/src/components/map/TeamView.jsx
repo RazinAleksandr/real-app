@@ -170,7 +170,6 @@ function Row({ h, y, height, at, now, spaces, theme, compact, picked, setPicked 
           {h.work === 'working' ? <Bar from={at(start)} to={100} kind="working" /> : <Bar from={at(start)} to={at(end)} kind="past" />}
           {h.work === 'needs' && <Bar from={at(end)} to={100} kind="needs" />}
           {h.work === 'quiet' && <Bar from={at(end)} to={100} kind="silent" />}
-          {h.replied && h.asked && h.replied < h.asked && <Tick x={at(h.replied)} old />}
           {h.asked && <i className="tv-ask" style={{ left: `${at(h.asked)}%` }} />}
           {h.work === 'reported' && <Tick x={at(h.replied)} />}
           {h.work === 'failed' && <i className="tv-fail" style={{ left: `${at(end)}%` }} />}
@@ -181,4 +180,4 @@ function Row({ h, y, height, at, now, spaces, theme, compact, picked, setPicked 
   );
 }
 const Bar = ({ from, to, kind }) => <i className={`tv-bar ${kind}`} style={{ left: `${from}%`, width: `${Math.max(0.6, to - from)}%` }} />;
-const Tick = ({ x, old }) => <i className={cx('tv-tick', old && 'old')} style={{ left: `${x}%` }}><Icon name="check" size={9} /></i>;
+const Tick = ({ x }) => <i className="tv-tick" style={{ left: `${x}%` }}><Icon name="check" size={9} /></i>;

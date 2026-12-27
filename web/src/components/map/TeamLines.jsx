@@ -68,7 +68,7 @@ export function TeamLines({ groupRef, model, scale, teams, shown, focus, aim, br
         {focus?.helpers.map((h) => {
           const s = slot(h.id);
           if (!s || (h.work !== 'reported' && h.work !== 'quiet')) return null;
-          const at = s.kind === 'chip' ? [s.x + W2 - 3, s.y - H2 + 2] : [s.x + 7, s.y - 7];
+          const at = s.kind === 'chip' ? [s.x + W2 - 3, s.y - H2 + 2] : [s.x + 11, s.y + 4]; // beside a dot: its line comes from above
           return (
             <g key={h.id} className={`tl-mark ${h.work}`} transform={`translate(${at[0]} ${at[1]})`}>
               <circle r="5.5" />
@@ -81,6 +81,16 @@ export function TeamLines({ groupRef, model, scale, teams, shown, focus, aim, br
   );
 }
 
+// The sign of a chat that leads others: one point that parts in two. The same on its chip and in the legend.
+export const HubSign = () => (
+  <>
+    <path className="tl-hub" d="M6.4 7.5H9.6M13.4 4.2H11.4Q9.6 4.2 9.6 6V9Q9.6 10.8 11.4 10.8H13.4" />
+    <circle className="tl-knob" cx="6" cy="7.5" r="1.7" />
+    <circle className="tl-knob" cx="13.8" cy="4.2" r="1.3" />
+    <circle className="tl-knob" cx="13.8" cy="10.8" r="1.3" />
+  </>
+);
+
 function LeadMark({ slot: s, team, away }) {
   const n = String(team.helpers.length);
   const w = 23 + n.length * 6.2;
@@ -91,10 +101,7 @@ function LeadMark({ slot: s, team, away }) {
       <rect className="tl-frame" x={-W2} y={-H2} width={CHIP_W} height={CHIP_H} rx="6" />
       <g transform={`translate(${W2 - 20 - w} -7.5)`}>
         <rect className="tl-pill" width={w} height="15" rx="7.5" />
-        <path className="tl-hub" d="M6.4 7.5H9.6M13.4 4.2H11.4Q9.6 4.2 9.6 6V9Q9.6 10.8 11.4 10.8H13.4" />
-        <circle className="tl-knob" cx="6" cy="7.5" r="1.7" />
-        <circle className="tl-knob" cx="13.8" cy="4.2" r="1.3" />
-        <circle className="tl-knob" cx="13.8" cy="10.8" r="1.3" />
+        <HubSign />
         <text x="18" y="11.1">{n}</text>
       </g>
       {BAR.filter((k) => WORK.includes(k) && team.counts[k]).map((k) => {
