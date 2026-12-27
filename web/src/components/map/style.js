@@ -224,6 +224,8 @@ export function buildStyle(theme) {
     { selector: 'node.enter', style: { opacity: 0 } },
     // ---- focus, search, hover, pick
     { selector: 'node.chat.faded, node.age.faded, node.cdot.faded', style: { opacity: 0.22 } },
+    { selector: 'node.chat.away, node.age.away, node.cdot.away', style: { opacity: 0.3 } }, // not in the team in focus
+    { selector: 'node.age.lead', style: { label: '' } }, // a lead's mark takes the age's place (TeamLines.jsx)
     { selector: 'node.chat.dim, node.age.dim, node.cdot.dim', style: { opacity: 0.1 } },
     { selector: 'node.chat.chip.match', style: { opacity: 1, 'border-color': c.fgStrong, 'border-opacity': 0.75 } },
     { selector: 'node.chat.dot.match', style: { opacity: 1, 'underlay-color': c.fgStrong, 'underlay-opacity': 0.2, 'underlay-padding': 5, 'underlay-shape': 'ellipse' } },

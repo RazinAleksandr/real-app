@@ -5,6 +5,7 @@ import { indexed, mergeElements } from '../../server/lib/board-merge.js';
 import { searchMessages } from '../../server/lib/history-rank.js';
 import { queryTerms } from '../../server/lib/history-text.js';
 import { hostCaps, slugify, IN_DEMO } from './lib.js';
+import { MAP_SETS, MAP_PLAY, mapSetDefs, mapSetScale, mapSetLinks } from './fixtures-map.js';
 import { newElement, layoutLabel, fitText, reroute, bindEnd, emptyScene, STICKY } from './board.js';
 
 const HOME = '/Users/dev';
@@ -18,6 +19,8 @@ const NEW_USER = TOUR || new URLSearchParams(globalThis.location?.search || '').
 // ?machines=1: a second machine in this Real (server lib/machines.js), Homelab, with one Space and its chats. Its
 // ids end with ~<short id>, as the server lists them.
 const MACHINES = !DEMO && !NEW_USER && new URLSearchParams(globalThis.location?.search || '').get('machines') === '1';
+// ?mapset=few|team|fleet|many: a lead chat and its helpers (fixtures-map.js), for the Map's team prototypes.
+const MAPSET = MAP_SETS.find((x) => x === new URLSearchParams(globalThis.location?.search || '').get('mapset'));
 const LAB = 'Hm7kQ2xa';
 // New Space → Where and Add Computer…: the hosts of the fixture ~/.ssh/config (homelab is the computer above when it is
 // on): build-box connects, gpu has no Real, nas refuses the key
@@ -210,6 +213,9 @@ const NEW_USER_AGENT_DEFS = [
   ['other', null, 'weekly-plan', 'dormant', 4 * D, 'Plan my week: gym, groceries and the dentist', { cwd: HOME, uc: 2 }],
 ];
 
+// a helper's parent is its lead (created with `orbit new` from it)
+const withLead = (def) => (def[6].asked == null ? def : [...def.slice(0, 6), { ...def[6], parent: def[6].lead || 'release-lead' }]);
+
 function buildState() {
   seed = 7;
   const now = Date.now();
@@ -271,9 +277,9 @@ function buildState() {
     byName[name] = a;
     return a;
   };
-  const agents = (NEW_USER ? NEW_USER_AGENT_DEFS : DEMO ? DEMO_AGENT_DEFS : MACHINES ? [...AGENT_DEFS, ...LAB_AGENT_DEFS] : AGENT_DEFS).map(makeAgent);
+  const agents = (MAPSET ? mapSetDefs(MAPSET).map(withLead) : NEW_USER ? NEW_USER_AGENT_DEFS : DEMO ? DEMO_AGENT_DEFS : MACHINES ? [...AGENT_DEFS, ...LAB_AGENT_DEFS] : AGENT_DEFS).map(makeAgent);
   // ?scale=N pads the demo with dormant root chats (performance checks with 125-210 chats)
-  const scale = Math.min(400, Number(new URLSearchParams(globalThis.location?.search || '').get('scale')) || 0);
+  const scale = Math.min(400, Number(new URLSearchParams(globalThis.location?.search || '').get('scale')) || (MAPSET ? mapSetScale(MAPSET) : 0));
   for (let i = 0; agents.length < scale; i++) {
     const sp = spaces[i % spaces.length];
     const proj = rnd() < 0.8 ? sp.projects[Math.floor(rnd() * Math.min(3, sp.projects.length))].id : null;
@@ -307,6 +313,7 @@ function buildState() {
   const opencode = { id: 'opencode', agent: 'opencode', configDir: null, path: '~/.config/opencode', loggedIn: true, email: null, label: 'opencode/big-pickle',
     authMethod: null, signIn: 'terminal' };
   return {
+    links: MAPSET ? mapSetLinks(mapSetDefs(MAPSET), (n) => byName[n].id) : [],
     spaces,
     agents,
     remote: {
@@ -374,11 +381,27 @@ function emitAgents() {
   emit({ type: 'agents', agents: getDb().agents.map((a) => ({ ...a })) });
 }
 
+// The Map prototypes: one chat writes to another (`orbit send`). ask: the helper starts working; else it reports.
+function fixtureTalk(from, to, reply) {
+  const d = getDb();
+  const [a, b] = [from, to].map((n) => d.agents.find((x) => x.name === n));
+  const at = Date.now();
+  if (reply) Object.assign(a, { status: 'idle', attachable: true, lastActive: at, lastReply: reply });
+  else Object.assign(b, { status: 'working', attachable: true, lastActive: at });
+  d.links = [...d.links.filter((l) => l.from !== a.id || l.to !== b.id), { from: a.id, to: b.id, at }];
+  emitAgents();
+  emit({ type: 'talk', source: a.id, target: b.id, at });
+}
+if (MAPSET) {
+  const has = (n) => getDb().agents.some((a) => a.name === n);
+  globalThis.__orbitMapPlay = () => MAP_PLAY.filter(([from, to]) => has(from) && has(to)).forEach((x, i) => setTimeout(() => fixtureTalk(...x), i * 2600));
+}
+
 let simTimer = null;
 export function subscribeFixtureEvents(fn) {
   listeners.add(fn);
   setTimeout(() => fn({ type: 'agents', agents: getDb().agents.map((a) => ({ ...a })) }), 50);
-  if (!simTimer && !DEMO) {
+  if (!simTimer && !DEMO && !MAPSET) {
     // Gentle life: every ~25 s one agent changes state, starting 40 s after load.
     simTimer = setTimeout(function tick() {
       simulateStep();
@@ -658,6 +681,12 @@ function graphView(spaceId) {
       if (ids.has(a.parent)) edges.push({ source: a.parent, target: a.id, type: 'delegates' });
       if (a.branchOf !== a.id && ids.has(a.branchOf)) edges.push({ source: a.branchOf, target: a.id, type: 'branches' });
     }
+  }
+  // messages between chats, as the server's graph has them (a pair once, whichever way it came)
+  for (const l of d.links) {
+    const e = edges.find((x) => x.type === 'delegates' && x.source === l.from && x.target === l.to);
+    if (e) e.at = l.at;
+    else if (ids.has(l.from) && ids.has(l.to)) edges.push({ source: l.from, target: l.to, type: 'delegates', at: l.at });
   }
   return { nodes, edges };
 }

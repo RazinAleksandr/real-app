@@ -2,7 +2,7 @@
 // Each block shows its newest chats as label chips (name + age) and the older ones as a grid of dots.
 // Layout is deterministic (map/layout.js); live updates move only what changed, with an animation.
 import { Markdown, MessagePreview } from './Markdown.jsx';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import cytoscape from 'cytoscape';
 import Icon from '../icons.jsx';
 import { registerMap, previewChat, markStep, useTourExample } from '../tour.js';
@@ -23,6 +23,13 @@ import { onPulse } from '../pulse.js';
 import { StatusDot, IconButton, Kbd, Spinner } from './common.jsx';
 import { buildModel, regionIdFor, HEAD, SPACE_HEAD, CHIP_W } from './map/layout.js';
 import { buildStyle, themeColors, stateColor } from './map/style.js';
+import { teamsOf, teamOfChat, teamSummary, WORK_LABEL } from './map/team.js';
+import { TeamLines } from './map/TeamLines.jsx';
+import { TeamView } from './map/TeamView.jsx';
+import { VARIANT, PROTO_BAR, VARIANTS, SETS, param, go } from './map/proto.js';
+
+const TEAMS = VARIANT !== 'now'; // the prototypes: lines, marks and focus come from the team layer
+const AIM_DELAY = 140; // a pointer that only passes over a chat does not change the Map
 
 const DAY = 24 * 60 * 60 * 1000;
 const EASE = 'ease-in-out-cubic';
@@ -163,8 +170,27 @@ export default function MapView({ visible, mobile = false }) {
   const [hintsOpen, setHintsOpen] = useState(() => !ls.get('mapHintsHidden', false));
   const [ready, setReady] = useState(false);
 
+  // ---- teams (prototypes)
+  const [mode, setMode] = useState(VARIANT === 'team' ? 'team' : 'map');
+  const [links, setLinks] = useState([]);
+  const [placed, setPlaced] = useState(null); // the layout the lines are drawn for: { key, model, zoom }
+  const [aimed, setAimed] = useState(null); // the chat under the pointer, after a moment
+  const [pulses, setPulses] = useState([]);
+  const [lead, setLead] = useState(null);
+  const linesRef = useRef(null);
+  const aimTimer = useRef(0);
+  const talk = useApp((s) => s.talk);
+  const teams = useMemo(() => {
+    if (!TEAMS) return new Map();
+    const ids = new Set(scopeSpaces(getState()).map((s) => s.id));
+    return new Map([...teamsOf(agents.filter((a) => ids.has(a.spaceId) && !a.archived), links)].sort((a, b) => b[1].helpers.length - a[1].helpers.length));
+  }, [agents, links, spaces]);
+  const aim = picked || aimed;
+  const team = teamOfChat(teams, aim);
+  const teamIds = useMemo(() => (team ? new Set([team.lead, ...team.helpers.map((h) => h.id)]) : null), [team]);
+
   const live = useRef({});
-  live.current = { range, query, focus, picked, mobile, small, theme, visible };
+  live.current = { range, query, focus, picked, mobile, small, theme, visible, teams, teamIds, mode };
 
   // ------------------------------------------------------------------ overlay (HTML region labels)
 
@@ -173,6 +199,11 @@ export default function MapView({ visible, mobile = false }) {
     const root = overlayRef.current;
     if (!cy || !root) return;
     const z = cy.zoom();
+    if (linesRef.current) {
+      const p = cy.pan();
+      linesRef.current.setAttribute('transform', `translate(${p.x} ${p.y}) scale(${z})`);
+      linesRef.current.classList.toggle('far', z < CHIP_TEXT_ZOOM);
+    }
     for (const el of root.children) {
       const kind = el.dataset.kind;
       if (!kind) continue;
@@ -452,6 +483,13 @@ export default function MapView({ visible, mobile = false }) {
     return rid ? M.slots.get(rid)?.find((s) => s.id === id) || null : null;
   };
 
+  // the zoom the whole map would fit at: how much of a block its name covers
+  const fitZoom = (M) => {
+    const cy = cyRef.current;
+    const pad = padding(false);
+    return Math.max(0.4, Math.min(READ_ZOOM, (cy.width() - pad.l - pad.r) / Math.max(1, M.bounds.w), (cy.height() - pad.t - pad.b) / Math.max(1, M.bounds.h)));
+  };
+
   // region rects, to tell a new arrangement (refit) from chats moving inside their blocks
   const shapeKey = (M) =>
     [...M.regions.values()].map((r) => `${r.id}:${Math.round(r.x)},${Math.round(r.y)},${Math.round(r.w)},${Math.round(r.h)}`).join(';');
@@ -503,6 +541,11 @@ export default function MapView({ visible, mobile = false }) {
     modelRef.current = model;
     applyModel(cy, model, byId, now, colors, !!prev && reason !== 'init' && reason !== 'theme');
 
+    if (TEAMS) {
+      // the lines follow the layout, not every update: only when some chat has another place
+      const key = `${shapeKey(model)}|${[...model.slots.values()].flat().map((x) => `${x.id}${x.kind}`).join()}`;
+      setPlaced((p) => (p?.key === key ? p : { key, model, zoom: fitZoom(model) }));
+    }
     // Both ends must be on the map. A branch and a delegation can connect the same two chats.
     cy.batch(() => {
       const pairs = new Map();
@@ -510,10 +553,10 @@ export default function MapView({ visible, mobile = false }) {
         if (source !== target && byId.has(source) && byId.has(target)) pairs.set(`${type}:${source}>${target}`, { type, source, target });
       };
       for (const a of vis) {
-        if (a.parent) link('delegates', a.parent, a.id);
-        if (a.branchOf) link('branches', a.branchOf, a.id);
+        if (a.parent && !TEAMS) link('delegates', a.parent, a.id);
+        if (a.branchOf && !TEAMS) link('branches', a.branchOf, a.id);
       }
-      for (const e of graphEdgesRef.current) link('delegates', e.source, e.target);
+      if (!TEAMS) for (const e of graphEdgesRef.current) link('delegates', e.source, e.target);
       cy.edges('.relation').forEach((e) => {
         if (!pairs.has(e.id())) e.remove();
       });
@@ -580,6 +623,7 @@ export default function MapView({ visible, mobile = false }) {
         parts.toggleClass('faded', out);
         n.toggleClass('match', !!mids && mids.has(id));
         parts.toggleClass('dim', !!mids && !mids.has(id));
+        parts.toggleClass('away', !!live.current.teamIds && !live.current.teamIds.has(id));
       });
       cy.nodes('.region').forEach((n) => {
         const out = f.spaceId ? n.data('spaceId') !== f.spaceId || (f.regionId && n.data('kind') !== 'space' && n.id() !== f.regionId) : false;
@@ -695,11 +739,15 @@ export default function MapView({ visible, mobile = false }) {
       runsEdge(n, 'runs:hover');
       const p = n.renderedPosition();
       hoverRef.current = n.id();
+      clearTimeout(aimTimer.current);
+      aimTimer.current = setTimeout(() => setAimed(n.id()), AIM_DELAY);
       setHover({ id: n.id(), x: p.x, y: p.y, s: (n.width() * cy.zoom()) / 2 });
       el.style.cursor = 'pointer';
     });
     cy.on('mouseout', 'node.chat', (e) => {
       e.target.removeClass('hover');
+      clearTimeout(aimTimer.current);
+      aimTimer.current = setTimeout(() => setAimed(null), AIM_DELAY);
       cy.edges('.lit').removeClass('lit');
       cy.remove(cy.getElementById('runs:hover'));
       hoverRef.current = null;
@@ -892,6 +940,7 @@ export default function MapView({ visible, mobile = false }) {
         .then((g) => {
           if (cancelled) return;
           graphEdgesRef.current = (g?.edges || []).filter((e) => e.type === 'delegates');
+          setLinks(graphEdgesRef.current);
           syncRef.current('edges');
         })
         .catch(() => {});
@@ -901,6 +950,48 @@ export default function MapView({ visible, mobile = false }) {
       clearTimeout(t);
     };
   }, [idsKey]);
+
+  // the team in focus: everyone else steps back; a lead's age makes room for its mark
+  useEffect(() => {
+    marksRef.current();
+  }, [teamIds]);
+  useEffect(() => {
+    const cy = cyRef.current;
+    if (!cy || !TEAMS) return;
+    cy.batch(() => cy.nodes('.age').forEach((n) => n.toggleClass('lead', teams.has(n.data('chat')))));
+  }, [teams, placed]);
+  // a message between two chats: one pulse along their line, once the chats have moved to their new places
+  useEffect(() => {
+    if (!talk || !TEAMS) return undefined;
+    setLinks((l) => [...l.filter((x) => x.source !== talk.source || x.target !== talk.target), { source: talk.source, target: talk.target, at: talk.at }]);
+    if (!live.current.visible || document.visibilityState === 'hidden') return undefined;
+    const p = { ...talk, key: `${talk.source}${talk.at}` };
+    setTimeout(() => setPulses((x) => [...x, p]), 560);
+    setTimeout(() => setPulses((x) => x.filter((y) => y.key !== p.key)), 3400);
+    return undefined;
+  }, [talk]);
+  // a picked team that is partly out of view (or under the card) comes into view; the chats keep their places
+  useEffect(() => {
+    const cy = cyRef.current;
+    if (!TEAMS || !cy || !picked || !teamIds || live.current.mode !== 'map' || !cy.width()) return;
+    const eles = cy.nodes('.chat').filter((n) => teamIds.has(n.id()));
+    const bb = eles.boundingBox({ includeLabels: false, includeUnderlays: false, includeOutlines: false });
+    const rb = eles.renderedBoundingBox({ includeLabels: false, includeUnderlays: false, includeOutlines: false });
+    const pad = padding(false);
+    if (rb.x1 >= pad.l - 12 && rb.y1 >= pad.t - 12 && rb.x2 <= cy.width() - pad.r + 12 && rb.y2 <= cy.height() - pad.b + 12) return;
+    userMovedRef.current = true;
+    const room = { w: cy.width() - pad.l - pad.r, h: cy.height() - pad.t - pad.b };
+    if (Math.min(room.w / (bb.w + 48), room.h / (bb.h + 60)) < Math.min(cy.zoom(), 0.6)) {
+      // the whole team would be too small to read: only the picked chat comes out from under the card
+      const n = cy.getElementById(picked).renderedPosition();
+      const half = (CHIP_W / 2) * cy.zoom() + 10;
+      const over = n.x + half - (cy.width() - pad.r);
+      const under = n.y + 20 - (cy.height() - pad.b);
+      if (over > 0 || under > 0) cy.animate({ panBy: { x: -Math.max(0, over), y: -Math.max(0, under) } }, { duration: 320, easing: EASE });
+      return;
+    }
+    fitBox({ x1: bb.x1 - 24, y1: bb.y1 - 40, w: bb.w + 48, h: bb.h + 60 }, pad, true, cy.zoom());
+  }, [picked]);
 
   // becoming visible: size, first fit
   useEffect(() => {
@@ -1046,6 +1137,20 @@ export default function MapView({ visible, mobile = false }) {
   return (
     <div className={cx('map-view', mobile && 'mobile')} ref={wrapRef} tabIndex={-1}>
       <div className="map-canvas" ref={containerRef} />
+      {TEAMS && placed && (
+        <TeamLines
+          groupRef={linesRef}
+          model={placed.model}
+          scale={placed.zoom}
+          teams={teams}
+          shown={VARIANT === 'routes' ? [...teams.keys()] : team ? [team.lead] : []}
+          focus={team}
+          aim={aim}
+          branches={aim ? agents.filter((a) => a.branchOf && (a.id === aim || a.branchOf === aim)).map((a) => [a.branchOf, a.id]) : []}
+          pulses={mode === 'map' ? pulses : []}
+          always={VARIANT === 'routes'}
+        />
+      )}
       <div className="map-overlay" ref={overlayRef}>
         {labels.regions.map((r) =>
           r.kind === 'space' ? (
@@ -1078,8 +1183,19 @@ export default function MapView({ visible, mobile = false }) {
         )}
       </div>
 
+      {mode === 'team' && (
+        <TeamView teams={teams} lead={lead} setLead={setLead} agents={agents} spaces={spaces} theme={theme} picked={picked} setPicked={setPicked} pulses={pulses} small={small} mobile={mobile} />
+      )}
+
       <div className="map-top">
-        <nav className="map-crumbs" aria-label="Map location">
+        {VARIANT === 'team' && (
+          <div className="seg map-mode" role="tablist" aria-label="View">
+            {[['map', 'Map'], ['team', 'Team']].map(([k, l]) => (
+              <button key={k} type="button" role="tab" aria-selected={mode === k} className={cx(mode === k && 'on')} onClick={() => { setPicked(null); setMode(k); }}>{l}</button>
+            ))}
+          </div>
+        )}
+        {mode === 'map' && <nav className="map-crumbs" aria-label="Map location">
           <button type="button" className={cx('crumb', !crumbSpace && !crumbRegion && 'current')} onClick={() => fitAll(true)}>
             {mobile && <Icon name="grid" size={14} />}
             All
@@ -1104,8 +1220,8 @@ export default function MapView({ visible, mobile = false }) {
               <span className="crumb current">{crumbRegion.title}</span>
             </>
           )}
-        </nav>
-        <div className="map-tools">
+        </nav>}
+        {mode === 'map' && <div className="map-tools">
           {!mobile && (
             <div className="map-search-box">
               <Icon name="search" size={13} />
@@ -1173,12 +1289,12 @@ export default function MapView({ visible, mobile = false }) {
             </div>
           )}
           {!mobile && <IconButton icon={<Icon name="fit" size={14} />} title="Show everything" className="map-fit" onClick={() => fitAll(true)} />}
-        </div>
+        </div>}
       </div>
 
-      {!small && <Legend />}
+      {!small && mode === 'map' && <Legend />}
 
-      {!small && !pickedAgent && !focus.regionId && (
+      {!small && mode === 'map' && !pickedAgent && !focus.regionId && (
         <Hints
           open={hintsOpen}
           setOpen={(v) => {
@@ -1192,9 +1308,11 @@ export default function MapView({ visible, mobile = false }) {
         />
       )}
 
-      {hoverAgent && !mobile && !menuOpen && <Tooltip agent={hoverAgent} space={spaceOf(hoverAgent.spaceId)} hover={hover} wrap={wrapRef.current} />}
+      {hoverAgent && mode === 'map' && !mobile && !menuOpen && <Tooltip team={teams.get(hoverAgent.id)} agent={hoverAgent} space={spaceOf(hoverAgent.spaceId)} hover={hover} wrap={wrapRef.current} />}
 
-      {pickedAgent && <ChatCard key={pickedAgent.id} agent={pickedAgent} space={spaceOf(pickedAgent.spaceId)} mobile={mobile} onClose={() => setPicked(null)} />}
+      {pickedAgent && <ChatCard key={pickedAgent.id} agent={pickedAgent} space={spaceOf(pickedAgent.spaceId)} mobile={mobile} teams={teams} mode={mode} onPick={setPicked} onTeam={VARIANT === 'team' ? (id) => { setLead(id); setPicked(null); setMode('team'); } : null} onClose={() => setPicked(null)} />}
+
+      {PROTO_BAR && <ProtoBar />}
 
       {!ready && (
         <div className="map-empty">
@@ -1210,6 +1328,17 @@ export default function MapView({ visible, mobile = false }) {
           </button>
         </div>
       )}
+    </div>
+  );
+}
+
+// The switch between the prototypes (`&proto=1`).
+function ProtoBar() {
+  return (
+    <div className="proto-bar">
+      <div className="seg">{VARIANTS.map(([k, l]) => <button key={k} type="button" className={cx(VARIANT === k && 'on')} onClick={() => go('map', k)}>{l}</button>)}</div>
+      <div className="seg">{SETS.map(([k, l]) => <button key={k} type="button" className={cx(param('mapset') === k && 'on')} onClick={() => go('mapset', k)}>{l}</button>)}</div>
+      {VARIANT !== 'now' && <button type="button" className="btn" onClick={() => window.__orbitMapPlay?.()}>Send messages</button>}
     </div>
   );
 }
@@ -1329,11 +1458,15 @@ function Legend() {
         <span className="lg-item" title="The chat runs in the Space root folder (it still belongs to the project)">
           <Icon name="home" size={11} /> runs in Space root
         </span>
-        <span className="lg-item">
+        {TEAMS ? (
+          <span className="lg-item" title="This chat gave work to others. The bar: reported, working, waiting for you">
+            <span className="lg-lead"><i /><i /><i />6</span> leads other chats
+          </span>
+        ) : <span className="lg-item">
           <span className="legend-dash" /> delegates
-        </span>
+        </span>}
         <span className="lg-item" title="The arrow points from the original chat to its branch">
-          <span className="legend-branch" /> branch
+          <span className={TEAMS ? 'lg-dots' : 'legend-branch'} /> branch{TEAMS && ' (on hover)'}
         </span>
       </div>
     </div>
@@ -1396,7 +1529,7 @@ function projectLine(a, space) {
   return `${t}${src === 'inferred' ? ' (automatic)' : src === 'manual' ? ' (moved by you)' : ''}`;
 }
 
-function Tooltip({ agent: a, space, hover, wrap }) {
+function Tooltip({ team, agent: a, space, hover, wrap }) {
   const ref = useRef(null);
   const [pos, setPos] = useState({ left: hover.x + 14, top: hover.y + 10 });
   useLayoutEffect(() => {
@@ -1409,6 +1542,11 @@ function Tooltip({ agent: a, space, hover, wrap }) {
     let left = hover.x + hover.s + 12;
     let top = hover.y - 18;
     if (left + w > W - 8) left = hover.x - hover.s - 12 - w;
+    if (team) {
+      // a lead's own summary goes over or under its chip, so its lines and helpers stay in view
+      left = Math.min(hover.x - hover.s, W - 8 - w);
+      top = hover.y - 24 - h > 48 ? hover.y - 24 - h : hover.y + 24;
+    }
     if (top + h > H - 8) top = H - 8 - h;
     setPos({ left: Math.max(8, left), top: Math.max(8, top) });
   }, [hover, wrap]);
@@ -1421,18 +1559,19 @@ function Tooltip({ agent: a, space, hover, wrap }) {
         {STATE_LABEL[stateOf(a)]} · {a.lastActive ? `${relTime(a.lastActive)} ago` : '—'}
         {a.userCount != null ? ` · ${a.userCount} messages` : ''}
       </div>
-      <div className="tip-meta">
+      {!team && <div className="tip-meta">
         Runs in <code>{runsInLabel(a, space)}</code> · {projectLine(a, space)}
-      </div>
+      </div>}
       {a.branchOf && <div className="tip-meta">{branchedFrom(a)}</div>}
-      {agentOtherAccount(a, space) && <div className="tip-meta tip-acct">Runs on account {accountNameOf(a.account)}</div>}
-      {a.lastPrompt && (
+      {team && <div className="tip-team">Leads {team.helpers.length} chats<br />{teamSummary(team.counts)}</div>}
+      {!team && agentOtherAccount(a, space) && <div className="tip-meta tip-acct">Runs on account {accountNameOf(a.account)}</div>}
+      {a.lastPrompt && !team && (
         <div className="tip-block">
           <span className="tip-k">You</span>
           <span className="tip-v"><MessagePreview text={a.lastPrompt} /></span>
         </div>
       )}
-      {a.lastReply && (
+      {a.lastReply && !team && (
         <div className="tip-block">
           <span className="tip-k">{AGENT_SHORT[agentKindOf(a)]}</span>
           <span className="tip-v"><MessagePreview text={a.lastReply} /></span>
@@ -1442,7 +1581,45 @@ function Tooltip({ agent: a, space, hover, wrap }) {
   );
 }
 
-function ChatCard({ agent: a, space, mobile, onClose }) {
+// In a chat's card: the team it leads (each row lights its chat on the Map), or the chat that gave it work.
+function CardTeam({ a, teams, mode, onPick, onTeam }) {
+  const own = teams?.get(a.id);
+  const [all, setAll] = useState(false);
+  if (own) {
+    if (mode === 'team') return null;
+    const rows = all ? own.helpers : own.helpers.slice(0, 7);
+    return (
+      <div className="mc-block mc-team">
+        <div className="mc-k">Team · {own.helpers.length}</div>
+        <div className="mc-team-sum">{teamSummary(own.counts)}</div>
+        {rows.map((h) => (
+          <button key={h.id} type="button" className="mc-mate" onClick={() => onPick(h.id)}>
+            <StatusDot agent={h.agent} />
+            <span className="mc-mate-name">{h.agent.name}</span>
+            <span className="mc-mate-work">{WORK_LABEL[h.work]}</span>
+            <span className="mc-mate-age">{relTime(h.work === 'reported' ? h.replied : h.agent.lastActive) || ''}</span>
+          </button>
+        ))}
+        {!all && own.helpers.length > rows.length && <button type="button" className="link small" onClick={() => setAll(true)}>Show {own.helpers.length - rows.length} more</button>}
+        {onTeam && <button type="button" className="btn mc-team-open" onClick={() => onTeam(a.id)}>Open Team</button>}
+      </div>
+    );
+  }
+  const t = teamOfChat(teams || new Map(), a.id);
+  const h = t?.helpers.find((x) => x.id === a.id);
+  if (!h) return null;
+  return (
+    <div className="mc-block mc-given">
+      <div className="mc-k">Work from</div>
+      <button type="button" className="link" onClick={() => onPick(t.lead)}>{agentById(t.lead)?.name}</button>
+      <span className="muted">
+        {h.asked ? ` · asked ${relTime(h.asked)} ago` : ''}{h.replied ? ` · reported ${relTime(h.replied)} ago` : h.asked ? ' · no report yet' : ''}
+      </span>
+    </div>
+  );
+}
+
+function ChatCard({ agent: a, space, mobile, onClose, teams, mode, onPick, onTeam }) {
   const source = branchSource(a);
   const narrow = useApp((s) => s.narrow);
   const [text, setText] = useState('');
@@ -1526,7 +1703,8 @@ function ChatCard({ agent: a, space, mobile, onClose }) {
           </>
         )}
       </div>
-      {a.lastPrompt && (
+      <CardTeam a={a} teams={teams} mode={mode} onPick={onPick} onTeam={onTeam} />
+      {a.lastPrompt && !teams?.has(a.id) && (
         <div className="mc-block">
           <div className="mc-k">Last prompt</div>
           <Markdown className="mc-v" text={a.lastPrompt} />
