@@ -5,6 +5,7 @@ import { Markdown } from './Markdown.jsx';
 import { canShareHere, showShare } from './ShareChat.jsx';
 import Icon from '../icons.jsx';
 import { api, uploadFile } from '../api.js';
+import { heldSoon } from '../held.js';
 import { featureOn, openContextMenu, deliverText, errorToast, useApp, branchSource, openAgent, captureQuote } from '../state.js';
 import { pastedFiles, uploadName } from '../terminals.js';
 import { noteItems, messageWith, isImagePath, readAttached, saveAttached } from '../attachments.js';
@@ -289,6 +290,7 @@ export function saveDraft(id, text) {
     if (text) localStorage.setItem(draftKey(id), text);
     else localStorage.removeItem(draftKey(id));
   } catch {}
+  heldSoon();
 }
 
 // "/" in the message: the chat's commands and skills, narrowed as you type (the iPhone's SlashList). Names that start

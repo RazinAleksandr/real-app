@@ -4,7 +4,7 @@
 import { EventEmitter } from 'node:events';
 import path from 'node:path';
 import { listAgents, readSessionFiles } from './claude.js';
-import { SHARED_KINDS, accountDirs, accountIdForDir } from './accounts.js';
+import { SHARED_KINDS, accountDirs, claudeKeepDays, accountIdForDir } from './accounts.js';
 import { readTranscript, scanTranscripts } from './transcripts.js';
 import { codexRuntime, codexShort, codexStatus, parseRollout, scanCodex } from './codex.js';
 import { antigravityRuntime, scanAntigravity } from './antigravity.js';
@@ -103,6 +103,7 @@ export class Registry extends EventEmitter {
   }
 
   build(live, sessions, transcripts, codex = new Map(), antigravity = new Map(), qwen = new Map(), kimi = new Map(), opencode = new Map()) {
+    const claudeDays = claudeKeepDays();
     this.inputs = [live, sessions, transcripts, codex, antigravity, qwen, kimi, opencode];
     codex = new Map(codex);
     // Overlay current runtime state after asynchronous scans, so an old scan cannot roll back a protocol event.
@@ -195,6 +196,10 @@ export class Registry extends EventEmitter {
         pinned: !!f.pinned,
         pinnedAt: pinnedAtOf(f),
         archived: !!f.archived,
+        // when, and why: a rule of Tidy Up ('quiet', 'try', 'folder') or 'you'
+        ...(f.archived && { archivedAt: f.archivedAt || null, archivedWhy: f.archivedWhy || 'you' }),
+        // Claude Code deletes its chats this long after their last use; said for the pinned ones only
+        ...(f.pinned && !native && t?.mtimeMs && { expiresAt: t.mtimeMs + claudeDays * DAY }),
         // Proactive sent it a message (Yes on a moment): when, until the user looks at it after that turn (seenProactive).
         proactiveAt: f.proactiveAt || null,
         account: SHARED_KINDS.has(kind) ? kind : known ? accountIdForDir(dir, isCodex ? 'codex' : 'claude') : null,
@@ -486,27 +491,38 @@ export class Registry extends EventEmitter {
   }
 
   setFlags(id, patch) {
-    const cur = { ...(this.state.agents[id] || {}) };
-    for (const [k, v] of Object.entries(patch)) {
-      if (v === undefined) continue;
-      if (v === null || v === false) delete cur[k];
-      else cur[k] = v;
-    }
-    if (Object.keys(cur).length) this.state.agents[id] = cur;
-    else delete this.state.agents[id];
-    saveState(this.state);
-    const a = this.agents.get(id);
-    if (a) {
+    this.setFlagsMany([[id, patch]]);
+    return this.agents.get(id);
+  }
+
+  // Flags of several chats ([[id, patch]…]) in one write and one update of the windows.
+  setFlagsMany(list) {
+    let listed = false;
+    for (const [id, patch] of list) {
+      const cur = { ...(this.state.agents[id] || {}) };
+      for (const [k, v] of Object.entries(patch)) {
+        if (v === undefined) continue;
+        if (v === null || v === false) delete cur[k];
+        else cur[k] = v;
+      }
+      if (Object.keys(cur).length) this.state.agents[id] = cur;
+      else delete this.state.agents[id];
+      const a = this.agents.get(id);
+      if (!a) continue;
+      listed = true;
       if (cur.displayName) a.name = cur.displayName;
       a.pinned = !!cur.pinned;
       a.pinnedAt = pinnedAtOf(cur);
       a.archived = !!cur.archived;
+      if (cur.archived) Object.assign(a, { archivedAt: cur.archivedAt || null, archivedWhy: cur.archivedWhy || 'you' });
+      else { delete a.archivedAt; delete a.archivedWhy; }
       a.parent = cur.parent || null;
       a.proactiveAt = cur.proactiveAt || null;
-      const list = this.list();
-      this.snapshot = JSON.stringify(list);
-      this.emit('agents', list);
     }
-    return a;
+    saveState(this.state);
+    if (!listed) return;
+    const agents = this.list();
+    this.snapshot = JSON.stringify(agents);
+    this.emit('agents', agents);
   }
 }

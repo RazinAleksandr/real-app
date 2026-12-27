@@ -213,6 +213,8 @@ export function loadState() {
     settings: s.settings && typeof s.settings === 'object' ? s.settings : {},
     routerExamples: Array.isArray(s.routerExamples) ? s.routerExamples : [],
     links: s.links && typeof s.links === 'object' ? s.links : {},
+    // Tidy Up (lib/tidy.js): the period, whether it runs by itself, the last batch, what the windows hold
+    tidy: s.tidy && typeof s.tidy === 'object' ? s.tidy : {},
     // the proactive layer: its level per Space and project, the kinds muted per Space ("No more like this") and quiet
     // hours ({from, to}, null for none; absent means the default)
     proactive: {

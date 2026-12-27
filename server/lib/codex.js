@@ -115,6 +115,10 @@ export async function parseRollout(file, size, mtimeMs) {
     startedAt: Date.parse(m.timestamp || meta?.timestamp || '') || 0,
     // A branch (`codex fork`, thread/fork): the thread it was branched from.
     forkedFrom: typeof m.forked_from_id === 'string' ? m.forked_from_id : null,
+    // …and whose file holds its beginning: without that thread the branch loses it.
+    baseOf: m.history_base?.thread_id || null,
+    // A sub-agent: the thread that started it.
+    spawnedBy: source?.subagent?.thread_spawn?.parent_thread_id || null,
     // Sub-agents of another session and `codex exec` runs are not chats of their own.
     sub: !!(source && typeof source === 'object') || source === 'exec' || source === 'sub_agent',
     firstPrompt: acc.firstPrompt,
@@ -193,6 +197,21 @@ export async function scanCodex(homes = [null]) {
   for (const k of cache.keys()) if (!seen.has(k)) cache.delete(k);
   for (const proc of codexRuntime.procs.values()) if (proc.alive) out.set(proc.id, { ...proc.info, file: proc.file, home: proc.home });
   return out;
+}
+
+// What `codex delete` of this chat would touch besides it: the sub-agents under it (Codex deletes them with it) and the
+// chats whose beginning is in its file or theirs (they would lose it).
+export function codexFamily(id) {
+  const all = [...cache.entries()].map(([file, { info }]) => ({ ...info, file })).filter((x) => x.sessionId);
+  const family = new Set([id]);
+  for (let n = 0; n !== family.size;) {
+    n = family.size;
+    for (const x of all) if (x.spawnedBy && family.has(x.spawnedBy)) family.add(x.sessionId);
+  }
+  return {
+    subs: all.filter((x) => x.sessionId !== id && family.has(x.sessionId)).map((x) => ({ id: x.sessionId, file: x.file })),
+    branches: all.filter((x) => !family.has(x.sessionId) && x.baseOf && family.has(x.baseOf)).map((x) => x.sessionId),
+  };
 }
 
 // Rollout of one session, in a home (or in any of the given homes).

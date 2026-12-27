@@ -21,7 +21,7 @@ import { addViewer, closeAllSenders, refit, spawnAttach } from './lib/pty.js';
 import { flushCache } from './lib/transcripts.js';
 import { flushTopics } from './lib/topics.js';
 import {
-  AGENT_KINDS, SHARED_KINDS, accountEvents, agentChoices, accountForSpace, cancelLogin, claudeAccountsNow, claudeStateFile, getLogin, keepLoginChange, listAccounts, loginChanges, markCodexExpired, refreshStatus, saveProviderAccount, sendLoginCode, setSpaceAccount, startLogin, stopAllLogins,
+  AGENT_KINDS, SHARED_KINDS, accountEvents, agentChoices, accountForSpace, cancelLogin, claudeAccountsNow, claudeKeepDays, claudeStateFile, getLogin, keepLoginChange, listAccounts, loginChanges, markCodexExpired, refreshStatus, saveProviderAccount, sendLoginCode, setSpaceAccount, startLogin, stopAllLogins,
 } from './lib/accounts.js';
 import { codexRuntime } from './lib/codex.js';
 import { antigravityRuntime } from './lib/antigravity.js';
@@ -49,6 +49,10 @@ import { sshHosts, fetchInvite } from './lib/ssh.js';
 import { Brain } from './lib/brain.js';
 import { initPermissions, permissionsPayload, setDefaultMode } from './lib/permissions.js';
 import { acceptTerminal } from './lib/accept.js';
+import { Tidy } from './lib/tidy.js';
+import { deletable, deleteChats } from './lib/chat-delete.js';
+import { codexHolder } from './lib/takeover.js';
+import { ownsCodexBackend } from './lib/codex-protocol.js';
 import { judge as brainJudge, makeContext as brainContext } from './lib/brain-io.js';
 import { ChatShares } from './lib/shares.js';
 
@@ -111,6 +115,21 @@ const brain = new Brain({
   },
 });
 if (proactiveOn()) brain.start();
+// Old and junk chats to the archive (lib/tidy.js).
+const tidy = new Tidy({
+  registry, state,
+  stop: (id) => agents.stop(id),
+  reminders: () => [...journal.notes.values()].filter((n) => n.remindAt && n.source?.agentId).map((n) => n.source.agentId),
+  moments: () => brain.moments.filter((mo) => mo.agentId && ['pending', 'shown', 'snoozed'].includes(mo.status)).map((mo) => mo.agentId),
+  // Codex says nothing about a chat open in another terminal: whoever has its file open does.
+  elsewhere: async (list) => {
+    const out = [];
+    const todo = list.filter((a) => a.agentKind === 'codex' && !a.attachable);
+    const next = async () => { for (let a; (a = todo.shift());) if (await codexHolder(registry.meta.get(a.id)?.transcript, ownsCodexBackend)) out.push(a.id); };
+    await Promise.all(Array.from({ length: 8 }, next));
+    return out;
+  },
+});
 startAutosave(process.env.ORBIT_NO_AUTOSAVE || !hasCtx() ? 0 : config.autosaveSeconds);
 const ready = registry.refresh().catch((e) => console.error('[orbit] first scan failed:', e.message));
 cleanUploads();
@@ -433,6 +452,7 @@ async function api(req, res, url, auth = {}) {
     const theirs = await Promise.all(online.map((mc) => mc.call('GET', '/api/agents?all=1').catch(() => mc.agents)));
     return [...own, ...theirs.flat()];
   }
+  if (p === '/api/tidy' || p.startsWith('/api/tidy/') || p === '/api/archive' || p.startsWith('/api/archive/')) return tidyApi(req, m, p, q);
   if (m === 'GET' && p === '/api/graph') return graphPayload(q.get('space') || undefined);
   if (m === 'POST' && p === '/api/agents') {
     const b = await readBody(req);
@@ -453,6 +473,7 @@ async function api(req, res, url, auth = {}) {
   }
   if (m === 'GET' && (mm = p.match(/^\/api\/agents\/([^/]+)\/messages$/))) {
     const q = url.searchParams;
+    if (auth.relay) tidy.seen(decodeURIComponent(mm[1])); // the phone has it on screen
     return agents.messages(decodeURIComponent(mm[1]), { at: q.get('at'), after: q.get('after'), before: q.get('before'), limit: q.get('limit') });
   }
   // Paths in a chat as links (lib/files.js): which are files or folders that exist; relative ones from the chat's
@@ -481,7 +502,9 @@ async function api(req, res, url, auth = {}) {
     if (mm[2] === 'resume') return agents.resume(id, { free: !!(await readBody(req)).free });
     if (mm[2] === 'stop') return agents.stop(id);
     const b = await readBody(req);
-    return agents.send(id, b.text, b.submit, b.from);
+    const sent = await agents.send(id, b.text, b.submit, b.from);
+    if (typeof b.text === 'string' && b.text) tidy.mark('unsent', agents.require(id).id, !b.submit);
+    return sent;
   }
   // Journal (lib/journal.js): notes with attachments, placed in Space → project
   if (p === '/api/notes') {
@@ -847,6 +870,50 @@ async function pairDevice(req, res, cors) {
   return sendJson(res, 200, { token: config.remote.token }, { ...cors, 'set-cookie': tokenCookie(req) });
 }
 
+// Tidy Up and the archive (lib/tidy.js, lib/chat-delete.js). This computer's chats only: another one tidies its own.
+async function tidyApi(req, m, p, q) {
+  await ready;
+  const body = m === 'GET' ? {} : await readBody(req, 4 * 1024 * 1024);
+  const ids = () => {
+    if (!Array.isArray(body.ids) || body.ids.some((x) => typeof x !== 'string')) throw new HttpError(400, { error: 'bad_ids', message: 'ids is a list of chat ids.' });
+    return body.ids;
+  };
+  const both = async (extra) => ({ agents: allAgents(), tidy: await tidy.view(), ...extra });
+  if (m === 'GET' && p === '/api/tidy') return tidy.view({ look: q.get('look') === '1' });
+  if (m === 'PUT' && p === '/api/tidy') { tidy.set(body); return tidy.view(); }
+  if (m === 'PUT' && p === '/api/tidy/held') return reportHeld(body);
+  if (m === 'POST' && p === '/api/tidy/snooze') { tidy.snooze(); return tidy.view(); }
+  if (m === 'POST' && p === '/api/tidy/archive') return both(await tidy.archive(ids(), { keep: Array.isArray(body.keep) ? body.keep : [] }));
+  if (m === 'POST' && p === '/api/tidy/undo') { await tidy.undo(String(body.id || '')); return both(); }
+  if (m === 'GET' && p === '/api/archive') {
+    const list = registry.list({ all: true }).filter((a) => a.archived);
+    return { claudeDays: list.some((a) => a.agentKind === 'claude') ? claudeKeepDays() : null, chats: await Promise.all(list.map(async (a) => ({ ...a, ...(await deletable(a, registry)) }))) };
+  }
+  if (m === 'POST' && p === '/api/archive/restore') { await tidy.restore(ids()); return both(); }
+  if (m === 'POST' && p === '/api/archive/delete') {
+    const r = await tidy.serial(() => deleteChats(ids(), registry));
+    broadcast({ type: 'tidy' });
+    return both(r);
+  }
+  throw new HttpError(404, { error: 'not_found', message: 'not found' });
+}
+
+// What a window holds: its own computer's chats stay here, another computer's are told to that one.
+function reportHeld(body) {
+  const mine = { ...body, ids: [], viewing: [] };
+  const theirs = new Map();
+  for (const k of ['ids', 'viewing']) {
+    for (const id of Array.isArray(body[k]) ? body[k] : []) {
+      const r = typeof id === 'string' && machines.route(id);
+      if (!r) { mine[k].push(id); continue; }
+      if (!theirs.has(r.machine)) theirs.set(r.machine, { ...body, ids: [], viewing: [] });
+      theirs.get(r.machine)[k].push(r.id);
+    }
+  }
+  for (const [mc, b] of theirs) if (mc.status === 'online') mc.call('PUT', '/api/tidy/held', b).catch(() => {}); // an older Real there has no such route
+  return tidy.report(mine);
+}
+
 // ---- WebSockets -----------------------------------------------------------------------------
 
 const wss = new WebSocketServer({ noServer: true, perMessageDeflate: false });
@@ -1012,6 +1079,9 @@ registry.on('notify', (ev) => {
     phoneNotify(ev).catch((e) => console.error('[orbit] push:', e.message));
   }
 });
+tidy.on('changed', () => broadcast({ type: 'tidy' }));
+// The windows get ten minutes after a start to say what they hold; then once a day, when the user turned it on.
+setInterval(() => tidy.tick().catch((e) => console.error('[orbit] tidy up:', e.message)), Number(process.env.ORBIT_TIDY_TICK_MS) || 10 * 60e3).unref();
 journal.startReminders();
 
 // Push to the phone only while nobody is at the Mac (no keyboard/mouse for 2 minutes), unless
@@ -1128,6 +1198,7 @@ async function termSocket(ws, url) {
         }
       } catch {}
     }
+    tidy.typed(registry.get(id)?.id || id, s);
     if (p) p.write(s);
     else pending.push(s);
   });
@@ -1153,6 +1224,7 @@ async function termSocket(ws, url) {
     return;
   }
   if (closed) return;
+  tidy.seen(agent.id);
   const runtime = terminalRuntime(agent.agentKind);
   if (runtime) return runtimeTerm(runtime, agent.id, ws, { cols, rows }, pending, (t) => { p = t; });
   try {

@@ -24,6 +24,7 @@ import { useFocusReturn } from '../focus.js';
 import NewAgentForm from './NewAgentForm.jsx';
 import { MomentMark } from './Proactive.jsx';
 import { AccountChip, ChatAgentMark } from './Accounts.jsx';
+import { openArchive } from '../tidy.js';
 import { StartPanel } from './SpaceDialog.jsx';
 import { noteMenuItems, placeParts, summaryOf, whenLabel } from './Journal.jsx';
 
@@ -168,7 +169,7 @@ function SpaceView() {
       const { shown, older } = f ? { shown: list, older: [] } : splitOlder(list, Date.now());
       const all = expanded[key];
       const rows = (all ? list : shown).map((a) => ({ key: `a:${a.id}`, type: 'agent', agent: a, depth, ...extra }));
-      if (older.length) rows.push({ key: `more:${key}`, type: 'more', depth, projectKey: key, hidden: all ? 0 : older.length });
+      if (older.length) rows.push({ key: `more:${key}`, type: 'more', depth, projectKey: key, hidden: all ? 0 : older.length, older: all ? [] : older.map((a) => a.id) });
       return rows;
     };
 
@@ -274,7 +275,7 @@ function SpaceView() {
     const archived = mine.filter((a) => a.archived && matches(a, f)).sort(byRecent);
     const kArch = `sec:${sid}:archived`;
     if (archived.length) {
-      out.push({ key: kArch, type: 'section', label: 'Archived', count: archived.length, collapsed: isCol(kArch, true) });
+      out.push({ key: kArch, type: 'section', label: 'Archived', archive: true, count: archived.length, collapsed: isCol(kArch, true) });
       if (!isCol(kArch, true)) archived.forEach((a) => out.push({ key: `a:${a.id}`, type: 'agent', agent: a, depth: 1 }));
     }
     for (const row of out) {
@@ -575,6 +576,17 @@ function SpaceView() {
                     }}
                   />
                 )}
+                {r.archive && (
+                  <IconButton
+                    className="row-action"
+                    icon={<Icon name="archive" size={13} />}
+                    title="Open Archive: find, bring back or delete"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openArchive();
+                    }}
+                  />
+                )}
                 {r.add && (
                   <IconButton
                     className="row-action"
@@ -677,6 +689,7 @@ function SpaceView() {
                 ref={ref}
                 role="treeitem"
                 className={cx('row row-more', isCursor && 'cursor')}
+                data-older={r.older.join(' ')}
                 style={{ paddingLeft: 24 + r.depth * 10 }}
                 onClick={(e) => activate(r, e)}
               >
@@ -725,6 +738,7 @@ function SpaceView() {
               key={r.key}
               ref={ref}
               role="treeitem"
+              data-agent={a.id}
               className={cx('row row-agent', isCursor && 'cursor', activeKey === `agent:${a.id}` && 'active', a.archived && 'dim', rootRun && 'root-run', dropOn === r.key && 'chat-drop', proactiveMarked(a) && 'proactive')}
               style={{ paddingLeft: 10 + r.depth * 10 }}
               onClick={(e) => activate(r, e)}
