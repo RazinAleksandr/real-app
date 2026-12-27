@@ -33,6 +33,10 @@ enum Fixtures {
     static var create: Bool { UserDefaults.standard.bool(forKey: "RealCreate") }
     /// `-RealNewChat <space id>`: the home starts with New chat open in that Space (`-RealCreate YES` taps Start).
     static var newChat: String? { UserDefaults.standard.string(forKey: "RealNewChat") }
+    /// `-RealNewChatPick place | agent | folder`: New chat starts with that list open; `-RealGone YES`: a worktree picked
+    /// in it was removed on the Mac.
+    static var newChatPick: String? { UserDefaults.standard.string(forKey: "RealNewChatPick") }
+    static var gone: Bool { UserDefaults.standard.bool(forKey: "RealGone") }
     /// `-RealUntrusted YES`: the demo's agents haven't trusted the folders yet: Start asks Trust and Start first.
     static var untrusted: Bool { UserDefaults.standard.bool(forKey: "RealUntrusted") }
     /// `-RealBottom YES`: the home and a Space open scrolled to their end (screenshots of what is below).
@@ -101,7 +105,8 @@ enum Fixtures {
     if let w: [Space] = fromWorld("spaces") { return w }
     return decode(
       """
-      [{"id":"northwind","title":"Northwind","root":"~/work/northwind","accounts":{"codex":{"id":"codex"},"antigravity":{"id":"antigravity","loggedIn":true,"email":"dev@personal.example"},
+      [{"id":"northwind","title":"Northwind","root":"~/work/northwind","accounts":{"claude":{"id":"northwind","agent":"claude","loggedIn":true,"email":"dev@northwind.example","orgName":"Northwind","label":"Northwind"},
+        "codex":{"id":"codex","agent":"codex","loggedIn":true,"email":"dev@northwind.example","plan":"team","label":"dev@northwind.example"},"antigravity":{"id":"antigravity","loggedIn":true,"email":"dev@personal.example"},
         "qwen":{"loggedIn":true,"signIn":"terminal","label":"qwen3-coder-plus"},"kimi":{"loggedIn":false,"signIn":"terminal"},"opencode":{"loggedIn":true,"signIn":"terminal","label":"opencode/big-pickle"}},
         "projects":[{"id":"atlas","title":"atlas","path":"/Users/dev/work/northwind/atlas","checkouts":[
           {"path":"/Users/dev/work/northwind/atlas/atlas-main","branch":"main","main":true},
@@ -109,6 +114,18 @@ enum Fixtures {
           {"path":"/Users/dev/work/northwind/atlas/atlas-streaming","branch":"fix/stream-flush"}]},{"id":"billing","title":"billing"},{"id":"design-system","title":"design-system"},{"id":"docs","title":"docs"}]},
        {"id":"research","title":"Research","root":"~/work/fabrikam","projects":[{"id":"evals","title":"evals"},{"id":"proposals","title":"proposals"}]},
        {"id":"personal","title":"Personal","root":"~/work/projects","projects":[{"id":"site","title":"site"},{"id":"dotfiles","title":"dotfiles"}]}]
+      """)
+  }
+
+  /// The demo computer's accounts (`GET /api/accounts`): a second one of Claude Code and one that is signed out.
+  static var accounts: [Space.Account] {
+    if let w: [Space.Account] = fromWorld("accounts") { return w }
+    return decode(
+      """
+      [{"id":"northwind","agent":"claude","loggedIn":true,"email":"dev@northwind.example","orgName":"Northwind","label":"Northwind"},
+       {"id":"default","agent":"claude","loggedIn":true,"email":"dev@personal.example","label":"dev@personal.example"},
+       {"id":"fabrikam","agent":"claude","loggedIn":false,"label":"fabrikam"},
+       {"id":"codex","agent":"codex","loggedIn":true,"email":"dev@northwind.example","plan":"team","label":"dev@northwind.example"}]
       """)
   }
 
@@ -163,7 +180,7 @@ enum Fixtures {
     if let w: [Agent] = fromWorld("agents") { return w }
     return decode(
       """
-      [{"id":"a1","name":"atlas-passkeys","spaceId":"northwind","projectId":"atlas","status":"needs_input","agentKind":"claude","attachable":true,
+      [{"id":"a1","name":"atlas-passkeys","cwd":"/Users/dev/work/northwind/atlas/atlas-passkeys","spaceId":"northwind","projectId":"atlas","status":"needs_input","agentKind":"claude","attachable":true,
         "lastActive":\(ago(2)),"lastPrompt":"Add passkey sign-in to the admin console, keep password login as a fallback"},
        {"id":"a2","name":"billing-retries","spaceId":"northwind","projectId":"billing","status":"working","agentKind":"claude","attachable":true,
         "lastActive":\(ago(0.2)),"lastPrompt":"Retry failed invoices with exponential backoff and a dead-letter queue"},
@@ -177,7 +194,7 @@ enum Fixtures {
         "lastActive":\(ago(4300)),"lastPrompt":"Make the landing page lighter and faster"},
        {"id":"a7","name":"atlas-release-notes","spaceId":"northwind","projectId":"atlas","status":"dormant","agentKind":"claude","pinned":true,
         "lastActive":\(ago(4400)),"lastPrompt":"Draft the release notes for atlas 1.8 from the merged pull requests"},
-       {"id":"a8","name":"atlas-streaming","spaceId":"northwind","projectId":"atlas","status":"idle","agentKind":"claude","attachable":true,
+       {"id":"a8","name":"atlas-streaming","cwd":"/Users/dev/work/northwind/atlas/atlas-streaming","spaceId":"northwind","projectId":"atlas","status":"idle","agentKind":"claude","attachable":true,
         "branchOf":"a1","branchedAt":\(ago(59.5)),"lastActive":\(ago(180)),"lastPrompt":"Fix the stream dropping its last token on slow connections"},
        {"id":"a9","name":"atlas-i18n","spaceId":"northwind","projectId":"atlas","status":"dormant","agentKind":"claude",
         "lastActive":\(ago(7300)),"lastPrompt":"Answer in the user’s language; check the Japanese prompts"},
@@ -669,6 +686,16 @@ extension Agent {
       return self
     }
     return a
+  }
+}
+
+extension Space {
+  /// The Space without one of its projects' copies (`-RealGone`).
+  func without(checkout path: String) -> Space {
+    let left = projects?.map { p in
+      Project(id: p.id, title: p.title, agentCount: p.agentCount, lastActive: p.lastActive, path: p.path, checkouts: p.checkouts?.filter { $0.path != path })
+    }
+    return Space(id: id, title: title, root: root, projects: left, virtual: virtual, accounts: accounts, machine: machine)
   }
 }
 

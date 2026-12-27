@@ -585,17 +585,24 @@ Every Space starts at **Off**: nothing is looked at until you pick a level. `"fe
   or **Skip** leaves a **Get started** list over the tab bar ("N of 3", the next step's button, **Show Me**); its
   title folds it, × closes it. **About Real** (in the computer menu) has **Take the Tour** and **Show Checklist**. An
   iPhone paired before this version never starts it on its own.
-- Tap the pencil at the top of Spaces, a Space or a project to open **New Chat**. The first message and name
-  are optional. Pick Claude Code, Codex, Antigravity, Qwen Code, Kimi Code or OpenCode when available. The agent picker shows the sign-in
-  status on your computer. Choose the Space, the project and where the chat runs (a copy of the
-  project's repository, the main one first; the project's folder; or the Space folder). **Start** starts it on the Mac and opens it. **Branch…** in a chat's **…** menu starts a new chat
+- **New chat**: tap **+** at a project, **New Chat** at the top of its chats, or the pencil at the top. Write what it
+  should do and tap the arrow: the chat starts on the Mac and opens. You can also start without a message.
+  - The title says where the chat goes. Tap it for another project or Space.
+  - Over the keyboard is the **agent with its account**. Tap it for another agent. When the computer has several
+    accounts, you can pick another for this chat; the Space keeps its own. If the agent isn't signed in, it says so
+    there and tells you what to do.
+  - Next to it is the **folder** the chat runs in. A project in Git starts in its main copy. Tap it for the project's
+    folder, the Space folder or one of the worktrees, the ones used last first; type to find one by name or branch. A
+    worktree is for that chat only: the next one starts in the usual folder again.
+  - **…** adds a name; without one the agent names the chat. Closing with something written asks first.
+- **Branch…** in a chat's **…** menu starts a new chat
   with its conversation so far, as on the Mac.
 - **A Space**: one row per project: its name, its newest chat and when, then how many chats wait for you (amber) and
   work (blue), and how many it has. The project with the newest chat comes first; **↑↓** next to *Projects* orders them
   by Name or Chats instead, and the iPhone remembers it. Projects without chats come after the others, dimmed and
   folded; General is last. Tap a project to open its chats under it, again to fold it; this iPhone remembers that. In a
-  project, pinned chats stand on top (a pin mark), then the newest; chats asleep for more than two days wait behind
-  **Show N older**. Swipe a chat to pin or archive it. While your finger is on the list, projects and chats keep their
+  project, pinned chats stand on top (a pin mark), then the newest; past the first few, and when asleep for more than
+  two days, chats wait behind **Show N older** (the ones that need you or work always show). Swipe a chat to pin or archive it. While your finger is on the list, projects and chats keep their
   places; the new order comes once you let go.
 - **New Space**: **+** next to *Spaces* on the home. Type a name: the folder fills in by itself next to your other
   Spaces (Acme → `~/work/acme`), until you change it. Below are the folders where chats outside your Spaces ran; tap
@@ -606,7 +613,7 @@ Every Space starts at **Off**: nothing is looked at until you pick a level. `"fe
   *Trust <folder>?* with its path. **Trust and Start** trusts it for that agent (and the chat's account) on the
   computer the chat runs on, then starts, resumes or sends again; **Cancel** leaves everything as it was.
 - **New project**: in a Space, **+** next to *Projects*. Type a name and **Create**: the Mac makes the folder in the
-  Space's folder, and the project shows open in the list with **New chat** in it.
+  Space's folder, and the project shows open in the list with **New Chat** in it.
 - **From chat to chat**: tap a chat's title for **Go to Chat**: back to the chat you had open before, the other
   chats of its project, the ones that need you and the ones you opened last; type to search Space, project and chat
   names together ("northwind atlas pass") and what was said in every chat, older ones too. **Next** beside

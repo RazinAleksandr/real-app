@@ -10,13 +10,16 @@ SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the cont
 - **Spaces** (home): every live chat by state (Needs you, Working, Open), the five that slept last (Recent), then
   your Spaces; chips narrow the lists to one Space (remembered). A Space shows its projects
   by name (General last); in each, pinned chats on top, then the newest, and the ones asleep for over two days behind
-  "Show N older"; a tap on a project's name folds it (remembered). **+** at Spaces on the home: New Space (the folder
+  "Show N older" with all but the first few; a tap on a project's name folds it (remembered), **+** at its end starts a
+  chat in it. **+** at Spaces on the home: New Space (the folder
   follows the name; suggestions from chats outside the Spaces; `POST /api/spaces`); **+** at Projects in a Space: New
   project (`POST /api/spaces/:id/projects`), which then stands open with New chat in it; projects without chats come
   after the others, folded. Swipe a chat to pin or archive it. The order holds
   still while a finger is on the list (`ChatOrder` in RealKit has the rules, shared with the web phone page). Live through the Mac's events stream.
-- **New chat**: the pencil on Spaces, a Space or a project: the first message (optional, for Codex too), a name, the agent (the ones the Mac has installed: Claude Code,
-  Codex, Antigravity, Qwen Code, Kimi Code, OpenCode), Space, project and where it runs; `POST /api/agents`, as the Mac's New chat.
+- **New chat**: **+** at a project (or its New Chat row), or the pencil on Spaces and a Space: the message first; the
+  title is the Space and project; over the keyboard the agent with its account (Claude Code, Codex, Antigravity, Qwen
+  Code, Kimi Code, OpenCode, as the computer has them), the folder (main copy, project, Space, or a worktree from a
+  list with a search) and Start; a name under "…". `POST /api/agents`, as the Mac's New chat.
 - **A chat**: **Terminal** (the default, as on the Mac: the session's own screen, SwiftTerm over the Mac's `/ws/term`;
   tap it to type, with Esc, Ctrl and the arrows above the keyboard) or **Chat** (the transcript: Markdown, tool steps
   folded, a question's options as one-tap answers; the files a message names are links, a tap shows the file read-only:
@@ -153,12 +156,13 @@ Debug builds take launch arguments for design work and screenshots (Xcode → Sc
 - `-RealOpen <chat id>` starts in that chat; `-RealTab journal|map|search` on that tab; `-RealRoute space:<id>`,
   `journal:all`, `journal:<space id>`, `journal:<space id>/<project id or general>`, `note:<id>` or `note:new` on that screen.
 - `-RealWorld <folder>` takes the demo's Spaces, chats and notes from `spaces.json`, `agents.json` and `notes.json` there
-  (the API's shapes; notes as `{"notes": […]}`) and the notes' files from `files/`: a screen with much more or less
+  (the API's shapes; notes as `{"notes": […]}`; accounts from `accounts.json`) and the notes' files from `files/`: a screen with much more or less
   data than the fixture world. Such data stays outside the repository.
 - `-RealNewSpace <name>` starts with New Space open and that name typed; `-RealNewProject <name>` opens New project
   with that name in the Space of `-RealRoute space:<id>`; `-RealCreate YES` then taps Create (an answer, or the
   server's refusal: `Northwind`, `atlas`). `-RealNewChat <space id>` starts with New chat open there (`-RealNewChatProject atlas` in
-  that project, whose Runs in lists its copies, with no keyboard over it; `-newChatAgent codex` for Codex; `-RealCreate YES` starts it, a demo Codex chat without a message then gets its real id with its
+  that project; `-RealNewChatPick place|agent|folder` opens that list in it; `-RealGone YES`: a worktree picked there was
+  removed on the Mac; `-newChatAgent codex` for Codex; `-RealCreate YES` starts it, a demo Codex chat without a message then gets its real id with its
   first one, e.g. `-RealDraft … -RealAuto 4`). `-RealUntrusted YES` makes its folder one the agent hasn't trusted yet:
   Start asks *Trust <folder>?* first (Trust and Start). `-RealBottom YES` opens the home and a Space at their end.
   `-RealBranch YES` opens the chat of `-RealOpen` with Branch… asked. `-RealOpenFile <path as written>` shows that

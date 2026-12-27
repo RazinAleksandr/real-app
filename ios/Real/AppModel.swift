@@ -151,6 +151,8 @@ final class AppModel {
   }
   func api(for id: String?) -> RealAPI? { isDemo ? nil : machine(for: id)?.api }
   func isReady(for id: String?) -> Bool { isDemo || machine(for: id)?.isReady == true }
+  /// Its machine answers now: a chat can start there.
+  func isReachable(_ id: String?) -> Bool { isDemo ? machineInfo(for: id)?.online != false : isReady(for: id) }
   func machineName(for id: String?) -> String { machine(for: id)?.name ?? "your Mac" }
 
   /// What a chat's or Space's row says about its machine; nil with one machine.
@@ -306,10 +308,32 @@ final class AppModel {
     agents = list
   }
 
+  /// The Space of the chat opened last: where a new chat from the home starts.
+  var lastSpace: String? { opened.lazy.compactMap { self.agent($0)?.spaceId }.first { $0 != "other" } }
+
+  /// The accounts on a Space's machine, for New chat; none from a Mac without the list.
+  func accounts(for spaceId: String) async -> [Space.Account] {
+    if isDemo { return Fixtures.accounts }
+    return (try? await api(for: spaceId)?.accounts()) ?? []
+  }
+
+  /// One machine's Spaces again: its projects' worktrees and its logins as they are now.
+  func reloadSpaces(for spaceId: String) async {
+    guard !isDemo, let m = machine(for: spaceId), let list = try? await m.rawAPI?.spaces() else { return }
+    m.spaces = list
+    rebuild()
+  }
+
   /// Starts a chat on the Mac (as its New chat does) and returns its id. The demo makes one of its own.
   func createChat(_ body: [String: Any]) async throws -> String {
     if isDemo {
       #if DEBUG
+        // -RealGone YES: the worktree was removed on the Mac since the list came
+        if Fixtures.gone, let path = body["checkout"] as? String, !path.hasSuffix("-main") {
+          try? await Task.sleep(for: .milliseconds(400))
+          spaces = spaces.map { $0.without(checkout: path) }
+          throw APIError(status: 400, code: "bad_checkout", message: "\(path) is not a copy of the project.")
+        }
         // -RealUntrusted YES: the agent hasn't trusted the folder yet, as a new Space's folder on the Mac (Trust and Start)
         if Fixtures.untrusted, let path = demoFolder(body), !demoTrusted.contains(path) {
           try? await Task.sleep(for: .milliseconds(400))
@@ -325,6 +349,8 @@ final class AppModel {
       let id = codexWaits ? "codex-new-\(agents.count + 1)" : "new-\(agents.count + 1)"
       var a = body
       a["id"] = id
+      a["runsIn"] = body["runIn"] as? String == "root" ? "root" : "project"
+      a["cwd"] = demoFolder(body)
       // with a message it works on it; without, it waits for you (open)
       a["status"] = (body["prompt"] as? String ?? "").isEmpty ? "idle" : "working"
       a["attachable"] = true
