@@ -7,6 +7,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -28,6 +30,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,6 +46,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
@@ -70,8 +74,12 @@ import realkit.who
 /** A sheet from the bottom with a title; a drag or a tap beside it closes it. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Sheet(title: String, onClose: () -> Unit, tall: Boolean = false, content: @Composable ColumnScope.() -> Unit) =
-    ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = !tall), containerColor = if (palette.dark) palette.card else palette.ground) {
+fun Sheet(title: String, onClose: () -> Unit, tall: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = !tall)
+    ModalBottomSheet(onClose, sheetState = state, containerColor = if (palette.dark) palette.card else palette.ground) {
+        // at half height the keyboard would cover what a search finds
+        val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+        LaunchedEffect(typing) { if (typing) state.expand() }
         Raised {
             Column(if (tall) Modifier.fillMaxHeight() else Modifier) {
                 Words(title, Type.title, Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp).semantics { heading() })
@@ -79,6 +87,7 @@ fun Sheet(title: String, onClose: () -> Unit, tall: Boolean = false, content: @C
             }
         }
     }
+}
 
 private fun LazyListScope.head(text: String) = item("head:$text") { Words(text, Type.sub.copy(fontWeight = FontWeight.SemiBold), Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp).semantics { heading() }, palette.secondary) }
 private fun LazyListScope.foot(text: String) = item("foot:$text") { Words(text, Type.note, Modifier.padding(horizontal = 20.dp, vertical = 8.dp), palette.secondary) }
