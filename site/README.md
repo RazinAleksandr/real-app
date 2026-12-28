@@ -49,6 +49,12 @@ are copied from `web/public/demo/`, so the repo keeps only one copy.
   something new to the page.
 - The iPhone app's screens come from a Simulator with the same sample chats: `home-media.mjs --iphone <folder>`.
 
+## Links from posts
+
+A post links to the site with its platform: `https://real-agents.dev/?from=reddit`. The page adds the word to its download
+buttons, to its links to other pages and to the link a phone sends to a computer, so the download counter knows the
+platform without a cookie or browser storage. The words and what is counted: [`dl/README.md`](../dl/README.md).
+
 ## The video button
 
 It opens `media/clip.mp4` (poster `clip.webp`), the same on every size and in both languages. These two files are not
