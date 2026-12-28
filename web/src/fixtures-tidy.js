@@ -1,6 +1,6 @@
 // Tidy Up in the fixture world (server: lib/tidy.js, the same answers). `?tidy=1` adds the chats it is about: tries of
 // one message, chats whose folder is gone, long-quiet ones and an archive with a past. Without it nothing is suggested,
-// so every other check and picture keeps its world.
+// so every other check and picture keeps its world. `?tidy=many`: 320 more old chats; `?tidy=one`: all in one Space.
 const DAY = 86400e3;
 const D = 24 * 60; // minutes, as in AGENT_DEFS
 export const TIDY = new URLSearchParams(globalThis.location?.search || '').get('tidy') || '';
@@ -30,6 +30,15 @@ export const TIDY_AGENT_DEFS = [
   ['personal', 'contexts', 'contexts-icons', 'dormant', 66 * D, 'Draw icons for the contexts', { archived: 47, why: 'quiet', uc: 13, kind: 'antigravity' }],
 ];
 
+if (TIDY === 'many') {
+  const places = [['northwind', 'atlas'], ['northwind', 'ledger'], ['northwind', null], ['research', 'voice-agents'], ['research', 'wiki'], ['personal', 'blog'], ['personal', 'contexts'], ['personal', null]];
+  const work = ['Fix the login redirect', 'Draft the release notes', 'Speed up the import', 'Check the flaky test', 'Rename the settings page'];
+  for (let i = 0; i < 320; i++) {
+    const text = work[i % work.length];
+    TIDY_AGENT_DEFS.push([...places[i % places.length], `${text.toLowerCase().replace(/ /g, '-')}-${i + 1}`, 'dormant', (15 + (i % 60)) * D + i, text, { uc: 2 + (i % 9) }]);
+  }
+}
+
 // `?tidy=fail`: this chat turns out to be in use when it is deleted
 const failing = new Set(TIDY === 'fail' ? ['proposal-2025-draft'] : []);
 // the agents with a command that deletes one chat
@@ -39,6 +48,7 @@ export function makeTidyFixture({ db, emit, emitAgents, HttpError }) {
   const t = { days: 14, auto: false, snoozedUntil: 0, keep: new Set(), last: null, batch: [] };
   let held = new Set();
   const items = () => (!TIDY ? [] : db().agents.flatMap((a) => {
+    if (a.spaceId.includes('~') || (TIDY === 'one' && a.spaceId !== 'northwind')) return []; // another computer tidies its own
     if (a.archived || a.pinned || a.status !== 'dormant' || t.keep.has(a.id) || held.has(a.id)) return [];
     const age = Date.now() - a.lastActive;
     if (a._gone && age > 3 * DAY) return [{ id: a.id, reason: 'folder' }];

@@ -145,12 +145,14 @@ In a narrow window the Wall shows as many columns as fit, at least one. On the p
   runs inside a project folder stays in that project, so nothing lights up for it.
   If a chat is removed elsewhere, its row disappears on the next chat list update. Choosing *Archive* on a
   chat that has already disappeared also clears its row.
-- **Tidy up old chats**: when chats pile up, the orb's panel says how many can go to the archive and why: not used for 14
-  days, one message only, or their folder is gone. **Archive** takes them all, **Review** lets you untick some, **Not Now**
-  asks again in a month. **Undo** brings the whole batch back. ⌘K → *Tidy Up Chats…* does the same at any time, also with
-  Proactive off. Pinned chats, chats that work or wait for you, and the ones with a tab, a Wall tile, unsent text or a
-  reminder always stay. After the first time you can turn on *Archive old chats by itself*: once a day, with one line in
-  the panel (at the top of the archive when Proactive is off for all of Real). The period and the switch are in Settings → Chats.
+- **Tidy up old chats**: when chats pile up, the orb's panel says how many can go to the archive and why: not used for
+  14 days, one message only, or their folder is gone. **Archive** takes them all, **Review** lists them by Space and
+  project, so one tick keeps a chat, a project or a whole Space (click a name to fold it; ↑ ↓ ← → and Space work too),
+  **Not Now** asks again in a month. **Undo** brings the whole batch back. ⌘K → *Tidy Up Chats…* does the same at any
+  time, also with Proactive off. Pinned chats, chats that work or wait for you, and the ones with a tab, a Wall tile,
+  unsent text or a reminder always stay. After the first time you can turn on *Archive old chats by itself*: once a day,
+  with one line in the panel (at the top of the archive when Proactive is off for all of Real). The period and the
+  switch are in Settings → Chats.
 - **The archive**: ⌘K → *Open Archive*, or the box on the sidebar's *Archived* line. It shows when and why each chat was
   archived; tick several to bring them back. ⌘K finds archived chats too and marks them. Write in one and it is back in
   the list.
