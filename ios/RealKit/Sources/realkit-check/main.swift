@@ -311,6 +311,14 @@ func attachmentChecks() {
     && M.split("[Image #1]Why").chips == [.image("Image #1")] && M.split("[Image #1]Why").parts == [.text("Why")])
 }
 
+func feedbackMailChecks() {
+  let url = FeedbackMail.url(version: "1.2 (45)", system: "26.3")
+  let fields = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+  check("Send Feedback: a letter to the author with a subject, and under an empty place the version and iOS, nothing else",
+    url.absoluteString.hasPrefix("mailto:") && url.absoluteString.contains("@") && fields.map(\.name) == ["subject", "body"]
+      && fields[0].value == "Feedback on Real for iPhone" && fields[1].value == "\r\n\r\n\r\nReal for iPhone 1.2 (45), iOS 26.3", url.absoluteString)
+}
+
 func fileLinkChecks() {
   let texts = { (s: String) in FileLinks.findPaths(s).map(\.text) }
   check("file links: a path with \"/\", a file name with an extension, :line; no URL, www., glob or punctuation",
@@ -826,6 +834,7 @@ do {
     await e2e(args[2], second: args.count >= 4 ? args[3] : nil)
   } else {
     try offline()
+    feedbackMailChecks()
     machineChecks()
     attachmentChecks()
     fileLinkChecks()

@@ -43,6 +43,21 @@ final class SettingsUITests: XCTestCase {
     XCTAssertTrue(app.switches["Send to AI Services"].firstMatch.waitForExistence(timeout: 5))
   }
 
+  /// The simulator has no mail app, so the support page opens in Safari.
+  func testSendFeedbackIsInSettingsAndAboutAndNeverADeadEnd() {
+    let app = launch()
+    XCTAssertTrue(app.buttons["settings"].waitForExistence(timeout: 10))
+    app.buttons["settings"].tap()
+    app.swipeUp()
+    XCTAssertTrue(app.buttons["Send Feedback…"].firstMatch.waitForExistence(timeout: 5))
+    app.buttons["About Real"].firstMatch.tap()
+    XCTAssertTrue(app.navigationBars["About"].waitForExistence(timeout: 5))
+    let row = app.buttons["Send Feedback…"].firstMatch
+    XCTAssertTrue(row.waitForExistence(timeout: 5))
+    row.tap()
+    XCTAssertTrue(XCUIApplication(bundleIdentifier: "com.apple.mobilesafari").wait(for: .runningForeground, timeout: 15))
+  }
+
   func testTheDemoIsLeftFromSettings() {
     let app = launch()
     XCTAssertTrue(app.buttons["settings"].waitForExistence(timeout: 10))

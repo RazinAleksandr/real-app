@@ -11,6 +11,23 @@ enum Links {
   static let license = URL(string: "https://github.com/RazinAleksandr/real-app/blob/main/LICENSE")!
 }
 
+/// Writes to the author in the person's mail app (Settings and About Real). Without one the support page opens, with the
+/// address on it.
+struct FeedbackButton: View {
+  @Environment(\.openURL) private var openURL
+
+  var body: some View {
+    Button("Send Feedback…", systemImage: "envelope") {
+      let info = Bundle.main.infoDictionary
+      let version = "\(info?["CFBundleShortVersionString"] as? String ?? "?") (\(info?["CFBundleVersion"] as? String ?? "?"))"
+      openURL(FeedbackMail.url(version: version, system: UIDevice.current.systemVersion)) { opened in
+        if !opened { openURL(Links.support) }
+      }
+    }
+    .accessibilityHint("Opens your mail app.")
+  }
+}
+
 /// About Real on its own (the pairing screen's ⓘ); in Settings it is a page.
 struct AboutSheet: View {
   @Environment(\.dismiss) private var dismiss
@@ -25,7 +42,7 @@ struct AboutSheet: View {
   }
 }
 
-/// About Real: the version, the privacy policy, support, the source code, and the open-source code inside the app.
+/// About Real: the version, the privacy policy, feedback, support, the source code, and the open-source code inside the app.
 struct AboutView: View {
   /// Closes the window it is in, for the tour and the checklist under it.
   let close: () -> Void
@@ -85,6 +102,7 @@ struct AboutView: View {
         }
         .accessibilityIdentifier("ai-services")
         Link(destination: Links.privacy) { Label("Privacy Policy", systemImage: "hand.raised") }
+        FeedbackButton()
         Link(destination: Links.support) { Label("Support", systemImage: "questionmark.circle") }
         Link(destination: Links.site) { Label("Real for Mac", systemImage: "laptopcomputer") }
         Link(destination: Links.source) { Label("Source Code", systemImage: "chevron.left.forwardslash.chevron.right") }

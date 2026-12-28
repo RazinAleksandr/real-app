@@ -573,7 +573,8 @@ Every Space starts at **Off**: nothing is looked at until you pick a level. `"fe
   project); the iPhone remembers the chip.
 - **Settings** (the gear at the top right of Spaces): **Theme** (System, Light or Dark), **Open Chats In** (Terminal or
   Chat), **Notifications** (opens iOS Settings), **Computers**, **AI Services** (what is sent, and your permission),
-  the privacy policy, support and **About Real**. In the demo, **Leave the Demo** is here too.
+  the privacy policy, **Send Feedback…**, support and **About Real**. Send Feedback… opens a letter to the author in your
+  mail app, with Real's version and iOS under your words; you send it yourself. In the demo, **Leave the Demo** is here too.
 - **Several computers**: the iPhone can be paired with more than one: a Mac, and Real on a server or in a Coder
   workspace, with no Mac needed. On the server run `orbit pair` (a new server prints the same on its first start): a QR
   code, the link under it and "Scan with Real on your iPhone: Add Computer → Scan". **Settings → Computers → Add Computer…** has **Scan QR
