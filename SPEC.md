@@ -296,7 +296,7 @@ regardless.
 | POST | `/api/relay/pair` | | a new pairing code (this Mac only, or a signed-in page on a headless server; else 403 `local_only`) |
 | DELETE | `/api/relay/devices/:id` | | removes a paired phone and closes its sessions |
 | GET | `/api/people` | | `{name, people: [{id, name, since, seen, online, here, invite: {until} \| null}]}`: the people this Real knows ([docs/people.md](docs/people.md)). All `/api/people` routes: a probe, off unless `people: true` in `config.json`; this computer and paired phones only |
-| POST | `/api/people/invite` | | `{id, link, until}`: a link for one person, once, 24 hours |
+| POST | `/api/people/invite` | `{name?}` | `{id, link, until}`: a link for one person, once, 24 hours. `name`: what the others call you, needed the first time (409 `name_needed`) and kept; the computer's name is never sent |
 | POST | `/api/people/look`, `/api/people/join` | `{link, name?}` | who invites and to what, using nothing up; then joins. This computer only; 400 `bad_link`, `own_link`; 410 `offer_expired`, `bad_secret`, `unknown_device`; 503 `person_offline`, `relay_offline` |
 | DELETE | `/api/people/:id` | | disconnects a person on both sides, or cancels an invitation |
 | GET | `/api/machines` | | `[{id, short, name, ssh, status: connecting\|online\|offline\|failed, error, lastSeen, version}]`: the other machines in this Real ([Machines](#machines)); no tokens |
