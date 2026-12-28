@@ -224,6 +224,8 @@ export function buildStyle(theme) {
     { selector: 'node.enter', style: { opacity: 0 } },
     // ---- focus, search, hover, pick
     { selector: 'node.chat.faded, node.age.faded, node.cdot.faded', style: { opacity: 0.22 } },
+    { selector: 'node.chat.away, node.age.away, node.cdot.away', style: { opacity: 0.3 } }, // not in the team in focus
+    { selector: 'node.age.lead', style: { label: '' } }, // a lead's mark takes the age's place (TeamLines.jsx)
     { selector: 'node.chat.dim, node.age.dim, node.cdot.dim', style: { opacity: 0.1 } },
     { selector: 'node.chat.chip.match', style: { opacity: 1, 'border-color': c.fgStrong, 'border-opacity': 0.75 } },
     { selector: 'node.chat.dot.match', style: { opacity: 1, 'underlay-color': c.fgStrong, 'underlay-opacity': 0.2, 'underlay-padding': 5, 'underlay-shape': 'ellipse' } },
@@ -249,39 +251,6 @@ export function buildStyle(theme) {
       selector: 'edge',
       style: { 'overlay-opacity': 0, 'z-index': 6, 'curve-style': 'straight', width: 1, 'line-color': c.edge, events: 'no' },
     },
-    {
-      selector: 'edge.relation',
-      style: {
-        'curve-style': 'unbundled-bezier',
-        'control-point-distances': [30],
-        'control-point-weights': [0.5],
-        'line-style': 'dashed',
-        'line-dash-pattern': [5, 4],
-        width: 1.2,
-        'line-color': c.working,
-        'line-opacity': dark ? 0.26 : 0.3, // faint: the lines cross chips; hover or pick a chat to light its own
-        'target-arrow-shape': 'triangle',
-        'target-arrow-color': c.working,
-        'arrow-scale': 0.6,
-      },
-    },
-    {
-      selector: 'edge.branches',
-      style: {
-        'control-point-distances': [-42],
-        'line-style': 'solid',
-        'line-color': c.fgMuted,
-        'target-arrow-color': c.fgMuted,
-        'line-opacity': 0.65,
-      },
-    },
-    {
-      selector: 'edge.branches.up, edge.branches.down',
-      style: { 'edge-distances': 'endpoints', 'source-endpoint': '-50% 0%', 'target-endpoint': '-50% 0%', 'control-point-distances': [-20] },
-    },
-    { selector: 'edge.branches.down', style: { 'control-point-distances': [20] } },
-    { selector: 'edge.relation.faded, edge.relation.dim', style: { 'line-opacity': 0.1 } },
-    { selector: 'edge.relation.lit, edge.relation.litp', style: { 'line-opacity': 0.95, width: 1.7, 'z-index': 15 } },
     {
       selector: 'edge.runs',
       style: { 'line-style': 'dotted', 'line-dash-pattern': [2, 3], width: 1.2, 'line-color': 'data(accent)', 'line-opacity': 0.75, 'z-index': 8 },

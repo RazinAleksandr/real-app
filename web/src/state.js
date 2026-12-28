@@ -187,6 +187,7 @@ let state = {
   signIn: null, // { spaceId (null: no Space), accountId ('new': add one), agent, nonce }: sign-in dialog
   contextMenu: null, // { x, y, items }
   fileView: null, // { path, line, space, code, nonce }: the file viewer (components/FileViewer.jsx)
+  talks: [], // the last messages from one chat to another, { source, target, at } (the Map's teams)
   done: {}, // agentId -> ts of the last "done" notify
   toasts: [],
   remote: null,
@@ -753,6 +754,8 @@ function startEvents() {
         renameAgent(msg.from, msg.to, msg.reuse);
       } else if (msg.type === 'notify') {
         onNotify(msg);
+      } else if (msg.type === 'talk') {
+        setState((s) => ({ talks: [...s.talks.slice(-19), msg] }));
       } else if (msg.type === 'permissions') {
         setState((s) => ({ permissionsRev: s.permissionsRev + 1 }));
       } else if (msg.type === 'spaces') {
