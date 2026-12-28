@@ -15,7 +15,7 @@ import { createHash } from 'node:crypto';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
-import { removeSandboxTranscripts } from './sandbox-cleanup.mjs';
+import { removeSandboxTranscripts, untilStopped } from './sandbox-cleanup.mjs';
 import { claudeProcess, endProcess } from '../lib/takeover.js';
 import { SMOKE_TEST_HOMES } from '../lib/util.js';
 
@@ -82,6 +82,7 @@ function setup() {
   fs.writeFileSync(ctxFile, JSON.stringify(real, null, 2));
   fs.writeFileSync(path.join(HOME_DIR, 'config.json'), JSON.stringify({
     port: PORT, claudeArgs: ['--dangerously-skip-permissions', '--model', 'haiku'], codexArgs: codexArgs(), activeDays: 21, remote: { enabled: false },
+    features: { journalActions: true, sessionSearch: true }, // on hold, off by default: this test exercises them
   }, null, 2));
   try { fs.unlinkSync(path.join(HOME_DIR, 'state.json')); } catch {}
   return ctxFile;
@@ -132,7 +133,8 @@ async function main() {
 
   // ---- read-only against the real config ----
   const health = await api('GET', '/api/health');
-  check('GET /api/health', health.data.ok, JSON.stringify(health.data));
+  check('GET /api/health; config.json turns the features on hold on', health.data.ok && health.data.features?.journalActions === true
+    && health.data.features?.sessionSearch === true, JSON.stringify(health.data));
   const spaces = await api('GET', '/api/spaces');
   const ids = spaces.data.map((s) => s.id);
   check('GET /api/spaces (real Spaces + sandbox)', [...REAL_IDS, 'demo', 'other'].every((x) => ids.includes(x)),
@@ -628,7 +630,18 @@ async function liveChecks(kind, stamp, events, { routerOk }) {
   return {};
 }
 
-// Codex sessions this run made: every one whose folder is in the sandbox (`codex delete`, then its rollout and index
+// The first line of a rollout (session_meta, with the instructions in it) without reading a long chat whole.
+function firstLine(file) {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const buf = Buffer.alloc(1 << 18);
+    return buf.toString('utf8', 0, fs.readSync(fd, buf, 0, buf.length, 0)).split('\n', 1)[0];
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+// Codex sessions this run (or one that was killed) made: every one whose folder is in the sandbox (`codex delete`, then its rollout and index
 // lines if any are left). Sessions anywhere else are never touched.
 function cleanupCodex() {
   const home = process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
@@ -639,9 +652,8 @@ function cleanupCodex() {
     let files = [];
     try { files = fs.readdirSync(root, { recursive: true }).map(String).filter((f) => f.endsWith('.jsonl')).map((f) => path.join(root, f)); } catch {}
     for (const f of files) {
-      if (Date.now() - fs.statSync(f).mtimeMs > 2 * 86400000) continue; // this run's are fresh
       try {
-        const meta = JSON.parse(fs.readFileSync(f, 'utf8').split('\n', 1)[0]);
+        const meta = JSON.parse(firstLine(f));
         if (meta.type === 'session_meta' && inSandbox(meta.payload?.cwd)) ids.set(meta.payload.id, f);
       } catch {}
     }
@@ -669,6 +681,7 @@ function cleanupCodex() {
 }
 
 async function cleanup() {
+  if (server) server.kill('SIGTERM'); // first, so it starts nothing more
   // Everything running under the sandbox was made by this test (this also catches accidental copies).
   try {
     const list = JSON.parse(execFileSync('claude', ['agents', '--json', '--all'], { cwd: os.homedir(), encoding: 'utf8' }));
@@ -679,7 +692,6 @@ async function cleanup() {
     try { execFileSync('claude', ['stop', short], { cwd: os.homedir(), stdio: 'ignore', timeout: 20000 }); } catch {}
     try { execFileSync('claude', ['rm', short], { cwd: os.homedir(), stdio: 'ignore', timeout: 20000 }); } catch {}
   }
-  if (server) server.kill('SIGTERM');
   await sleep(500);
   let left = [];
   if (liveAgent === 'claude') left = JSON.parse(execFileSync('claude', ['agents', '--json', '--all'], { cwd: os.homedir(), encoding: 'utf8' }));
@@ -688,8 +700,12 @@ async function cleanup() {
   console.log(`cleanup: stopped+removed ${created.size} test sessions; leftover=${ours.length}; transcript folders removed=${transcripts}`);
 }
 
+// A run that was killed outright leaves its chats: this checkout's sandbox is emptied before the next one too.
+fs.mkdirSync(SANDBOX, { recursive: true });
+await cleanup();
+cleanupCodex();
 try {
-  await main();
+  await untilStopped(main);
 } catch (e) {
   check('smoke run completed', false, e.stack || e.message);
 } finally {

@@ -8,6 +8,7 @@
 import { useSyncExternalStore } from 'react';
 import { api, isFixtures } from './api.js';
 import { store } from './lib.js';
+import { holdIntros } from './intro.js';
 
 export const REPO_URL = 'https://github.com/RazinAleksandr/real-app';
 const HOUR = 3600 * 1000;
@@ -86,6 +87,7 @@ async function ask() {
   if (starred === true) return void save({ done: true }); // already starred: never ask
   const v = load();
   if (v.done || ui.open) return;
+  holdIntros();
   // A show counts, and sets the next one as Later would (the card may be left open, or the window closed under it).
   save({ asks: v.asks + 1, next: v.turns + AGAIN, until: Date.now() + LATER_MS });
   set({ open: true, mode: starred === false ? 'gh' : 'web', busy: false, thanks: false });

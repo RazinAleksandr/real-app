@@ -151,7 +151,7 @@ export function qwenMessage(o) {
   return null;
 }
 
-// A tool call in a line: what it says it does, its command, file, pattern or address (Qwen Code, Kimi Code).
+// A tool call in a line: what it says it does, its command, file, pattern or address (Qwen Code, Kimi Code, Orbit).
 export function argsTitle(args = {}) {
   const pick = args.description || args.command || short(args.file_path || args.absolute_path || args.path) || args.pattern || args.query || args.url;
   return oneLine(pick || Object.values(args).find((v) => typeof v === 'string' && v.trim()) || '');
@@ -233,6 +233,37 @@ function fromOpenCodeRecord(o, offset, index, out) {
   if (message) return out.messages.push({ id: `m${offset}`, ...message });
   if (o?.type === 'tool' && typeof o.name === 'string') {
     out.messages.push({ id: `m${offset}`, role: 'tool', ts: Number(o.ts) || 0, tool: { name: o.name, title: String(o.title || ''), status: o.status === 'error' ? 'error' : 'ok', ...(o.output && { output: String(o.output) }) } });
+  }
+}
+
+// ---- Orbit --------------------------------------------------------------------------------------------------------
+// ~/.orbit-agent/sessions/<id>.jsonl: {type: 'session' | 'message' | 'usage' | 'compact', ts, …}. A user message has
+// `shown`, what the person typed; one without it is Orbit's own note to the model and stays out.
+
+export function orbitMessage(o) {
+  const m = o?.type === 'message' ? o.message : null;
+  const text = m?.role === 'user' ? m.shown : m?.role === 'assistant' ? m.text : null;
+  return typeof text === 'string' && text.trim() ? { role: m.role, ts: Number(o.ts) || 0, text: text.trim() } : null;
+}
+
+function fromOrbitRecord(o, offset, index, out) {
+  const message = orbitMessage(o);
+  if (message) out.messages.push({ id: `m${offset}`, ...message });
+  const m = o?.type === 'message' ? o.message : null;
+  if (m?.role === 'assistant') {
+    (Array.isArray(m.calls) ? m.calls : []).forEach((call, i) => {
+      if (typeof call?.name !== 'string') return;
+      const msg = { id: `m${offset}.${i + 1}`, role: 'tool', ts: Number(o.ts) || 0, tool: { name: call.name, title: argsTitle(call.args || {}), status: null } };
+      if (call.id) index.set(call.id, msg);
+      out.messages.push(msg);
+    });
+  } else if (m?.role === 'tool') {
+    const msg = m.id && index.get(m.id);
+    if (!msg) return;
+    msg.tool.status = m.error ? 'error' : 'ok';
+    const output = typeof m.text === 'string' ? m.text.trim() : '';
+    if (output) msg.tool.output = output.length > OUTPUT_MAX ? output.slice(0, OUTPUT_MAX) + '…' : output;
+    out.updated.add(msg);
   }
 }
 
@@ -328,7 +359,7 @@ async function readSlice(file, start, end) {
 // Parse the complete lines of [start, end). If start is mid-line, the partial first line is skipped.
 // Returns messages, tool updates, and the offset just past the last complete line.
 async function parseRange(file, start, end, { alignStart, format }) {
-  const parse = { codex: fromCodexRecord, antigravity: fromAntigravityRecord, qwen: fromQwenRecord, kimi: fromKimiRecord, opencode: fromOpenCodeRecord }[format] || fromRecord;
+  const parse = { codex: fromCodexRecord, antigravity: fromAntigravityRecord, qwen: fromQwenRecord, kimi: fromKimiRecord, opencode: fromOpenCodeRecord, orbit: fromOrbitRecord }[format] || fromRecord;
   const buf = await readSlice(file, start, end);
   let pos = 0;
   if (alignStart && start > 0) {
@@ -435,7 +466,7 @@ export async function readMessages(file, { after, before, at, findUser, limit = 
   return { messages, cursor: before ? null : cursorAt(cursor ?? size), hasMore };
 }
 
-// What the chat list shows of an append-only transcript (Qwen Code's, Kimi Code's): the first and last prompt, the last reply, the
+// What the chat list shows of an append-only transcript (Qwen Code's, Kimi Code's, Orbit's): the first and last prompt, the last reply, the
 // number of prompts and the last activity. `prev` is the last pass's summary: only what was added since is read.
 export async function transcriptSummary(file, format, prev) {
   const stat = await fs.promises.stat(file).catch(() => null);

@@ -545,10 +545,12 @@ struct NewChatButton: View {
   @Environment(AppModel.self) private var model
   var spaceId: String?
   var projectId: String?
+  /// On a project's own page.
+  var exact = false
 
   var body: some View {
     Button("New chat", systemImage: "square.and.pencil") {
-      model.newChat = .init(spaceId: spaceId, projectId: projectId)
+      model.newChat = .init(spaceId: spaceId, projectId: projectId, exact: exact)
     }
     .disabled(!model.isReady || model.spaces.allSatisfy(\.isOther))
   }

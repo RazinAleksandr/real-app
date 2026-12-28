@@ -4,15 +4,16 @@
 import { EventEmitter } from 'node:events';
 import path from 'node:path';
 import { listAgents, readSessionFiles } from './claude.js';
-import { SHARED_KINDS, accountDirs, accountIdForDir } from './accounts.js';
+import { SHARED_KINDS, accountDirs, claudeKeepDays, accountIdForDir } from './accounts.js';
 import { readTranscript, scanTranscripts } from './transcripts.js';
 import { codexRuntime, codexShort, codexStatus, parseRollout, scanCodex } from './codex.js';
 import { antigravityRuntime, scanAntigravity } from './antigravity.js';
+import { orbitElsewhere, orbitRuntime, scanOrbit } from './orbit-agent.js';
 import { qwenElsewhere, qwenRuntime, scanQwen } from './qwen.js';
 import { kimiElsewhere, kimiRuntime, scanKimi } from './kimi.js';
 import { opencodeRuntime, scanOpenCode } from './opencode.js';
 import { transcriptSummary } from './chat.js';
-import { discoverProjects, getSpace, loadSpaces, locate, projectIdIn } from './spaces.js';
+import { discoverProjects, getSpace, loadSpaces, locate, OTHER_SPACE, projectIdIn } from './spaces.js';
 import { guessProject, updateTopics } from './topics.js';
 import { HOME, ORBIT_HOME, REAL_ORBIT_HOME, SMOKE_TEST_HOMES, isUnder, pidAlive, saveState } from './util.js';
 
@@ -88,22 +89,23 @@ export class Registry extends EventEmitter {
       const fresh = !!this.freshNext;
       this.freshNext = false;
       const dirs = accountDirs();
-      const [lists, transcripts, codex, antigravity, qwen, kimi, opencode] = await Promise.all([
-        Promise.all(dirs.map((d) => listAgents(d, { fresh }))), scanTranscripts(), scanCodex(accountDirs('codex')), scanAntigravity(this.state.agents),
-        scanQwen(), scanKimi(), scanOpenCode(),
+      const [lists, transcripts, codex, antigravity, qwen, kimi, opencode, orbit] = await Promise.all([
+        Promise.all(dirs.map((d) => listAgents(d, { fresh }))), scanTranscripts(dirs), scanCodex(accountDirs('codex')), scanAntigravity(this.state.agents),
+        scanQwen(), scanKimi(), scanOpenCode(), scanOrbit(),
       ]);
       const keep = new Map();
       dirs.forEach((d, i) => { const k = d || ''; keep.set(k, lists[i] || this.live.get(k) || []); });
       this.live = keep;
-      this.build([...keep.values()].flat(), readSessionFiles(dirs), transcripts, codex, antigravity, qwen, kimi, opencode);
+      this.build([...keep.values()].flat(), readSessionFiles(dirs), transcripts, codex, antigravity, qwen, kimi, opencode, orbit);
       this.lastScanMs = Date.now() - t0;
       this.updateTopicsInBackground();
     })().finally(() => { this.inflight = null; });
     return this.inflight;
   }
 
-  build(live, sessions, transcripts, codex = new Map(), antigravity = new Map(), qwen = new Map(), kimi = new Map(), opencode = new Map()) {
-    this.inputs = [live, sessions, transcripts, codex, antigravity, qwen, kimi, opencode];
+  build(live, sessions, transcripts, codex = new Map(), antigravity = new Map(), qwen = new Map(), kimi = new Map(), opencode = new Map(), orbit = new Map()) {
+    const claudeDays = claudeKeepDays();
+    this.inputs = [live, sessions, transcripts, codex, antigravity, qwen, kimi, opencode, orbit];
     codex = new Map(codex);
     // Overlay current runtime state after asynchronous scans, so an old scan cannot roll back a protocol event.
     for (const proc of codexRuntime.procs.values()) if (proc.alive) codex.set(proc.id, { ...proc.info, file: proc.file, home: proc.home });
@@ -135,17 +137,17 @@ export class Registry extends EventEmitter {
       if (excluded(cwd)) return;
       const t = tx || transcripts.get(id);
       const isCodex = kind === 'codex';
-      const native = isCodex || kind === 'antigravity' || kind === 'qwen' || kind === 'kimi' || kind === 'opencode';
+      const native = isCodex || kind === 'antigravity' || kind === 'qwen' || kind === 'kimi' || kind === 'opencode' || kind === 'orbit';
       const s = sessByld.get(id);
       const f = flags[id] || {};
       // The Space: the folder's, unless the user moved the chat to another one (Move to Space, from any folder).
       const folderLoc = locate(cwd);
-      const moved = typeof f.spaceSet === 'string' && f.spaceSet !== folderLoc.spaceId && !!getSpace(f.spaceSet);
+      const moved = typeof f.spaceSet === 'string' && f.spaceSet !== folderLoc.spaceId && (f.spaceSet === OTHER_SPACE || !!getSpace(f.spaceSet));
       const loc = moved ? { spaceId: f.spaceSet, projectId: null } : folderLoc;
       const short = isCodex ? codexShort(id) : agentShort(kind, id);
       // The account whose service knows the session; plain transcripts belong to none (null).
       const known = kind !== 'transcript';
-      const dir = known ? (configDir !== undefined ? configDir : s?.configDir ?? null) : null;
+      const dir = known ? (configDir !== undefined ? configDir : s?.configDir ?? null) : f.sharedAccount || null;
       // Claude resumed interactively while its id belongs to a job that runs a branch of it names it after that job, and
       // writes the branch's name into its transcript: a branch's name is never this chat's, the one before it counts.
       const own = t?.prevName && branchNames.get(id)?.has(t.name) ? { ...t, name: t.prevName } : t;
@@ -195,6 +197,10 @@ export class Registry extends EventEmitter {
         pinned: !!f.pinned,
         pinnedAt: pinnedAtOf(f),
         archived: !!f.archived,
+        // when, and why: a rule of Tidy Up ('quiet', 'try', 'folder') or 'you'
+        ...(f.archived && { archivedAt: f.archivedAt || null, archivedWhy: f.archivedWhy || 'you' }),
+        // Claude Code deletes its chats this long after their last use; said for the pinned ones only
+        ...(f.pinned && !native && t?.mtimeMs && { expiresAt: t.mtimeMs + claudeDays * DAY }),
         // Proactive sent it a message (Yes on a moment): when, until the user looks at it after that turn (seenProactive).
         proactiveAt: f.proactiveAt || null,
         account: SHARED_KINDS.has(kind) ? kind : known ? accountIdForDir(dir, isCodex ? 'codex' : 'claude') : null,
@@ -278,11 +284,11 @@ export class Registry extends EventEmitter {
         t: t || {},
       });
     }
-    // Qwen Code, Kimi Code and OpenCode: every chat in their history, and the ones Real runs that have no message yet.
-    // One open in another Qwen or Kimi terminal shows as running there. OpenCode's terminals all share one service,
+    // Qwen Code, Kimi Code, OpenCode and Orbit: every chat in their history, and the ones Real runs that have no message yet.
+    // One open in another Qwen, Kimi or Orbit terminal shows as running there. OpenCode's terminals all share one service,
     // where a chat may be open in several at once, so its chats open here whatever else shows them.
     const nowhere = () => new Map();
-    for (const [kind, history, runtime, elsewhere] of [['qwen', qwen, qwenRuntime, qwenElsewhere], ['kimi', kimi, kimiRuntime, kimiElsewhere], ['opencode', opencode, opencodeRuntime, nowhere]]) {
+    for (const [kind, history, runtime, elsewhere] of [['qwen', qwen, qwenRuntime, qwenElsewhere], ['kimi', kimi, kimiRuntime, kimiElsewhere], ['opencode', opencode, opencodeRuntime, nowhere], ['orbit', orbit, orbitRuntime, orbitElsewhere]]) {
       const open = history.size ? elsewhere() : new Map();
       const ids = new Set([...history.keys(), ...[...runtime.procs.values()].filter((p) => p.alive).map((p) => p.id)]);
       for (const id of ids) {
@@ -486,27 +492,38 @@ export class Registry extends EventEmitter {
   }
 
   setFlags(id, patch) {
-    const cur = { ...(this.state.agents[id] || {}) };
-    for (const [k, v] of Object.entries(patch)) {
-      if (v === undefined) continue;
-      if (v === null || v === false) delete cur[k];
-      else cur[k] = v;
-    }
-    if (Object.keys(cur).length) this.state.agents[id] = cur;
-    else delete this.state.agents[id];
-    saveState(this.state);
-    const a = this.agents.get(id);
-    if (a) {
+    this.setFlagsMany([[id, patch]]);
+    return this.agents.get(id);
+  }
+
+  // Flags of several chats ([[id, patch]…]) in one write and one update of the windows.
+  setFlagsMany(list) {
+    let listed = false;
+    for (const [id, patch] of list) {
+      const cur = { ...(this.state.agents[id] || {}) };
+      for (const [k, v] of Object.entries(patch)) {
+        if (v === undefined) continue;
+        if (v === null || v === false) delete cur[k];
+        else cur[k] = v;
+      }
+      if (Object.keys(cur).length) this.state.agents[id] = cur;
+      else delete this.state.agents[id];
+      const a = this.agents.get(id);
+      if (!a) continue;
+      listed = true;
       if (cur.displayName) a.name = cur.displayName;
       a.pinned = !!cur.pinned;
       a.pinnedAt = pinnedAtOf(cur);
       a.archived = !!cur.archived;
+      if (cur.archived) Object.assign(a, { archivedAt: cur.archivedAt || null, archivedWhy: cur.archivedWhy || 'you' });
+      else { delete a.archivedAt; delete a.archivedWhy; }
       a.parent = cur.parent || null;
       a.proactiveAt = cur.proactiveAt || null;
-      const list = this.list();
-      this.snapshot = JSON.stringify(list);
-      this.emit('agents', list);
     }
-    return a;
+    saveState(this.state);
+    if (!listed) return;
+    const agents = this.list();
+    this.snapshot = JSON.stringify(agents);
+    this.emit('agents', agents);
   }
 }

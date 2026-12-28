@@ -31,11 +31,11 @@ final class NewChatUITests: XCTestCase {
 
   func testPlusInAFoldedProjectWritesAndStarts() {
     let app = launch(["-RealRoute", "space:northwind", "-collapsedProjects", "northwind/atlas\nnorthwind/billing\nnorthwind/general"])
-    let plus = app.buttons["new-chat-in-atlas"]
+    let plus = app.buttons["New Chat in atlas"]
     XCTAssertTrue(plus.waitForExistence(timeout: 10))
     XCTAssertGreaterThanOrEqual(plus.frame.width, 44)
     XCTAssertGreaterThanOrEqual(plus.frame.height, 44)
-    XCTAssertTrue(app.buttons["new-chat-in-General"].exists, "General has one too")
+    XCTAssertTrue(app.buttons["New Chat in General"].exists, "General has one too")
     plus.tap()
     XCTAssertTrue(message(app).waitForExistence(timeout: 5))
     XCTAssertEqual(app.buttons["new-chat-place"].value as? String, "atlas, Northwind")
@@ -51,12 +51,12 @@ final class NewChatUITests: XCTestCase {
     app.navigationBars["Go to Chat"].buttons.firstMatch.tap()
     XCTAssertTrue(app.navigationBars["Go to Chat"].waitForNonExistence(timeout: 5))
     app.navigationBars.buttons.firstMatch.tap()
-    XCTAssertEqual((app.buttons["atlas"].value as? String)?.contains("Collapsed"), true, "+ does not open the project")
+    XCTAssertTrue(plus.waitForExistence(timeout: 5), "+ does not open the project")
   }
 
   func testAWorktreeIsForOneChatAndAFolderIsRemembered() {
     let app = launch(["-RealRoute", "space:northwind"])
-    let plus = app.buttons["new-chat-in-atlas"]
+    let plus = app.buttons["New Chat in atlas"]
     XCTAssertTrue(plus.waitForExistence(timeout: 10))
     func open() {
       app.swipeDown()
