@@ -330,7 +330,8 @@ private fun ChatBar(agentId: String, title: String, subtitle: String, onTitle: (
                 Menu(
                     menu, { menu = false },
                     listOf(
-                        MenuItem(if (a.pinned == true) "Unpin" else "Pin", Icons.pin) { model.pin(a) }, null,
+                        MenuItem(if (a.pinned == true) "Unpin" else "Pin", Icons.pin) { model.pin(a) },
+                        MenuItem("Show on Map", Icons.map, enabled = a.spaceId != null) { model.mapFocus = a.spaceId }, null,
                         if (a.archived == true) MenuItem("Unarchive", Icons.archive) { model.unarchive(a) } else MenuItem("Archive", Icons.archive, danger = true) { model.archive(a); onBack() },
                     ),
                 )

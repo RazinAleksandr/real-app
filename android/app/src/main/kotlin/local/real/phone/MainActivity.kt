@@ -62,8 +62,7 @@ sealed interface Route : NavKey {
     /** AJournal and one note (stage 4). */
     @Serializable data object Journal : Route
     @Serializable data class Note(val id: String) : Route
-    /** The Map: of all Spaces, or opened from one (stage 3). */
-    @Serializable data class Map(val spaceId: String? = null) : Route
+    @Serializable data object Map : Route
     @Serializable data class Space(val id: String) : Route
     @Serializable data class Project(val spaceId: String, val projectId: String?) : Route
     @Serializable data class Chat(val id: String) : Route
@@ -114,10 +113,13 @@ class MainActivity : ComponentActivity() {
         intent.getStringExtra("theme")?.let { model.theme = AppTheme.valueOf(it) }
         intent.getStringExtra("mode")?.let { model.chatMode = it }
         if (intent.getBooleanExtra("demo", false)) {
-            model.startDemo()
+            model.startDemo(intent.getStringExtra("teams"))
             model.demoBadge = false
         }
         intent.getStringExtra("clip")?.let { getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("link", it)) }
+        intent.getStringExtra("tab")?.let { model.tab = Tab.valueOf(it) }
+        intent.getStringExtra("map")?.let { model.mapFocus = it }
+        if (intent.hasExtra("reader")) mapReader = intent.getBooleanExtra("reader", false)
         intent.getStringExtra("open")?.let { model.opening = it }
     }
 }
@@ -159,7 +161,7 @@ private fun Tabs() {
     // every tab keeps its own way in
     val stacks = mapOf(
         Tab.SPACES to spaces, Tab.JOURNAL to rememberNavBackStack(Route.Journal),
-        Tab.MAP to rememberNavBackStack(Route.Map()), Tab.SEARCH to rememberNavBackStack(Route.Search),
+        Tab.MAP to rememberNavBackStack(Route.Map), Tab.SEARCH to rememberNavBackStack(Route.Search),
     )
     val stack = stacks.getValue(model.tab)
     LaunchedEffect(model.opening) {
@@ -167,6 +169,12 @@ private fun Tabs() {
         model.opening = null
         model.tab = Tab.SPACES
         spaces.open(Route.Chat(id))
+    }
+    LaunchedEffect(model.mapFocus) {
+        if (model.mapFocus == null) return@LaunchedEffect
+        // "Show on Map": the Map itself, not a chat opened from it
+        stacks.getValue(Tab.MAP).let { while (it.size > 1) it.removeAt(it.size - 1) }
+        model.tab = Tab.MAP
     }
     LaunchedEffect(model.renamed) {
         val (from, to) = model.renamed ?: return@LaunchedEffect
@@ -185,7 +193,7 @@ private fun Tabs() {
                 entry<Route.Project> { ProjectScreen(it.spaceId, it.projectId, stack::open, back) }
                 entry<Route.Journal> { JournalScreen(stack::open) }
                 entry<Route.Note> { NoteScreen(it.id, stack::open, back) }
-                entry<Route.Map> { MapScreen(it.spaceId, stack::open, back) }
+                entry<Route.Map> { MapScreen(stack::open) }
                 entry<Route.Chat> { ChatScreen(it.id, stack::open, back) }
             },
         )
@@ -197,7 +205,7 @@ private fun Tabs() {
 }
 
 /** The tabs of the bar, in the iPhone's order. A tab joins when its screens are ready. */
-private val TABS = listOf(Tab.SPACES to Icons.layers, Tab.SEARCH to Icons.search)
+private val TABS = listOf(Tab.SPACES to Icons.layers, Tab.MAP to Icons.map, Tab.SEARCH to Icons.search)
 
 @Composable
 private fun TabBar(pick: (Tab) -> Unit) {

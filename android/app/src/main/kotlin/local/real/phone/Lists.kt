@@ -273,7 +273,7 @@ fun SpaceScreen(spaceId: String, go: (Route) -> Unit, onBack: () -> Unit) {
     fun toggle(key: String) { model.spaceFolds = "$spaceId/$key".let { if (it in folds) folds - it else folds + it }.sorted().joinToString("\n") }
 
     val place = listOfNotNull(model.placeName(spaceId)?.let { if (model.readyFor(spaceId)) it else "$it · offline" }, shortPath(space?.root)).joinToString(" · ")
-    ListScreen(space?.title ?: "Space", place, onBack) {
+    ListScreen(space?.title ?: "Space", place, onBack, { IconButton(Icons.map, "Show on Map") { model.mapFocus = spaceId } }) {
         if (chats.isEmpty() && archived.isEmpty()) item("none") { Note("No chats here yet.") }
         if (live.isNotEmpty()) {
             section("now", "Now", null, isOpen("now"), { toggle("now") })

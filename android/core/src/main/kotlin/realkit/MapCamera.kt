@@ -20,9 +20,10 @@ data class Camera(val scale: Float = 1f, val x: Float = 0f, val y: Float = 0f) {
 }
 
 /** The screen the Map is on, in dp, and the Map's own size (world). */
-class MapWindow(val width: Float, val height: Float, private val bounds: MapBox) {
-    /** Less the controls on top, with a Space's name under them, where the Map has to stay. */
-    val view = MapBox(10f, 72f, max(0f, width - 20), max(0f, height - 72 - 12))
+/** `top`: the height of the controls over it, with room for a Space’s name under them. */
+class MapWindow(val width: Float, val height: Float, private val bounds: MapBox, top: Float = 72f) {
+    /** Where the Map has to stay. */
+    val view = MapBox(10f, top, max(0f, width - 20), max(0f, height - top - 12))
 
     fun fit(b: MapBox): Camera? {
         if (b.w <= 0 || b.h <= 0 || view.w <= 0 || view.h <= 0) return null
