@@ -130,7 +130,7 @@ namespace Real
             server = new ServerController(ServerController.ChoosePort(port));
             updater = new Updater(AppPaths.Version);
             window = new MainWindow(server, updater, settings);
-            tray = new TrayIcon(() => window.InFront);
+            tray = new TrayIcon(() => window.InFront, settings.AppIcon);
             events = new EventStream(server.Port, tray.OnFrame);
             pipe = new InstancePipe(InstancePipe.PipeName(), OnRequest);
 
@@ -139,6 +139,7 @@ namespace Real
             tray.UpdateCheckRequested += () => { window.ShowInFront(); _ = updater.Check(true); };
             tray.QuitRequested += Quit;
             window.QuitRequested += Quit;
+            window.IconChanged += id => { tray.Wear(id); AppIcons.UpdateShortcuts(id, AppIcons.ShortcutFolders()); };
             window.HiddenToTray += () =>
             {
                 if (settings.TrayHintShown) return;
@@ -149,6 +150,8 @@ namespace Real
 
             // The handle exists before anything posts to the UI thread.
             _ = window.Handle;
+            // An update made the shortcuts again, with Real.exe's own icon.
+            if (settings.AppIcon != null && !StorePackage.IsPackaged) AppIcons.UpdateShortcuts(settings.AppIcon, AppIcons.ShortcutFolders());
             server.Start();
             events.Start();
             pipe.Start();

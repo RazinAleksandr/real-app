@@ -288,14 +288,14 @@ extension RealAPI {
   /// the layer turned off there (`feature_off`). No connection is an error: what was known stays.
   public func proactive() async throws -> Proactive? {
     do {
-      return Proactive.picture(try await call("GET", "/api/proactive"))
+      return Proactive.picture(try await call("GET", "/api/proactive"))?.onMachine(suffix)
     } catch let e as APIError where e.status == 404 {
       return nil
     }
   }
 
   public func setProactiveLevel(_ spaceId: String, _ level: ProactiveLevel) async throws {
-    try await call("PUT", "/api/proactive/level", json: ["spaceId": spaceId, "level": level.rawValue])
+    try await call("PUT", "/api/proactive/level", json: ["spaceId": local(spaceId), "level": level.rawValue])
   }
 
   public func setProactiveQuiet(_ quiet: Proactive.Quiet?) async throws {
@@ -303,19 +303,21 @@ extension RealAPI {
   }
 
   public func unmuteProactive(_ spaceId: String, kind: String) async throws {
-    try await call("POST", "/api/proactive/unmute", json: ["spaceId": spaceId, "kind": kind])
+    try await call("POST", "/api/proactive/unmute", json: ["spaceId": local(spaceId), "kind": kind])
   }
 
   public func proactiveLook(_ spaceId: String) async throws -> MomentLook {
-    try JSONDecoder().decode(MomentLook.self, from: try await call("POST", "/api/proactive/run", json: ["spaceId": spaceId]))
+    try JSONDecoder().decode(MomentLook.self, from: try await call("POST", "/api/proactive/run", json: ["spaceId": local(spaceId)]))
   }
 
   /// An answer. A Yes comes back with its plan, the others with the moment as the Mac has it now (Later: the time it
   /// really comes back, past the quiet hours).
   @discardableResult
   public func answerMoment(_ id: String, _ answer: MomentAnswer) async throws -> (plan: MomentPlan?, moment: Moment?) {
+    var answer = answer
+    if case .started(let chat) = answer { answer = .started(local(chat)) }
     let data = try await call("POST", "/api/proactive/moments/\(Self.escape(id))/\(answer.verb)", json: answer.body)
-    if answer.verb == "yes" { return (try JSONDecoder().decode(MomentPlan.self, from: data), nil) }
-    return (nil, try? JSONDecoder().decode(Moment.self, from: data))
+    if answer.verb == "yes" { return (try JSONDecoder().decode(MomentPlan.self, from: data).onMachine(suffix), nil) }
+    return (nil, (try? JSONDecoder().decode(Moment.self, from: data))?.onMachine(suffix))
   }
 }

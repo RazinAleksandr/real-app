@@ -42,6 +42,9 @@ try {
   const q = parseQuestion('open the last chat about first-token latency');
   assert(q && q.kind === 'about' && q.latest && q.topic === 'first-token latency');
   assert.equal(parseQuestion('implement a history command'), null);
+  // on hold and off, only the plain "last chat about X" is a question; "the session where …" goes to the router
+  assert.equal(parseQuestion('session where I fixed the empty cart'), null);
+  assert.equal(parseQuestion('session where I fixed the empty cart', { history: true })?.topic, 'i fixed the empty cart');
 
   // Words: Russian endings, English plurals, one key for a loanword in either alphabet.
   assert.equal(stem('приложения'), stem('приложение'));
@@ -165,10 +168,14 @@ try {
   await assert.rejects(searchChats(registry, { q: 'x'.repeat(501) }), (e) => e.status === 400 && e.body.error === 'bad_query');
 
   // The router puts chats whose history matches the request first; with no answer from the model it picks the best.
-  const router = new Router({ registry, state: { routerExamples: [] } });
+  const router = new Router({ registry, config: { features: { sessionSearch: true } }, state: { routerExamples: [] } });
   const routed = await router.route({ text: 'fix the invoice ledger totals again', agentId: 'coordinator' });
   assert.equal(routed.target.id, 'billing');
   assert.match(routed.reason, /history/);
+  // on hold: with session search off the router does not look at the history
+  const off = await new Router({ registry, config: { features: { sessionSearch: false } }, state: { routerExamples: [] } })
+    .route({ text: 'fix the invoice ledger totals again', agentId: 'coordinator' });
+  assert.doesNotMatch(off.reason || '', /history/);
 
   console.log('PASS history search: text, ranking, languages, scope, updates, branches, images, router');
 } finally {

@@ -46,7 +46,6 @@ final class ArchiveUITests: XCTestCase {
     XCTAssertTrue(draft.label.contains("docs"), "a row names its project")
     shot("space-open")
 
-    // the only chat of its project: the project is no longer empty, so it stands open with it
     draft.press(forDuration: 1.2)
     XCTAssertTrue(app.buttons["Unarchive"].waitForExistence(timeout: 5))
     shot("row-menu")
@@ -54,8 +53,21 @@ final class ArchiveUITests: XCTestCase {
     XCTAssertTrue(app.buttons["Unarchive"].waitForNonExistence(timeout: 5))
     scroll(app, to: archived(app))
     XCTAssertEqual(archived(app).value as? String, "1 chat, Expanded")
-    scroll(app, to: chat(app, "docs-search-draft"), up: true)
-    XCTAssertLessThan(chat(app, "docs-search-draft").frame.minY, archived(app).exists ? archived(app).frame.minY : .infinity)
+    XCTAssertTrue(draft.waitForNonExistence(timeout: 5))
+    // back in its project, which had no chats
+    let find = app.searchFields["Find a project"]
+    scroll(app, to: find, up: true)
+    find.tap()
+    find.typeText("docs")
+    XCTAssertTrue(app.buttons["docs"].firstMatch.waitForExistence(timeout: 5))
+    XCTAssertFalse(archived(app).exists, "finding a project shows projects only")
+    app.buttons["docs"].firstMatch.tap()
+    XCTAssertTrue(app.navigationBars["docs"].waitForExistence(timeout: 5))
+    XCTAssertTrue(chat(app, "docs-search-draft").waitForExistence(timeout: 5))
+    app.navigationBars.buttons.firstMatch.tap()
+    XCTAssertTrue(app.navigationBars["Northwind"].waitForExistence(timeout: 5))
+    let close = app.buttons.matching(NSPredicate(format: "label IN {'Cancel', 'close', 'Close'}")).firstMatch
+    if close.waitForExistence(timeout: 2) { close.tap() }
 
     // the last one, from the chat itself: its menu has one of the two, and the row goes with it
     scroll(app, to: spike)
@@ -78,20 +90,26 @@ final class ArchiveUITests: XCTestCase {
   }
 
   func testArchivingTheFirstChatBringsTheRow() {
-    let app = launch(["-RealRoute", "space:personal"])
+    let app = launch(["-RealRoute", "project:personal/dotfiles"])
     let row = chat(app, "zsh-startup")
     XCTAssertTrue(row.waitForExistence(timeout: 10))
+    app.navigationBars.buttons.firstMatch.tap()
+    XCTAssertTrue(app.navigationBars["Personal"].waitForExistence(timeout: 5))
     app.swipeUp()
     XCTAssertFalse(archived(app).exists, "nothing is archived: no row")
-    scroll(app, to: row, up: true)
+    scroll(app, to: app.buttons["dotfiles"].firstMatch, up: true)
+    app.buttons["dotfiles"].firstMatch.tap()
+    XCTAssertTrue(row.waitForExistence(timeout: 5))
     row.swipeLeft(velocity: .slow)
     if app.buttons["Archive"].waitForExistence(timeout: 2) { app.buttons["Archive"].tap() }
-    XCTAssertTrue(archived(app).waitForExistence(timeout: 5))
+    XCTAssertTrue(row.waitForNonExistence(timeout: 5))
+    app.navigationBars.buttons.firstMatch.tap()
+    scroll(app, to: archived(app))
     XCTAssertEqual(archived(app).value as? String, "1 chat, Collapsed")
   }
 
   func testASpaceWithOnlyArchivedChatsIsNotCalledEmpty() {
-    let app = launch(["-RealRoute", "space:other"])
+    let app = launch(["-RealRoute", "project:other/general"])
     for name in ["acme-api-auth", "acme-web-forms", "scratch-script"] {
       let row = chat(app, name)
       XCTAssertTrue(row.waitForExistence(timeout: 10))
@@ -99,6 +117,8 @@ final class ArchiveUITests: XCTestCase {
       if app.buttons["Archive"].waitForExistence(timeout: 2) { app.buttons["Archive"].tap() }
       XCTAssertTrue(row.waitForNonExistence(timeout: 5))
     }
+    app.navigationBars.buttons.firstMatch.tap()
+    XCTAssertTrue(archived(app).waitForExistence(timeout: 5))
     XCTAssertEqual(archived(app).value as? String, "3 chats, Collapsed")
     XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "No chats here yet")).firstMatch.exists)
   }

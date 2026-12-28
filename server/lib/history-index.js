@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { codexAgentText, codexUserText } from './codex.js';
-import { antigravityMessage, kimiMessage, opencodeMessage, qwenMessage } from './chat.js';
+import { antigravityMessage, kimiMessage, opencodeMessage, orbitMessage, qwenMessage } from './chat.js';
 import { promptText } from './transcripts.js';
 import { PREFIX_MIN, indexColumns, snippet } from './history-text.js';
 import { rankChats } from './history-rank.js';
@@ -216,6 +216,8 @@ export class HistoryIndex {
       if (!line.includes('"type":"user"') && !line.includes('"type":"assistant"')) return null;
     } else if (row.kind === 'kimi') {
       if (!line.includes('"context.append_message"') && !line.includes('"content.part"')) return null;
+    } else if (row.kind === 'orbit') {
+      if (!line.includes('"role":"user"') && !line.includes('"role":"assistant"')) return null;
     } else if (row.kind === 'opencode') {
       if (!line.includes('"type":"user"') && !line.includes('"type":"assistant"')) return null;
     } else {
@@ -231,8 +233,8 @@ export class HistoryIndex {
     if (row.kind === 'codex') {
       text = codexUserText(o);
       if (!text) { text = codexAgentText(o); role = 1; }
-    } else if (row.kind === 'antigravity' || row.kind === 'qwen' || row.kind === 'kimi' || row.kind === 'opencode') {
-      const msg = { antigravity: antigravityMessage, qwen: qwenMessage, kimi: kimiMessage, opencode: opencodeMessage }[row.kind](o);
+    } else if (row.kind === 'antigravity' || row.kind === 'qwen' || row.kind === 'kimi' || row.kind === 'opencode' || row.kind === 'orbit') {
+      const msg = { antigravity: antigravityMessage, qwen: qwenMessage, kimi: kimiMessage, opencode: opencodeMessage, orbit: orbitMessage }[row.kind](o);
       if (!msg) return null;
       return { role: msg.role === 'user' ? 0 : 1, at: msg.ts, text: msg.text.slice(0, MAX_TEXT) };
     } else if (o.type === 'user') {

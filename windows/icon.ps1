@@ -92,6 +92,12 @@ function Draw-Small($size) {
   $square.AddArc($s - $d, $s - $d, $d, $d, 0, 90); $square.AddArc(0, $s - $d, $d, $d, 90, 90); $square.CloseFigure()
   $bg = New-Object System.Drawing.SolidBrush $Background
   $g.FillPath($bg, $square)
+  # A thin light edge, so the dark square is seen on a dark taskbar.
+  $rim = New-Object System.Drawing.Drawing2D.GraphicsPath
+  $in = $s - 0.5; $e = $d - 1
+  $rim.AddArc(0.5, 0.5, $e, $e, 180, 90); $rim.AddArc($in - $e, 0.5, $e, $e, 270, 90)
+  $rim.AddArc($in - $e, $in - $e, $e, $e, 0, 90); $rim.AddArc(0.5, $in - $e, $e, $e, 90, 90); $rim.CloseFigure()
+  $g.DrawPath((New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(77, 255, 255, 255)), 1), $rim)
 
   $r = New-Object System.Drawing.Drawing2D.GraphicsPath ([System.Drawing.Drawing2D.FillMode]::Alternate)
   $cur = $null

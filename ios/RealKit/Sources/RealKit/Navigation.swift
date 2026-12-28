@@ -62,7 +62,8 @@ public enum ChatOrder {
 
   /// A project's chats: the pinned ones first in the order they were pinned (pins from before pinnedAt by name),
   /// then by last activity. Asleep chats older than two days go to `older`, unless that leaves nothing to show.
-  public static func project(_ chats: [Agent], now: Double) -> (shown: [Agent], older: [Agent]) {
+  /// `limit`: a busy project shows about that many; more of them are shown only when they are pinned, need you or work.
+  public static func project(_ chats: [Agent], now: Double, limit: Int = .max) -> (shown: [Agent], older: [Agent]) {
     let pinned = chats.filter { $0.pinned == true }.sorted { a, b in
       switch (a.pinnedAt, b.pinnedAt) {
       case (nil, nil): a.title.localizedStandardCompare(b.title) == .orderedAscending
@@ -78,6 +79,23 @@ public enum ChatOrder {
     if pinned.isEmpty && shown.isEmpty {
       shown = Array(older.prefix(keepNewest))
       older = Array(older.dropFirst(keepNewest))
+    }
+    // one or two left over are shown: a row that hides them takes as much room
+    if pinned.count + shown.count - 2 > limit {
+      var room = max(0, limit - pinned.count - shown.filter { $0.state == .needs || $0.state == .working }.count)
+      var kept: [Agent] = []
+      var rest: [Agent] = []
+      for a in shown {
+        if a.state == .needs || a.state == .working {
+          kept.append(a)
+        } else if room > 0 {
+          room -= 1
+          kept.append(a)
+        } else {
+          rest.append(a)
+        }
+      }
+      (shown, older) = (kept, rest + older)
     }
     return (pinned + shown, older)
   }
@@ -124,6 +142,28 @@ public enum ChatOrder {
     var seen = Set(full)
     let empty = known.filter { seen.insert($0).inserted }
     return full + empty.sorted(by: byTitle) + (chats.contains { $0.projectId == nil } ? [nil] : [])
+  }
+
+  /// A Space's projects on the phone without a chat for longer than this go to its Older section.
+  public static let quietAfter: Double = 14 * 86_400_000
+
+  /// The rows of a Space on the phone, from `spaceProjects`: the projects that moved in the last two weeks, in their
+  /// order (Active); then the quiet ones (older chats only, or none yet: Older); and whether General has chats. When
+  /// nothing moved lately, the newest few stay out (`keepNewest`) and `quiet` is set, so the section says Recent, not
+  /// Active. `keep`: projects made on this screen, which stay out though they have no chats yet.
+  public static func spaceRows(_ projects: [String?], chats: [Agent], now: Double, keep: Set<String> = []) -> (shown: [String], older: [String], general: Bool, quiet: Bool) {
+    var newest: [String: Double] = [:]
+    for a in chats { if let p = a.projectId { newest[p] = max(newest[p] ?? 0, a.lastActive ?? 0) } }
+    let ids = projects.compactMap { $0 }
+    var shown = ids.filter { keep.contains($0) || (newest[$0].map { now - $0 <= quietAfter } ?? false) }
+    var quiet = false
+    if !shown.contains(where: { newest[$0] != nil }) {
+      let recent = ids.filter { newest[$0] != nil }.sorted { newest[$0]! > newest[$1]! }.prefix(keepNewest)
+      shown = ids.filter { shown.contains($0) || recent.contains($0) }
+      quiet = !recent.isEmpty
+    }
+    let out = Set(shown)
+    return (shown, ids.filter { !out.contains($0) }, projects.contains(nil), quiet)
   }
 
   /// A project is folded when its header was tapped shut; one without chats starts folded (the sidebar's default)
