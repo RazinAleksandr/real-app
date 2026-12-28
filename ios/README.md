@@ -13,10 +13,10 @@ SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the cont
   "Show N older" with all but the first few; a tap on a project's name folds it (remembered), **+** at its end starts a
   chat in it. **+** at Spaces on the home: New Space (the folder
   follows the name; suggestions from chats outside the Spaces; `POST /api/spaces`); **+** at Projects in a Space: New
-  project (`POST /api/spaces/:id/projects`), which then stands open with New chat in it; projects without chats come
+  project (`POST /api/spaces/:id/projects`), which then stands open; projects without chats come
   after the others, folded. Swipe a chat to pin or archive it. The order holds
   still while a finger is on the list (`ChatOrder` in RealKit has the rules, shared with the web phone page). Live through the Mac's events stream.
-- **New chat**: **+** at a project (or its New Chat row), or the pencil on Spaces and a Space: the message first; the
+- **New chat**: **+** at a project, or the pencil on Spaces and a Space: the message first; the
   title is the Space and project; over the keyboard the agent with its account (Claude Code, Codex, Antigravity, Qwen
   Code, Kimi Code, OpenCode, as the computer has them), the folder (main copy, project, Space, or a worktree from a
   list with a search) and Start; a name and the permissions under "…"; what is not started stays as a draft. `POST /api/agents`, as the Mac's New chat.

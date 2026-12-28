@@ -52,6 +52,10 @@ final class NewChatUITests: XCTestCase {
     XCTAssertTrue(app.navigationBars["Go to Chat"].waitForNonExistence(timeout: 5))
     app.navigationBars.buttons.firstMatch.tap()
     XCTAssertTrue(plus.waitForExistence(timeout: 5), "+ does not open the project")
+    app.buttons["atlas"].firstMatch.tap()
+    XCTAssertTrue(app.navigationBars["atlas"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["atlas-passkeys"].firstMatch.waitForExistence(timeout: 5))
+    XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label ==[c] 'New chat'")).count, 1, "the pencil is the only button for a new chat")
   }
 
   func testAWorktreeIsForOneChatAndAFolderIsRemembered() {
