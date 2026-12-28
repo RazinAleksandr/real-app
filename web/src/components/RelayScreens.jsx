@@ -55,6 +55,26 @@ export function RelayInstall() {
   );
 }
 
+// Someone's invitation, opened in a browser (relay.js takeInvite): Real on the computer takes it.
+export function RelayInvite({ link }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="pair-screen">
+      <div className="pair-card relay-card">
+        <img className="pair-logo" src="./icon.svg" alt="" width="56" height="56" />
+        <h1>You are invited to Real</h1>
+        <p className="muted">Copy the link and paste it in Real on your computer. It works once, for one person.</p>
+        <button type="button" className="btn primary" onClick={() => navigator.clipboard.writeText(link).then(() => setCopied(true), () => setCopied(false))}>
+          {copied ? 'Copied' : 'Copy Link'}
+        </button>
+        <p className="muted small">
+          No Real yet? <a href="https://github.com/RazinAleksandr/real-app/releases/latest">Get it</a>, then open the invitation again.
+        </p>
+      </div>
+    </div>
+  );
+}
+
 // Not paired: scan the code on the Mac here (where the browser reads QR codes: Android), paste its link, or look around
 // in the demo. As the iPhone app's first screen (ios/Real/PairView.swift).
 const canScan = () => typeof BarcodeDetector === 'function' && !!navigator.mediaDevices?.getUserMedia;
