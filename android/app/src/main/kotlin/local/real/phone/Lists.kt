@@ -67,7 +67,7 @@ import realkit.Space
 /** A list screen: the bar whose title appears as the large one scrolls away, pull to refresh, the rows held still under
  * a finger. */
 @Composable
-fun ListScreen(title: String, subtitle: String?, onBack: (() -> Unit)?, actions: @Composable RowScope.() -> Unit = {}, rows: LazyListScope.() -> Unit) {
+fun ListScreen(title: String, subtitle: String?, onBack: (() -> Unit)?, actions: @Composable RowScope.() -> Unit = {}, bottom: Dp = 32.dp, refresh: (suspend () -> Unit)? = null, rows: LazyListScope.() -> Unit) {
     val model = LocalModel.current
     val scope = rememberCoroutineScope()
     val list = rememberLazyListState()
@@ -77,8 +77,8 @@ fun ListScreen(title: String, subtitle: String?, onBack: (() -> Unit)?, actions:
     Column(Modifier.fillMaxSize().background(palette.ground)) {
         TopBar(if (scrolled) title else null, onBack, actions = actions)
         ConnectionBanner()
-        PullToRefreshBox(refreshing, { scope.launch { refreshing = true; model.refresh(); refreshing = false } }, Modifier.weight(1f)) {
-            LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(bottom = 32.dp)) {
+        PullToRefreshBox(refreshing, { scope.launch { refreshing = true; refresh?.invoke() ?: model.refresh(); refreshing = false } }, Modifier.weight(1f)) {
+            LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(bottom = bottom)) {
                 item("title") { LargeTitle(title, subtitle) }
                 rows()
             }
@@ -379,13 +379,13 @@ fun ProjectScreen(spaceId: String, projectId: String?, go: (Route) -> Unit, onBa
 // Search and the switcher
 
 @Composable
-fun SearchField(text: String, onText: (String) -> Unit, modifier: Modifier = Modifier) = BasicTextField(
+fun SearchField(text: String, onText: (String) -> Unit, modifier: Modifier = Modifier, hint: String = "Search chats") = BasicTextField(
     text, onText, modifier.fillMaxWidth(), textStyle = Type.body.copy(color = palette.text), singleLine = true, cursorBrush = SolidColor(palette.link),
     decorationBox = { field ->
         Row(Modifier.clip(CircleShape).background(palette.fill).heightIn(min = 48.dp).padding(start = 14.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
             Glyph(Icons.search)
             Box(Modifier.weight(1f)) {
-                if (text.isEmpty()) Words("Search chats", Type.body, color = palette.secondary, lines = 1)
+                if (text.isEmpty()) Words(hint, Type.body, color = palette.secondary, lines = 1)
                 field()
             }
             if (text.isNotEmpty()) IconButton(Icons.close, "Clear", tint = palette.secondary) { onText("") } else Spacer(Modifier.size(48.dp))

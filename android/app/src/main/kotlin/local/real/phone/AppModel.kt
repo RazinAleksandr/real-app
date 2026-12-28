@@ -107,6 +107,8 @@ class AppModel(private val app: Application) {
     /** A chat to open in the Spaces tab, from a link or another screen. */
     var opening by mutableStateOf<String?>(null)
     var homeSpace by pref("homeSpace", "")
+    /** AJournal's Spaces that are folded, one a line. */
+    var journalFolded by pref("journalFolded", "")
     var chatMode by pref("chatMode", "terminal")
     var projectSort by pref("projectSort", ChatOrder.ProjectSort.RECENT.name)
     /** Sections whose folding differs from their default ("<space>/<section>", one a line). */
@@ -123,6 +125,15 @@ class AppModel(private val app: Application) {
         private set
 
     private var resting: Job? = null
+
+    private val ownJournal by lazy { JournalStore(app, this) }
+    private var demoJournal by mutableStateOf<JournalStore?>(null)
+    /** AJournal, of the first computer or the demo. */
+    val journal get() = demoJournal ?: ownJournal
+    /** The note Add to Chat asks a chat for. */
+    var addingToChat by mutableStateOf<String?>(null)
+    /** A note to open, from its reminder. */
+    var openingNote by mutableStateOf<String?>(null)
 
     init {
         val info = app.packageManager.getPackageInfo(app.packageName, 0)
@@ -160,6 +171,7 @@ class AppModel(private val app: Application) {
         prefs.edit { putInt(CONSENT, if (yes) AISharing.VERSION else 0) }
         asking?.complete(yes)
         asking = null
+        if (yes) ownJournal.flush()
     }
 
     /** May this go to an agent's AI service? The first time it asks. The demo sends nothing. */
@@ -220,11 +232,12 @@ class AppModel(private val app: Application) {
         m.stop()
         machines -= m
         save()
+        if (first) ownJournal.forget()
         if (machines.isEmpty()) {
             agents = emptyList(); spaces = emptyList(); loaded = false
             return
         }
-        if (first) setSuffixes()
+        if (first) { setSuffixes(); scope.launch { ownJournal.connected() } }
         rebuild()
     }
 
@@ -242,6 +255,7 @@ class AppModel(private val app: Application) {
                         m.problem = null
                         listen(m, c)
                         launch { refresh(m) }
+                        if (m === machines.firstOrNull()) launch { ownJournal.connected() }
                     }
                     State.FAILED -> if (s.error in RelayClient.FATAL) {
                         // removed there: with one computer back to pairing, with the reason; of several it stays listed
@@ -276,6 +290,7 @@ class AppModel(private val app: Application) {
         when (str("type")) {
             "agents" -> { m.agents = RealApi.decodeAgents(e["agents"]); rebuild() }
             "spaces" -> runCatching { m.relay?.let { RealApi(it).spaces() } }.getOrNull()?.let { m.spaces = it; rebuild() }
+            "note", "reminder" -> if (m === machines.firstOrNull()) ownJournal.event(e)
             "agent_renamed" -> {
                 val from = MachineId.add(str("from"), m.suffix) ?: return
                 val to = MachineId.add(str("to"), m.suffix) ?: return
@@ -334,6 +349,7 @@ class AppModel(private val app: Application) {
         val d = Demo(app)
         demo = d
         demoBadge = true
+        demoJournal = JournalStore(app, this, d)
         pairError = null
         agents = d.agents
         spaces = d.spaces
@@ -344,6 +360,7 @@ class AppModel(private val app: Application) {
 
     fun leaveDemo() {
         demo = null
+        demoJournal = null
         agents = emptyList(); spaces = emptyList(); loaded = false
         tab = Tab.SPACES
         machines.forEach { m -> connect(m, client(m)) }

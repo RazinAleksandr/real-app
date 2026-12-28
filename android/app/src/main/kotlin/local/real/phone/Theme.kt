@@ -50,6 +50,8 @@ data class Palette(
     val open = Color(0xFF3FB950)
     val openText = if (dark) open else Color(0xFF287734)
     val failed = if (dark) Color(0xFFFF6961) else Color(0xFFCB1010)
+    /** The weeks in a row with a note. */
+    val flame = Color(if (dark) 0xFFFF9F0A else 0xFFFF9500)
     /** A tab's count, as iOS shows it. */
     val badge = Color(0xFFD70015)
 

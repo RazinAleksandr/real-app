@@ -6,13 +6,14 @@ import android.content.Context
 import kotlinx.serialization.Serializable
 import realkit.Agent
 import realkit.ChatMessage
+import realkit.Note
 import realkit.RealJson
 import realkit.SlashCommand
 import realkit.Space
 
 class Demo(context: Context) {
     @Serializable
-    private data class World(val spaces: List<Space>, val agents: List<Agent>, val plan: List<ChatMessage>, val streamingReply: String)
+    private data class World(val spaces: List<Space>, val agents: List<Agent>, val plan: List<ChatMessage>, val notes: List<Note>, val streamingReply: String)
 
     private val world = RealJson.decodeFromString<World>(context.assets.open("demo.json").use { it.readBytes().decodeToString() })
     private val start = System.currentTimeMillis()
@@ -22,6 +23,13 @@ class Demo(context: Context) {
 
     val spaces get() = world.spaces
     val agents = world.agents.map { it.copy(lastActive = at(it.lastActive), branchedAt = at(it.branchedAt)) }
+
+    /** A reminder to come is tomorrow at 9. */
+    val notes = world.notes.map { n ->
+        val morning = java.time.LocalDate.now().plusDays(1).atTime(9, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli().toDouble()
+        fun due(m: Double?) = if (m != null && m > 0) morning else at(m)
+        n.copy(createdAt = at(n.createdAt)!!, remindAt = due(n.remindAt), reminded = due(n.reminded), work = n.work?.let { it.copy(at = at(it.at)) })
+    }
 
     fun messages(id: String): List<ChatMessage> {
         val a = agents.firstOrNull { it.id == id }
