@@ -4,7 +4,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { commandFor } from '../lib/launch.js';
 
 const HOME = os.homedir();
 const ORBIT_HOME = process.env.ORBIT_HOME || path.join(HOME, '.config', 'orbit');
@@ -32,7 +31,8 @@ const USAGE = `usage:
   orbit new --space S [--project P] --name N [--prompt T] [--parent NAME|ID] [--agent claude|codex|antigravity|qwen|kimi|opencode]
   orbit send <name|id> "text" [--space S] [--json]
       send a chat in any Space a message (submitted); a stopped chat is started, a working one queues it
-  orbit tail <name|id>
+  orbit tail <name|id> [--limit N] [--space S] [--json]
+      print the last messages of a chat, oldest first
   orbit spaces [--json]
   orbit notes [--space S] [--project P|general] [--chat NAME|ID] [--all] [--search TEXT] [--json]
       journal notes, newest first; with no place given, those of the current folder's Space and project
@@ -130,10 +130,11 @@ async function placeOf(a) {
 async function resolveAgent(q, space) {
   const sp = space ? await spaceOf(space) : null;
   const list = (await call('GET', '/api/agents?all=1')).filter((a) => !sp || a.spaceId === sp.id);
+  const ql = q.toLowerCase();
   const tiers = [
     list.filter((a) => a.name === q),
-    /^[0-9a-f-]{4,}$/i.test(q) ? list.filter((a) => a.id.startsWith(q.toLowerCase())) : [],
-    list.filter((a) => a.name.toLowerCase().includes(q.toLowerCase())),
+    /^[0-9a-f-]{4,}$/i.test(q) ? list.filter((a) => a.id.toLowerCase().startsWith(ql) || String(a.short || '').toLowerCase() === ql || String(a.short || '').toLowerCase().startsWith(ql)) : [],
+    list.filter((a) => a.name.toLowerCase().includes(ql)),
   ];
   for (const t of tiers) {
     if (t.length === 1) return t[0];
@@ -145,6 +146,11 @@ async function resolveAgent(q, space) {
     }
   }
   die(`orbit: no chat matches "${q}"${sp ? ` in ${sp.title}` : ''} (orbit agents --all lists them)`);
+}
+
+function oneLine(s, max = 140) {
+  const t = String(s ?? '').replace(/\s+/g, ' ').trim();
+  return t.length > max ? t.slice(0, max - 1) + '…' : t;
 }
 
 function pad(s, n) {
@@ -207,11 +213,27 @@ async function main() {
   }
 
   if (cmd === 'tail') {
-    if (!pos[0]) die('usage: orbit tail <name|id>');
+    if (!pos[0]) die('usage: orbit tail <name|id> [--limit N] [--space S] [--json]');
     const a = await resolveAgent(pos[0], flags.space);
-    const c = commandFor(process.env.ORBIT_CLAUDE_BIN || 'claude', ['logs', a.short]);
-    const child = spawn(c.file, c.args, { stdio: 'inherit' });
-    child.on('exit', (code) => process.exit(code ?? 0));
+    const limit = Math.max(1, Math.min(500, Number(flags.limit) || 20));
+    const page = await call('GET', `/api/agents/${encodeURIComponent(a.id)}/messages?limit=${limit}`);
+    const messages = Array.isArray(page.messages) ? page.messages : [];
+    if (flags.json) return console.log(JSON.stringify(messages, null, 2));
+    if (!messages.length) return console.log('(no messages)');
+    const label = { user: 'you', assistant: 'assistant', tool: 'tool', question: 'question' };
+    for (const m of messages) {
+      const head = `[${label[m.role] || m.role || 'message'}]`;
+      if (m.role === 'tool' && m.tool) {
+        const detail = [m.tool.title, m.tool.output].filter(Boolean).join(' — ');
+        console.log(detail ? `${head} ${m.tool.name || 'tool'}: ${detail}` : `${head} ${m.tool.name || 'tool'}`);
+      } else if (m.role === 'question' && m.question) {
+        const opts = (m.question.options || []).map((o) => o.label).filter(Boolean).join(', ');
+        const ans = m.question.answer ? ` (answer: ${m.question.answer})` : '';
+        console.log(`${head} ${oneLine(m.question.text)}${opts ? ` [${opts}]` : ''}${ans}`);
+      } else {
+        console.log(`${head} ${m.text || ''}`);
+      }
+    }
     return;
   }
 

@@ -22,7 +22,7 @@ the PATH of what it starts; from source you can also link it as `~/.local/bin/or
 orbit agents [--space S] [--all] [--json]
 orbit new --space S [--project P] --name N [--prompt T] [--parent NAME|ID] [--agent claude|codex|antigravity|qwen|kimi|opencode]
 orbit send <name|id> "text" [--space S]   # types and submits, in any Space; starts a stopped chat first
-orbit tail <name|id>               # claude logs
+orbit tail <name|id> [--limit N] [--space S] [--json]  # last messages of a chat, oldest first
 orbit spaces [--json]
 orbit notes [--space S] [--project P|general] [--chat NAME|ID] [--all] [--search T] [--json]   # Journal notes here
 orbit note "text" [--space S] [--project P] [--chat NAME|ID] [--attach FILE]...                 # a new note (Auto), with files
