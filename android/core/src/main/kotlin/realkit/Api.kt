@@ -64,6 +64,8 @@ class RealApi(val relay: RelayClient, val suffix: String? = null) {
 
     /** One chat this app cannot read never hides the others. */
     suspend fun agents(): List<Agent> = decodeAgents(RealJson.parseToJsonElement(call("GET", "/api/agents").decodeToString())).map { it.onMachine(suffix) }
+    /** Who gave work to whom, with this computer’s own ids; null from one that does not know the times. */
+    suspend fun teamLinks(): List<TeamLink>? = TeamLinks.decode(call("GET", "/api/graph").decodeToString())
     suspend fun spaces(): List<Space> = get<List<Space>>("/api/spaces").map { it.onMachine(suffix) }
 
     suspend fun messages(agentId: String, after: String? = null, before: String? = null, limit: Int = 60): MessagesPage {

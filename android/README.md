@@ -17,6 +17,7 @@ What it has and what the iPhone app has is one list, [docs/phone-parity.json](..
 | `core/` | the phone's logic without Android, the same as `ios/RealKit`: the encrypted relay session, the API, the order of the lists, the permission to send, the transcript, Markdown. Runs and is tested on a computer |
 | `app/` | the screens. `AppModel.kt` is the state (paired computers, chats, the demo), `MainActivity.kt` the tabs and their stacks, then one file per screen |
 | `app/…/Icons.kt`, `app/src/main/assets/demo.json` | written by `scripts/generate.mjs` from the web app's icons and the iPhone app's fixtures: change them there |
+| `app/src/debug/assets`, `core/src/test/resources/map-layout.json` | also from `generate.mjs`: larger teams for screenshots of debug builds (`--es teams fleet` or `many`), and the web's Map layout that `MapTest` compares with |
 
 - **Libraries**: Compose, Navigation 3 and CameraX from AndroidX; kotlinx coroutines and serialization; OkHttp (the
   WebSocket); Bouncy Castle (X25519 and ChaCha20-Poly1305, which Android 8 lacks); ZXing (the QR code); ConnectBot's
@@ -93,3 +94,4 @@ node play/check.mjs                           # the Google Play texts
 
 Debug builds open a screen of the demo for screenshots:
 `adb shell am start -n local.real.phone/.MainActivity --ez demo true --es open a1 --es mode chat --es theme DARK`.
+The Map: `--es tab MAP --es teams many`; `--ez reader true` shows it as TalkBack gets it.
