@@ -25,3 +25,11 @@ export function removeSandboxTranscripts(sandbox, claudeDir = path.join(os.homed
   }
   return removed;
 }
+
+// A test stopped by Ctrl+C, a closed terminal or a kill still reaches its `finally`, where it removes the chats it made.
+export function untilStopped(run) {
+  const stopped = new Promise((_, reject) => {
+    for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => reject(new Error(`stopped by ${sig}`)));
+  });
+  return Promise.race([run(), stopped]);
+}

@@ -21,6 +21,8 @@ final class Machine: Identifiable {
   var spaces: [Space] = []
   /// Who gave work to whom (the Map's teams); nil: not read yet, or a Real from before teams.
   var links: [TeamLink]?
+  /// Its proactive layer (ProactiveStore.swift); nil: an older Real there, or the layer is off.
+  var proactive: Proactive?
   var loaded = false
   /// When it last answered: an offline machine says how long ago.
   var lastSeen: Date?

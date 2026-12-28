@@ -173,7 +173,27 @@ func offline() throws {
   check("a project: asleep chats older than two days hide behind Show older", atlasList.older.map(\.id) == ["stale"], atlasList.older.map(\.id).joined(separator: ","))
   let quiet = ChatOrder.project((1...5).map { chat("q\($0)", "dormant", Double($0) * 4000) }, now: now)
   check("a project with only old chats still shows its newest three", quiet.shown.map(\.id) == ["q1", "q2", "q3"] && quiet.older.count == 2)
+  func flagged(_ id: String, _ space: String, _ last: Double, _ archived: Bool?) -> Agent {
+    var o: [String: Any] = ["id": id, "status": "dormant", "spaceId": space, "lastActive": last]
+    if let archived { o["archived"] = archived }
+    return try! JSONDecoder().decode(Agent.self, from: JSONSerialization.data(withJSONObject: o))
+  }
+  let kept = [flagged("early", "n", 1, true), flagged("live", "n", 9, false), flagged("late", "n", 5, true), flagged("else", "r", 7, true), flagged("plain", "r", 8, nil)]
+  check("a Space's archived chats: only its own, the newest first", ChatOrder.archived(kept, in: "n").map(\.id) == ["late", "early"])
+  check("a Mac that does not say archived: no archived chats, and its chats are listed",
+    ChatOrder.archived([kept[4]], in: "r").isEmpty && ChatOrder.home([kept[4]]).recent.count == 1)
+  let homes = ["n", "other"].map { Space(id: $0, title: $0, root: nil, projects: nil, virtual: $0 == "other", accounts: nil) }
+  check("the home lists Other while it has chats, only archived ones too",
+    ChatOrder.visibleSpaces(homes, chats: kept).map(\.id) == ["n"] && ChatOrder.visibleSpaces(homes, chats: [flagged("o", "other", 1, true)]).map(\.id) == ["n", "other"])
   let titles = ["z": "zeta", "a": "Alpha", "b": "beta"]
+  let busy = [chat("n", "needs_input", 60)] + (1...12).map { chat("b\($0)", "idle", Double($0)) } + [chat("w", "working", 90), chat("z", "dormant", 9000)]
+  let short = ChatOrder.project(busy, now: now, limit: 6)
+  check(
+    "a busy project: six chats, the ones that need you or work always among them, the rest behind Show N Older",
+    short.shown.map(\.id) == ["b1", "b2", "b3", "b4", "n", "w"] && short.older.count == 9 && short.older.last?.id == "z"
+      && ChatOrder.project(Array(busy[1...8]), now: now, limit: 6).older.isEmpty && ChatOrder.project(busy, now: now).older.map(\.id) == ["z"],
+    short.shown.map(\.id).joined(separator: " "))
+  newChatChecks()
   check("projects by name, General last", ChatOrder.projects(["z", nil, "b", "a"]) { titles[$0]! } == ["a", "b", "z", nil])
   // a Space's projects: those with chats by the chosen order, then the empty ones by name, General last
   func inProject(_ id: String, _ project: String?, _ last: Double) -> Agent {
@@ -192,6 +212,22 @@ func offline() throws {
   check("a Space by chats: the most chats first, empty ones after, General last", byChats == ["a", "b", "z", "api", "docs", nil], "\(byChats)")
   check("project order: Recent activity on the phone by default, three choices",
     ChatOrder.ProjectSort.phoneDefault == .recent && ChatOrder.ProjectSort.allCases.map(\.label) == ["Recent activity", "Name", "Chats"])
+  // a Space on the phone: two weeks of quiet send a project behind "Show N older"; General stays, last
+  let day = 86_400_000.0, t = 100 * day
+  let lively = [inProject("w1", "web", t - day), inProject("o1", "old", t - 20 * day), inProject("g2", nil, t - 30 * day),
+                inProject("m1", "mid", t - 13 * day)]
+  let rows = ChatOrder.spaceRows(["web", "mid", "old", "empty", nil], chats: lively, now: t)
+  check("a Space on the phone: projects quiet for two weeks and empty ones go to Older, General stays, the section says Active",
+    rows.shown == ["web", "mid"] && rows.older == ["old", "empty"] && rows.general && !rows.quiet, "\(rows)")
+  let made = ChatOrder.spaceRows(["web", "fresh"], chats: lively, now: t, keep: ["fresh"])
+  check("a project made on this screen stays out though it has no chats yet", made.shown == ["web", "fresh"] && made.older.isEmpty, "\(made)")
+  let sleepy = (1...5).map { inProject("s\($0)", "p\($0)", t - Double(20 + $0) * day) }
+  let still = ChatOrder.spaceRows(["p5", "p1", "p3", "p2", "p4", "none"], chats: sleepy, now: t)
+  check("a Space where nothing moved lately still shows its newest three projects, in their order, as Recent",
+    still.shown == ["p1", "p3", "p2"] && still.older == ["p5", "p4", "none"] && !still.general && still.quiet, "\(still)")
+  let bare = ChatOrder.spaceRows(["a", "b"], chats: [], now: t)
+  check("a Space without chats: its projects are all Older, nothing is Recent",
+    bare.shown.isEmpty && bare.older == ["a", "b"] && !bare.quiet, "\(bare)")
   check("an empty project starts folded, a new one opens",
     ChatOrder.folded("n/docs", empty: true, collapsed: [], opened: []) && !ChatOrder.folded("n/api", empty: true, collapsed: [], opened: ["n/api"])
       && !ChatOrder.folded("n/b", empty: false, collapsed: [], opened: []) && ChatOrder.folded("n/b", empty: false, collapsed: ["n/b"], opened: []))
@@ -464,21 +500,27 @@ func e2e(_ link: String, second: String? = nil) async {
   await consentE2E(api, c)
   let allowed = c.consent
   do {
-    let health = try await api.call("GET", "/api/health")
+    let health = try await api.health()
     // At the same time, as the app asks on every start.
     async let agentsCall = api.agents()
     async let spacesCall = api.spaces()
     let (agents, spaces) = try await (agentsCall, spacesCall)
     check(
       "HTTP through the encrypted session: /api/health, /api/agents, /api/spaces decode",
-      String(data: health, encoding: .utf8)?.contains("\"ok\":true") == true, "\(agents.count) chats, \(spaces.count) spaces")
+      health.ok, "\(agents.count) chats, \(spaces.count) spaces")
+    // The scratch Mac turns on journalActions only (e2e.mjs): the phone shows what the Mac's config.json says.
+    check("the Mac's features on hold reach the phone (journalActions on, sessionSearch off)",
+      health.features.map { $0.journalActions && !$0.sessionSearch } == true)
   } catch {
     check("HTTP through the encrypted session", false, "\(error)")
   }
+  // The chat search is on hold and off on this Mac (as above): the phone's search is refused and it keeps its own matches.
   do {
-    let hits = try await api.searchChats("e2e-te", includeOther: true) // as the app asks: its chat is outside every Space
-    check("chat search through the session: a chat found by the start of its name", hits.first?.agent.name == "e2e-term",
-      "\(hits.map { $0.agent.name ?? $0.agent.id })")
+    let hits = try await api.searchChats("e2e-te", includeOther: true)
+    check("chat search through the session: on hold, refused while off", false, "\(hits.count) hits")
+  } catch let e as APIError {
+    check("chat search through the session: on hold, refused while off (404 feature_off)", e.status == 404 && e.code == "feature_off",
+      "\(e.status) \(e.code ?? "")")
   } catch {
     check("chat search through the session", false, "\(error)")
   }
@@ -576,6 +618,16 @@ func e2e(_ link: String, second: String? = nil) async {
   } catch {
     check("a new chat from the phone reaches POST /api/agents", false, "\(error)")
   }
+  do {
+    let accounts = try await api.accounts()
+    let may = try await api.permissions(spaceId: "phone-space")
+    check(
+      "New chat's lists: the accounts with their agent, and Ask, Auto and Full Access with the computer's default",
+      accounts.contains { $0.agent == "claude" && $0.id != nil } && may.choice("claude")?.modes == ["ask", "auto", "full"] && may.choice("claude")?.mode != nil,
+      "\(accounts.count) accounts, \(may.choice("claude")?.mode ?? "no default")")
+  } catch {
+    check("New chat's lists: accounts and permissions", false, "\(error)")
+  }
   // A folder the agent has not trusted yet (the stand-in `claude --bg` of scripts/e2e.mjs refuses it): 409 untrusted
   // with that folder, POST /api/trust through the same session, then the same New chat again starts it.
   do {
@@ -660,7 +712,7 @@ func e2e(_ link: String, second: String? = nil) async {
     }
     await fileLinksE2E(api, chat)
     // the stand-in chat's folder as a Space
-    if let root = chat.cwd { await proactiveE2E(api, c, chat, root: root) }
+    if let root = chat.cwd { await proactiveE2E(c, chat, root: root) }
   } else {
     check("a chat's terminal through the session", false, "the stand-in chat e2e-term is not listed")
   }

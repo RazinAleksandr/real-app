@@ -67,7 +67,7 @@ async function startServer(name, port) {
 }
 await startServer('orbit', PORT);
 
-const browser = await chromium.launch();
+const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] }); // a microphone that beeps
 const iphone = devices['iPhone 15'];
 // navigator.standalone: false = Safari tab, true = opened from the Home Screen. device: the phone to emulate.
 async function phone(standalone, device = iphone) {
@@ -321,7 +321,7 @@ try {
     await pg.waitForSelector('.app.mobile');
     expect((await devicesOf(OTHER)) === 1, 'not paired with the other computer');
     // allowed to send now: the note waits for its own computer and is saved there
-    await pg.evaluate(() => localStorage.setItem('real.aiConsent', '1'));
+    await pg.evaluate(() => localStorage.setItem('real.aiConsent', '2'));
     await pg.reload();
     await pg.waitForSelector('.app.mobile');
     await pg.waitForTimeout(1500);
@@ -330,6 +330,198 @@ try {
     await pg.click('.modal button:text-is("Pair")');
     await pg.waitForSelector('.toast:has-text("The note you were writing was saved")');
     expect((await notes(PORT)).includes('For the first computer') && !(await notes(OTHER)).length, 'the note did not reach its computer');
+    await ctx.close();
+  });
+
+  // Turned on its side, a phone is as wide as a small window: the other layout, with the note's editor made anew. (A page
+  // that goes away can change its layout for a moment too.)
+  await check('the phone turned while a note is written that has not left it: the words stay in the note and on the phone, there and back', async () => {
+    const { ctx, pg } = await phone(undefined, devices['Pixel 7']);
+    await pg.addLocatorHandler(pg.locator('.gs-close'), (x) => x.click());
+    await pg.goto(await newLink());
+    await pg.waitForSelector('.app.mobile');
+    await pg.click('[data-tab="journal"]');
+    await pg.locator('.m-journal button[aria-label="New Note"]').first().click();
+    await pg.waitForFunction(() => document.activeElement?.matches('.jn-sheet .jn-text'));
+    await pg.keyboard.type('Written upright');
+    const kept = () => pg.evaluate(() => Object.entries(localStorage).filter(([k]) => k.includes('noteDraft')).map(([, v]) => JSON.parse(v).text).join());
+    const { width, height } = devices['Pixel 7'].viewport;
+    for (const [size, app] of [[{ width: 900, height: width }, '.app:not(.mobile)'], [{ width, height }, '.app.mobile']]) {
+      await pg.setViewportSize(size);
+      await pg.waitForSelector(`${app} .jn-text`);
+      await pg.waitForTimeout(900); // longer than the autosave, which must not clear the copy
+      const words = await pg.locator('.jn-text').inputValue();
+      expect(words === 'Written upright' && (await kept()) === 'Written upright', `${app}: in the note "${words}", on the phone "${await kept()}"`);
+    }
+    // allowed to send: one note, with what was added after the turn
+    await pg.locator('.jn-text').click();
+    await pg.keyboard.press('End');
+    await pg.keyboard.type(', and after');
+    await pg.click('.jn-sheet .jn-m-done');
+    await pg.click('.m-consent button:has-text("Allow")');
+    await pg.waitForSelector('.jn-sheet', { state: 'detached' });
+    const made = (await api('GET', '/api/notes')).notes.filter((n) => n.text.startsWith('Written upright')).map((n) => n.text);
+    expect(made.join('|') === 'Written upright, and after', `on the computer: ${JSON.stringify(made)}`);
+    expect((await kept()) === '', `the copy stayed on the phone: ${await kept()}`);
+    await ctx.close();
+  });
+
+  // The phone ends a page without a word (memory, a swipe), and a slow one loses what is written as it goes: every
+  // letter is on the device as it is typed.
+  await check('a page killed right after the last letter of a note: the next start has all of it and saves it', async () => {
+    const { ctx, pg } = await phone(undefined, devices['Pixel 7']);
+    await pg.addLocatorHandler(pg.locator('.gs-close'), (x) => x.click());
+    await pg.goto(await newLink());
+    await pg.waitForSelector('.app.mobile');
+    await pg.click('[data-tab="journal"]');
+    await pg.locator('.m-journal button[aria-label="New Note"]').first().click();
+    await pg.waitForFunction(() => document.activeElement?.matches('.jn-sheet .jn-text'));
+    await pg.keyboard.type('Killed at the last letter');
+    const cdp = await ctx.newCDPSession(pg);
+    const crashed = pg.waitForEvent('crash');
+    cdp.send('Page.crash').catch(() => {});
+    await crashed;
+    const next = (last = await ctx.newPage());
+    await next.goto(`${relay.url}/icon.svg`); // the storage before Real starts
+    const kept = await next.evaluate(() => Object.entries(localStorage).filter(([k]) => k.includes('noteDraft')).map(([, v]) => JSON.parse(v).text));
+    expect(kept.join() === 'Killed at the last letter', `kept on the phone: ${JSON.stringify(kept)}`);
+    await next.evaluate(() => localStorage.setItem('real.aiConsent', '2'));
+    await next.goto(`${relay.url}/`);
+    await next.waitForSelector('.toast:has-text("The note you were writing was saved")', { timeout: 15000 });
+    expect((await api('GET', '/api/notes')).notes.some((n) => n.text === 'Killed at the last letter'), 'not saved at the next start');
+    await ctx.close();
+  });
+
+  // Notes that cannot be sent yet wait on the phone, each on its own, for their own computer.
+  const newNote = async (pg, text) => {
+    await pg.locator('button[aria-label="New Note"]:visible').first().click();
+    await pg.waitForFunction(() => document.activeElement?.matches('.jn-sheet .jn-text'));
+    const was = await pg.locator('.jn-sheet .jn-text').inputValue();
+    expect(was === '', `New Note opened with "${was}"`);
+    await pg.keyboard.type(text);
+  };
+  const addFile = (pg, name) => pg.locator('.jn-sheet input[type="file"]').last().setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(name) });
+  const record = async (pg) => {
+    await pg.locator('.jn-sheet button[aria-label="Record Voice"]').click();
+    await pg.waitForTimeout(1200);
+  };
+  const keptWords = (pg) => pg.evaluate(() => Object.entries(localStorage).filter(([k]) => k.includes('noteDraft')).map(([, v]) => JSON.parse(v).text).sort());
+  const notesOn = async (port) => (await apiOf(port, 'GET', '/api/notes')).notes.map((n) => ({ text: n.text, files: n.attachments.map((f) => (f.kind === 'file' ? f.name : f.kind)).sort().join() }));
+  const until = async (what, fn) => {
+    for (let i = 0; i < 60; i++) {
+      if (await fn()) return;
+      await sleep(200);
+    }
+    throw new Error(`never: ${what}`);
+  };
+  await check('several notes that may not be sent yet, on two computers: a new one opens empty and replaces none, each goes to its own computer once allowed, with its file and recording', async () => {
+    const third = OTHER + 1;
+    await startServer('third', third);
+    await apiOf(third, 'POST', '/api/relay', { enabled: true });
+    await pairLink(third);
+    const { ctx, pg } = await phone(undefined, devices['Pixel 7']);
+    await ctx.grantPermissions(['microphone'], { origin: relay.url });
+    await pg.addLocatorHandler(pg.locator('.gs-close'), (x) => x.click());
+    const again = async () => { // the app closed and opened: the way out of a note that cannot be sent
+      await pg.reload();
+      await pg.waitForSelector('.app.mobile');
+      await pg.click('[data-tab="journal"]');
+    };
+    const go = async (link) => {
+      await openLink(pg, link);
+      await pg.click('.modal button:text-is("Pair")');
+      await pg.waitForFunction((h) => JSON.parse(localStorage.getItem('real.relay')).hostId === h, new URL(link).hash.split('.')[1]);
+      await pg.waitForSelector('.app.mobile');
+      await pg.click('[data-tab="journal"]');
+    };
+    await pg.goto(await newLink());
+    await pg.waitForSelector('.app.mobile');
+    await pg.click('[data-tab="journal"]');
+    await newNote(pg, 'Waits one');
+    await again();
+    await newNote(pg, 'Waits two');
+    await addFile(pg, 'two.txt');
+    if (await pg.locator('.m-consent').count()) await pg.click('.m-consent button:has-text("Not Now")');
+    await again();
+    await newNote(pg, 'Waits three');
+    await record(pg);
+    await again();
+    expect((await keptWords(pg)).join() === 'Waits one,Waits three,Waits two', `kept: ${await keptWords(pg)}`);
+    // the other computer: a note of its own, then allowed there
+    await go(await newLink(third));
+    await newNote(pg, 'Only for the third');
+    await pg.click('.jn-sheet .jn-m-done');
+    await pg.click('.m-consent button:has-text("Allow")');
+    await pg.waitForSelector('.jn-sheet', { state: 'detached' });
+    await again();
+    await pg.waitForTimeout(1500);
+    const there = await notesOn(third);
+    expect(there.length === 1 && there[0].text === 'Only for the third' && !there[0].files, `on the third computer: ${JSON.stringify(there)}`);
+    expect((await keptWords(pg)).length === 3, `left on the phone: ${await keptWords(pg)}`);
+    // back: all of them, once each, with what was in them
+    await go(await newLink());
+    const mine = async () => (await notesOn(PORT)).filter((n) => n.text.startsWith('Waits') || !n.text).sort((x, y) => (x.text < y.text ? -1 : 1));
+    await until('the notes on their computer', async () => (await mine()).length >= 3 && (await mine()).every((n) => n.text === 'Waits one' || n.files)).catch(async (e) => {
+      throw new Error(`${e.message}: ${JSON.stringify(await mine())}`);
+    });
+    const got = await mine();
+    expect(JSON.stringify(got.map((n) => `${n.text}:${n.files}`)) === '["Waits one:","Waits three:audio","Waits two:two.txt"]', JSON.stringify(got));
+    expect(!(await keptWords(pg)).length, `copies stayed on the phone: ${await keptWords(pg)}`);
+    expect((await notesOn(third)).length === 1, 'something went to the third computer');
+    await ctx.close();
+  });
+
+  await check('the computer is out of reach: notes closed meanwhile wait, with a file and a recording, and go when it is back, without a restart; an edit that waits is there when its note is opened again', async () => {
+    const { ctx, pg } = await phone(undefined, { ...devices['Pixel 7'], viewport: { width: 1100, height: 800 }, isMobile: false }); // the wide layout: a note can be left for another
+    await ctx.grantPermissions(['microphone'], { origin: relay.url });
+    await ctx.addInitScript(() => localStorage.setItem('real.aiConsent', '2'));
+    await pg.addLocatorHandler(pg.locator('.gs-close'), (x) => x.click());
+    await pg.clock.install();
+    await api('POST', '/api/notes', { text: 'Edited while away' });
+    await pg.goto(await newLink());
+    await pg.waitForSelector('.app:not(.mobile)');
+    const panel = async (open) => {
+      await pg.click('.ab-journal');
+      await pg.waitForSelector('.journal-panel', { state: open ? 'visible' : 'detached' });
+    };
+    await panel(true);
+    await api('POST', '/api/relay', { enabled: false });
+    await pg.waitForSelector('.relay-banner');
+    await newNote(pg, 'Away one');
+    await addFile(pg, 'away.txt');
+    await panel(false);
+    await panel(true);
+    await newNote(pg, 'Away two');
+    await record(pg);
+    await panel(false);
+    await panel(true);
+    const openEdited = async () => {
+      const row = pg.locator('.journal-panel .jn-entry[data-note]:has-text("Edited while away")').first();
+      if (!(await row.isVisible())) await pg.click('.journal-panel .jh-row:has-text("Unsorted")');
+      await row.click();
+      await pg.waitForSelector('.jn-sheet .jn-text');
+    };
+    await openEdited();
+    await pg.locator('.jn-sheet .jn-text').click();
+    await pg.keyboard.press('End');
+    await pg.keyboard.type(', twice');
+    await panel(false);
+    await pg.clock.fastForward(50000); // the calls that waited for the computer give up
+    await sleep(500);
+    await pg.clock.fastForward(50000);
+    await sleep(500);
+    expect((await keptWords(pg)).join() === 'Away one,Away two,Edited while away, twice', `kept: ${await keptWords(pg)}`);
+    await panel(true);
+    if (!(await pg.locator('.jn-sheet').count())) await openEdited(); // the panel comes back with the note it had
+    const words = await pg.locator('.jn-sheet .jn-text').inputValue();
+    expect(words === 'Edited while away, twice', `the edit that waits: "${words}"`);
+    await api('POST', '/api/relay', { enabled: true });
+    const mine = async () => (await notesOn(PORT)).filter((n) => /away|^$/i.test(n.text)).map((n) => `${n.text}:${n.files}`).sort();
+    const want = '["Away one:away.txt","Away two:audio","Edited while away, twice:"]';
+    for (let i = 0; i < 100 && JSON.stringify(await mine()) !== want; i++) await sleep(200);
+    expect(JSON.stringify(await mine()) === want, `on the computer: ${JSON.stringify(await mine())}`);
+    await until('the copies gone', async () => !(await keptWords(pg)).length);
+    await until('the warnings gone', async () => !(await pg.locator('.toast:has-text("not in the note yet"), .toast:has-text("not saved yet")').count()));
     await ctx.close();
   });
 
@@ -448,6 +640,26 @@ try {
     await pg.waitForSelector('.pair-screen h1:has-text("No internet connection")');
     await ctx.setOffline(false);
     await pg.waitForSelector('.app.mobile', { timeout: 15000 });
+    await ctx.close();
+  });
+
+  await check('an invitation to Real in a browser: the key leaves the address and the history, the copied link is whole, nothing connects', async () => {
+    const link = `${relay.url}/#join=v1.${'D'.repeat(22)}.${'K'.repeat(43)}.${'S'.repeat(22)}`;
+    const { ctx, pg } = await phone(undefined, devices['Pixel 7']);
+    await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const sockets = [];
+    pg.on('websocket', (w) => sockets.push(w.url()));
+    await pg.goto(link);
+    await pg.waitForSelector('h1:has-text("You are invited to Real")');
+    expect(!pg.url().includes('join') && !pg.url().includes('SSSS'), pg.url());
+    await pg.click('button:has-text("Copy Link")');
+    await pg.waitForSelector('button:has-text("Copied")');
+    expect((await pg.evaluate(() => navigator.clipboard.readText())) === link, 'another link was copied');
+    expect(!(await pg.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).includes('SSSS'), 'the secret is stored');
+    await pg.goto(`${relay.url}/privacy-check`);
+    await pg.goBack();
+    expect(!pg.url().includes('SSSS'), `back: ${pg.url()}`);
+    expect(!sockets.length, sockets.join());
     await ctx.close();
   });
 

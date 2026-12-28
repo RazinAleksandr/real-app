@@ -8,7 +8,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { MessagePreview } from './Markdown.jsx';
 import Icon from '../icons.jsx';
 import { api } from '../api.js';
-import { useApp, getState, setState, openAgent, agentById, rememberHistoryAgent, findTab, closeNoteSheet, mobileChatId, recentChats } from '../state.js';
+import { useApp, getState, setState, openAgent, agentById, rememberHistoryAgent, findTab, featureOn, closeNoteSheet, mobileChatId, recentChats } from '../state.js';
 import { peekSession } from '../terminals.js';
 import { projectTitle, sortChats, splitOlder, matchChat, relTime, cx, STATUS_LABEL } from '../lib.js';
 import { StatusDot, Marked, useNow } from './common.jsx';
@@ -133,6 +133,7 @@ export function Switcher({ tab = false }) {
   const trail = useApp((s) => s.mobile.trail) || [];
   const now = useNow();
   const showOther = useApp((s) => s.settings.showOther);
+  const searchOn = useApp((s) => featureOn('sessionSearch', s)); // on hold: names and last messages only while off
   const [q, setQ] = useState(() => (tab ? kept.q : ''));
   const [found, setFound] = useState(() => (tab ? kept.found : null)); // the chat search's answer for { q }
   const input = useRef(null);
@@ -141,7 +142,7 @@ export function Switcher({ tab = false }) {
   useFocusReturn(input, !!sw?.focus); // opened to type in it (⌘K): back to the message being written
   const text = q.trim();
   useEffect(() => {
-    if (!sw || !text) return undefined;
+    if (!sw || !text || !searchOn) return undefined;
     let current = true;
     const t = setTimeout(() => {
       api
@@ -153,7 +154,7 @@ export function Switcher({ tab = false }) {
       current = false;
       clearTimeout(t);
     };
-  }, [q, sw?.nonce, showOther]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [q, sw?.nonce, showOther, searchOn]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (tab) return;
     setQ('');
