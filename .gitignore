@@ -6,6 +6,7 @@ relay/public/
 relay/.wrangler/
 web/screenshots/
 app/build/
+__pycache__/
 demo/out/
 site/dist/
 site/.media-tmp/

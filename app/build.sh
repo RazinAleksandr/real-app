@@ -7,8 +7,8 @@
 #   ./build.sh dmg        build, then package app/build/Real.dmg: the app and an Applications link to drag it onto
 #                         (release.sh publishes it; the first run installs dmgbuild into app/build/.dmgbuild)
 #
-# Needs: node v22 on PATH, server/ (npm install done once), web/dist (npm run build in web/), and
-# ~/work/projects/contexts/ctx (or ORBIT_CTX_SRC=<dir with ctx.py>).
+# Needs: node v22 on PATH, server/ (npm install done once) and web/dist (npm run build in web/).
+# ORBIT_CTX_SRC=<dir with ctx.py and chrome_snss.py> bundles another ctx instead of app/ctx.
 set -euo pipefail
 
 APP_DIR=${0:A:h}
@@ -17,7 +17,7 @@ BUILD=$APP_DIR/build
 APP=$BUILD/Real.app
 STAGE=$BUILD/Real.app.partial          # built here, moved into place only when everything succeeded
 RES=$STAGE/Contents/Resources
-CTX_SRC=${ORBIT_CTX_SRC:-$HOME/work/projects/contexts/ctx}
+CTX_SRC=${ORBIT_CTX_SRC:-$APP_DIR/ctx}
 MIN_MACOS=13.3
 BUNDLE_ID=local.orbit.app
 
@@ -50,7 +50,7 @@ check_inputs() {
   [[ -f $ROOT/web/dist/index.html ]] || die "web/dist is missing: run 'npm run build' in $ROOT/web"
   [[ -f $ROOT/server/index.js && -f $ROOT/server/package-lock.json ]] || die "server/ is incomplete"
   [[ -d $ROOT/server/node_modules ]] || die "server/node_modules is missing: run 'npm install' in $ROOT/server"
-  [[ -f $CTX_SRC/ctx.py && -f $CTX_SRC/chrome_snss.py ]] || die "ctx not found in $CTX_SRC (set ORBIT_CTX_SRC)"
+  [[ -f $CTX_SRC/ctx.py && -f $CTX_SRC/chrome_snss.py ]] || die "ctx.py and chrome_snss.py not found in $CTX_SRC"
   VERSION=$("$NODE" -p "require('$ROOT/server/package.json').version")
   step "Real $VERSION · node $version · $(swiftc --version 2>&1 | head -1 | sed 's/.*Apple Swift version \([0-9.]*\).*/Swift \1/')"
 }
