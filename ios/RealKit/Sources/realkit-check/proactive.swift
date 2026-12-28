@@ -87,14 +87,28 @@ func proactiveChecks() {
     "proactive: a look says what it found, or why there was none",
     look("{\"moments\":[\(moment("m1", "idea"))]}") == "Found 1 moment." && look(#"{"moments":[],"silentReason":"All handled."}"#) == "All handled."
       && look(#"{"skipped":"budget_91pct","moments":[]}"#).contains("80%") && look(#"{"skipped":"judge_failed: x","moments":[]}"#) == "No look this time.")
+  // several machines: the same Space and chat ids on two of them
+  let other = Proactive(spaces: ["acme": "light"], projects: ["acme/api": "high"], quiet: nil, moments: [byId["m1"]!], today: .init(spaces: ["acme": .init(looks: 1, costUsd: 0)]), looking: ["acme"])
+  var home = other
+  (home.looking, home.quiet) = ([], night)
+  let both = MachineMerge.proactive([(nil, home), ("~hostB000", other), ("~hostC000", nil)])
+  check(
+    "proactive: two machines make one picture: each moment in the chat of its own, levels and looks by machine; quiet hours only when all agree",
+    Set(both?.waiting.compactMap(\.agentId) ?? []) == ["c1", "c1~hostB000"] && both?.moment(in: "c1~hostB000")?.spaceId == "acme~hostB000" && both?.level("acme~hostB000") == .light
+      && both?.ownLevels("acme~hostB000").map(\.projectId) == ["api"] && both?.looking == ["acme~hostB000"] && both?.today?.spaces["acme~hostB000"]?.looks == 1 && both?.quiet == nil
+      && MachineMerge.proactive([(nil, home), ("~hostB000", home)])?.quiet == night && MachineMerge.proactive([(nil, nil), ("~hostB000", nil)]) == nil
+      && MomentPlan(action: "new_chat", agentId: nil, spaceId: "acme", projectId: "api", draft: nil, name: nil).onMachine("~hostB000").spaceId == "acme~hostB000")
   // the notification: which chat, and that it is about a moment (the extension's words, or opened here)
   check("proactive: a moment's notification names its chat and kind", PushBox.kind(["agentId": "c1", "kind": "moment"], key: nil) == "moment" && PushBox.kind(["agentId": "c1"], key: nil) == nil)
 }
 
 /// Two looks at the scratch Space and every answer, through the session. The stand-in model finds something to finish
 /// by hand and an idea, then a message to send (e2e.mjs checks what reached the chat).
+/// The Mac stands for a second machine here: every id on this side carries its suffix, none on the Mac's.
 @MainActor
-func proactiveE2E(_ api: RealAPI, _ c: RelayClient, _ chat: Agent, root: String) async {
+func proactiveE2E(_ c: RelayClient, _ first: Agent, root: String) async {
+  let api = RealAPI(relay: c, suffix: "~e2e00000")
+  let chat = first.onMachine(api.suffix)
   do {
     let empty = try await api.proactive()
     check("proactive e2e: a Mac with the layer on and no Space chosen: the orb is off", empty?.orb() == .off, "\(empty?.spaces ?? [:])")
@@ -102,7 +116,7 @@ func proactiveE2E(_ api: RealAPI, _ c: RelayClient, _ chat: Agent, root: String)
     let events = c.socket("/ws/events")
     var frames: [Proactive] = []
     struct Frame: Decodable { let type: String; let proactive: Proactive? }
-    events.onText = { if let p = (try? JSONDecoder().decode(Frame.self, from: Data($0.utf8)))?.proactive { frames.append(p) } }
+    events.onText = { if let p = (try? JSONDecoder().decode(Frame.self, from: Data($0.utf8)))?.proactive { frames.append(p.onMachine("~e2e00000")) } }
     func frame(_ ok: (Proactive) -> Bool) async -> Bool {
       for _ in 0..<80 {
         if frames.contains(where: ok) { return true }
@@ -130,7 +144,7 @@ func proactiveE2E(_ api: RealAPI, _ c: RelayClient, _ chat: Agent, root: String)
 
     let plan = try await api.answerMoment(idea.id, .yes(edit: false)).plan
     let waits = try await api.proactive()?.waiting.contains { $0.id == idea.id }
-    check("proactive e2e: an idea's Yes is a plan for New chat; the idea waits until the chat starts", plan?.action == "new_chat" && plan?.name == idea.title && waits == true)
+    check("proactive e2e: an idea's Yes is a plan for New chat; the idea waits until the chat starts", plan?.action == "new_chat" && plan?.name == idea.title && plan?.spaceId == space.id && waits == true)
     try await api.answerMoment(idea.id, .no("mute"))
     let muted = try await api.proactive()
     try await api.unmuteProactive(space.id, kind: "idea")

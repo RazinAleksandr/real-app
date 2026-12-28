@@ -7,8 +7,8 @@
 #   ./build.sh dmg        build, then package app/build/Real.dmg: the app and an Applications link to drag it onto
 #                         (release.sh publishes it; the first run installs dmgbuild into app/build/.dmgbuild)
 #
-# Needs: node v22 on PATH, server/ (npm install done once), web/dist (npm run build in web/), and
-# ~/work/projects/contexts/ctx (or ORBIT_CTX_SRC=<dir with ctx.py>).
+# Needs: node v22 on PATH, server/ (npm install done once) and web/dist (npm run build in web/).
+# ORBIT_CTX_SRC=<dir with ctx.py and chrome_snss.py> bundles another ctx instead of app/ctx.
 set -euo pipefail
 
 APP_DIR=${0:A:h}
@@ -17,7 +17,7 @@ BUILD=$APP_DIR/build
 APP=$BUILD/Real.app
 STAGE=$BUILD/Real.app.partial          # built here, moved into place only when everything succeeded
 RES=$STAGE/Contents/Resources
-CTX_SRC=${ORBIT_CTX_SRC:-$HOME/work/projects/contexts/ctx}
+CTX_SRC=${ORBIT_CTX_SRC:-$APP_DIR/ctx}
 MIN_MACOS=13.3
 BUNDLE_ID=local.orbit.app
 
@@ -50,7 +50,7 @@ check_inputs() {
   [[ -f $ROOT/web/dist/index.html ]] || die "web/dist is missing: run 'npm run build' in $ROOT/web"
   [[ -f $ROOT/server/index.js && -f $ROOT/server/package-lock.json ]] || die "server/ is incomplete"
   [[ -d $ROOT/server/node_modules ]] || die "server/node_modules is missing: run 'npm install' in $ROOT/server"
-  [[ -f $CTX_SRC/ctx.py && -f $CTX_SRC/chrome_snss.py ]] || die "ctx not found in $CTX_SRC (set ORBIT_CTX_SRC)"
+  [[ -f $CTX_SRC/ctx.py && -f $CTX_SRC/chrome_snss.py ]] || die "ctx.py and chrome_snss.py not found in $CTX_SRC"
   VERSION=$("$NODE" -p "require('$ROOT/server/package.json').version")
   step "Real $VERSION · node $version · $(swiftc --version 2>&1 | head -1 | sed 's/.*Apple Swift version \([0-9.]*\).*/Swift \1/')"
 }
@@ -65,6 +65,29 @@ compile() {
     -target arm64-apple-macosx$MIN_MACOS \
     -o "$STAGE/Contents/MacOS/Real" \
     "$APP_DIR"/Sources/*.swift
+}
+
+# The Dock's side of Settings → App Icon (DockTile/RealDockTile.swift).
+stage_dock_tile() {
+  step "Compiling the Dock tile plugin"
+  local plugin=$STAGE/Contents/PlugIns/RealDockTile.docktileplugin
+  mkdir -p "$plugin/Contents/MacOS"
+  swiftc -O -swift-version 5 -parse-as-library -emit-library -module-name RealDockTile \
+    -target arm64-apple-macosx$MIN_MACOS -o "$plugin/Contents/MacOS/RealDockTile" "$APP_DIR/DockTile/RealDockTile.swift"
+  cat > "$plugin/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleName</key><string>Real</string>
+  <key>CFBundleIdentifier</key><string>$BUNDLE_ID.docktile</string>
+  <key>CFBundleExecutable</key><string>RealDockTile</string>
+  <key>CFBundlePackageType</key><string>BNDL</string>
+  <key>CFBundleShortVersionString</key><string>$VERSION</string>
+  <key>CFBundleVersion</key><string>$VERSION</string>
+  <key>NSPrincipalClass</key><string>RealDockTile</string>
+</dict></plist>
+PLIST
+  plutil -lint -s "$plugin/Contents/Info.plist"
 }
 
 stage_node() {
@@ -144,12 +167,18 @@ write_info_plist() {
   <key>CFBundleName</key><string>Real</string>
   <key>CFBundleDisplayName</key><string>Real</string>
   <key>CFBundleIdentifier</key><string>$BUNDLE_ID</string>
+  <key>CFBundleURLTypes</key><array><dict>
+    <key>CFBundleURLName</key><string>Real chat handoff</string>
+    <key>CFBundleURLSchemes</key><array><string>realhandoff</string></array>
+    <key>CFBundleTypeRole</key><string>Viewer</string>
+  </dict></array>
   <key>CFBundleExecutable</key><string>Real</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$(date +%Y%m%d.%H%M)</string>
   <key>OrbitVersion</key><string>$VERSION</string>
   $icon_entry
+  <key>NSDockTilePlugIn</key><string>RealDockTile.docktileplugin</string>
   <key>LSMinimumSystemVersion</key><string>$MIN_MACOS</string>
   <key>LSUIElement</key><false/>
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
@@ -244,6 +273,7 @@ sign_developer_id() {
     codesign "${opts[@]}" "$f" || return 1
   done
   codesign "${opts[@]}" --entitlements "$APP_DIR/node.entitlements" "$RES/node" || return 1
+  codesign "${opts[@]}" "$STAGE/Contents/PlugIns/RealDockTile.docktileplugin" || return 1
   codesign "${opts[@]}" --entitlements "$APP_DIR/Real.entitlements" "$STAGE"
 }
 
@@ -334,6 +364,7 @@ main() {
   stage_node
   stage_server
   stage_web
+  stage_dock_tile
   stage_ctx
   stage_icon
   write_info_plist

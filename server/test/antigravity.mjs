@@ -44,7 +44,7 @@ async function request(url, body, method = body ? 'POST' : 'GET') {
 async function start() {
   const { ORBIT_PARENT_PID, ORBIT_LIFELINE, ORBIT_WEB_DIST, ORBIT_APP, ...env } = process.env;
   server = spawn(process.execPath, [path.join(import.meta.dirname, '..', 'index.js')], {
-    env: { ...env, HOME: home, ORBIT_HOME: orbit, ORBIT_PORT: String(port), ORBIT_CONTEXTS_FILE: contexts,
+    env: { ...env, HOME: home, ORBIT_HOME: orbit, ORBIT_FEEDBACK_URL: 'off', ORBIT_PORT: String(port), ORBIT_CONTEXTS_FILE: contexts,
       ORBIT_AGY_BIN: bin, ORBIT_CLAUDE_BIN: '/usr/bin/false', ORBIT_CODEX_BIN: '/usr/bin/false', ORBIT_NO_AUTOSAVE: '1', ORBIT_NO_OSNOTIFY: '1' },
     stdio: ['ignore', 'ignore', 'inherit'],
   });
@@ -71,6 +71,7 @@ async function quit() {
 try {
   fs.mkdirSync(path.join(work, 'sample'), { recursive: true });
   fs.mkdirSync(orbit);
+  fs.writeFileSync(path.join(orbit, 'config.json'), JSON.stringify({ features: { sessionSearch: true } }));
   fs.writeFileSync(contexts, JSON.stringify({ contexts: { demo: { title: 'Demo', folders: [work] } } }));
   fs.writeFileSync(bin, `#!/usr/bin/env node
 import fs from 'node:fs';

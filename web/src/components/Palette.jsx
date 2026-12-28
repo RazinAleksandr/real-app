@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { REPORT_LABEL, BY_EMAIL_LABEL, loadAbout, openReport, openSupport } from '../report.js';
+import { contactCommands } from '../feedback.js';
+import { loadAbout } from '../report.js';
 import Icon from '../icons.jsx';
 import { api, RELAY_MODE } from '../api.js';
 import {
@@ -7,17 +8,19 @@ import {
   setRemote, setTheme, refresh, closeActiveTab, closeAllTabs, closeOtherTabs, newAgentHere, openNewForm, selectSpace, toggleCollapsed,
   agentById, rememberHistoryAgent, activeAgent, createAgent, newChatKind, sendToAgent, deliverText, toast, errorToast, visibleSpaces,
   openMapAt, openBoard, createBoard, syncTheme, openSettings, openUsage, openQuickPick, switchLayout, openSpaceBeside, spacesSideBySide, closeSpaceSide,
-  openNewSpace, openRenameSpace, openNewProject, removeSpace, openAddAccount,
-  focusedSpaceId, activeTabKey, wallOf, wallPresets, fillWall, openWall, addToWall, loadWallLayout, toggleWallZoom, clearWall, nextNeedsInput,
+  openNewSpace, openRenameSpace, openNewProject, removeSpace, openAddAccount, featureOn,
   openConnectServer,
   openConnectPhone,
+  focusedSpaceId, activeTabKey, wallOf, wallPresets, fillWall, openWall, addToWall, loadWallLayout, toggleWallZoom, clearWall, nextNeedsInput,
 } from '../state.js';
 import { queueInput, peekSession, jumpToAgent } from '../terminals.js';
 import { post, panelHooks, enterSpace, closeSpace, saveSpace, isBusyOp } from '../app.js';
 import { bestScore, fuzzyScore, relTime, cx, MOD, CLOSE_ALL_KBD, WALL_KBD, isMac, shortPath, runsInOf, hasWindows, windowsSummary } from '../lib.js';
 import { StatusDot, Spinner, Marked } from './common.jsx';
+import { openJoinDialog, sharingOn } from '../share.js';
 import { parseQuestion, answerQuestion } from '../questions.js';
 import { Dialog } from './Overlays.jsx';
+import { openArchive, openTidyReview } from '../tidy.js';
 import { notePaletteResult, getTour, openedResult, useTourExample } from '../tour.js';
 
 let opener = null; // where the keyboard was when the palette opened
@@ -183,7 +186,7 @@ function buildCommands(s) {
     // a narrow window has no room for the other one
     !s.narrow && !s.isMobile && { id: 'layout', label: s.simple ? 'Switch to Desktop Layout' : 'Switch to Mobile Layout', run: switchLayout },
   ].filter(Boolean);
-  if (!RELAY_MODE) cmds.splice(2, 0, { id: 'connect-server', label: 'Computers: Add Computer…', run: () => openConnectServer() }, { id: 'connect-phone', label: 'Computers: Connect iPhone…', run: () => openConnectPhone() });
+  if (!RELAY_MODE) cmds.splice(2, 0, { id: 'connect-server', label: 'Computers: Add Computer…', run: () => openConnectServer() }, { id: 'connect-phone', label: 'Computers: Connect iPhone…', run: () => openConnectPhone() }, ...(sharingOn() ? [{ id: 'open-invitation', label: 'People: Open Invitation…', run: () => openJoinDialog() }] : []));
   // Two Spaces side by side (⌥-click a Space in the left bar).
   const beside = spacesSideBySide(s);
   const others = visibleSpaces(s).filter((x) => !(beside || [s.selectedSpaceId]).includes(x.id));
@@ -245,10 +248,11 @@ function buildCommands(s) {
     { id: 'theme-l', label: 'Theme: Light (Solarized)', run: () => setTheme('light') },
     { id: 'theme-s', label: 'Theme: Follow System', run: () => setTheme('system') },
     { id: 'settings', label: 'Open Settings', kbd: `${MOD},`, run: () => openSettings() },
+    { id: 'tidy', label: 'Tidy Up Chats…', run: () => openTidyReview() },
+    { id: 'archive', label: 'Open Archive', run: () => openArchive() },
     { id: 'usage', label: 'Open Usage (Limits and Cost)', run: () => openUsage() },
     { id: 'add-account', label: 'Add Account… (Claude, Codex or Antigravity)', run: () => openAddAccount('claude') },
-    { id: 'report', label: REPORT_LABEL, run: openReport },
-    { id: 'support', label: BY_EMAIL_LABEL, run: openSupport },
+    ...contactCommands(),
     { id: 'refresh', label: 'Reload Chats', run: () => refresh().catch((e) => errorToast(e)) },
   );
   return cmds;
@@ -261,6 +265,9 @@ function isNamed(item, words) {
   const name = (item?.cmd?.label || item?.project?.title || item?.space?.title || item?.agent?.name || '').toLowerCase();
   return words.length > 0 && words.every((w) => name.includes(w.toLowerCase()));
 }
+
+// By its name, or by another word for it (`also`).
+const commandScore = (query, c) => bestScore(query, [c.label, ...(c.also || [])]);
 
 // The whole name of a command, its "…" or not.
 const isWholeName = (query, label) => label.toLowerCase().replace(/…$/, '') === query.toLowerCase().replace(/(…|\.{3})$/, '');
@@ -284,6 +291,8 @@ function PaletteInner({ initial, panel = false, onDone }) {
   const showOther = useApp((s) => s.settings.showOther);
   const spaceId = useApp((s) => s.selectedSpaceId);
   const remote = useApp((s) => s.remote);
+  // On hold: the chat search runs only with config.json "features": {"sessionSearch": true}; off, names only.
+  const searchOn = useApp((s) => featureOn('sessionSearch', s));
 
   const trimmed = text.trim();
   const isCommand = trimmed.startsWith('>');
@@ -293,7 +302,7 @@ function PaletteInner({ initial, panel = false, onDone }) {
   // a command's whole name is that command, however many words it has: it comes first and nothing is routed
   const exact = !isCommand && !!query && commandsNow().some((c) => isWholeName(query, c.label));
   // "who needs me?", "what was done today?", "open the last chat about X": answered here, never routed
-  const question = useMemo(() => (isCommand || exact ? null : parseQuestion(query)), [isCommand, exact, query]);
+  const question = useMemo(() => (isCommand || exact ? null : parseQuestion(query, { history: searchOn })), [isCommand, exact, query, searchOn]);
   const routeEligible = !isCommand && !exact && !question && (words.length >= 3 || query.length >= 24);
   const routeKey = `${spaceId}|${query}`;
   // Whatever is typed searches chat names and conversations ("the last chat about X" too, newest first); the last
@@ -302,7 +311,7 @@ function PaletteInner({ initial, panel = false, onDone }) {
   const searchText = isCommand || (question && !about) ? '' : about ? question.topic : query;
   const searchLatest = !!(about && question.latest);
   const searchPrefix = !about && !/\s$/.test(text);
-  const searchKey = searchText ? `${showOther ? 1 : 0}${searchLatest ? 1 : 0}${searchPrefix ? 1 : 0}|${searchText}` : '';
+  const searchKey = searchOn && searchText ? `${showOther ? 1 : 0}${searchLatest ? 1 : 0}${searchPrefix ? 1 : 0}|${searchText}` : '';
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -312,8 +321,8 @@ function PaletteInner({ initial, panel = false, onDone }) {
 
   // Opening the palette brings the search index up to date, so the first search finds it ready.
   useEffect(() => {
-    api.searchChats({ q: '' }).catch(() => {});
-  }, []);
+    if (searchOn) api.searchChats({ q: '' }).catch(() => {});
+  }, [searchOn]);
 
   useEffect(() => {
     if (!searchKey) return undefined;
@@ -389,20 +398,20 @@ function PaletteInner({ initial, panel = false, onDone }) {
       });
 
     if (question) {
-      const ans = about
+      const ans = about && searchOn
         ? {
             title: question.latest ? `Last chat about “${question.topic}”` : `Chats about “${question.topic}”`,
             items: foundItems(shown),
             empty: hits ? hits.error || `No chat mentions “${question.topic}”.` : 'Searching chats…',
           }
-        : answerQuestion(question, live);
+        : answerQuestion(question, live, { spaceTitle });
       out.push({
         title: ans.title,
         empty: ans.empty,
         answer: true,
-        loading: about && !hits,
+        loading: about && searchOn && !hits,
         hint: about ? searchHint : null,
-        items: about ? ans.items : ans.items.map(({ agent: a, detail }) => ({ type: 'agent', agent: a, key: `q:${a.id}`, sub: spaceTitle(a.spaceId), detail })),
+        items: about && searchOn ? ans.items : ans.items.map(({ agent: a, detail }) => ({ type: 'agent', agent: a, key: `q:${a.id}`, sub: spaceTitle(a.spaceId), detail })),
       });
       return out;
     }
@@ -441,7 +450,7 @@ function PaletteInner({ initial, panel = false, onDone }) {
 
     if (isCommand) {
       const cmds = commandsNow()
-        .map((c) => ({ c, s: query ? fuzzyScore(query, c.label) : 0 }))
+        .map((c) => ({ c, s: query ? commandScore(query, c) : 0 }))
         .filter((x) => x.s >= 0)
         .sort((a, b) => b.s - a.s)
         .map(({ c }) => ({ type: 'command', cmd: c, key: `c:${c.id}` }));
@@ -484,7 +493,8 @@ function PaletteInner({ initial, panel = false, onDone }) {
       .filter((item) => !seen.has(item.agent.id) && seen.add(item.agent.id))
       .slice(0, most);
     if (held?.type === 'agent' && !ag.some((item) => item.key === held.key)) ag.splice(most - 1, 1, held); // it keeps its row
-    if (ag.length || !hits) out.push({ title: 'Chats', items: ag, loading: !hits, hint: searchHint, empty: 'Searching chats…' });
+    const waiting = searchOn && !hits;
+    if (ag.length || waiting) out.push({ title: 'Chats', items: ag, loading: waiting, hint: searchHint, empty: 'Searching chats…' });
 
     const projects = [];
     for (const sp of spaces) {
@@ -509,14 +519,14 @@ function PaletteInner({ initial, panel = false, onDone }) {
     if (sps.length && !routeEligible) out.push({ title: 'Spaces', items: spaceItems(sps.slice(0, 3).map(({ sp }) => sp)) });
 
     const cmds = commandsNow()
-      .map((c) => ({ c, s: fuzzyScore(query, c.label) }))
+      .map((c) => ({ c, s: commandScore(query, c) }))
       .filter((x) => x.s >= 0)
       .sort((a, b) => isWholeName(query, b.c.label) - isWholeName(query, a.c.label) || b.s - a.s)
       .slice(0, routeEligible ? 2 : 4)
       .map(({ c }) => ({ type: 'command', cmd: c, key: `c:${c.id}` }));
     if (cmds.length) out[exact ? 'unshift' : 'push']({ title: 'Commands', items: cmds });
     return out;
-  }, [agents, spaces, showOther, route, routeEligible, isCommand, exact, query, question, spaceId, remote, panel, found, searchKey, held]);
+  }, [agents, spaces, showOther, route, routeEligible, isCommand, exact, query, question, spaceId, remote, panel, found, searchKey, searchOn, held]);
 
   const flat = useMemo(() => sections.flatMap((s) => s.items), [sections]);
   if (first.current.query !== query) first.current = { query, item: flat.find((item) => !item.said) };
@@ -874,7 +884,10 @@ function PaletteItem({ item, selected, spaces, onHover, onClick }) {
             {item.sub}
             {a.projectId ? ` / ${a.projectId}` : ''}
           </span>
-          <span className="pal-right muted small">{relTime(a.lastActive)}</span>
+          <span className="pal-right muted small">
+            {a.archived && <span className="tag">Archived</span>}
+            {relTime(a.lastActive)}
+          </span>
         </div>
         {snip ? (
           <div className="pal-reason pal-snippet muted" title={snip.text}>

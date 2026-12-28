@@ -104,7 +104,7 @@ fs.writeFileSync(path.join(HOME_DIR, 'config.json'), JSON.stringify({ port: PORT
 const { ORBIT_PARENT_PID: _p, ...env } = process.env;
 const log = fs.openSync(path.join(SANDBOX, 'server.log'), 'w');
 const server = spawn('node', [path.join(SERVER_DIR, 'index.js')], {
-  env: { ...env, ORBIT_PORT: String(PORT), ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1', ORBIT_CLAUDE_BIN: '/usr/bin/false', ORBIT_CODEX_BIN: '/usr/bin/false' },
+  env: { ...env, ORBIT_FEEDBACK_URL: 'off', ORBIT_PORT: String(PORT), ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1', ORBIT_CLAUDE_BIN: '/usr/bin/false', ORBIT_CODEX_BIN: '/usr/bin/false' },
   stdio: ['ignore', log, log],
 });
 // A request from off this Mac: a foreign Host on loopback counts as remote (index.js authorize).

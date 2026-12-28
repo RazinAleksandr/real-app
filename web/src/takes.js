@@ -1,6 +1,6 @@
 // Voice recordings being made, and files being added to a note, kept on this device until their note on the server has
 // them. The sound goes into IndexedDB as it comes in, so a reload, a closed window, Quit or a crash loses at most its
-// last moment; the next start puts what is left in its note (state.js restoreTakes). The page that makes a recording
+// last moment; the next start, or the connection coming back, puts what is left in its note (state.js restoreTakes). The page that makes a recording
 // (or adds a file) holds its lock, so another window of Real leaves it alone. Where a browser has neither, both work as
 // before, without the copy.
 import { isFixtures } from './api.js';
@@ -47,6 +47,9 @@ export function dropTake(file) {
   takeOf.delete(file);
 }
 
+/** Its page gave up on sending it (the note was closed): the copy stays, and eachLeftTake may take it. */
+export const leaveTake = (file) => takeOf.get(file)?.leave();
+
 /** The copy of a recording that starts now. add(blob, about): its next piece, and what its note is now; file(blobs):
  *  the whole recording as a File; drop(): the copy goes. */
 export function keepTake(name, type, id = newKey()) {
@@ -83,6 +86,9 @@ export function keepTake(name, type, id = newKey()) {
       keys.set(f, id);
       takeOf.set(f, take);
       return f;
+    },
+    leave() {
+      work = work.then(() => unlock());
     },
     drop() {
       work = work.then(() => n && erase(id)).catch(() => {}).then(() => unlock());

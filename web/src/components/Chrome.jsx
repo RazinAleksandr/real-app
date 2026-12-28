@@ -1,5 +1,5 @@
 import Icon from '../icons.jsx';
-import { useApp, counts, openPalette, showSidebarView, activeAgent, inboxItems, openMapAt, openTab, remoteAccess, switchLayout } from '../state.js';
+import { useApp, activeTabKey, counts, openPalette, showSidebarView, activeAgent, inboxItems, reminderNotes, openMapAt, openTab, remoteAccess, switchLayout } from '../state.js';
 import { appHost, leaveDemo } from '../app.js';
 import { MOD, cx, STATUS_LABEL, IN_DEMO } from '../lib.js';
 import { StatusDot } from './common.jsx';
@@ -11,6 +11,7 @@ import { OrbButton } from './Proactive.jsx';
 export function TitleBar() {
   const space = useApp((s) => s.spaces.find((sp) => sp.id === s.selectedSpaceId) || null);
   const agent = useApp(activeAgent);
+  const shared = useApp((s) => (activeTabKey(s)?.startsWith('shared:') ? s.sharedChats.find((v) => `shared:${v.id}` === activeTabKey(s)) : null));
   const windows = appHost() === 'windows';
   const simple = useApp((s) => s.simple);
   return (
@@ -24,7 +25,7 @@ export function TitleBar() {
       {/* a press keeps the keyboard where it is, so the palette can give it back */}
       <button type="button" className="command-center" onMouseDown={(e) => e.preventDefault()} onClick={() => openPalette()} title={`Command palette (${MOD}K)`}>
         <Icon name="search" size={13} />
-        <span className="cc-text">{agent ? `${agent.name} — ${space?.title || ''}` : space ? space.title : 'Real'}</span>
+        <span className="cc-text">{agent ? `${agent.name} — ${space?.title || ''}` : shared ? `${shared.title} — ${shared.owner}’s chat` : space ? space.title : 'Real'}</span>
         <span className="cc-kbd">{MOD}K</span>
       </button>
       <div className="titlebar-right">
@@ -96,7 +97,7 @@ export function DemoBar() {
 export function StatusBar() {
   const agents = useApp((s) => s.agents);
   const done = useApp((s) => s.done);
-  const notes = useApp((s) => s.notes); // a note whose reminder has come counts too
+  const notes = useApp(reminderNotes); // a note whose reminder has come counts too
   const space = useApp((s) => s.spaces.find((sp) => sp.id === s.selectedSpaceId) || null);
   const remote = useApp(remoteAccess);
   const fixtures = useApp((s) => s.fixtures);

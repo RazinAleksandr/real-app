@@ -109,7 +109,7 @@ try {
   const server = spawn(process.execPath, [path.join(SERVER_DIR, 'index.js')], {
     stdio: 'ignore',
     env: {
-      ...env, HOME, ORBIT_HOME: ORBIT, ORBIT_CONTEXTS_FILE: path.join(ORBIT, 'contexts.json'), ORBIT_PORT: String(PORT),
+      ...env, HOME, ORBIT_HOME: ORBIT, ORBIT_CONTEXTS_FILE: path.join(ORBIT, 'contexts.json'), ORBIT_FEEDBACK_URL: 'off', ORBIT_PORT: String(PORT),
       ORBIT_NO_AUTOSAVE: '1', ORBIT_NO_OSNOTIFY: '1', ORBIT_CLAUDE_BIN: '/usr/bin/false', ORBIT_CODEX_BIN: '/usr/bin/false',
       ORBIT_CTX_BIN: '/usr/bin/true', ORBIT_RELAY_URL: 'https://relay.invalid',
     },
