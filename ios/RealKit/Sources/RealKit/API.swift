@@ -165,6 +165,8 @@ public struct Space: Codable, Identifiable, Sendable, Hashable {
     public let id: String?
     public let agent: String?
     public let email: String?
+    /// Only in `GET /api/accounts`: one person can be in several organizations, some of the same name.
+    public let orgId: String?
     public let orgName: String?
     public let plan: String?
     public let loggedIn: Bool?
@@ -173,6 +175,9 @@ public struct Space: Codable, Identifiable, Sendable, Hashable {
     public let signIn: String?
     /// What the Mac calls it; for an agent that signs in in its chat, the model it runs.
     public let label: String?
+    /// Claude Code runs on another provider's address, with its key.
+    public let provider: Provider?
+    public struct Provider: Codable, Sendable, Hashable { public let host: String? }
   }
 
   /// The agent can start a chat here: the Mac has an account for it and the CLI installed (web notInstalled).

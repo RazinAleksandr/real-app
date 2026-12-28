@@ -122,7 +122,7 @@ struct AgentPicker: View {
         Section {
           let list = space.accounts(of: k, known: known)
           ForEach(Array(list.enumerated()), id: \.offset) { i, a in
-            PickRow(title: a.who ?? "Default account", detail: line(k, a, own: i == 0), warning: a.isOut, on: k == kind && a.id == account?.id) {
+            PickRow(title: a.who ?? "Default account", detail: line(k, a, own: i == 0), whole: true, warning: a.isOut, on: k == kind && a.id == account?.id) {
               pick(k, a)
               dismiss()
             } icon: {
@@ -159,7 +159,7 @@ struct AgentPicker: View {
 
   private func line(_ k: String, _ a: Space.Account, own: Bool) -> String? {
     if a.isOut { return problem(k, a) }
-    return [own && a.detail == space.title ? nil : a.detail, own ? "\(space.title)’s account" : nil].compactMap { $0 }.joined(separator: " · ")
+    return [a.detail, own ? "This Space" : nil].compactMap { $0 }.joined(separator: " · ")
   }
 }
 
@@ -291,6 +291,8 @@ private struct PickRow<Icon: View>: View {
   @Environment(\.dynamicTypeSize) private var typeSize
   let title: String
   var detail: String?
+  /// The detail takes the lines it needs: an account's organization reads to its end.
+  var whole = false
   var more: String?
   var trailing = ""
   var warning = false
@@ -308,7 +310,7 @@ private struct PickRow<Icon: View>: View {
             Text(detail)
               .font(.footnote)
               .foregroundStyle(warning ? AnyShapeStyle(Theme.needsText) : AnyShapeStyle(.secondary))
-              .lineLimit(typeSize.isAccessibilitySize || warning ? 2 : 1)
+              .lineLimit(whole ? nil : typeSize.isAccessibilitySize || warning ? 2 : 1)
               .truncationMode(.middle)
           }
           if let more { Text(more).font(.footnote).foregroundStyle(.secondary) }

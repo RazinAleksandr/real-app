@@ -53,7 +53,9 @@ struct NewChatSheet: View {
   private var kind: String { space?.offers(agentKind) == true ? agentKind : "claude" }
   private var agentName: String { AgentKind.name(kind) }
   private var accounts: [Space.Account] { space?.accounts(of: kind, known: known) ?? [] }
-  private var account: Space.Account? { accounts.first { $0.id == accountId && accountId != nil } ?? accounts.first }
+  private var account: Space.Account? { space?.account(of: kind, picked: accountId, known: known) }
+  /// Its id for the Mac; nil: the Space's own, which the Mac takes by itself.
+  private var otherAccount: String? { account?.id == space?.accounts?[kind]?.id ? nil : account?.id }
   /// Several agents or accounts: there is something to pick.
   private var picksAgent: Bool { (space?.agentKinds.count ?? 1) > 1 || accounts.count > 1 }
   private var trimmedPrompt: String { prompt.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -465,7 +467,7 @@ struct NewChatSheet: View {
     var body: [String: Any] = ["spaceId": spaceId, "agentKind": kind]
     body.merge(folder.body(in: project)) { _, new in new }
     if let project { body["projectId"] = project.id }
-    if let accountId, account?.id == accountId { body["account"] = accountId }
+    if let otherAccount { body["account"] = otherAccount }
     if let permissions { body["permissions"] = permissions }
     var first = toSignIn ? "" : trimmedPrompt
     if let note = start.note, !toSignIn {
@@ -516,7 +518,7 @@ struct NewChatSheet: View {
     busy = true
     error = nil
     do {
-      try await model.trustFolder(refusal, agentKind: kind, account: accountId, for: spaceId)
+      try await model.trustFolder(refusal, agentKind: kind, account: otherAccount, for: spaceId)
     } catch {
       self.error = error.localizedDescription
       busy = false
