@@ -4761,8 +4761,9 @@ select.m-input {
 .over-keys .m-nc-bar {
   padding-bottom: 8px;
 }
+/* Each as wide as its name asks for (not the line under it); a long worktree's name is cut, the agent's never. */
 .m-nc-btn {
-  flex: 1 1 0;
+  flex: 1 1 auto;
   min-width: 0;
   height: 48px;
   display: flex;
@@ -4776,6 +4777,13 @@ select.m-input {
   font: inherit;
   text-align: left;
   cursor: pointer;
+}
+.m-nc-btn[data-agent] {
+  flex-shrink: 0;
+}
+.m-nc-btn .m-nc-sub {
+  width: 0;
+  min-width: 100%;
 }
 .m-nc-btn:disabled {
   cursor: default;
@@ -4808,6 +4816,11 @@ select.m-input {
 }
 .m-nc-sub.warn {
   color: var(--status-needs);
+}
+@media (max-width: 380px) {
+  .m-nc-btn .m-nc-title {
+    font-size: 13px;
+  }
 }
 .m-nc-form .m-nc-start {
   flex: none;
