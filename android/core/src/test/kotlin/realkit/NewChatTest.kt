@@ -119,6 +119,19 @@ class NewChatTest {
     }
 }
 
+class AttachmentStepsTest {
+    private fun paste(w: String) = InputStep.Paste(w)
+
+    @Test fun `each attachment is its own paste, with the spaces the agent leaves out`() {
+        val two = listOf(AttachmentSteps.Item(listOf("/u/a.jpg")), AttachmentSteps.Item(listOf("/u/b.pdf")))
+        assertEquals(listOf(paste("/u/a.jpg"), InputStep.Type(" "), paste("/u/b.pdf")) to false, AttachmentSteps.of(two, codex = false))
+        assertEquals(listOf<InputStep>(paste("/u/a.jpg"), paste("/u/b.pdf")) to true, AttachmentSteps.of(two, codex = true))
+        val note = AttachmentSteps.Item(listOf("@~/j/note.md", "/j/p.png"), note = true)
+        assertEquals(listOf(paste("/u/a.jpg"), paste(" @~/j/note.md "), paste("/j/p.png")) to false, AttachmentSteps.of(two.take(1) + note, codex = false))
+        assertEquals(listOf(" hi", "hi", ""), listOf(AttachmentSteps.text("hi", false, false), AttachmentSteps.text("hi", true, false), AttachmentSteps.text("", false, false)))
+    }
+}
+
 class FileLinksTest {
     private fun texts(s: String) = FileLinks.findPaths(s).map { it.text }
     private fun link(text: String, dir: Boolean = false) = text to FileLink(text, "/w/$text", space = true, dir = dir)

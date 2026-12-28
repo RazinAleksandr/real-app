@@ -258,4 +258,12 @@ object NewSpace {
         if (dir in listOf("~", "/", "/Users", "/home")) no("too_broad", "$dir holds every other folder: pick one inside it, such as ~/work")
         spaces.firstOrNull { it.root?.let(::tilde) == dir }?.let { no("exists", "$dir is already the Space ${it.title}", it.id) }
     }
+
+    fun checkProject(name: String, space: Space?) {
+        fun no(status: Int, code: String, message: String): Nothing = throw ApiException(status, code, message)
+        val root = space?.root ?: no(400, "no_root", "${space?.title ?: "This Space"} has no folder")
+        if (name.isEmpty()) no(400, "name_required", "Name the project")
+        if (name.length > 80 || name.any { it in "/\\:" } || name.startsWith(".")) no(400, "bad_name", "A project name is a folder name: no / or :, and not starting with a dot")
+        if (space.projects?.any { it.id == name } == true) no(409, "exists", "$root/$name already exists")
+    }
 }

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What another app may read: the copy of a file you share or open there (FileSheet.kt). -->
+<paths>
+    <cache-path name="files" path="files/" />
+</paths>

@@ -47,6 +47,8 @@ import org.connectbot.terminal.ModifierManager
 import org.connectbot.terminal.Terminal
 import org.connectbot.terminal.TerminalEmulatorFactory
 import realkit.AISharing
+import realkit.AttachmentSteps
+import realkit.InputStep
 import realkit.RealApi
 import realkit.RelaySocket
 import realkit.TerminalStream
@@ -200,15 +202,21 @@ class TerminalSession(private val model: AppModel, val agentId: String, private 
     }
 
     /** A message from the field: a paste when it has lines, then Enter. False: not open here, so it goes through /send. */
-    fun submit(text: String): Boolean {
+    fun submit(text: String, files: List<ChatAttachment> = emptyList(), codex: Boolean = false): Boolean {
         if (phase != Phase.Open || stream.waking) return false
         if (model.demo != null) {
-            feed("\r\n\r\n\u001B[90m> ${text.replace("\n", "\r\n  ")}\u001B[0m\r\n\r\n\u001B[1m⏺\u001B[0m ${Demo.REPLY}\r\n".toByteArray())
+            feed("\r\n\r\n\u001B[90m> ${ChatAttachment.label(text, files).replace("\n", "\r\n  ")}\u001B[0m\r\n\r\n\u001B[1m⏺\u001B[0m ${Demo.REPLY}\r\n".toByteArray())
             return true
         }
         val s = socket ?: return false
         scope.launch {
-            s.send(if ('\n' in text) "\u001B[200~$text\u001B[201~" else text)
+            val (steps, spaced) = AttachmentSteps.of(files.map { it.item }, codex)
+            for (x in steps) when (x) {
+                is InputStep.Paste -> { s.send("\u001B[200~${x.word}\u001B[201~"); delay(250) }
+                is InputStep.Type -> s.send(x.keys)
+            }
+            val typed = AttachmentSteps.text(text, spaced, codex)
+            if (typed.isNotEmpty()) s.send(if ('\n' in typed) "\u001B[200~$typed\u001B[201~" else typed)
             delay(60)
             s.send("\r")
         }
