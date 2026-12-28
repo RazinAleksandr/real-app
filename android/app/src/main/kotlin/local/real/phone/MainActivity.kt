@@ -59,6 +59,11 @@ import realkit.Offer
 sealed interface Route : NavKey {
     @Serializable data object Home : Route
     @Serializable data object Search : Route
+    /** AJournal and one note (stage 4). */
+    @Serializable data object Journal : Route
+    @Serializable data class Note(val id: String) : Route
+    /** The Map: of all Spaces, or opened from one (stage 3). */
+    @Serializable data class Map(val spaceId: String? = null) : Route
     @Serializable data class Space(val id: String) : Route
     @Serializable data class Project(val spaceId: String, val projectId: String?) : Route
     @Serializable data class Chat(val id: String) : Route
@@ -151,8 +156,12 @@ private fun NavBackStack<NavKey>.open(r: Route) {
 private fun Tabs() {
     val model = LocalModel.current
     val spaces = rememberNavBackStack(Route.Home)
-    val search = rememberNavBackStack(Route.Search)
-    val stack = if (model.tab == Tab.SEARCH) search else spaces
+    // every tab keeps its own way in
+    val stacks = mapOf(
+        Tab.SPACES to spaces, Tab.JOURNAL to rememberNavBackStack(Route.Journal),
+        Tab.MAP to rememberNavBackStack(Route.Map()), Tab.SEARCH to rememberNavBackStack(Route.Search),
+    )
+    val stack = stacks.getValue(model.tab)
     LaunchedEffect(model.opening) {
         val id = model.opening ?: return@LaunchedEffect
         model.opening = null
@@ -161,7 +170,7 @@ private fun Tabs() {
     }
     LaunchedEffect(model.renamed) {
         val (from, to) = model.renamed ?: return@LaunchedEffect
-        for (s in listOf(spaces, search)) s.forEachIndexed { i, r -> if (r == Route.Chat(from)) s[i] = Route.Chat(to) }
+        for (s in stacks.values) s.forEachIndexed { i, r -> if (r == Route.Chat(from)) s[i] = Route.Chat(to) }
     }
     // from another tab's first screen Back goes to Spaces, then out of the app
     BackHandler(model.tab != Tab.SPACES && stack.size == 1) { model.tab = Tab.SPACES }
@@ -174,6 +183,9 @@ private fun Tabs() {
                 entry<Route.Search> { SearchScreen(stack::open) }
                 entry<Route.Space> { SpaceScreen(it.id, stack::open, back) }
                 entry<Route.Project> { ProjectScreen(it.spaceId, it.projectId, stack::open, back) }
+                entry<Route.Journal> { JournalScreen(stack::open) }
+                entry<Route.Note> { NoteScreen(it.id, stack::open, back) }
+                entry<Route.Map> { MapScreen(it.spaceId, stack::open, back) }
                 entry<Route.Chat> { ChatScreen(it.id, stack::open, back) }
             },
         )
@@ -184,12 +196,15 @@ private fun Tabs() {
     }
 }
 
+/** The tabs of the bar, in the iPhone's order. A tab joins when its screens are ready. */
+private val TABS = listOf(Tab.SPACES to Icons.layers, Tab.SEARCH to Icons.search)
+
 @Composable
 private fun TabBar(pick: (Tab) -> Unit) {
     val model = LocalModel.current
     val needs = model.live.count { it.state == State.NEEDS }
     NavigationBar(containerColor = palette.card, tonalElevation = 0.dp) {
-        for ((tab, icon) in listOf(Tab.SPACES to Icons.layers, Tab.SEARCH to Icons.search)) NavigationBarItem(
+        for ((tab, icon) in TABS) NavigationBarItem(
             model.tab == tab, { pick(tab) },
             icon = {
                 BadgedBox({ if (tab == Tab.SPACES && needs > 0) Badge(Modifier.semantics { contentDescription = "$needs need you" }, palette.badge, Color.White) { Words("$needs", Type.small.copy(fontWeight = FontWeight.Bold), color = Color.White) } }) { Glyph(icon, 24.dp, if (model.tab == tab) palette.accent else palette.text) }

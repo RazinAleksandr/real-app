@@ -37,6 +37,10 @@ data class Palette(
     val line: Color,
     /** The amber of "needs you" for words, dark enough to read on white. */
     val needsText: Color,
+    /** Its shade for a large bold title, which reads at 3:1. */
+    val needsTitle: Color,
+    /** The second line of a row on a card: quieter than its name, as light as 4.5:1 lets it be. */
+    val quiet: Color,
 ) {
     val accent = Color(0xFF3794FF)
     /** The accent for words, dark enough to read on white, and under white words. */
@@ -74,11 +78,11 @@ data class Palette(
 // the iPhone's, measured on its screens for the phone page (web/src/styles.css, data-look='phone')
 private val Dark = Palette(
     dark = true, ground = Color.Black, card = Color(0xFF1C1C1E), page = Color.Black, fill = Color(0x3D767680), menu = Color(0xFF2C2C2E), picked = Color(0xFF5A5A5F),
-    text = Color.White, secondary = Color(0xFFA0A0A7), faint = Color(0xFF636366), line = Color(0x99545458), needsText = Color(0xFFE0B000),
+    text = Color.White, secondary = Color(0xFFA0A0A7), faint = Color(0xFF636366), line = Color(0x99545458), needsText = Color(0xFFE0B000), needsTitle = Color(0xFFE0B000), quiet = Color(0xFF98989F),
 )
 private val Light = Palette(
     dark = false, ground = Color(0xFFF2F2F7), card = Color.White, page = Color.White, fill = Color(0x1F767680), menu = Color.White, picked = Color.White,
-    text = Color.Black, secondary = Color(0xFF636366), faint = Color(0xFFB1B1B5), line = Color(0x333C3C43), needsText = Color(0xFF7A6000),
+    text = Color.Black, secondary = Color(0xFF636366), faint = Color(0xFFB1B1B5), line = Color(0x333C3C43), needsText = Color(0xFF7A6000), needsTitle = Color(0xFFAA8600), quiet = Color(0xFF76767B),
 )
 
 /** A sheet over the screen is raised in the dark, as in iOS: one step lighter, its cards too. */

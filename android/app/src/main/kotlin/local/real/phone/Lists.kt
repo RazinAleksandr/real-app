@@ -121,7 +121,7 @@ fun HomeScreen(go: (Route) -> Unit, actions: @Composable RowScope.() -> Unit) {
         if (spaces.size > 1) item("chips") { SpaceChips(spaces, space) }
         fun group(name: String, chats: List<Agent>, amber: Boolean = false) {
             if (chats.isEmpty()) return
-            title(name) { if (amber) palette.needsText else palette.text }
+            title(name) { if (amber) palette.needsTitle else palette.text }
             val all = name in open || chats.size <= ROWS
             card(if (all) chats else chats.take(ROWS), { it.id }, more = if (all) null else ({ More("Show ${chats.size - ROWS} more") { open += name } })) { a ->
                 val now = model.current(a)
@@ -207,7 +207,7 @@ private fun SpaceCard(space: Space, onOpen: () -> Unit) {
             if (!big) SpaceMark(space)
             Column(Modifier.weight(1f)) {
                 Words(space.title + (model.placeName(space.id)?.let { "  $it" } ?: ""), Type.headline, lines = if (big) 2 else 1)
-                Words(plural(chats.size, "chat") + if (projects > 0) " · " + plural(projects, "project") else "", Type.sub, color = palette.secondary)
+                Words(plural(chats.size, "chat") + if (projects > 0) " · " + plural(projects, "project") else "", Type.sub, color = palette.quiet)
                 if (big) Counts(chats, Modifier.padding(top = 4.dp))
             }
             if (!big) Counts(chats)
@@ -220,9 +220,9 @@ private fun SpaceCard(space: Space, onOpen: () -> Unit) {
                 StatusDot(latest.dot, 7.dp)
                 Row(Modifier.weight(1f), Arrangement.spacedBy(8.dp)) {
                     Words(latest.title, Type.sub.copy(fontWeight = FontWeight.Medium), lines = 1)
-                    Words(preview(latest.lastPrompt.orEmpty()), Type.sub, Modifier.weight(1f), palette.secondary, 1)
+                    Words(preview(latest.lastPrompt.orEmpty()), Type.sub, Modifier.weight(1f), palette.quiet, 1)
                 }
-                Words(ago(latest.lastActive, LocalNow.current), Type.note, color = palette.secondary)
+                Words(ago(latest.lastActive, LocalNow.current), Type.note, color = palette.quiet)
             }
         }
     }
@@ -279,7 +279,7 @@ fun SpaceScreen(spaceId: String, go: (Route) -> Unit, onBack: () -> Unit) {
             section("now", "Now", null, isOpen("now"), { toggle("now") })
             if (isOpen("now")) card(live, { it.id }) { a ->
                 val now = model.current(a)
-                ChatItem(now, { go(Route.Chat(a.id)) }) { ChatRow(now, PlaceText.INLINE, lines = 1) }
+                ChatItem(now, { go(Route.Chat(a.id)) }) { ChatRow(now, PlaceText.INLINE, lines = 1, chevron = true) }
             }
         }
         fun projectRows(ids: List<String?>) = card(ids, { "project:" + (it ?: "") }, 56.dp) { id ->
@@ -299,7 +299,7 @@ fun SpaceScreen(spaceId: String, go: (Route) -> Unit, onBack: () -> Unit) {
         }
         if (archived.isNotEmpty()) {
             section("archived", "Archived", archived.size, showsArchived, { showsArchived = !showsArchived })
-            if (showsArchived) card(archived, { it.id }) { a -> ChatItem(a, { go(Route.Chat(a.id)) }) { ChatRow(a, PlaceText.INLINE, lines = 1) } }
+            if (showsArchived) card(archived, { it.id }) { a -> ChatItem(a, { go(Route.Chat(a.id)) }) { ChatRow(a, PlaceText.INLINE, lines = 1, chevron = true) } }
         }
     }
 }
@@ -352,7 +352,7 @@ private fun ProjectRow(title: String, general: Boolean, chats: List<Agent>, onOp
                 title, color = if (chats.isEmpty()) palette.secondary else palette.text, maxLines = 1, overflow = TextOverflow.MiddleEllipsis,
                 style = Type.headline.copy(fontWeight = if (busy) FontWeight.SemiBold else FontWeight.Normal),
             )
-            if (newest != null) Words("${newest.title} · ${ago(newest.lastActive, now)}", Type.sub, color = palette.secondary, lines = 1)
+            if (newest != null) Words("${newest.title} · ${ago(newest.lastActive, now)}", Type.sub, color = palette.quiet, lines = 1)
             if (largeText) Counts(chats, total = true)
         }
         if (!largeText) Counts(chats, total = true)
@@ -371,7 +371,7 @@ fun ProjectScreen(spaceId: String, projectId: String?, go: (Route) -> Unit, onBa
         if (shown.isEmpty()) item("none") { Note("No chats here yet.") }
         card(if (all) shown + older else shown, { it.id }, more = if (all || older.isEmpty()) null else ({ More("Show ${older.size} older") { all = true } })) { a ->
             val now = model.current(a)
-            ChatItem(now, { go(Route.Chat(a.id)) }) { ChatRow(now) }
+            ChatItem(now, { go(Route.Chat(a.id)) }) { ChatRow(now, chevron = true) }
         }
     }
 }

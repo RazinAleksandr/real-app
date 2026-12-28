@@ -230,7 +230,7 @@ enum class RowText { PROMPT, EVENT }
 
 /** A chat in a list: status, name, when; where it lives; its last prompt, or what happened last. */
 @Composable
-fun ChatRow(agent: Agent, place: PlaceText? = null, text: RowText = RowText.PROMPT, lines: Int = 2, passage: AnnotatedString? = null) {
+fun ChatRow(agent: Agent, place: PlaceText? = null, text: RowText = RowText.PROMPT, lines: Int = 2, passage: AnnotatedString? = null, chevron: Boolean = false) {
     val model = LocalModel.current
     val now = LocalNow.current
     val finished = text == RowText.EVENT && agent.id in model.done
@@ -250,15 +250,17 @@ fun ChatRow(agent: Agent, place: PlaceText? = null, text: RowText = RowText.PROM
                 if (place == PlaceText.INLINE && !largeText) Words(model.space(agent.spaceId)?.projectTitle(agent.projectId).orEmpty(), Type.sub, Modifier.weight(0.6f, fill = false), palette.secondary, 1)
                 agent.mark?.let { Words(it, Type.small.copy(fontWeight = FontWeight.SemiBold), Modifier.background(palette.fill, CircleShape).border(0.7.dp, palette.line, CircleShape).padding(horizontal = 6.dp), palette.secondary, 1) }
               }
-              Words(ago(agent.lastActive, now), Type.sub, color = palette.secondary, lines = 1)
+              Words(ago(agent.lastActive, now), Type.sub, color = palette.quiet, lines = 1)
             }
             if (place == PlaceText.FULL) Place(agent) else if (place == PlaceText.PROJECT || (place == PlaceText.INLINE && largeText)) Place(agent, project = true)
             when {
-                passage != null -> Words(passage, Type.sub, color = palette.secondary, lines = 2)
+                passage != null -> Words(passage, Type.sub, color = palette.quiet, lines = 2)
                 finished -> Words(AnnotatedString("Finished · ") + preview(words.orEmpty()), Type.sub, color = palette.openText, lines = 1)
-                !words.isNullOrEmpty() -> Words(preview(words), Type.sub, color = palette.secondary, lines = if (text == RowText.EVENT) 1 else lines)
+                !words.isNullOrEmpty() -> Words(preview(words), Type.sub, color = palette.quiet, lines = if (text == RowText.EVENT) 1 else lines)
             }
         }
+        // in a Space and a project, where the rows next to it have one too, as on the iPhone
+        if (chevron) Glyph(Icons.chevronRight, 16.dp, palette.faint, modifier = Modifier.align(Alignment.CenterVertically))
     }
 }
 
