@@ -1,0 +1,217 @@
+// The one activity: the pairing screen or the tabs, each with its own stack of screens; links, the question before
+// sending and the short messages come over any of them.
+package local.real.phone
+
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.navigation3.runtime.NavBackStack
+import androidx.navigation3.runtime.NavKey
+import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.rememberNavBackStack
+import androidx.navigation3.ui.NavDisplay
+import kotlinx.coroutines.delay
+import kotlinx.serialization.Serializable
+import realkit.ChatState as State
+import realkit.Offer
+
+@Serializable
+sealed interface Route : NavKey {
+    @Serializable data object Home : Route
+    @Serializable data object Search : Route
+    @Serializable data class Space(val id: String) : Route
+    @Serializable data class Project(val spaceId: String, val projectId: String?) : Route
+    @Serializable data class Chat(val id: String) : Route
+}
+
+class MainActivity : ComponentActivity() {
+    private val model get() = (application as RealApplication).model
+    private var offer by mutableStateOf<Offer?>(null)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
+        super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) take(intent)
+        setContent {
+            RealTheme(model.theme) {
+                val dark = palette.dark
+                LaunchedEffect(dark) {
+                    val clear = Color.Transparent.toArgb()
+                    val bars = if (dark) SystemBarStyle.dark(clear) else SystemBarStyle.light(clear, clear)
+                    enableEdgeToEdge(bars, bars)
+                    window.isNavigationBarContrastEnforced = false
+                }
+                var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+                LaunchedEffect(Unit) { while (true) { delay(30_000); now = System.currentTimeMillis() } }
+                LifecycleStartEffect(Unit) {
+                    now = System.currentTimeMillis()
+                    model.foreground()
+                    onStopOrDispose { model.background() }
+                }
+                CompositionLocalProvider(LocalModel provides model, LocalNow provides now) { App(offer) { offer = null } }
+            }
+        }
+    }
+
+    /** A pairing link tapped while the app is open. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        take(intent)
+    }
+
+    private fun take(intent: Intent) {
+        intent.dataString?.let { text -> Offer.parse(text)?.let { offer = it } ?: run { model.pairError = "That isn’t a Real pairing code." } }
+        if (BuildConfig.DEBUG) debug(intent)
+    }
+
+    /** Screens for screenshots and tests, in debug builds only: am start … --ez demo true --es open a1 --es theme DARK */
+    private fun debug(intent: Intent) {
+        intent.getStringExtra("theme")?.let { model.theme = AppTheme.valueOf(it) }
+        intent.getStringExtra("mode")?.let { model.chatMode = it }
+        if (intent.getBooleanExtra("demo", false)) {
+            model.startDemo()
+            model.demoBadge = false
+        }
+        intent.getStringExtra("open")?.let { model.opening = it }
+    }
+}
+
+@Composable
+private fun App(offer: Offer?, took: () -> Unit) {
+    val model = LocalModel.current
+    val snack = remember { SnackbarHostState() }
+    LaunchedEffect(model.notice) {
+        val n = model.notice ?: return@LaunchedEffect
+        if (snack.showSnackbar(n.text, n.action, duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) n.run()
+        if (model.notice === n) model.notice = null
+    }
+    Box(Modifier.fillMaxSize().background(palette.ground).semantics { testTagsAsResourceId = true }) {
+        if (model.paired) Tabs() else PairScreen()
+        SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 72.dp))
+    }
+    model.asking?.let { ConsentDialog(model::answer) }
+    if (offer != null) Ask("Pair with this computer?", "Real opened a pairing link. Pair this phone only with your own computer.", "Pair", took) { took(); model.pair(offer) }
+}
+
+@Composable
+fun Ask(title: String, text: String, yes: String, onClose: () -> Unit, danger: Boolean = false, run: () -> Unit) = AlertDialog(
+    onClose, { TextButton(run) { Words(yes, Type.headline, color = if (danger) palette.failed else palette.link) } },
+    dismissButton = { TextButton(onClose) { Words("Cancel", Type.headline, color = palette.link) } },
+    title = { Words(title, Type.title) }, text = { Words(text, Type.sub) }, containerColor = palette.card,
+)
+
+/** Pushes a screen; one that is already on the way back is returned to instead. */
+private fun NavBackStack<NavKey>.open(r: Route) {
+    val at = indexOf(r)
+    if (at >= 0) while (size > at + 1) removeAt(size - 1) else add(r)
+}
+
+@Composable
+private fun Tabs() {
+    val model = LocalModel.current
+    val spaces = rememberNavBackStack(Route.Home)
+    val search = rememberNavBackStack(Route.Search)
+    val stack = if (model.tab == Tab.SEARCH) search else spaces
+    LaunchedEffect(model.opening) {
+        val id = model.opening ?: return@LaunchedEffect
+        model.opening = null
+        model.tab = Tab.SPACES
+        spaces.open(Route.Chat(id))
+    }
+    LaunchedEffect(model.renamed) {
+        val (from, to) = model.renamed ?: return@LaunchedEffect
+        for (s in listOf(spaces, search)) s.forEachIndexed { i, r -> if (r == Route.Chat(from)) s[i] = Route.Chat(to) }
+    }
+    // from another tab's first screen Back goes to Spaces, then out of the app
+    BackHandler(model.tab != Tab.SPACES && stack.size == 1) { model.tab = Tab.SPACES }
+    val back: () -> Unit = { if (stack.size > 1) stack.removeAt(stack.size - 1) }
+    Column(Modifier.fillMaxSize()) {
+        NavDisplay(
+            stack, Modifier.weight(1f), onBack = back,
+            entryProvider = entryProvider {
+                entry<Route.Home> { HomeScreen(stack::open) { HomeMenu() } }
+                entry<Route.Search> { SearchScreen(stack::open) }
+                entry<Route.Space> { SpaceScreen(it.id, stack::open, back) }
+                entry<Route.Project> { ProjectScreen(it.spaceId, it.projectId, stack::open, back) }
+                entry<Route.Chat> { ChatScreen(it.id, stack::open, back) }
+            },
+        )
+        if (stack.last() !is Route.Chat) TabBar { tab ->
+            // a second tap on the open tab goes to its first screen
+            if (model.tab == tab) while (stack.size > 1) stack.removeAt(stack.size - 1) else model.tab = tab
+        }
+    }
+}
+
+@Composable
+private fun TabBar(pick: (Tab) -> Unit) {
+    val model = LocalModel.current
+    val needs = model.live.count { it.state == State.NEEDS }
+    NavigationBar(containerColor = palette.card, tonalElevation = 0.dp) {
+        for ((tab, icon) in listOf(Tab.SPACES to Icons.layers, Tab.SEARCH to Icons.search)) NavigationBarItem(
+            model.tab == tab, { pick(tab) },
+            icon = {
+                BadgedBox({ if (tab == Tab.SPACES && needs > 0) Badge(Modifier.semantics { contentDescription = "$needs need you" }, palette.needs, Color.Black) { Words("$needs", Type.small.copy(fontWeight = FontWeight.Bold), color = Color.Black) } }) { Glyph(icon, 24.dp, if (model.tab == tab) palette.link else palette.secondary) }
+            },
+            label = { Words(tab.title, Type.small.copy(fontWeight = FontWeight.Medium), color = if (model.tab == tab) palette.link else palette.secondary, lines = 1) },
+            colors = NavigationBarItemDefaults.colors(indicatorColor = palette.link.copy(alpha = 0.14f)),
+        )
+    }
+}
+
+/** Home's menu: the computer and the theme (all of Settings comes later). */
+@Composable
+private fun HomeMenu() {
+    val model = LocalModel.current
+    var open by remember { mutableStateOf(false) }
+    var removing by remember { mutableStateOf<Machine?>(null) }
+    Box {
+        IconButton(Icons.settings, "Settings") { open = true }
+        Menu(
+            open, { open = false },
+            AppTheme.entries.map { t -> MenuItem("${t.label} theme", if (model.theme == t) Icons.check else Icons.moon) { model.theme = t } } +
+                if (model.demo != null) emptyList() else listOf(null) + model.machines.map { m -> MenuItem("Unpair ${m.name}…", Icons.link, danger = true) { removing = m } },
+        )
+    }
+    removing?.let { m -> Ask("Unpair ${m.name}?", "Its chats leave this phone and stay on the computer. To come back, scan the code again.", "Unpair", { removing = null }, danger = true) { removing = null; model.remove(m) } }
+}

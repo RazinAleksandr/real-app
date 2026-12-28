@@ -1,0 +1,954 @@
+{
+  "about": "Every screen of the iPhone app and what a person can do or see on it. The owner accepts the stages of the Android app by this list; scripts/phone-parity.mjs checks it. An action has its screen's stage unless it names its own. iosMark is a piece of the iPhone's source that goes away with the action. android: todo, done (with androidFile, a path under android/, and androidMark, a piece of it), or not-needed (with why). since \"deploy\": the action is on the test stand and not in main yet. note: how Android does it, where it differs.",
+  "stages": {
+    "1": "Pairing, relay, Spaces, chat, terminal",
+    "2": "New chat, search, pin and archive, photos and files",
+    "3": "Map and Team",
+    "4": "AJournal and Proactive",
+    "5": "Notifications",
+    "6": "Settings, several computers, demo, acceptance"
+  },
+  "screens": [
+    {
+      "id": "app",
+      "title": "App frame: tabs, state, updates",
+      "ios": "ios/Real/RealApp.swift",
+      "stage": 1,
+      "actions": [
+        { "id": "app.first-screen", "does": "Without a paired computer the pairing screen shows; with one, the tabs", "ios": "RealApp.swift", "iosMark": "if !model.hasMachines {", "android": "todo" },
+        { "id": "app.tab-spaces", "does": "Spaces tab: the home", "ios": "RealApp.swift", "iosMark": "Tab(\"Spaces\"", "android": "todo" },
+        { "id": "app.tab-search", "does": "Search tab, set apart at the end of the tab bar", "stage": 2, "ios": "RealApp.swift", "iosMark": "role: .search", "android": "todo" },
+        { "id": "app.tab-map", "does": "Map tab", "stage": 3, "ios": "RealApp.swift", "iosMark": "Tab(\"Map\"", "android": "todo" },
+        { "id": "app.tab-journal", "does": "AJournal tab", "stage": 4, "ios": "RealApp.swift", "iosMark": "Tab(\"AJournal\"", "android": "todo" },
+        { "id": "app.badge-needs", "does": "The Spaces tab's badge counts the chats that need you", "ios": "RealApp.swift", "iosMark": ".badge(model.live.filter { $0.status == \"needs_input\" }.count)", "android": "todo" },
+        { "id": "app.badge-reminders", "does": "The AJournal tab's badge counts the reminders that came (when the Mac has reminders on)", "stage": 4, "ios": "RealApp.swift", "iosMark": ".badge(model.journalActions ?", "since": "deploy", "android": "todo" },
+        { "id": "app.tabbar-shrinks", "does": "The tab bar shrinks as you scroll down", "ios": "RealApp.swift", "iosMark": ".tabBarMinimizeBehavior(.onScrollDown)", "android": "todo", "note": "Android: the navigation bar hides on scroll, as Material does." },
+        { "id": "app.portrait", "does": "Portrait only", "ios": "Real/Info.plist", "iosMark": "UIInterfaceOrientationPortrait", "android": "todo", "note": "Android 16 and later ignore an orientation lock on large screens: the layout has to stand a wide window." },
+        { "id": "app.live-updates", "does": "Lists change by themselves as chats change on the computer", "ios": "AppModel.swift", "iosMark": "relay.socket(\"/ws/events\")", "android": "todo" },
+        { "id": "app.live-retry", "does": "The live updates come back by themselves 2 seconds after they break", "ios": "AppModel.swift", "iosMark": "m.eventsRetry = Task {", "android": "todo" },
+        { "id": "app.foreground", "does": "Back in the app: it reconnects and refreshes at once", "ios": "RealApp.swift", "iosMark": "model.foreground()", "android": "todo" },
+        { "id": "app.hold-order", "does": "While a finger is on a list, and 2 seconds after, its rows keep their order; statuses still change in place", "ios": "AppModel.swift", "iosMark": "func holdOrder(_ touching: Bool)", "android": "todo" },
+        { "id": "app.back-to-chat", "does": "Opening a chat that is already on the way back returns to it instead of stacking it again", "ios": "Components.swift", "iosMark": "if let i = lastIndex(of: .chat(id)) { removeSubrange", "android": "todo", "note": "iPhone: Back button and swipe from the edge. Android: the system's predictive back does both." },
+        { "id": "app.chat-renamed", "does": "A chat whose id changes stays open (Codex gives the real id with the first message)", "ios": "Components.swift", "iosMark": "path = path.map { $0 == .chat(r.from) ? .chat(r.to) : $0 }", "android": "todo" },
+        { "id": "app.pairing-kept", "does": "The pairing survives a restart, in the phone's secure storage and on this device only", "ios": "Machines.swift", "iosMark": "kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly", "android": "todo", "note": "Android: a key in the Keystore, left out of backups." },
+        { "id": "app.removed-there", "does": "Removed on the only computer: back to the pairing screen, with the reason", "ios": "AppModel.swift", "iosMark": "self.pairError = Self.explain(e)", "android": "todo" },
+        { "id": "app.status-dot", "does": "A status dot: working blue and breathing, needs you amber with a glow, open green, failed red, not running grey", "ios": "Theme.swift", "iosMark": "static func color(_ status: String) -> Color", "android": "todo" },
+        { "id": "app.status-dot-label", "does": "A screen reader hears the dot's status in words (\"Needs you\", \"Not running\")", "ios": "Theme.swift", "iosMark": ".accessibilityLabel(Theme.label(status))", "android": "todo" },
+        { "id": "app.reduce-motion", "does": "With Reduce Motion the working dot does not breathe", "ios": "Theme.swift", "iosMark": "status == \"working\" && !reduceMotion", "since": "deploy", "android": "todo", "note": "Android: \"Remove animations\" (animator duration scale 0)." },
+        { "id": "app.ago", "does": "Short times on rows (\"now\", \"5m\", \"2h\", \"3d\") that move on by themselves", "ios": "Theme.swift", "iosMark": "static func ago(", "android": "todo" },
+        { "id": "app.space-accent", "does": "Each Space has its own accent colour, in dark and light", "ios": "Theme.swift", "iosMark": "static func accent(_ spaceId: String?, in spaces: [Space])", "android": "todo" }
+      ]
+    },
+    {
+      "id": "connection",
+      "title": "Connection banner (Home and a chat)",
+      "ios": "ios/Real/Components.swift",
+      "stage": 1,
+      "actions": [
+        { "id": "connection.connecting", "does": "\"Connecting to <computer>…\" with a spinner until it answers", "ios": "Components.swift", "iosMark": "\"Connecting to \\(model.macName)…\"", "android": "todo" },
+        { "id": "connection.offline", "does": "\"<computer> is offline · open Real on it\" when the relay answers and the computer does not", "ios": "Components.swift", "iosMark": "is offline · open Real on it", "android": "todo" },
+        { "id": "connection.no-network", "does": "\"No connection · check your network\" after 3 failed tries", "ios": "Components.swift", "iosMark": "\"No connection · check your network\"", "android": "todo" },
+        { "id": "connection.all-offline", "does": "With several computers: \"Your computers are offline\" only when none answers", "stage": 6, "ios": "Components.swift", "iosMark": "\"Your computers are offline\"", "android": "todo" },
+        { "id": "connection.size", "does": "The banner stops growing with the text size, so it stays one line", "ios": "Components.swift", "iosMark": "// one line over the content, not half the screen", "android": "todo" }
+      ]
+    },
+    {
+      "id": "pair",
+      "title": "Pairing",
+      "ios": "ios/Real/PairView.swift",
+      "stage": 1,
+      "actions": [
+        { "id": "pair.how", "does": "Says where the code is on the computer (\"+ → Connect iPhone…, then scan the code\")", "ios": "PairView.swift", "iosMark": "then scan the code.\"", "android": "todo", "note": "Android: the words name the phone, not the iPhone, once the Mac's menu does." },
+        { "id": "pair.scan", "does": "Scan QR Code opens the camera", "ios": "PairView.swift", "iosMark": "Label(\"Scan QR Code\"", "android": "todo" },
+        { "id": "pair.camera-ask", "does": "The first scan asks for the camera", "ios": "PairView.swift", "iosMark": "AVCaptureDevice.requestAccess(for: .video)", "android": "todo" },
+        { "id": "pair.camera-off", "does": "Camera denied: an alert says so and offers the pairing link instead", "ios": "PairView.swift", "iosMark": ".alert(\"Camera access is off\"", "android": "todo" },
+        { "id": "pair.camera-settings", "does": "Open Settings in that alert opens the app's system settings", "ios": "PairView.swift", "iosMark": "UIApplication.openSettingsURLString", "android": "todo" },
+        { "id": "pair.paste", "does": "Paste Link pairs with a copied pairing link", "ios": "PairView.swift", "iosMark": "Label(\"Paste Link\"", "android": "todo", "note": "Android also opens a tapped pairing link in the app (App Links); the iPhone has no such link." },
+        { "id": "pair.bad-code", "does": "Another code or text: \"That isn’t a Real pairing code.\"", "ios": "PairView.swift", "iosMark": "That isn’t a Real pairing code.", "android": "todo" },
+        { "id": "pair.busy", "does": "\"Pairing with your Mac…\" with a spinner in place of the buttons", "ios": "PairView.swift", "iosMark": "\"Pairing with your Mac…\"", "android": "todo" },
+        { "id": "pair.err-expired", "does": "A used or old code says to show a new one", "ios": "AppModel.swift", "iosMark": "case \"offer_expired\":", "android": "todo" },
+        { "id": "pair.err-invalid", "does": "A code that is no longer valid says so", "ios": "AppModel.swift", "iosMark": "case \"bad_secret\":", "android": "todo" },
+        { "id": "pair.err-removed", "does": "\"This iPhone was removed on your Mac\" says to scan again", "ios": "AppModel.swift", "iosMark": "case \"unknown_device\":", "android": "todo" },
+        { "id": "pair.err-many", "does": "20 devices already paired: says to remove one on the computer", "ios": "AppModel.swift", "iosMark": "case \"too_many_devices\":", "android": "todo" },
+        { "id": "pair.err-again", "does": "The computer asks to pair again: says how", "ios": "AppModel.swift", "iosMark": "case \"auth_required\":", "android": "todo" },
+        { "id": "pair.err-offline", "does": "The computer is offline: says to open Real on it", "ios": "AppModel.swift", "iosMark": "\"Your Mac is offline. Open Real on it, then scan again.\"", "android": "todo" },
+        { "id": "pair.err-unreachable", "does": "No answer in 20 seconds: \"Couldn’t reach your Mac…\"", "ios": "AppModel.swift", "iosMark": "Couldn’t reach your Mac. Check that Real is running", "android": "todo" },
+        { "id": "pair.err-haptic", "does": "A failed pairing is felt (error haptic)", "ios": "PairView.swift", "iosMark": ".sensoryFeedback(.error, trigger: model.pairError)", "android": "todo" },
+        { "id": "pair.demo", "does": "Try the Demo opens the sample world without a computer", "stage": 6, "ios": "PairView.swift", "iosMark": "Text(\"Try the Demo\")", "android": "todo" },
+        { "id": "pair.get-mac", "does": "\"No Real on your Mac yet?\" opens the website", "ios": "PairView.swift", "iosMark": "No Real on your Mac yet?", "android": "todo" },
+        { "id": "pair.about", "does": "ⓘ opens About Real before pairing", "stage": 6, "ios": "PairView.swift", "iosMark": "Button(\"About Real\", systemImage: \"info.circle\")", "android": "todo" },
+        { "id": "pair.encrypted", "does": "Says that the connection is end-to-end encrypted", "ios": "PairView.swift", "iosMark": "Label(\"End-to-end encrypted\"", "android": "todo" },
+        { "id": "pair.large-text", "does": "With large text the screen scrolls instead of cutting off", "ios": "PairView.swift", "iosMark": "content.frame(minHeight: geo.size.height)", "android": "todo" }
+      ]
+    },
+    {
+      "id": "scanner",
+      "title": "QR scanner",
+      "ios": "ios/Real/PairView.swift",
+      "stage": 1,
+      "actions": [
+        { "id": "scanner.found", "does": "A Real pairing code closes the camera and pairs; other codes are ignored", "ios": "PairView.swift", "iosMark": "guard !found, Offer.parse(code) != nil", "android": "todo" },
+        { "id": "scanner.haptic", "does": "Finding the code is felt (success haptic)", "ios": "PairView.swift", "iosMark": ".sensoryFeedback(.success, trigger: found)", "android": "todo" },
+        { "id": "scanner.hint", "does": "A hint over the camera says what to point at", "ios": "PairView.swift", "iosMark": "Text(\"Point at the code:", "android": "todo" },
+        { "id": "scanner.close", "does": "Close leaves the camera", "ios": "PairView.swift", "iosMark": ".glassEffect(.regular.interactive(), in: .circle)", "android": "todo" },
+        { "id": "scanner.unavailable", "does": "No usable camera: says so and offers the pairing link", "ios": "PairView.swift", "iosMark": "\"Camera unavailable\"", "android": "todo" }
+      ]
+    },
+    {
+      "id": "home",
+      "title": "Home (Spaces tab)",
+      "ios": "ios/Real/SpacesView.swift",
+      "stage": 1,
+      "actions": [
+        { "id": "home.needs", "does": "Needs you, in amber: the chats that wait for you, the longest waiting first", "ios": "SpacesView.swift", "iosMark": "group(\"Needs you\", home.needs", "android": "todo" },
+        { "id": "home.working", "does": "Working: the chats that work, the newest first", "ios": "SpacesView.swift", "iosMark": "group(\"Working\"", "android": "todo" },
+        { "id": "home.open", "does": "Open: the chats that are alive and free", "ios": "SpacesView.swift", "iosMark": "group(\"Open\"", "android": "todo" },
+        { "id": "home.recent", "does": "Recent: the five that went to sleep last", "ios": "SpacesView.swift", "iosMark": "group(\"Recent\"", "android": "todo" },
+        { "id": "home.show-more", "does": "A group shows 8 chats; Show N more opens the rest", "ios": "SpacesView.swift", "iosMark": "Button(\"Show \\(chats.count - rows) more\")", "android": "todo" },
+        { "id": "home.open-chat", "does": "Tap a chat: opens it", "ios": "SpacesView.swift", "iosMark": "NavigationLink(value: Route.chat(a.id)) { LiveRow(", "android": "todo" },
+        { "id": "home.row-text", "does": "A row shows the name, when, and one line of the last reply or prompt", "ios": "SpacesView.swift", "iosMark": "} else if let event = agent.lastReply ?? agent.lastPrompt", "android": "todo" },
+        { "id": "home.row-finished", "does": "\"Finished · …\" in green on a chat that ended its work while you were elsewhere, until you open it", "ios": "SpacesView.swift", "iosMark": "AttributedString(\"Finished · \")", "android": "todo" },
+        { "id": "home.row-place", "does": "A row says its Space and project, with the Space's colour", "ios": "SpacesView.swift", "iosMark": "Text(agent.projectId == nil ? space.title : \"\\(space.title) › \\(model.projectTitle(space, agent.projectId))\")", "android": "todo" },
+        { "id": "home.row-place-short", "does": "With one Space's chip on, a row names only the project", "ios": "SpacesView.swift", "iosMark": "if let space, inSpace {", "android": "todo" },
+        { "id": "home.row-machine", "does": "With several computers a row names its computer", "stage": 6, "ios": "SpacesView.swift", "iosMark": "Text(\"· \\(m.name)\")", "android": "todo" },
+        { "id": "home.row-dimmed", "does": "Rows of a computer that is offline are dimmed", "stage": 6, "ios": "SpacesView.swift", "iosMark": ".opacity(model.machineInfo(for: agent.id)?.online == false ? 0.5 : 1)", "android": "todo" },
+        { "id": "home.space-chips", "does": "Tap a Space chip: shows only its chats; All shows every chat", "ios": "SpacesView.swift", "iosMark": "withAnimation(.snappy) { selected = id }", "android": "todo" },
+        { "id": "home.space-chips-kept", "does": "The chosen chip is kept on this phone", "ios": "SpacesView.swift", "iosMark": "@AppStorage(\"homeSpace\") private var filter", "android": "todo" },
+        { "id": "home.space-chips-needs", "does": "A chip counts its chats that need you, also for a screen reader (\"2 need you\")", "ios": "SpacesView.swift", "iosMark": ".accessibilityValue(needs > 0 ? \"\\(needs) need you\" : \"\")", "android": "todo" },
+        { "id": "home.space-chips-one", "does": "No chips with only one Space", "ios": "SpacesView.swift", "iosMark": "if model.visibleSpaces.count > 1 { SpaceChips(", "android": "todo" },
+        { "id": "home.space-card", "does": "Tap a Space card: opens the Space", "ios": "SpacesView.swift", "iosMark": "NavigationLink(value: Route.space(sp.id)) { SpaceCard(space: sp) }", "android": "todo" },
+        { "id": "home.space-card-text", "does": "A card shows the Space's mark, how many chats and projects, and counts by status", "ios": "SpacesView.swift", "iosMark": "if !big { StatusCounts(chats: chats) }", "android": "todo" },
+        { "id": "home.space-card-latest", "does": "A card shows its latest chat with its status and time", "ios": "SpacesView.swift", "iosMark": "if let latest = chats.first, !big {", "android": "todo" },
+        { "id": "home.space-card-large", "does": "Largest text sizes: the counts go under the name, the mark and the latest chat are left out", "ios": "SpacesView.swift", "iosMark": "if big { StatusCounts(chats: chats).padding(.top, 4) }", "android": "todo" },
+        { "id": "home.space-card-dimmed", "does": "A Space card of an offline computer is dimmed", "stage": 6, "ios": "SpacesView.swift", "iosMark": ".opacity(model.machineInfo(for: space.id)?.online == false ? 0.5 : 1)", "android": "todo" },
+        { "id": "home.new-space", "does": "+ next to Spaces opens New Space; off while no computer answers", "stage": 2, "ios": "SpacesView.swift", "iosMark": "Button(\"New Space\", systemImage: \"plus\") { newSpace = true }", "android": "todo" },
+        { "id": "home.new-chat", "does": "The pencil opens New Chat, in the chip's Space", "stage": 2, "ios": "SpacesView.swift", "iosMark": "NewChatButton(spaceId: filter.isEmpty ? nil : filter)", "since": "deploy", "android": "todo" },
+        { "id": "home.new-chat-off", "does": "The pencil is off while no computer answers or there is no Space", "stage": 2, "ios": "NewChatView.swift", "iosMark": ".disabled(!model.isReady || model.spaces.allSatisfy(\\.isOther))", "android": "todo" },
+        { "id": "home.settings", "does": "The gear opens Settings", "stage": 6, "ios": "SettingsView.swift", "iosMark": "Button(\"Settings\", systemImage: \"gearshape\")", "since": "deploy", "android": "todo" },
+        { "id": "home.subtitle", "does": "Under the title: the computer, how many chats work and how many wait", "ios": "SpacesView.swift", "iosMark": "parts.append(\"\\(needs) waiting\")", "android": "todo" },
+        { "id": "home.subtitle-machines", "does": "With several computers: how many are online (\"2 of 3 computers online\")", "stage": 6, "ios": "SpacesView.swift", "iosMark": "\"\\(online) of \\(all) computers online\"", "android": "todo" },
+        { "id": "home.refresh", "does": "Pull down: refreshes", "ios": "SpacesView.swift", "iosMark": ".refreshable { await model.refresh() }\n      .navigationTitle(\"Real\")", "android": "todo" },
+        { "id": "home.loading", "does": "A spinner until the first list arrives, not an empty screen", "ios": "AppModel.swift", "iosMark": "private(set) var loaded = false", "android": "todo" },
+        { "id": "home.empty", "does": "No Spaces: says what a Space is and offers New Space", "ios": "SpacesView.swift", "iosMark": "Label(\"No Spaces yet\"", "android": "todo" },
+        { "id": "home.other-space", "does": "\"Other\" (chats outside every Space) shows only when it has chats", "ios": "AppModel.swift", "iosMark": "ChatOrder.visibleSpaces(spaces, chats: agents)", "since": "deploy", "android": "todo" }
+      ]
+    },
+    {
+      "id": "space",
+      "title": "A Space",
+      "ios": "ios/Real/SpacesView.swift",
+      "stage": 1,
+      "actions": [
+        { "id": "space.now", "does": "Now: the chats that wait for you, then the ones that work", "ios": "SpacesView.swift", "iosMark": "section(\"now\", \"Now\"", "since": "deploy", "android": "todo" },
+        { "id": "space.active", "does": "Active: projects with a chat in the last two weeks; Recent when none moved lately", "ios": "SpacesView.swift", "iosMark": "section(\"active\", rows.quiet ? \"Recent\" : \"Active\"", "since": "deploy", "android": "todo" },
+        { "id": "space.older", "does": "Older: quiet and empty projects, folded at first", "ios": "SpacesView.swift", "iosMark": "section(\"older\", \"Older\"", "since": "deploy", "android": "todo" },
+        { "id": "space.general", "does": "General, the chats of no project, stands last", "ios": "SpacesView.swift", "iosMark": "Section { row(nil).id(\"general\") }", "since": "deploy", "android": "todo" },
+        { "id": "space.fold", "does": "Tap a section's header: folds or opens it", "ios": "SpacesView.swift", "iosMark": "setOpen(key, !open)", "since": "deploy", "android": "todo" },
+        { "id": "space.fold-kept", "does": "The phone remembers the folded sections per Space", "ios": "SpacesView.swift", "iosMark": "@AppStorage(\"spaceFolds\")", "since": "deploy", "android": "todo" },
+        { "id": "space.fold-a11y", "does": "A header tells a screen reader its count and whether it is open or folded", "ios": "SpacesView.swift", "iosMark": ".accessibilityValue(open ? \"Open\" : \"Folded\")", "since": "deploy", "android": "todo" },
+        { "id": "space.header-large", "does": "Largest text sizes: a header's buttons go under its name", "ios": "SpacesView.swift", "iosMark": "let stack = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout", "since": "deploy", "android": "todo" },
+        { "id": "space.sort", "does": "↑↓ sorts the projects: Recent activity, Name or Chats; kept on this phone", "ios": "SpacesView.swift", "iosMark": "Picker(\"Sort Projects\", selection: $sortRaw)", "android": "todo" },
+        { "id": "space.project", "does": "Tap a project: opens its chats", "ios": "SpacesView.swift", "iosMark": "NavigationLink(value: Route.project(spaceId, pid))", "since": "deploy", "android": "todo" },
+        { "id": "space.project-row", "does": "A project's row: its newest chat with the time, who needs you, who works, how many chats", "ios": "SpacesView.swift", "iosMark": "Text(\"\\(newest.title) · \\(Theme.ago(newest.lastActiveDate, now: ctx.date))\")", "android": "todo" },
+        { "id": "space.project-row-empty", "does": "A project without chats is dimmed", "ios": "SpacesView.swift", "iosMark": ".foregroundStyle(chats.isEmpty ? .secondary : .primary)", "android": "todo" },
+        { "id": "space.project-row-a11y", "does": "A screen reader hears the row as one: chats, who needs you, who works, the newest", "ios": "SpacesView.swift", "iosMark": "newest.map { \"Newest: \\($0.title)\" }", "since": "deploy", "android": "todo" },
+        { "id": "space.project-new-chat", "does": "+ on a project's row: New Chat in that project, without opening it", "stage": 2, "ios": "SpacesView.swift", "iosMark": "model.newChat = .init(spaceId: spaceId, projectId: pid, exact: true)", "since": "deploy", "android": "todo" },
+        { "id": "space.project-new-chat-a11y", "does": "That + is named \"New Chat in <project>\"", "stage": 2, "ios": "SpacesView.swift", "iosMark": ".accessibilityLabel(\"New Chat in \\(model.projectTitle(space, pid))\")", "since": "deploy", "android": "todo" },
+        { "id": "space.project-new-chat-off", "does": "That + is off while the Space's computer is offline", "stage": 2, "ios": "SpacesView.swift", "iosMark": ".disabled(!model.isReachable(spaceId))", "since": "deploy", "android": "todo" },
+        { "id": "space.new-project", "does": "+ in the header opens the name field for a new project", "stage": 2, "ios": "SpacesView.swift", "iosMark": ".disabled(addingProject || !model.isReady(for: spaceId))", "android": "todo" },
+        { "id": "space.new-project-row", "does": "A Space without projects has a New project row", "stage": 2, "ios": "SpacesView.swift", "iosMark": "Label(\"New project\", systemImage: \"plus\")", "android": "todo" },
+        { "id": "space.new-project-stays", "does": "A project made here stays in view though it has no chats yet", "stage": 2, "ios": "SpacesView.swift", "iosMark": "made.insert(id)", "since": "deploy", "android": "todo" },
+        { "id": "space.find", "does": "Find a project: narrows every section, folded or not, to one list", "stage": 2, "ios": "SpacesView.swift", "iosMark": "prompt: \"Find a project\"", "since": "deploy", "android": "todo" },
+        { "id": "space.find-none", "does": "No match: \"No projects match\", with the words you typed", "stage": 2, "ios": "SpacesView.swift", "iosMark": "\"No projects match\"", "since": "deploy", "android": "todo" },
+        { "id": "space.new-chat", "does": "The pencil opens New Chat in this Space", "stage": 2, "ios": "SpacesView.swift", "iosMark": "NewChatButton(spaceId: spaceId) }", "android": "todo" },
+        { "id": "space.show-map", "does": "Show on Map opens the Map at this Space", "stage": 3, "ios": "SpacesView.swift", "iosMark": "Button(\"Show on Map\", systemImage: \"map\")", "android": "todo" },
+        { "id": "space.subtitle", "does": "Under the title: the folder; with several computers, the computer and whether it is offline", "ios": "SpacesView.swift", "iosMark": "private var spaceSubtitle: String", "android": "todo" },
+        { "id": "space.empty", "does": "No chats: says to start one with + at a project", "ios": "SpacesView.swift", "iosMark": "No chats here yet. Start one with + at a project.", "since": "deploy", "android": "todo" },
+        { "id": "space.archived", "does": "Archived, the last row with its count: opens and folds the archived chats, folded each time", "stage": 2, "ios": "SpacesView.swift", "iosMark": "showsArchived.toggle()", "since": "deploy", "android": "todo" },
+        { "id": "space.archived-open", "does": "Tap an archived chat: opens it", "stage": 2, "ios": "SpacesView.swift", "iosMark": ".modifier(ArchivedMenu(agent: a))\n        }\n", "since": "deploy", "android": "todo" },
+        { "id": "space.archived-a11y", "does": "A screen reader hears how many are archived and whether the row is open", "stage": 2, "ios": "SpacesView.swift", "iosMark": "showsArchived ? \"Expanded\" : \"Collapsed\"", "since": "deploy", "android": "todo" },
+        { "id": "space.refresh", "does": "Pull down: refreshes", "ios": "SpacesView.swift", "iosMark": ".refreshable { await model.refresh() }\n    .navigationTitle(space?.title ?? \"Space\")", "android": "todo" }
+      ]
+    },
+    {
+      "id": "project",
+      "title": "A project's chats",
+      "ios": "ios/Real/SpacesView.swift",
+      "stage": 1,
+      "actions": [
+        { "id": "project.order", "does": "Pinned chats first, then the newest", "ios": "SpacesView.swift", "iosMark": "ForEach(order.shown) { row($0) }", "since": "deploy", "android": "todo" },
+        { "id": "project.older", "does": "Chats asleep for over two days wait behind Show N older", "ios": "SpacesView.swift", "iosMark": "Button(\"Show \\(order.older.count) older\")", "android": "todo" },
+        { "id": "project.open-chat", "does": "Tap a chat: opens it", "ios": "SpacesView.swift", "iosMark": "NavigationLink(value: Route.chat(a.id)) { ChatRow(agent: a) }", "since": "deploy", "android": "todo" },
+        { "id": "project.new-chat", "does": "The pencil opens New Chat in this project", "stage": 2, "ios": "SpacesView.swift", "iosMark": "NewChatButton(spaceId: spaceId, projectId: projectId, exact: true)", "since": "deploy", "android": "todo" },
+        { "id": "project.empty", "does": "No chats: says how to start one", "ios": "SpacesView.swift", "iosMark": "Start one with the pencil above.", "android": "todo" },
+        { "id": "project.refresh", "does": "Pull down: refreshes", "ios": "SpacesView.swift", "iosMark": ".refreshable { await model.refresh() }\n    .navigationTitle(model.projectTitle(space, projectId))", "since": "deploy", "android": "todo" }
+      ]
+    },
+    {
+      "id": "chat-row",
+      "title": "A chat's row in lists",
+      "ios": "ios/Real/Components.swift",
+      "stage": 1,
+      "actions": [
+        { "id": "chat-row.content", "does": "Status, name, when, and the last prompt (two lines, one in compact lists)", "ios": "Components.swift", "iosMark": ".lineLimit(compact ? 1 : 2)", "android": "todo" },
+        { "id": "chat-row.pinned", "does": "A pin before the name of a pinned chat", "ios": "Components.swift", "iosMark": "Image(systemName: \"pin.fill\")", "android": "todo" },
+        { "id": "chat-row.agent-mark", "does": "A small mark names the agent when it is not Claude Code", "ios": "Components.swift", "iosMark": "if let mark = agent.mark {", "android": "todo" },
+        { "id": "chat-row.branch-mark", "does": "A branch has a branch icon, named \"Branched from <chat>\"", "ios": "Components.swift", "iosMark": ".accessibilityLabel(model.branchedFrom(agent))", "android": "todo" },
+        { "id": "chat-row.swipe-pin", "does": "Swipe right: Pin or Unpin", "stage": 2, "ios": "Components.swift", "iosMark": ".swipeActions(edge: .leading)", "android": "todo", "note": "Android: swipe where it does not fight the back gesture, and the same in the long-press menu." },
+        { "id": "chat-row.swipe-archive", "does": "Swipe left: Archive", "stage": 2, "ios": "Components.swift", "iosMark": ".swipeActions(edge: .trailing)", "android": "todo", "note": "Android: as for Pin, also in the long-press menu." },
+        { "id": "chat-row.branch-menu", "does": "Touch and hold a branch: says where it came from; a tap opens that chat", "stage": 2, "ios": "Components.swift", "iosMark": "content.contextMenu { BranchItem(", "since": "deploy", "android": "todo" },
+        { "id": "chat-row.unarchive", "does": "Touch and hold an archived chat: Unarchive", "stage": 2, "ios": "Components.swift", "iosMark": "Button(\"Unarchive\", systemImage: \"tray.and.arrow.up\") { model.unarchive(agent) }", "since": "deploy", "android": "todo" },
+        { "id": "chat-row.ring", "does": "A thin violet ring on a chat Proactive wrote to, until you look at it after that turn", "stage": 4, "ios": "Components.swift", "iosMark": "if agent.proactiveAt != nil {", "android": "todo" },
+        { "id": "chat-row.moment", "does": "A small orb on a chat with a moment waiting, named \"Real noticed: …\"", "stage": 4, "ios": "ProactiveViews.swift", "iosMark": ".accessibilityLabel(\"Real noticed: \\(mo.kindName)\")", "android": "todo" },
+        { "id": "chat-row.large-text", "does": "Largest text sizes: the project goes on a line of its own", "ios": "Components.swift", "iosMark": "if showPlace, inSpace, typeSize.isAccessibilitySize {", "since": "deploy", "android": "todo" }
+      ]
+    },
+    {
+      "id": "search",
+      "title": "Search tab",
+      "ios": "ios/Real/SpacesView.swift",
+      "stage": 2,
+      "actions": [
+        { "id": "search.type", "does": "Typing searches chats by Space, project, name, prompt and reply at once", "ios": "SpacesView.swift", "iosMark": "SwitcherList(current: nil, query: query)", "android": "todo" },
+        { "id": "search.needs", "does": "Before typing: the chats that need you", "ios": "SpacesView.swift", "iosMark": "Section(\"Needs you\") { ForEach(needs)", "android": "todo" },
+        { "id": "search.recent", "does": "Before typing: the chats opened last on this phone; without any, the newest chats", "ios": "SpacesView.swift", "iosMark": "Section(\"Recent\") { ForEach(Array(recent))", "android": "todo" },
+        { "id": "search.deep", "does": "The computers' own search adds conversations and older chats, found first", "ios": "SpacesView.swift", "iosMark": "await model.searchChats(q)", "android": "todo" },
+        { "id": "search.passage", "does": "A found chat shows the passage that matched, the words in bold; \"You:\" before your own", "ios": "SpacesView.swift", "iosMark": "s.role == \"user\" ? \"You: \" : \"\"", "android": "todo" },
+        { "id": "search.archived", "does": "Archived chats are found too, last, and marked Archived", "ios": "Components.swift", "iosMark": "Text(\" · Archived\")", "since": "deploy", "android": "todo" },
+        { "id": "search.older-chat", "does": "A found chat too old for the lists opens like any other", "ios": "SpacesView.swift", "iosMark": "model.remember(hit.agent)", "android": "todo" },
+        { "id": "search.none", "does": "No results: says so", "ios": "SpacesView.swift", "iosMark": "ContentUnavailableView.search(text: q)", "android": "todo" }
+      ]
+    },
+    {
+      "id": "switcher",
+      "title": "Go to Chat (from a chat's title)",
+      "ios": "ios/Real/SpacesView.swift",
+      "stage": 2,
+      "actions": [
+        { "id": "switcher.back-to", "does": "Back to <the chat before>", "ios": "SpacesView.swift", "iosMark": "Text(\"Back to \\(before.title)\")", "android": "todo" },
+        { "id": "switcher.near", "does": "The other chats of this project", "ios": "SpacesView.swift", "iosMark": "ForEach(near) { row($0, place: false) }", "android": "todo" },
+        { "id": "switcher.pick", "does": "Tap a chat: opens it over this one, so Back returns here", "ios": "SpacesView.swift", "iosMark": "openChat(id)", "android": "todo" },
+        { "id": "switcher.search", "does": "Its search field finds every chat, as the Search tab does", "ios": "SpacesView.swift", "iosMark": "SwitcherList(current: current, query: query)", "android": "todo" },
+        { "id": "switcher.current", "does": "The chat you are in cannot be picked", "ios": "SpacesView.swift", "iosMark": ".disabled(a.id == current)", "android": "todo" },
+        { "id": "switcher.close", "does": "Close, or drag the sheet down; it opens half height and grows", "ios": "SpacesView.swift", "iosMark": "Button(\"Close\", systemImage: \"xmark\") { dismiss() }", "android": "todo" }
+      ]
+    },
+    {
+      "id": "chat",
+      "title": "A chat: title and menu",
+      "ios": "ios/Real/ChatView.swift",
+      "stage": 1,
+      "actions": [
+        { "id": "chat.title", "does": "The title shows the name, status, place and how messages reach it", "ios": "ChatView.swift", "iosMark": "private var subtitle: String", "android": "todo" },
+        { "id": "chat.title-tap", "does": "Tap the title: Go to Chat", "stage": 2, "ios": "ChatView.swift", "iosMark": "Button { switching = true } label:", "android": "todo" },
+        { "id": "chat.title-key", "does": "⌘K on a hardware keyboard: Go to Chat", "stage": 2, "ios": "ChatView.swift", "iosMark": ".keyboardShortcut(\"k\", modifiers: .command)", "android": "todo", "note": "Android: Ctrl+K." },
+        { "id": "chat.title-a11y", "does": "A screen reader hears the name, the status and \"Goes to another chat.\"", "ios": "ChatView.swift", "iosMark": ".accessibilityHint(\"Goes to another chat.\")", "android": "todo" },
+        { "id": "chat.back-menu", "does": "Touch and hold Back: the list of screens before", "ios": "ChatView.swift", "iosMark": ".navigationTitle(agent?.title ?? \"Chat\")", "android": "not-needed", "why": "The menu belongs to the iPhone's own back button; Android's back has none. Back to <chat> in Go to Chat does the same." },
+        { "id": "chat.view", "does": "Terminal or Chat: a switch at the top; the choice is kept for every chat", "ios": "ChatView.swift", "iosMark": "Picker(\"View\", selection: $mode.animation(.snappy))", "android": "todo" },
+        { "id": "chat.next", "does": "\"Next\" shows when another chat needs you; a tap opens it", "ios": "ChatView.swift", "iosMark": "NextChip(agent: next) { openChat(next.id) }", "android": "todo" },
+        { "id": "chat.next-a11y", "does": "A screen reader hears whose turn it is: \"Next: <chat> needs you\"", "ios": "ChatView.swift", "iosMark": ".accessibilityLabel(\"Next: \\(agent.title) needs you\")", "android": "todo" },
+        { "id": "chat.no-tabbar", "does": "The tab bar is hidden in a chat", "ios": "ChatView.swift", "iosMark": ".toolbar(.hidden, for: .tabBar)", "android": "todo" },
+        { "id": "chat.seen", "does": "Opening a chat clears its \"Finished\" and puts it first in Recent", "ios": "ChatView.swift", "iosMark": "model.open(agentId)", "android": "todo" },
+        { "id": "chat.seen-ring", "does": "Looking at the chat after its turn clears Proactive's ring everywhere", "stage": 4, "ios": "ChatView.swift", "iosMark": "model.proactiveSeen(agentId)", "android": "todo" },
+        { "id": "chat.notes", "does": "The book opens the notes of the chat's project", "stage": 4, "ios": "ChatView.swift", "iosMark": "Button(\"Notes\", systemImage: \"book.pages\")", "android": "todo" },
+        { "id": "chat.pin", "does": "More → Pin or Unpin", "stage": 2, "ios": "ChatView.swift", "iosMark": "Button(agent.pinned == true ? \"Unpin\" : \"Pin\"", "android": "todo" },
+        { "id": "chat.archive", "does": "More → Archive", "stage": 2, "ios": "ChatView.swift", "iosMark": "Button(\"Archive\", systemImage: \"archivebox\", role: .destructive)", "android": "todo" },
+        { "id": "chat.unarchive", "does": "More → Unarchive on an archived chat", "stage": 2, "ios": "ChatView.swift", "iosMark": "Button(\"Unarchive\"", "since": "deploy", "android": "todo" },
+        { "id": "chat.map", "does": "More → Show on Map opens the Map at the chat's Space", "stage": 3, "ios": "ChatView.swift", "iosMark": "Button(\"Show on Map\", systemImage: \"map\")", "android": "todo" },
+        { "id": "chat.branch", "does": "More → Branch… asks for a name (optional) and opens a new chat with this conversation so far", "stage": 2, "ios": "ChatView.swift", "iosMark": ".alert(\"Branch Chat\"", "android": "todo" },
+        { "id": "chat.branch-off", "does": "Branch… is only for Claude Code and Codex, and off until the chat has a message", "stage": 2, "ios": "ChatView.swift", "iosMark": "if agent.canBranch {", "android": "todo" },
+        { "id": "chat.branch-error", "does": "A refused branch says why", "stage": 2, "ios": "ChatView.swift", "iosMark": ".alert(\"Could not branch\"", "android": "todo" }
+      ]
+    },
+    {
+      "id": "transcript",
+      "title": "A chat: messages (Chat view)",
+      "ios": "ios/Real/ChatView.swift",
+      "stage": 1,
+      "actions": [
+        { "id": "transcript.messages", "does": "Your messages in grey bubbles at the right, the agent's as plain text", "ios": "ChatView.swift", "iosMark": "@ViewBuilder private func message(_ m: ChatMessage)", "android": "todo" },
+        { "id": "transcript.markdown", "does": "The agent's text shows headings, lists, quotes, code and tables", "ios": "MessageViews.swift", "iosMark": "private var blocks: [MarkdownBlock]", "android": "todo" },
+        { "id": "transcript.code-scroll", "does": "Wide code and tables scroll sideways", "ios": "MessageViews.swift", "iosMark": ".font(.system(.footnote, design: .monospaced))\n        .padding(12)", "android": "todo" },
+        { "id": "transcript.web-link", "does": "Tap a web link: opens the browser", "ios": "MessageViews.swift", "iosMark": "return .systemAction", "android": "todo" },
+        { "id": "transcript.file-link", "does": "Paths that are files on the computer are links; a tap opens the file", "stage": 2, "ios": "MessageViews.swift", "iosMark": "if let link = links[t] { onFile(link) }", "android": "todo" },
+        { "id": "transcript.earlier", "does": "Earlier messages loads the page before", "ios": "ChatView.swift", "iosMark": "Button(\"Earlier messages\")", "android": "todo" },
+        { "id": "transcript.poll", "does": "New messages come by themselves, faster while the chat works", "ios": "ChatModel.swift", "iosMark": "watching ? (fast ? 0.7 : 1.5) : 8", "android": "todo" },
+        { "id": "transcript.typed-out", "does": "A reply that arrives while you watch comes out over half a second; at once with Reduce Motion", "ios": "MessageViews.swift", "iosMark": "if typed && !reduceMotion {", "android": "todo" },
+        { "id": "transcript.pending", "does": "A message you sent is dim until the chat has it", "ios": "ChatView.swift", "iosMark": "UserBubble(text: p.text, pending: true)", "android": "todo" },
+        { "id": "transcript.working", "does": "Dots while the chat works, and a line of what it does now (\"Running npm test\")", "ios": "ChatView.swift", "iosMark": "if let live = chat.live {", "android": "todo" },
+        { "id": "transcript.working-a11y", "does": "A screen reader hears the dots as \"Working\"", "ios": "MessageViews.swift", "iosMark": ".accessibilityLabel(\"Working\")", "android": "todo" },
+        { "id": "transcript.steps", "does": "Tool calls fold into one row with their number and the last one; a tap shows each step", "ios": "MessageViews.swift", "iosMark": "Text(steps.count == 1 ?", "android": "todo" },
+        { "id": "transcript.steps-status", "does": "Each step has an icon of its tool and a mark for done or failed", "ios": "MessageViews.swift", "iosMark": "static func mark(_ status: String?)", "android": "todo" },
+        { "id": "transcript.question", "does": "A question shows its options as large buttons; one tap answers it", "ios": "MessageViews.swift", "iosMark": "onPick(n)", "android": "todo" },
+        { "id": "transcript.question-answered", "does": "An answered question marks the option taken and cannot be answered again", "ios": "MessageViews.swift", "iosMark": "\"Answered: \\($0)\"", "android": "todo" },
+        { "id": "transcript.question-off", "does": "A chat the phone cannot type into: \"Open this chat on your Mac to answer.\"", "ios": "MessageViews.swift", "iosMark": "Open this chat on your Mac to answer.", "android": "todo" },
+        { "id": "transcript.question-failed", "does": "An answer that did not go through: the options come back, with the reason", "ios": "ChatModel.swift", "iosMark": "chosen[question.id] = nil", "android": "todo" },
+        { "id": "transcript.bottom", "does": "Opens at the newest message", "ios": "ChatView.swift", "iosMark": ".defaultScrollAnchor(.bottom)\n", "android": "todo" },
+        { "id": "transcript.to-bottom", "does": "Sending or opening the keyboard scrolls to the newest message", "ios": "ChatView.swift", "iosMark": "private func toBottom()", "android": "todo" },
+        { "id": "transcript.drag-keyboard", "does": "Dragging the messages down puts the keyboard away", "ios": "ChatView.swift", "iosMark": ".scrollDismissesKeyboard(.interactively)", "android": "todo" },
+        { "id": "transcript.branched", "does": "In a branch, a line shows where it left its first chat; a tap opens that chat", "stage": 2, "ios": "ChatView.swift", "iosMark": "BranchMark(text:", "android": "todo" },
+        { "id": "transcript.loading", "does": "A spinner until the first page is there", "ios": "ChatView.swift", "iosMark": "if !chat.loaded {", "android": "todo" },
+        { "id": "transcript.error", "does": "\"Can’t load this chat\" with the reason", "ios": "ChatView.swift", "iosMark": "\"Can’t load this chat\"", "android": "todo" },
+        { "id": "transcript.empty", "does": "\"No messages yet\"", "ios": "ChatView.swift", "iosMark": "\"No messages yet\"", "android": "todo" },
+        { "id": "transcript.chips", "does": "Notes, pictures and files in your message show as chips, not as paths", "stage": 2, "ios": "MessageViews.swift", "iosMark": "MessageAttachments.split(text)", "android": "todo" }
+      ]
+    },
+    {
+      "id": "message-menu",
+      "title": "Touch and hold a message",
+      "ios": "ios/Real/MessageViews.swift",
+      "stage": 1,
+      "actions": [
+        { "id": "message-menu.copy", "does": "Copy: the whole message", "ios": "MessageViews.swift", "iosMark": "Button(\"Copy\", systemImage: \"doc.on.doc\")", "android": "todo" },
+        { "id": "message-menu.select", "does": "Select Text opens the message in a sheet where any part can be selected", "ios": "MessageViews.swift", "iosMark": "Button(\"Select Text\"", "android": "todo" },
+        { "id": "message-menu.select-done", "does": "Done closes that sheet", "ios": "MessageViews.swift", "iosMark": "Button(\"Done\", systemImage: \"checkmark\") { dismiss() }", "android": "todo" },
+        { "id": "message-menu.share", "does": "Share opens the system's share sheet", "ios": "MessageViews.swift", "iosMark": "ShareLink(item: text)", "android": "todo" },
+        { "id": "message-menu.remember", "does": "Remember This… makes a note with the message's words (when the Mac has it on)", "stage": 4, "ios": "MessageViews.swift", "iosMark": "Button(\"Remember This…\"", "android": "todo" }
+      ]
+    },
+    {
+      "id": "terminal",
+      "title": "A chat: Terminal view",
+      "ios": "ios/Real/Terminal.swift",
+      "stage": 1,
+      "actions": [
+        { "id": "terminal.live", "does": "The session's own screen, as on the computer", "ios": "Terminal.swift", "iosMark": "api.terminal(agentId, cols: size.cols, rows: size.rows)", "android": "todo" },
+        { "id": "terminal.size", "does": "The session takes the phone's width and height, and follows a change", "ios": "Terminal.swift", "iosMark": "{\"type\":\"resize\"", "android": "todo" },
+        { "id": "terminal.kept", "does": "Switching between Chat and Terminal keeps the screen", "ios": "Terminal.swift", "iosMark": "if let view { return view }", "android": "todo" },
+        { "id": "terminal.colors", "does": "VS Code colours in dark, Solarized in light; they follow the theme", "ios": "Terminal.swift", "iosMark": "static let light = TermTheme(", "android": "todo" },
+        { "id": "terminal.type", "does": "Tap the terminal: the keyboard types straight into it and the composer steps aside", "ios": "ChatView.swift", "iosMark": "if !(mode == .terminal && term.typing) { bottomBar }", "android": "todo" },
+        { "id": "terminal.keybar", "does": "While typing there, a bar over the keyboard has Esc, Ctrl, Tab, arrows and the like", "ios": "Terminal.swift", "iosMark": "override func reloadInputViews()", "android": "todo", "note": "On the iPhone this bar is SwiftTerm's; Android needs its own." },
+        { "id": "terminal.keybar-hide", "does": "The last key of that bar puts the keyboard away", "ios": "Terminal.swift", "iosMark": "inputView = nil", "android": "not-needed", "why": "Android's Back gesture and the keyboard's own button put it away." },
+        { "id": "terminal.scroll", "does": "One finger scrolls back through the output", "ios": "Terminal.swift", "iosMark": "var wheelScrolls: Bool { getTerminal().mouseMode != .off }", "android": "todo" },
+        { "id": "terminal.wheel", "does": "In a full-screen program the finger scrolls it as a mouse wheel, and a flick coasts", "ios": "Terminal.swift", "iosMark": "TerminalWheel.coast(velocity:", "android": "todo" },
+        { "id": "terminal.tap-click", "does": "A tap reaches a program that asked for the mouse as a click", "ios": "Terminal.swift", "iosMark": "override func mouseModeChanged(source: Terminal) {}", "android": "todo" },
+        { "id": "terminal.select", "does": "Touch and hold selects text to copy", "ios": "Terminal.swift", "iosMark": "final class RealTerminalView: TerminalView", "android": "todo", "note": "On the iPhone this is SwiftTerm's own gesture; Android needs it in its terminal view." },
+        { "id": "terminal.copy-remote", "does": "What a program copies there lands on the phone's clipboard", "ios": "Terminal.swift", "iosMark": "func clipboardCopy(", "android": "todo" },
+        { "id": "terminal.link", "does": "Tap a web link: opens the browser", "ios": "Terminal.swift", "iosMark": "func requestOpenLink(", "android": "todo" },
+        { "id": "terminal.glyph", "does": "Claude Code's step mark ⏺ shows as ●, not as an emoji box", "ios": "Terminal.swift", "iosMark": "static func drawable(", "android": "todo" },
+        { "id": "terminal.connecting", "does": "A spinner until the first output", "ios": "ChatView.swift", "iosMark": "if term.phase == .connecting ||", "android": "todo" },
+        { "id": "terminal.closed", "does": "\"Disconnected\" or \"The session detached\", with Reconnect", "ios": "ChatView.swift", "iosMark": "Button(\"Reconnect\")", "android": "todo" },
+        { "id": "terminal.reconnect-auto", "does": "It connects again by itself once the computer answers", "ios": "ChatView.swift", "iosMark": "if ready { term.reconnect(chatAPI) }", "android": "todo" },
+        { "id": "terminal.asleep", "does": "Not running: says so and offers Resume, which wakes the chat on the computer", "ios": "ChatView.swift", "iosMark": "Label(\"Not running\"", "android": "todo" },
+        { "id": "terminal.resume-busy", "does": "Resume shows a spinner while it starts, and is off while the computer is away", "ios": "ChatView.swift", "iosMark": "if resuming || trusting { ProgressView() } else { Text(\"Resume\") }", "android": "todo" },
+        { "id": "terminal.elsewhere", "does": "A chat in another terminal on the computer: says so and offers Show Chat", "ios": "ChatView.swift", "iosMark": "Label(\"In another terminal\"", "android": "todo" },
+        { "id": "terminal.detach", "does": "Leaving the chat only detaches; the session goes on", "ios": "ChatView.swift", "iosMark": "term.stop()", "android": "todo" }
+      ]
+    },
+    {
+      "id": "composer",
+      "title": "A chat: message field",
+      "ios": "ios/Real/ChatView.swift",
+      "stage": 1,
+      "actions": [
+        { "id": "composer.type", "does": "The field grows from one line to six", "ios": "ChatView.swift", "iosMark": ".lineLimit(1...6)", "android": "todo" },
+        { "id": "composer.send", "does": "Send types the message into the session on the computer", "ios": "ChatView.swift", "iosMark": ".accessibilityLabel(\"Send\")", "android": "todo" },
+        { "id": "composer.send-terminal", "does": "With the terminal open, the message goes in as a paste and Enter, with its line breaks", "ios": "Terminal.swift", "iosMark": "func submit(_ text: String, files: [ChatAttachment]", "android": "todo" },
+        { "id": "composer.send-off", "does": "Send is off for an empty message and while an attachment is still on its way", "ios": "ChatView.swift", "iosMark": "enabled && attachedReady && (attached > 0", "android": "todo" },
+        { "id": "composer.send-haptic", "does": "A light tap is felt on send, an answer and a key", "ios": "ChatView.swift", "iosMark": ".sensoryFeedback(.impact(weight: .light), trigger: sent)", "android": "todo" },
+        { "id": "composer.wakes", "does": "Writing to a sleeping chat wakes it; the title says \"asleep, wakes when you write\"", "ios": "ChatView.swift", "iosMark": "\"asleep, wakes when you write\"", "android": "todo" },
+        { "id": "composer.read-only", "does": "A chat that takes no messages: the field is off and says why", "ios": "ChatView.swift", "iosMark": "(chat.reason ?? \"Read-only\")", "android": "todo" },
+        { "id": "composer.failed", "does": "A message that did not go comes back into the field with its attachments", "ios": "ChatView.swift", "iosMark": "draft = text\n", "android": "todo" },
+        { "id": "composer.error", "does": "The reason shows over the field; a tap hides it", "ios": "ChatView.swift", "iosMark": ".onTapGesture { chat.error = nil }", "android": "todo" },
+        { "id": "composer.signed-out", "does": "The chat's account is signed out: says to sign in on the computer", "ios": "ChatModel.swift", "iosMark": "case \"not_signed_in\":", "android": "todo" },
+        { "id": "composer.keys", "does": "In Terminal, one-tap keys: Esc, ↑, ↓, Enter, Tab, ⇧Tab, ^C", "ios": "ChatView.swift", "iosMark": "ForEach(Self.all, id: \\.label) { k in", "android": "todo" },
+        { "id": "composer.keys-a11y", "does": "The keys have spoken names (\"Escape\", \"Control-C\")", "ios": "ChatView.swift", "iosMark": "(\"^C\", \"Control-C\"", "android": "todo" },
+        { "id": "composer.keys-hide", "does": "A last key puts the keyboard away", "ios": "ChatView.swift", "iosMark": "key(\"Hide Keyboard\"", "android": "not-needed", "why": "An iPhone keyboard has no such key; Android's Back gesture and the keyboard's own button do it." },
+        { "id": "composer.slash", "does": "\"/\" lists the chat's skills, commands and built-in ones under their names; typing narrows them", "ios": "SlashList.swift", "iosMark": "(\"Built-in\", list.filter", "android": "todo" },
+        { "id": "composer.slash-search", "does": "Names that start with the word come first, then names and descriptions that hold it", "ios": "SlashList.swift", "iosMark": "return starts + inName + inText", "android": "todo" },
+        { "id": "composer.slash-pick", "does": "A tap puts the command into the message; nothing is sent", "ios": "ChatView.swift", "iosMark": "draft = c.token + \" \" + rest", "android": "todo" },
+        { "id": "composer.slash-row", "does": "A row shows its arguments, its description and where it comes from", "ios": "SlashList.swift", "iosMark": "private var badge: String?", "android": "todo" },
+        { "id": "composer.slash-codex", "does": "\"$\" lists a Codex chat's skills", "ios": "ChatView.swift", "iosMark": "commands.filter { $0.trigger == \"$\" }", "android": "todo" },
+        { "id": "composer.slash-menu", "does": "+ → Skills and commands opens the list; over a written message the pick goes in front", "ios": "ChatView.swift", "iosMark": "Button(\"Skills and commands\"", "android": "todo" },
+        { "id": "composer.slash-case", "does": "\"/Compact\" typed by an eager keyboard goes as \"/compact\"", "ios": "SlashList.swift", "iosMark": "static func canonical(", "android": "todo" }
+      ]
+    },
+    {
+      "id": "attachments",
+      "title": "A chat: photos and files",
+      "ios": "ios/Real/ChatAttachments.swift",
+      "stage": 2,
+      "actions": [
+        { "id": "attachments.photos", "does": "+ → Photos: pick several pictures", "ios": "ChatView.swift", "iosMark": "Button(\"Photos\", systemImage: \"photo.on.rectangle\", action: pickPhotos)", "android": "todo", "note": "Android: the system photo picker, no permission asked." },
+        { "id": "attachments.files", "does": "+ → Files: pick files of any kind", "ios": "ChatView.swift", "iosMark": "Button(\"Files\", systemImage: \"folder\", action: pickFiles)", "android": "todo" },
+        { "id": "attachments.label", "does": "A screen reader hears + as \"Attach\"", "ios": "ChatView.swift", "iosMark": ".accessibilityLabel(\"Attach\")", "android": "todo" },
+        { "id": "attachments.most", "does": "At most 10 in a message; then + is off", "ios": "ChatView.swift", "iosMark": ".disabled(!enabled || attached >= ChatAttachment.most)", "android": "todo" },
+        { "id": "attachments.strip", "does": "Each shows over the field: a picture's thumbnail or a file's name", "ios": "ChatAttachments.swift", "iosMark": "@ViewBuilder private func tile(_ a: ChatAttachment)", "android": "todo" },
+        { "id": "attachments.upload", "does": "It goes to the computer as soon as it is picked, with a spinner until it is there", "ios": "ChatAttachments.swift", "iosMark": "} else if a.path == nil {", "android": "todo" },
+        { "id": "attachments.failed", "does": "One that did not go has a warning sign, and the reason shows over the field", "ios": "ChatView.swift", "iosMark": "attached[k].failed = true }\n        chat.error = \"Couldn’t send", "android": "todo" },
+        { "id": "attachments.remove", "does": "× takes it out, named \"Remove <file>\" for a screen reader", "ios": "ChatAttachments.swift", "iosMark": ".accessibilityLabel(a.isImage ? \"Remove Photo\" : \"Remove \\(a.name)\")", "android": "todo" },
+        { "id": "attachments.too-large", "does": "A file over 30 MB is refused with a message", "ios": "ChatView.swift", "iosMark": "is over 30 MB, the most a chat takes.", "android": "todo" },
+        { "id": "attachments.unreadable", "does": "A file that cannot be read says so", "ios": "ChatView.swift", "iosMark": "chat.error = \"Couldn’t read", "android": "todo" },
+        { "id": "attachments.shrink", "does": "Pictures go as JPEG, at most 2048 px on the long side", "ios": "ChatAttachments.swift", "iosMark": "if long > 2048 {", "android": "todo" },
+        { "id": "attachments.note", "does": "An AJournal note is a card with its picture, title and what it carries", "stage": 4, "ios": "ChatAttachments.swift", "iosMark": "Text(a.noteLine)", "android": "todo" },
+        { "id": "attachments.note-failed", "does": "A note the computer could not give says to remove it and try again", "stage": 4, "ios": "ChatView.swift", "iosMark": "from the Mac. Remove it and try again.\"", "android": "todo" }
+      ]
+    },
+    {
+      "id": "trust",
+      "title": "Trust a folder",
+      "ios": "ios/Real/Components.swift",
+      "stage": 1,
+      "actions": [
+        { "id": "trust.ask", "does": "Sending, resuming or starting in a folder the agent has not trusted: \"Trust <folder>?\" with its path and what that allows", "ios": "Components.swift", "iosMark": "\"Trust \\(folder)?\"", "android": "todo" },
+        { "id": "trust.yes", "does": "Trust and Start trusts it, then sends, resumes or starts once more", "ios": "Components.swift", "iosMark": "Button(\"Trust and Start\")", "android": "todo" },
+        { "id": "trust.no", "does": "Cancel leaves everything as it was; the message is still in the field", "ios": "Components.swift", "iosMark": "if !$0 { refusal = nil } }", "android": "todo" },
+        { "id": "trust.failed", "does": "A refusal shows the computer's own words", "ios": "ChatView.swift", "iosMark": "try await model.trustFolder(refusal, agentKind: agent?.agentKind ?? \"claude\"", "android": "todo" }
+      ]
+    },
+    {
+      "id": "consent",
+      "title": "Send to AI Services?",
+      "ios": "ios/Real/Consent.swift",
+      "stage": 1,
+      "actions": [
+        { "id": "consent.ask", "does": "Before the first thing you send, it says what is sent and to which services", "ios": "Consent.swift", "iosMark": "Text(\"Send to AI Services?\")", "android": "todo" },
+        { "id": "consent.allow", "does": "Allow goes on with what you did", "ios": "Consent.swift", "iosMark": "button(\"Allow\")", "android": "todo" },
+        { "id": "consent.not-now", "does": "Not Now sends nothing; what you wrote stays", "ios": "Consent.swift", "iosMark": "button(\"Not Now\")", "android": "todo" },
+        { "id": "consent.modal", "does": "Only its two buttons close it, not a swipe", "ios": "Consent.swift", "iosMark": "sheet.isModalInPresentation = true", "android": "todo", "note": "Android: Back answers nothing and leaves it open." },
+        { "id": "consent.anywhere", "does": "It comes over any screen: a chat, New Chat, a note", "ios": "Consent.swift", "iosMark": "w.windowLevel = .normal + 1", "android": "todo" },
+        { "id": "consent.photos", "does": "It asks before the photo or file picker opens, since a pick is sent at once", "stage": 2, "ios": "ChatView.swift", "iosMark": "pickPhotos: { model.sending { pickingPhotos = true } }", "android": "todo" },
+        { "id": "consent.terminal", "does": "Keys typed into the terminal wait for the answer; scrolling and resizing do not ask", "ios": "Terminal.swift", "iosMark": "AISharing.isPassive(text)", "android": "todo" },
+        { "id": "consent.privacy", "does": "Links to the privacy policy", "ios": "Consent.swift", "iosMark": "[Privacy Policy](\\(Links.privacy.absoluteString))", "android": "todo" },
+        { "id": "consent.large-text", "does": "With large text its words scroll and the buttons stay in reach", "ios": "Consent.swift", "iosMark": ".dynamicTypeSize(...DynamicTypeSize.accessibility1)", "android": "todo" },
+        { "id": "consent.again", "does": "A change of the services asks everyone again", "ios": "RealKit/Sources/RealKit/Consent.swift", "iosMark": "public var allowed: Bool { given == version }", "android": "todo" },
+        { "id": "consent.settings", "does": "AI Services in Settings turns it on or off, with the same text", "stage": 6, "ios": "Consent.swift", "iosMark": "Toggle(\"Send to AI Services\"", "android": "todo" }
+      ]
+    },
+    {
+      "id": "file",
+      "title": "File viewer",
+      "ios": "ios/Real/FileViewer.swift",
+      "stage": 2,
+      "actions": [
+        { "id": "file.markdown", "does": "Markdown shows as Preview or Raw; the choice is kept", "ios": "FileViewer.swift", "iosMark": "Text(\"Raw\").tag(true)", "android": "todo" },
+        { "id": "file.text", "does": "Text and code show with line numbers, and can be selected", "ios": "FileViewer.swift", "iosMark": "Text(\"\\(i + 1)\")", "android": "todo" },
+        { "id": "file.line", "does": "A link with a line number opens at that line and marks it", "ios": "FileViewer.swift", "iosMark": "proxy.scrollTo(line, anchor: .center)", "android": "todo" },
+        { "id": "file.other", "does": "Pictures, PDF, audio and video show in the app, with zoom and share", "ios": "FileViewer.swift", "iosMark": "QuickLookView(url: url)", "android": "todo", "note": "The iPhone uses Quick Look. Android has no such viewer: show pictures and PDF in the app, hand the rest to another app." },
+        { "id": "file.read-only", "does": "Nothing can be edited", "ios": "FileViewer.swift", "iosMark": ".disabled\n", "android": "todo" },
+        { "id": "file.title", "does": "The title is the file's name, with its folder under it", "ios": "FileViewer.swift", "iosMark": ".navigationSubtitle(Self.folder(link.path))", "android": "todo" },
+        { "id": "file.outside", "does": "A file outside every Space: \"Open it on the Mac\"", "ios": "FileViewer.swift", "iosMark": "\"Open it on the Mac\"", "android": "todo" },
+        { "id": "file.loading", "does": "A spinner while it loads", "ios": "FileViewer.swift", "iosMark": "ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)", "android": "todo" },
+        { "id": "file.error", "does": "\"Can’t open the file\" with the reason", "ios": "FileViewer.swift", "iosMark": "\"Can’t open the file\"", "android": "todo" },
+        { "id": "file.close", "does": "Close goes back to the chat", "ios": "FileViewer.swift", "iosMark": "Button(\"Close\", systemImage: \"xmark\")", "android": "todo" }
+      ]
+    },
+    {
+      "id": "new-chat",
+      "title": "New Chat",
+      "ios": "ios/Real/NewChatView.swift",
+      "stage": 2,
+      "actions": [
+        { "id": "new-chat.message", "does": "A page for the first message, with the keyboard up; it may stay empty", "ios": "NewChatView.swift", "iosMark": "TextEditor(text: $prompt)", "since": "deploy", "android": "todo" },
+        { "id": "new-chat.message-a11y", "does": "A screen reader hears \"What should it do?\" and that it is optional", "ios": "NewChatView.swift", "iosMark": ".accessibilityHint(\"The first message. Optional.\")", "since": "deploy", "android": "todo" },
+        { "id": "new-chat.place", "does": "The title says where it goes (project, Space, computer); a tap picks another", "ios": "NewChatView.swift", "iosMark": "PlaceTitle(space: space, project: project) { picking = .place }", "since": "deploy", "android": "todo" },
+        { "id": "new-chat.agent", "does": "The agent and its account over the keyboard; a tap picks another", "ios": "NewChatView.swift", "iosMark": "picking = .agent", "since": "deploy", "android": "todo" },
+        { "id": "new-chat.agent-one", "does": "With one agent and one account it is only said, not a button", "ios": "NewChatView.swift", "iosMark": ".allowsHitTesting(picksAgent)", "since": "deploy", "android": "todo" },
+        { "id": "new-chat.folder", "does": "The folder it runs in; a tap picks another; General has none to pick", "ios": "NewChatView.swift", "iosMark": "picking = .folder", "since": "deploy", "android": "todo" },
+        { "id": "new-chat.usual", "does": "It starts with the agent used last in this Space and the folder used last in this project", "ios": "NewChatView.swift", "iosMark": "d.string(forKey: \"newChatAgent.\\(spaceId ?? \"\")\")", "since": "deploy", "android": "todo" },
+        { "id": "new-chat.last-space", "does": "From the home it starts in the Space of the chat opened last", "ios": "NewChatView.swift", "iosMark": "spaces.first { $0.id == model.lastSpace }", "since": "deploy", "android": "todo" },
+        { "id": "new-chat.start", "does": "Start makes the chat on the computer and opens it here", "ios": "NewChatView.swift", "iosMark": "model.opening = id", "android": "todo" },
+        { "id": "new-chat.start-key", "does": "⌘Return on a hardware keyboard starts it", "ios": "NewChatView.swift", "iosMark": ".keyboardShortcut(.return, modifiers: .command)", "since": "deploy", "android": "todo", "note": "Android: Ctrl+Enter." },
+        { "id": "new-chat.start-busy", "does": "While it starts: a spinner, everything off, the sheet cannot be closed", "ios": "NewChatView.swift", "iosMark": ".interactiveDismissDisabled(busy)", "since": "deploy", "android": "todo" },
+        { "id": "new-chat.name", "does": "More → Add a Name shows a name field; × takes it away", "ios": "NewChatView.swift", "iosMark": "Button(naming ? \"Edit Name\" : \"Add a Name\"", "since": "deploy", "android": "todo" },
+        { "id": "new-chat.name-next", "does": "Next on the keyboard goes from the name to the message", "ios": "NewChatView.swift", "iosMark": ".onSubmit { focus = .prompt }", "since": "deploy", "android": "todo" },
+        { "id": "new-chat.permissions", "does": "More → Permissions: Ask, Auto or Full Access for this chat, with what each means", "ios": "NewChatView.swift", "iosMark": "Text(\"Permissions\")", "since": "deploy", "android": "todo" },
+        { "id": "new-chat.permissions-said", "does": "Another choice than the computer's is said over the chips", "ios": "NewChatView.swift", "iosMark": "for this chat\", systemImage: \"hand.raised\")", "since": "deploy", "android": "todo" },
+        { "id": "new-chat.draft", "does": "Closed before Start, it stays as a draft, one per computer", "ios": "NewChatView.swift", "iosMark": "private func keep()", "since": "deploy", "android": "todo" },
+        { "id": "new-chat.draft-back", "does": "The draft comes back with its place, agent, folder and permissions", "ios": "NewChatView.swift", "iosMark": "private func restore(", "since": "deploy", "android": "todo" },
+        { "id": "new-chat.draft-discard", "does": "More → Discard Draft empties the page", "ios": "NewChatView.swift", "iosMark": "Button(\"Discard Draft\"", "since": "deploy", "android": "todo" },
+        { "id": "new-chat.close", "does": "× or a swipe down closes it; a screen reader hears \"Keeps the draft.\"", "ios": "NewChatView.swift", "iosMark": ".accessibilityHint(written ? \"Keeps the draft.\" : \"\")", "since": "deploy", "android": "todo" },
+        { "id": "new-chat.keyboard-back", "does": "The keyboard comes back after a list closes", "ios": "NewChatView.swift", "iosMark": "if picked { (picked, focus) = (false, .prompt) }", "since": "deploy", "android": "todo" },
+        { "id": "new-chat.offline", "does": "The computer is offline: says so, Start is off", "ios": "NewChatView.swift", "iosMark": "is offline. Open Real on it to start this chat.", "since": "deploy", "android": "todo" },
+        { "id": "new-chat.signed-out", "does": "The agent is signed out: says where to sign in; Start turns on by itself once someone does", "ios": "NewChatView.swift", "iosMark": "while signedOut && scenePhase == .active", "since": "deploy", "android": "todo" },
+        { "id": "new-chat.sign-in-chat", "does": "An agent that signs in inside its chat: Start offers Open Chat to Sign In, and the message stays a draft", "ios": "NewChatView.swift", "iosMark": "Button(\"Open Chat to Sign In\")", "since": "deploy", "android": "todo" },
+        { "id": "new-chat.not-installed", "does": "The agent is not installed there: says so, Start is off", "ios": "NewChatView.swift", "iosMark": "isn’t installed on \\(computer).", "since": "deploy", "android": "todo" },
+        { "id": "new-chat.folder-gone", "does": "A worktree removed meanwhile: says so and takes the usual folder", "ios": "NewChatView.swift", "iosMark": "isn’t there any more. Start runs it in", "since": "deploy", "android": "todo" },
+        { "id": "new-chat.full-access", "does": "Full Access not accepted yet on the computer: says how", "ios": "NewChatView.swift", "iosMark": "e.code == \"permissions_not_accepted\"", "since": "deploy", "android": "todo" },
+        { "id": "new-chat.error", "does": "Another failure shows the computer's words over the chips", "ios": "NewChatView.swift", "iosMark": "NewChatNotice(text: error, color: Theme.failed)", "since": "deploy", "android": "todo" },
+        { "id": "new-chat.trust", "does": "An untrusted folder asks Trust and Start, then starts", "ios": "NewChatView.swift", "iosMark": "private func trustAndStart(", "android": "todo" },
+        { "id": "new-chat.note", "does": "With a note from AJournal: the note's line on top, and it goes with the message", "stage": 4, "ios": "NewChatView.swift", "iosMark": "NoteLine(note: note)", "since": "deploy", "android": "todo" },
+        { "id": "new-chat.idea", "does": "With an idea of Proactive: its message and name are filled in, to read first", "stage": 4, "ios": "NewChatView.swift", "iosMark": "if start.momentId == nil { focus = .prompt }", "since": "deploy", "android": "todo" },
+        { "id": "new-chat.large-text", "does": "Largest text sizes: agent and folder stand one under another", "ios": "NewChatView.swift", "iosMark": "if typeSize.isAccessibilitySize {\n        agentChip", "since": "deploy", "android": "todo" }
+      ]
+    },
+    {
+      "id": "pick-place",
+      "title": "New Chat: Space and project",
+      "ios": "ios/Real/NewChatPickers.swift",
+      "stage": 2,
+      "since": "deploy",
+      "actions": [
+        { "id": "pick-place.spaces", "does": "Tap a Space in the row on top: shows its projects", "ios": "NewChatPickers.swift", "iosMark": "withAnimation(.snappy) { spaceId = sp.id }", "since": "deploy", "android": "todo" },
+        { "id": "pick-place.project", "does": "Tap a project or General: picks it and goes back", "ios": "NewChatPickers.swift", "iosMark": "pick(sp.id, pid)", "since": "deploy", "android": "todo" },
+        { "id": "pick-place.used", "does": "Each row says when it was used last; the one picked has a checkmark", "ios": "NewChatPickers.swift", "iosMark": "trailing: Theme.ago(used)", "since": "deploy", "android": "todo" },
+        { "id": "pick-place.find", "does": "Find a project searches every Space", "ios": "NewChatPickers.swift", "iosMark": "prompt: \"Find a project\"", "since": "deploy", "android": "todo" },
+        { "id": "pick-place.none", "does": "No match: says so", "ios": "NewChatPickers.swift", "iosMark": "ContentUnavailableView.search(text: q)", "since": "deploy", "android": "todo" },
+        { "id": "pick-place.machine", "does": "With several computers: says on which one the Space is, and if it is offline", "stage": 6, "ios": "NewChatPickers.swift", "iosMark": "m.online ? \"On \\(m.name).\" : \"\\(m.name) is offline.\"", "since": "deploy", "android": "todo" }
+      ]
+    },
+    {
+      "id": "pick-agent",
+      "title": "New Chat: agent and account",
+      "ios": "ios/Real/NewChatPickers.swift",
+      "stage": 2,
+      "since": "deploy",
+      "actions": [
+        { "id": "pick-agent.agent", "does": "Tap an agent: picks it and goes back", "ios": "NewChatPickers.swift", "iosMark": "PickRow(title: AgentKind.name(k)", "since": "deploy", "android": "todo" },
+        { "id": "pick-agent.account", "does": "An agent with several accounts lists them; the Space's own is marked \"This Space\"", "ios": "NewChatPickers.swift", "iosMark": "own ? \"This Space\" : nil", "since": "deploy", "android": "todo" },
+        { "id": "pick-agent.one-chat", "does": "Says that another account is for this chat only", "ios": "NewChatPickers.swift", "iosMark": "Another account is for this chat only.", "since": "deploy", "android": "todo" },
+        { "id": "pick-agent.signed-out", "does": "A signed-out account says so and where to sign in", "ios": "NewChatPickers.swift", "iosMark": "\"Signed out: sign in on the computer\"", "since": "deploy", "android": "todo" },
+        { "id": "pick-agent.not-set-up", "does": "An agent that is not set up: \"sign in inside its chat\"", "ios": "NewChatPickers.swift", "iosMark": "\"Not set up: sign in inside its chat\"", "since": "deploy", "android": "todo" }
+      ]
+    },
+    {
+      "id": "pick-folder",
+      "title": "New Chat: runs in",
+      "ios": "ios/Real/NewChatPickers.swift",
+      "stage": 2,
+      "since": "deploy",
+      "actions": [
+        { "id": "pick-folder.fixed", "does": "Main copy, Project folder or Space folder, each with its path and what it means", "ios": "NewChatPickers.swift", "iosMark": "more: label.means(agentKind)", "since": "deploy", "android": "todo" },
+        { "id": "pick-folder.worktree", "does": "Worktrees with their branch, the ones used last first; for this chat only", "ios": "NewChatPickers.swift", "iosMark": "choose(.worktree(w.checkout.path))", "since": "deploy", "android": "todo" },
+        { "id": "pick-folder.find", "does": "With more than 6 worktrees: a search by worktree or branch", "ios": "NewChatPickers.swift", "iosMark": "\"Find a worktree or branch\"", "since": "deploy", "android": "todo" },
+        { "id": "pick-folder.none", "does": "No match: says so", "ios": "NewChatPickers.swift", "iosMark": "if searching && hits.isEmpty {", "since": "deploy", "android": "todo" },
+        { "id": "pick-folder.selected-a11y", "does": "In these lists a screen reader hears which row is selected", "ios": "NewChatPickers.swift", "iosMark": ".accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)", "since": "deploy", "android": "todo" }
+      ]
+    },
+    {
+      "id": "new-space",
+      "title": "New Space",
+      "ios": "ios/Real/NewSpaceView.swift",
+      "stage": 2,
+      "actions": [
+        { "id": "new-space.name", "does": "A name; the keyboard is up at once and its Done creates", "ios": "NewSpaceView.swift", "iosMark": "TextField(\"Acme\", text: $name)", "android": "todo" },
+        { "id": "new-space.folder", "does": "A folder on the computer; it follows the name until you change it", "ios": "NewSpaceView.swift", "iosMark": "if !folderSet { folder = NewSpace.folder(for: n, roots: roots) }", "android": "todo" },
+        { "id": "new-space.suggestions", "does": "Folders of chats outside your Spaces: a tap uses one", "ios": "NewSpaceView.swift", "iosMark": "Section(\"Folders of chats outside your Spaces\")", "android": "todo" },
+        { "id": "new-space.where", "does": "With several computers: which one it goes on, offline ones marked", "stage": 6, "ios": "NewSpaceView.swift", "iosMark": "Picker(\"Where\"", "android": "todo" },
+        { "id": "new-space.create", "does": "Create makes the Space and opens it; off without a name, a folder or a connection", "ios": "NewSpaceView.swift", "iosMark": "Button(\"Create\", systemImage: \"checkmark\", action: create)", "android": "todo" },
+        { "id": "new-space.error", "does": "A refusal shows in the computer's words", "ios": "NewSpaceView.swift", "iosMark": "Label(error, systemImage: \"exclamationmark.circle\").foregroundStyle(Theme.failed)\n", "android": "todo" },
+        { "id": "new-space.existing", "does": "The folder is a Space already: Open <Space>", "ios": "NewSpaceView.swift", "iosMark": "Button(\"Open \\(sp.title)\")", "android": "todo" },
+        { "id": "new-space.cancel", "does": "Cancel closes it", "ios": "NewSpaceView.swift", "iosMark": "Button(\"Cancel\", systemImage: \"xmark\") { dismiss() }", "android": "todo" }
+      ]
+    },
+    {
+      "id": "new-project",
+      "title": "New project (in a Space)",
+      "ios": "ios/Real/NewSpaceView.swift",
+      "stage": 2,
+      "actions": [
+        { "id": "new-project.name", "does": "A name field in the list, with the folder it will make under it", "ios": "NewSpaceView.swift", "iosMark": "TextField(\"Project name\", text: $name)", "android": "todo" },
+        { "id": "new-project.create", "does": "Create, or Done on the keyboard, makes the project; it stands in the list", "ios": "NewSpaceView.swift", "iosMark": "done(try await model.createProject(", "android": "todo" },
+        { "id": "new-project.cancel", "does": "× or Done with no name puts the field away", "ios": "NewSpaceView.swift", "iosMark": "guard !trimmed.isEmpty else { return done(nil) }", "android": "todo" },
+        { "id": "new-project.error", "does": "A refusal shows under the field, until you type again", "ios": "NewSpaceView.swift", "iosMark": ".onChange(of: name) { error = nil }", "android": "todo" }
+      ]
+    },
+    {
+      "id": "map",
+      "title": "Map",
+      "ios": "ios/Real/MapView.swift",
+      "stage": 3,
+      "actions": [
+        { "id": "map.draw", "does": "Spaces as regions, projects as blocks, new chats as named chips, older ones as dots", "ios": "MapView.swift", "iosMark": "for r in layout.regions {\n      let rect", "android": "todo" },
+        { "id": "map.colors", "does": "Each chat has its status colour; working and waiting ones blink (not with Reduce Motion)", "ios": "MapView.swift", "iosMark": "private func blink(_ state: String, now: Date)", "android": "todo" },
+        { "id": "map.pan", "does": "Drag moves the Map; a flick glides on; at the edges it springs back", "ios": "MapView.swift", "iosMark": "private func release(_ velocity: CGPoint)", "android": "todo" },
+        { "id": "map.pinch", "does": "Two fingers zoom and move it at once", "ios": "MapView.swift", "iosMark": "private func moveBy(anchor: CGPoint", "android": "todo" },
+        { "id": "map.tap-region", "does": "Tap a project or a Space: zooms into it, the rest fades", "ios": "MapView.swift", "iosMark": "zoom(to: block)", "android": "todo" },
+        { "id": "map.tap-chat", "does": "Tap a chat: its card opens", "ios": "MapView.swift", "iosMark": "selection = Selection(id: hit.id)", "android": "todo" },
+        { "id": "map.tap-empty", "does": "Tap the background: closes the card", "ios": "MapView.swift", "iosMark": "} else {\n      selection = nil", "android": "todo" },
+        { "id": "map.all", "does": "All shows the whole Map", "ios": "MapView.swift", "iosMark": "Label(\"All\", systemImage: \"square.grid.2x2\")", "android": "todo" },
+        { "id": "map.crumbs", "does": "All › Space › Project: a tap on the Space goes back to it", "ios": "MapView.swift", "iosMark": "Button(space.title) { zoom(to: space) }", "android": "todo" },
+        { "id": "map.range", "does": "Today, 7 days, 30 days or All time; kept on this phone", "ios": "MapView.swift", "iosMark": "Picker(\"Show\", selection: $range)", "android": "todo" },
+        { "id": "map.range-always", "does": "Pinned, working and waiting chats show in every range", "ios": "MapView.swift", "iosMark": "if self == .all || a.pinned == true", "android": "todo" },
+        { "id": "map.subtitle", "does": "Under the title: how many chats and Spaces", "ios": "MapView.swift", "iosMark": "\"\\(chats.count) chats · \\(spaces.count) Spaces\"", "android": "todo" },
+        { "id": "map.space-needs", "does": "A Space's name has the number of its chats that need you", "ios": "MapView.swift", "iosMark": "let needs = byId.values.filter { $0.spaceId == r.spaceId", "android": "todo" },
+        { "id": "map.house", "does": "A house on a chat that is about a project but runs in the Space's folder", "ios": "MapView.swift", "iosMark": "Text(Image(systemName: \"house\"))", "android": "todo" },
+        { "id": "map.focus", "does": "Show on Map from a Space or a chat zooms to that Space", "ios": "MapView.swift", "iosMark": "private func applyMapFocus()", "android": "todo" },
+        { "id": "map.moves", "does": "When chats come or go, the others glide to their new places", "ios": "MapView.swift", "iosMark": "glide = (layout.chats.mapValues(\\.center), .now)", "android": "todo" },
+        { "id": "map.empty", "does": "No chats in the range: \"Nothing here\"", "ios": "MapView.swift", "iosMark": "\"No chats in this time window.\"", "android": "todo" },
+        { "id": "map.loading", "does": "A spinner until the first list arrives", "ios": "MapView.swift", "iosMark": "} else if model.spaces.isEmpty {", "android": "todo" },
+        { "id": "map.lead-mark", "does": "A chat that gave work to others has a mark with their number", "ios": "MapView.swift", "iosMark": "private func draw(_ sign: Sign", "since": "deploy", "android": "todo" },
+        { "id": "map.lead-tap", "does": "Tap the mark: lines to its chats, the others step back; again, or elsewhere: the whole Map", "ios": "MapView.swift", "iosMark": "if let s = sign(4) { return pick(s.team.id) }", "since": "deploy", "android": "todo" },
+        { "id": "map.lead-bring", "does": "A team partly off screen comes into view; the Map goes back when it is hidden", "ios": "MapView.swift", "iosMark": "private func bring(_ team: Team)", "since": "deploy", "android": "todo" },
+        { "id": "map.lead-a11y", "does": "Each mark is a button for a screen reader: \"<chat> leads 3 chats\" and what they do", "ios": "MapView.swift", "iosMark": ".accessibilityLabel(\"\\(s.team.lead.title) leads", "since": "deploy", "android": "todo" }
+      ]
+    },
+    {
+      "id": "map-card",
+      "title": "Map: a chat's card",
+      "ios": "ios/Real/MapView.swift",
+      "stage": 3,
+      "actions": [
+        { "id": "map-card.content", "does": "Status and when, the Space and project, the last prompt and reply", "ios": "MapView.swift", "iosMark": "excerpt(\"Last prompt\", p)", "android": "todo" },
+        { "id": "map-card.open", "does": "Open goes to the chat", "ios": "MapView.swift", "iosMark": "Label(\"Open\", systemImage: \"bubble.left.and.text.bubble.right\")", "android": "todo" },
+        { "id": "map-card.pin", "does": "Pin or Unpin", "ios": "MapView.swift", "iosMark": "Label(a.pinned == true ? \"Unpin\" : \"Pin\"", "android": "todo" },
+        { "id": "map-card.over-map", "does": "The Map can be used with the card open; the card drags up to full height", "ios": "MapView.swift", "iosMark": ".presentationBackgroundInteraction(", "android": "todo" },
+        { "id": "map-card.gone", "does": "A chat that is gone: \"Chat not found\"", "ios": "MapView.swift", "iosMark": "\"Chat not found\"", "android": "todo" }
+      ]
+    },
+    {
+      "id": "team",
+      "title": "Team (Map | Team)",
+      "ios": "ios/Real/TeamList.swift",
+      "stage": 3,
+      "since": "deploy",
+      "actions": [
+        { "id": "team.switch", "does": "Map or Team at the top, only when some chat leads others", "ios": "MapView.swift", "iosMark": "Text(\"Team\").tag(true)", "since": "deploy", "android": "todo" },
+        { "id": "team.opens-on", "does": "It opens on the team shown on the Map, or that of the open card's chat", "ios": "MapView.swift", "iosMark": "Team.of(picked ?? selection?.id, in: teams)", "since": "deploy", "android": "todo" },
+        { "id": "team.leads", "does": "With several teams: a row to pick whose to show, the largest first", "ios": "TeamList.swift", "iosMark": "(lead, all) = (t.id, false)", "since": "deploy", "android": "todo" },
+        { "id": "team.lead", "does": "The lead chat with a summary; a tap opens its card", "ios": "TeamList.swift", "iosMark": "open(team.id)", "since": "deploy", "android": "todo" },
+        { "id": "team.groups", "does": "Helpers by what they need: waiting for you, failed, working, back, quiet, each with its count", "ios": "TeamList.swift", "iosMark": "Text(work.label).fontWeight(.semibold)", "since": "deploy", "android": "todo" },
+        { "id": "team.helper", "does": "Tap a helper: its card opens", "ios": "TeamList.swift", "iosMark": "open(h.id)", "since": "deploy", "android": "todo" },
+        { "id": "team.helper-row", "does": "A row says its project, when, and the last words", "ios": "TeamList.swift", "iosMark": "if let says = h.says, !says.isEmpty {", "since": "deploy", "android": "todo" },
+        { "id": "team.more", "does": "Many that reported fold; Show N more opens them", "ios": "TeamList.swift", "iosMark": "Text(\"Show \\(n) more\")", "since": "deploy", "android": "todo" },
+        { "id": "team.row-a11y", "does": "A screen reader hears a row as one sentence, the time in words", "ios": "TeamList.swift", "iosMark": "private func spoken(_ h: Team.Helper", "since": "deploy", "android": "todo" },
+        { "id": "team.large-text", "does": "Largest text sizes: a row's parts go one under another", "ios": "TeamList.swift", "iosMark": ".lineLimit(big ? 3 : 1)", "since": "deploy", "android": "todo" }
+      ]
+    },
+    {
+      "id": "journal",
+      "title": "AJournal home",
+      "ios": "ios/Real/JournalView.swift",
+      "stage": 4,
+      "actions": [
+        { "id": "journal.insights", "does": "One line of Insights: weeks in a row, notes this year, on how many days", "ios": "JournalView.swift", "iosMark": "InsightsLine(insights:", "android": "todo" },
+        { "id": "journal.strip", "does": "A row of All, every Space and Unsorted; a tap opens its notes; Spaces without notes are dimmed", "ios": "JournalHome.swift", "iosMark": "item(.space(s.id), s.title, empty: s.notes.isEmpty)", "android": "todo" },
+        { "id": "journal.shelf", "does": "A card for each Space with notes; its head opens all its notes", "ios": "JournalHome.swift", "iosMark": "NavigationLink(value: JScope.space(shelf.id))", "android": "todo" },
+        { "id": "journal.shelf-fold", "does": "The chevron folds a Space's projects; kept on this phone", "ios": "JournalView.swift", "iosMark": "@AppStorage(\"journalFolded\")", "android": "todo" },
+        { "id": "journal.shelf-fold-a11y", "does": "A screen reader hears \"Show projects of <Space>\" or \"Hide projects of <Space>\"", "ios": "JournalHome.swift", "iosMark": "\"Hide projects of \\(shelf.title)\"", "android": "todo" },
+        { "id": "journal.place", "does": "Tap a project: opens its notes; the row has the last photo, the last note and the count", "ios": "JournalHome.swift", "iosMark": "NavigationLink(value: p.scope) { row(p) }", "android": "todo" },
+        { "id": "journal.unsorted", "does": "Unsorted holds the notes without a Space", "ios": "JournalView.swift", "iosMark": "PlaceRows(places: [unsorted], accent: .gray)", "android": "todo" },
+        { "id": "journal.search", "does": "Search Notes finds words in titles, text, quotes, transcripts and file names", "ios": "NoteCard.swift", "iosMark": "func matches(_ query: String) -> Bool", "android": "todo" },
+        { "id": "journal.search-none", "does": "No results: says so", "ios": "JournalView.swift", "iosMark": "if !store.notes.contains(where: { $0.matches(query) }) {", "android": "todo" },
+        { "id": "journal.new", "does": "The round + writes a new note", "ios": "JournalView.swift", "iosMark": "NewNoteButton { compose = Compose() }", "android": "todo" },
+        { "id": "journal.waiting", "does": "Waiting for your Mac: notes written while it was away; they go by themselves when it is back", "ios": "JournalView.swift", "iosMark": "WaitingCard(title: \"Waiting for your Mac\"", "android": "todo" },
+        { "id": "journal.reminders", "does": "Reminders that came, in amber; the circle marks one done (when the Mac has reminders on)", "ios": "JournalView.swift", "iosMark": "WaitingCard(title: \"Reminders\"", "android": "todo" },
+        { "id": "journal.waiting-more", "does": "Those cards show 3 notes; Show N more opens the rest", "ios": "JournalHome.swift", "iosMark": "Button(\"Show \\(notes.count - shown.count) more\")", "android": "todo" },
+        { "id": "journal.waiting-menu", "does": "Touch and hold a note there: its menu", "ios": "JournalHome.swift", "iosMark": ".modifier(NoteMenuPress(note: n", "android": "todo" },
+        { "id": "journal.refresh", "does": "Pull down: refreshes", "ios": "JournalView.swift", "iosMark": ".refreshable { await store.load(model.api) }", "android": "todo" },
+        { "id": "journal.loading", "does": "A spinner until the notes arrive", "ios": "JournalView.swift", "iosMark": "if store.loaded {", "android": "todo" },
+        { "id": "journal.empty", "does": "No notes: says what to write and to tap +", "ios": "JournalView.swift", "iosMark": "Write an idea down, add a photo or record your voice.", "android": "todo" },
+        { "id": "journal.first-mac", "does": "With several computers the notes are those of the first one", "stage": 6, "ios": "AppModel.swift", "iosMark": "var journalSpaces: [Space]", "android": "todo" }
+      ]
+    },
+    {
+      "id": "journal-page",
+      "title": "AJournal: the notes of a place",
+      "ios": "ios/Real/JournalView.swift",
+      "stage": 4,
+      "actions": [
+        { "id": "journal-page.months", "does": "Notes as cards, the newest first, under their months", "ios": "JournalView.swift", "iosMark": "private var months:", "android": "todo" },
+        { "id": "journal-page.projects", "does": "A Space's page starts with its projects", "ios": "JournalView.swift", "iosMark": "PlaceRows(places: shelf.places, accent: model.accent(id))", "android": "todo" },
+        { "id": "journal-page.search", "does": "Search within this place", "ios": "JournalView.swift", "iosMark": "let notes = query.isEmpty ? all : all.filter { $0.matches(query) }", "android": "todo" },
+        { "id": "journal-page.new", "does": "+ writes a note in this place", "ios": "JournalView.swift", "iosMark": "NewNoteButton { compose = scope.compose }", "android": "todo" },
+        { "id": "journal-page.title", "does": "Title and, under it, the Space and how many notes", "ios": "JournalView.swift", "iosMark": ".navigationSubtitle([spaceTitle", "android": "todo" },
+        { "id": "journal-page.empty", "does": "No notes: \"Tap + to write one here.\"", "ios": "JournalView.swift", "iosMark": "Tap + to write one here.", "android": "todo" },
+        { "id": "journal-page.refresh", "does": "Pull down: refreshes", "ios": "JournalView.swift", "iosMark": ".refreshable { await model.journal.load(model.api) }", "android": "todo" }
+      ]
+    },
+    {
+      "id": "note-card",
+      "title": "A note's card",
+      "ios": "ios/Real/NoteCard.swift",
+      "stage": 4,
+      "actions": [
+        { "id": "note-card.open", "does": "Tap: opens the note", "ios": "NoteCard.swift", "iosMark": ".onTapGesture(perform: open)", "android": "todo" },
+        { "id": "note-card.photos", "does": "Up to four photos, \"+N\" for more", "ios": "NoteCard.swift", "iosMark": "Text(\"+\\(images.count - 4)\")", "android": "todo" },
+        { "id": "note-card.photos-a11y", "does": "A screen reader hears how many photos", "ios": "NoteCard.swift", "iosMark": ".accessibilityLabel(plural(images.count, \"photo\"))", "android": "todo" },
+        { "id": "note-card.words", "does": "Title, words with bullets, and a quote from a chat", "ios": "NoteCard.swift", "iosMark": "Text(bulleted(words))", "android": "todo" },
+        { "id": "note-card.voice", "does": "A recording plays and stops on the card, with its length", "ios": "NoteCard.swift", "iosMark": "VoiceTile(noteId: note.id, name: v.name)", "android": "todo" },
+        { "id": "note-card.foot", "does": "Its place, files, ideas found and when it was written", "ios": "NoteCard.swift", "iosMark": "Label(\"\\(ideas) ideas\", systemImage: \"waveform\")", "android": "todo" },
+        { "id": "note-card.placing", "does": "\"Placing…\" while the Mac chooses its place", "ios": "JournalHome.swift", "iosMark": "Text(\"Placing…\")", "android": "todo" },
+        { "id": "note-card.waiting", "does": "A dashed edge and \"Waiting for your Mac\" on one not sent; \"Not sent: sending is off\" without permission", "ios": "NoteCard.swift", "iosMark": "\"Not sent: sending is off\"", "android": "todo" },
+        { "id": "note-card.menu", "does": "… or touch and hold: the menu", "ios": "NoteCard.swift", "iosMark": ".contextMenu { NoteMenu(note: note, waiting: waiting, open: open) { confirmDelete = true } }\n    .modifier(DeleteNote(note: note, asking: $confirmDelete))\n  }\n\n  private var foot", "android": "todo" },
+        { "id": "note-card.menu-chat", "does": "Menu → Add to Chat… (when the Mac has it on)", "ios": "NoteCard.swift", "iosMark": "Button(\"Add to Chat…\", systemImage: \"text.bubble\")", "android": "todo" },
+        { "id": "note-card.menu-remind", "does": "Menu → Remind Me: in an hour, tonight, tomorrow, next week (when the Mac has it on)", "ios": "NoteCard.swift", "iosMark": "Menu(\"Remind Me\", systemImage: \"clock\")", "android": "todo" },
+        { "id": "note-card.menu-due", "does": "A due one: Mark Done or Later", "ios": "NoteCard.swift", "iosMark": "Button(\"Mark Done\", systemImage: \"checkmark\")", "android": "todo" },
+        { "id": "note-card.menu-copy", "does": "Menu → Copy Text", "ios": "NoteCard.swift", "iosMark": "Button(\"Copy Text\", systemImage: \"doc.on.doc\")", "android": "todo" },
+        { "id": "note-card.menu-move", "does": "Menu → Move to: a Space's General or a project", "ios": "JournalView.swift", "iosMark": "Menu(\"Move to\", systemImage: \"folder\")", "android": "todo" },
+        { "id": "note-card.menu-place", "does": "Menu → Place Automatically", "ios": "NoteCard.swift", "iosMark": "Button(\"Place Automatically\", systemImage: \"sparkles\")", "android": "todo" },
+        { "id": "note-card.menu-delete", "does": "Menu → Delete… asks first and says what goes", "ios": "NoteCard.swift", "iosMark": ".confirmationDialog(\"Delete this note?\"", "android": "todo" }
+      ]
+    },
+    {
+      "id": "note",
+      "title": "A note open",
+      "ios": "ios/Real/NoteEditor.swift",
+      "stage": 4,
+      "actions": [
+        { "id": "note.write", "does": "Title and text; a new note opens with the keyboard up", "ios": "NoteEditor.swift", "iosMark": "focus = compose.source == nil ? .text : .title", "android": "todo" },
+        { "id": "note.done", "does": "Done keeps the note; an empty new one is not made", "ios": "NoteEditor.swift", "iosMark": "Button(\"Done\", systemImage: \"checkmark\") { Task { await save(close: true) } }", "android": "todo" },
+        { "id": "note.offline", "does": "Written while the Mac is away, or without permission to send, it is kept on the phone", "ios": "JournalStore.swift", "iosMark": "try keep(id: id, source: source", "android": "todo" },
+        { "id": "note.discard", "does": "× on a new note discards it", "ios": "NoteEditor.swift", "iosMark": "Button(\"Discard Note\", systemImage: \"xmark\")", "android": "todo" },
+        { "id": "note.no-swipe", "does": "With unsaved changes a swipe down does not close it", "ios": "NoteEditor.swift", "iosMark": ".interactiveDismissDisabled(dirty", "android": "todo", "note": "Android: Back must not lose the words either." },
+        { "id": "note.place", "does": "Where it goes: Auto, a Space, its General or a project; in a Space's notes only that Space", "ios": "NoteEditor.swift", "iosMark": "PlaceMenu(place: $place, lockedSpace: compose.lockedSpace)", "android": "todo" },
+        { "id": "note.photo", "does": "Attach → Photo Library…: up to 10 at once", "ios": "NoteEditor.swift", "iosMark": "Button(\"Photo Library…\"", "android": "todo" },
+        { "id": "note.file", "does": "Attach → File…: up to 30 MB each", "ios": "NoteEditor.swift", "iosMark": "Button(\"File…\", systemImage: \"doc\")", "android": "todo" },
+        { "id": "note.record", "does": "The mic, or Attach → Voice Recording, records: time, level, Cancel, Done", "ios": "NoteEditor.swift", "iosMark": ".accessibilityLabel(\"Record Voice\")", "android": "todo" },
+        { "id": "note.record-ask", "does": "The first recording asks for the microphone", "ios": "NoteEditor.swift", "iosMark": "AVAudioApplication.requestRecordPermission()", "android": "todo" },
+        { "id": "note.record-off", "does": "Microphone denied: says so, with Open Settings", "ios": "NoteEditor.swift", "iosMark": ".alert(\"Microphone access is off\"", "android": "todo" },
+        { "id": "note.record-cancel", "does": "Cancel over 30 seconds asks before it discards", "ios": "NoteEditor.swift", "iosMark": "if recorder.elapsed > 30 { confirmCancel = true }", "android": "todo" },
+        { "id": "note.record-done", "does": "Done on a recording keeps the note at once, and the Mac turns it into text", "ios": "NoteEditor.swift", "iosMark": "private func keepRecording() async", "android": "todo" },
+        { "id": "note.view", "does": "Tap a photo or a file: opens it, also while the Mac is away", "ios": "NoteEditor.swift", "iosMark": "FileViewer(link: $0, noteId: note?.id)", "android": "todo" },
+        { "id": "note.remove", "does": "× takes a photo, file or recording off, named \"Remove <name>\"", "ios": "NoteEditor.swift", "iosMark": ".accessibilityLabel(\"Remove \\(name)\")", "android": "todo" },
+        { "id": "note.suggested", "does": "Project files a recording mentions: a tap attaches one", "ios": "NoteEditor.swift", "iosMark": "A project file the recording mentions: attach it to the note.", "android": "todo" },
+        { "id": "note.reminder", "does": "Remind Me: the usual times or a date of your own (when the Mac has it on)", "ios": "NoteEditor.swift", "iosMark": "Label(\"Remind Me\", systemImage: reminder == nil ? \"clock\" : \"clock.fill\")", "android": "todo" },
+        { "id": "note.reminder-date", "does": "Pick a Date & Time…: a date picker with Set Reminder", "ios": "NoteEditor.swift", "iosMark": "DatePicker(\"Remind Me\"", "android": "todo" },
+        { "id": "note.reminder-off", "does": "The reminder shows over the note; × removes it", "ios": "NoteEditor.swift", "iosMark": "Button(\"Remove Reminder\", systemImage: \"xmark\")", "android": "todo" },
+        { "id": "note.reminder-due", "does": "A due reminder shows a card with Later and Done", "ios": "NoteEditor.swift", "iosMark": "Menu(\"Later\") { RemindPresets(", "android": "todo" },
+        { "id": "note.quote", "does": "A quote from a chat, with Open Chat", "ios": "NoteEditor.swift", "iosMark": "Button(\"Open Chat\") { openChat(source.agentId) }", "android": "todo" },
+        { "id": "note.sent-to", "does": "\"Sent to <chat>\" with Open Chat; a chat that is gone says so", "ios": "NoteEditor.swift", "iosMark": "Text(\"Sent to", "android": "todo" },
+        { "id": "note.add-to-chat", "does": "More → Add to This Chat, or to another (when the Mac has it on)", "ios": "NoteEditor.swift", "iosMark": "\"Add to Another Chat…\"", "android": "todo" },
+        { "id": "note.copy", "does": "More → Copy Text", "ios": "NoteEditor.swift", "iosMark": "Button(\"Copy Text\", systemImage: \"doc.on.doc\")", "android": "todo" },
+        { "id": "note.auto-place", "does": "More → Place Automatically", "ios": "NoteEditor.swift", "iosMark": "Button(\"Place Automatically\", systemImage: \"sparkles\")", "android": "todo" },
+        { "id": "note.delete", "does": "More → Delete… asks first", "ios": "NoteEditor.swift", "iosMark": "Button(\"Delete…\", systemImage: \"trash\", role: .destructive)", "android": "todo" },
+        { "id": "note.error", "does": "\"Couldn’t save the note\" with the reason; nothing typed is lost", "ios": "NoteEditor.swift", "iosMark": ".alert(\"Couldn’t save the note\"", "android": "todo" },
+        { "id": "note.elsewhere", "does": "Changed on another device: only fields you did not touch change; deleted there: it closes", "ios": "NoteEditor.swift", "iosMark": "if text == base.text { text = new }", "android": "todo" }
+      ]
+    },
+    {
+      "id": "recording",
+      "title": "A recording in a note",
+      "ios": "ios/Real/RecordingTopics.swift",
+      "stage": 4,
+      "actions": [
+        { "id": "recording.play", "does": "Play and stop, with the waveform and length", "ios": "NoteEditor.swift", "iosMark": "VoicePlayer.shared.toggle(key, data: data, start: start)", "android": "todo" },
+        { "id": "recording.progress", "does": "What the Mac does with it (\"Transcribing…\"), with Stop", "ios": "RecordingTopics.swift", "iosMark": "Button(\"Stop\")", "android": "todo" },
+        { "id": "recording.again", "does": "Stopped, failed or never transcribed: Transcribe or Try Again", "ios": "RecordingTopics.swift", "iosMark": "\"Try Again\" : \"Transcribe\"", "android": "todo" },
+        { "id": "recording.transcript", "does": "Transcript opens the words; a tap on a passage plays from it", "ios": "RecordingTopics.swift", "iosMark": "DisclosureGroup(\"Transcript\")", "android": "todo" },
+        { "id": "recording.add-text", "does": "Add Transcript to Note puts the words into the text", "ios": "RecordingTopics.swift", "iosMark": "Button(\"Add Transcript to Note\"", "android": "todo" },
+        { "id": "recording.ideas", "does": "Several ideas found: each with a check, a headline to edit and its time", "ios": "RecordingTopics.swift", "iosMark": "ideas in this recording\")", "android": "todo" },
+        { "id": "recording.split", "does": "Split into N Notes makes a note of each checked idea", "ios": "RecordingTopics.swift", "iosMark": "\"Split into 1 Note\"", "android": "todo" },
+        { "id": "recording.keep-one", "does": "Keep One Note leaves it whole", "ios": "RecordingTopics.swift", "iosMark": "Button(\"Keep One Note\")", "android": "todo" },
+        { "id": "recording.play-idea", "does": "An idea's time plays that part", "ios": "RecordingTopics.swift", "iosMark": ".accessibilityLabel(\"Play this idea\")", "android": "todo" },
+        { "id": "recording.open-idea", "does": "An idea that is a note already: Open", "ios": "RecordingTopics.swift", "iosMark": "Button(\"Open\") { openNote(n) }", "android": "todo" },
+        { "id": "recording.check-a11y", "does": "A screen reader hears the checks as switches", "ios": "RecordingTopics.swift", "iosMark": ".accessibilityAddTraits(.isToggle)", "android": "todo" },
+        { "id": "recording.original", "does": "An idea's own note says it is part of a longer recording; Open It opens that", "ios": "NoteEditor.swift", "iosMark": "Button(\"Open It\")", "android": "todo" },
+        { "id": "recording.error", "does": "A refusal shows on the card", "ios": "RecordingTopics.swift", "iosMark": "if let error { Text(error).font(.footnote).foregroundStyle(.red) }", "android": "todo" }
+      ]
+    },
+    {
+      "id": "chat-notes",
+      "title": "A chat: Notes",
+      "ios": "ios/Real/ChatView.swift",
+      "stage": 4,
+      "actions": [
+        { "id": "chat-notes.add", "does": "Tap a note of the chat's project or General: attaches it to the message, nothing is sent", "ios": "ChatView.swift", "iosMark": "Button { add([n]) } label:", "android": "todo" },
+        { "id": "chat-notes.add-all", "does": "Add All attaches a whole group", "ios": "ChatView.swift", "iosMark": "Button(\"Add All\")", "android": "todo" },
+        { "id": "chat-notes.open", "does": "Touch and hold: Add to This Chat or Open", "ios": "ChatView.swift", "iosMark": "Button(\"Open\", systemImage: \"doc.text\")", "android": "todo" },
+        { "id": "chat-notes.empty", "does": "\"No notes here yet\"", "ios": "ChatView.swift", "iosMark": "\"No notes here yet\"", "android": "todo" }
+      ]
+    },
+    {
+      "id": "add-to-chat",
+      "title": "Add to Chat (from a note)",
+      "ios": "ios/Real/JournalActions.swift",
+      "stage": 4,
+      "actions": [
+        { "id": "add-to-chat.pick", "does": "Tap a chat: opens it with the note in its message, nothing sent", "ios": "JournalActions.swift", "iosMark": "model.attach(note, to: a)", "android": "todo" },
+        { "id": "add-to-chat.order", "does": "Chats that fit come first: about this note, its project, its Space, then the others", "ios": "JournalActions.swift", "iosMark": "Section(\"About This Note\")", "android": "todo" },
+        { "id": "add-to-chat.new", "does": "New Chat in <project>… starts one with the note", "ios": "JournalActions.swift", "iosMark": "Label(\"New Chat in \\(placeName)…\"", "android": "todo" },
+        { "id": "add-to-chat.search", "does": "Search by a chat's name", "ios": "JournalActions.swift", "iosMark": ".searchable(text: $query, prompt: \"Chats\")", "android": "todo" },
+        { "id": "add-to-chat.cancel", "does": "Cancel closes it", "ios": "JournalActions.swift", "iosMark": "Button(\"Cancel\", systemImage: \"xmark\")", "android": "todo" }
+      ]
+    },
+    {
+      "id": "home-reminders",
+      "title": "Home: reminders in Needs you",
+      "ios": "ios/Real/SpacesView.swift",
+      "stage": 4,
+      "actions": [
+        { "id": "home-reminders.open", "does": "Tap a note whose reminder came: opens it in AJournal", "ios": "SpacesView.swift", "iosMark": "JournalNotificationInbox.shared.entry = note.id", "android": "todo" },
+        { "id": "home-reminders.menu", "does": "Touch and hold: Mark Done, Later or Add to Chat…", "ios": "SpacesView.swift", "iosMark": "Button(\"Mark Done\", systemImage: \"checkmark\")", "android": "todo" }
+      ]
+    },
+    {
+      "id": "proactive",
+      "title": "Proactive (the orb)",
+      "ios": "ios/Real/ProactiveViews.swift",
+      "stage": 4,
+      "actions": [
+        { "id": "proactive.orb", "does": "The orb at the top of the home opens Proactive; not there when no computer has it", "ios": "ProactiveViews.swift", "iosMark": "model.proactive.showing = true", "android": "todo" },
+        { "id": "proactive.orb-states", "does": "It shows its state: off, looking (it turns), nothing, something waits, quiet hours; dimmed when offline", "ios": "ProactiveViews.swift", "iosMark": "case .looking where !still:", "android": "todo" },
+        { "id": "proactive.orb-count", "does": "Next to it, how many moments wait", "ios": "ProactiveViews.swift", "iosMark": ".contentTransition(.numericText())", "android": "todo" },
+        { "id": "proactive.orb-a11y", "does": "A screen reader hears \"Proactive\" and the state in words", "ios": "ProactiveViews.swift", "iosMark": ".accessibilityLabel(\"Proactive\")", "android": "todo" },
+        { "id": "proactive.header", "does": "The sheet says in words what the orb does now", "ios": "ProactiveViews.swift", "iosMark": "private func explain(", "android": "todo" },
+        { "id": "proactive.now-chat", "does": "Now: tap a moment of a chat: opens the chat with its card", "ios": "ProactiveViews.swift", "iosMark": "model.opening = chat", "android": "todo" },
+        { "id": "proactive.now-idea", "does": "Now: tap an idea: its card opens in the sheet", "ios": "ProactiveViews.swift", "iosMark": "withAnimation(.snappy) { idea = mo.id }", "android": "todo" },
+        { "id": "proactive.level", "does": "Each Space has a level: Off, Light, Medium or High, on a slider with what it does", "ios": "ProactiveViews.swift", "iosMark": "LevelSlider(level: level)", "android": "todo" },
+        { "id": "proactive.level-tap", "does": "A tap on a level's name sets it too", "ios": "ProactiveViews.swift", "iosMark": "Text(lv.name)", "android": "todo" },
+        { "id": "proactive.level-haptic", "does": "Each step of the slider is felt; the level changes when you let go", "ios": "ProactiveViews.swift", "iosMark": ".sensoryFeedback(.selection, trigger: shown)", "android": "todo" },
+        { "id": "proactive.level-a11y", "does": "A screen reader hears the level and what it does", "ios": "ProactiveViews.swift", "iosMark": ".accessibilityValue(shown.name)", "android": "todo" },
+        { "id": "proactive.level-own", "does": "Projects with a level of their own are named", "ios": "ProactiveViews.swift", "iosMark": "\"Set on the Mac: \"", "android": "todo" },
+        { "id": "proactive.unmute", "does": "A kind you turned off there: Turn On", "ios": "ProactiveViews.swift", "iosMark": "Button(\"Turn On\")", "android": "todo" },
+        { "id": "proactive.look-now", "does": "Look Now looks at once and says what it found; today's looks and cost next to it", "ios": "ProactiveViews.swift", "iosMark": "Button(\"Look Now\")", "android": "todo" },
+        { "id": "proactive.quiet", "does": "Quiet Hours: on or off, from and to", "ios": "ProactiveViews.swift", "iosMark": "Toggle(machine.name.map { \"Quiet Hours on", "since": "deploy", "android": "todo" },
+        { "id": "proactive.later", "does": "Later: what comes back, and when", "ios": "ProactiveViews.swift", "iosMark": "Section(\"Later\")", "android": "todo" },
+        { "id": "proactive.earlier", "does": "Earlier: what you answered, with Rate 0–5 and Comment…", "ios": "ProactiveViews.swift", "iosMark": "Section(\"Earlier\")", "android": "todo" },
+        { "id": "proactive.no-space", "does": "Without a Space it says to make one first", "ios": "ProactiveViews.swift", "iosMark": "Make a Space first: you turn this on for each Space.", "android": "todo" },
+        { "id": "proactive.offline", "does": "The computer is offline: what it last said shows, the controls are off", "ios": "ProactiveViews.swift", "iosMark": "This is what it last said.", "android": "todo" },
+        { "id": "proactive.refused", "does": "A change that did not go through goes back: \"Not changed\", with the reason", "ios": "ProactiveViews.swift", "iosMark": ".alert(\"Not changed\"", "android": "todo" },
+        { "id": "proactive.close", "does": "Close; the sheet also closes when the layer is turned off on the computer", "ios": "ProactiveViews.swift", "iosMark": "Button(role: .close)", "android": "todo" }
+      ]
+    },
+    {
+      "id": "moment",
+      "title": "A moment's card (in a chat, or an idea in the sheet)",
+      "ios": "ios/Real/ProactiveViews.swift",
+      "stage": 4,
+      "actions": [
+        { "id": "moment.card", "does": "What was found and why, over the message field of its chat", "ios": "ProactiveViews.swift", "iosMark": ".accessibilityIdentifier(\"moment-card\")", "android": "todo" },
+        { "id": "moment.draft", "does": "The message it would send, word for word; a tap shows all of it", "ios": "ProactiveViews.swift", "iosMark": "whole.toggle()", "android": "todo" },
+        { "id": "moment.why", "does": "Why this? shows the words it was found by", "ios": "ProactiveViews.swift", "iosMark": "\"Hide why\" : \"Why this?\"", "android": "todo" },
+        { "id": "moment.yes", "does": "Yes sends the message, types it, or opens New Chat for an idea", "ios": "ProactiveViews.swift", "iosMark": "Text(moment.yesLabel)", "android": "todo" },
+        { "id": "moment.edit", "does": "Edit first types it into the field for you to change", "ios": "ProactiveViews.swift", "iosMark": "Text(\"Edit first\")", "android": "todo" },
+        { "id": "moment.edit-kept", "does": "A typed one waits in the field when you leave the chat and come back", "ios": "ChatView.swift", "iosMark": "if draft.isEmpty, let typed = model.proactive.typed[agentId]", "android": "todo" },
+        { "id": "moment.later", "does": "Later: in an hour, this evening or tomorrow morning", "ios": "ProactiveViews.swift", "iosMark": "Text(\"Later\").fixedSize()", "android": "todo" },
+        { "id": "moment.no", "does": "No: Already Done, Not Useful, or no more of this kind here", "ios": "ProactiveViews.swift", "iosMark": "Text(\"Already Done\")", "android": "todo" },
+        { "id": "moment.busy", "does": "A spinner on Yes while the answer goes; the buttons are off", "ios": "ProactiveViews.swift", "iosMark": ".overlay { if busy {", "android": "todo" },
+        { "id": "moment.problem", "does": "An answer that did not go, or a computer that is offline, says so on the card", "ios": "ProactiveViews.swift", "iosMark": ".accessibilityIdentifier(\"moment-problem\")", "android": "todo" },
+        { "id": "moment.unsure", "does": "An answer that got no reply is settled when the connection is back", "ios": "ProactiveStore.swift", "iosMark": "did not confirm that answer.", "android": "todo" },
+        { "id": "moment.fold", "does": "The chevron folds it to one line (only the orb over the terminal); a tap opens it again", "ios": "ProactiveViews.swift", "iosMark": "Button(\"Fold\", systemImage: \"chevron.down\"", "android": "todo" },
+        { "id": "moment.typing", "does": "While you type it folds by itself", "ios": "ProactiveViews.swift", "iosMark": "if typing || store.folded.contains(mo.id) {", "android": "todo" },
+        { "id": "moment.said", "does": "After the answer, one line says what it did, also to a screen reader", "ios": "ProactiveStore.swift", "iosMark": "fileprivate func say(", "android": "todo" },
+        { "id": "moment.rate", "does": "After a Yes: how useful was it, 0–5, Comment… or Close", "ios": "ProactiveViews.swift", "iosMark": "How useful was it?\").font(.footnote.weight(.semibold))", "android": "todo" },
+        { "id": "moment.comment", "does": "Comment… asks what Real should do differently", "ios": "ProactiveViews.swift", "iosMark": "TextField(\"What should Real do differently?\"", "android": "todo" },
+        { "id": "moment.gone", "does": "Opened from a notification too late: \"That moment is gone…\"", "ios": "ProactiveViews.swift", "iosMark": "That moment is gone: it was answered, or the chat moved on.", "android": "todo" },
+        { "id": "moment.limit", "does": "A long card scrolls and leaves the chat its part of the screen", "ios": "ProactiveViews.swift", "iosMark": "limit: min(400, room - 290) - 28", "android": "todo" }
+      ]
+    },
+    {
+      "id": "notifications",
+      "title": "Notifications",
+      "ios": "ios/Real/Notifications.swift",
+      "stage": 5,
+      "actions": [
+        { "id": "notifications.ask", "does": "After pairing the phone asks once to allow notifications", "ios": "Notifications.swift", "iosMark": "center.requestAuthorization(options: [.alert, .sound, .badge])", "android": "todo", "note": "Android 13 and later: POST_NOTIFICATIONS; before it, no question." },
+        { "id": "notifications.register", "does": "Every paired computer gets this phone's address and key, also one that comes online later", "ios": "Notifications.swift", "iosMark": "api.registerPush(token: token", "android": "todo", "note": "Apple's push service on the iPhone; Android needs its own (FCM) at the relay and the server." },
+        { "id": "notifications.sealed", "does": "The chat's name and text are encrypted for this phone; the relay and the push service never see them", "ios": "RealNotify/NotificationService.swift", "iosMark": "PushBox.open(e, key: key)", "android": "todo", "note": "Android: a data message opened in the app's messaging service." },
+        { "id": "notifications.grouped", "does": "Notifications of one chat stand together", "ios": "RealNotify/NotificationService.swift", "iosMark": "content.threadIdentifier = chat", "android": "todo" },
+        { "id": "notifications.tap-chat", "does": "Tap: opens the chat, on the computer that sent it, also from a closed app", "ios": "RealApp.swift", "iosMark": "let id = model.chatId(chat.id, host: chat.host)", "android": "todo" },
+        { "id": "notifications.tap-moment", "does": "Tap one about a moment: opens the chat with its card, also a folded one", "ios": "RealApp.swift", "iosMark": "if PushInbox.shared.kind == \"moment\" { model.proactive.ask(id) }", "android": "todo" },
+        { "id": "notifications.tap-idea", "does": "Tap one about an idea: opens Proactive", "ios": "RealApp.swift", "iosMark": ".onChange(of: PushInbox.shared.idea", "android": "todo" },
+        { "id": "notifications.foreground", "does": "With the app open they still show, with sound", "ios": "JournalActions.swift", "iosMark": "done([.banner, .list, .sound])", "android": "todo" },
+        { "id": "notifications.off", "does": "A computer you remove stops sending to this phone", "ios": "AppModel.swift", "iosMark": "unregisterPush()", "android": "todo" },
+        { "id": "notifications.reminder", "does": "A note's reminder comes at its time, also while the computer is away", "ios": "JournalStore.swift", "iosMark": "await JournalReminders.sync(coming)", "android": "todo", "note": "Android: an alarm that survives a restart; exact alarms need a permission." },
+        { "id": "notifications.reminder-ask", "does": "The first reminder asks to allow notifications", "ios": "JournalStore.swift", "iosMark": "if ms != nil { await JournalReminders.askToNotify() }", "android": "todo" },
+        { "id": "notifications.reminder-tap", "does": "Tap a reminder: opens the note, also while the computer is away", "ios": "JournalActions.swift", "iosMark": "JournalNotificationInbox.shared.entry = id", "android": "todo" },
+        { "id": "notifications.reminder-later", "does": "Its buttons, Remind Me in 1 Hour and Done, work without opening the app", "ios": "JournalActions.swift", "iosMark": "if response.actionIdentifier == JournalReminders.later", "android": "todo" },
+        { "id": "notifications.reminder-queue", "does": "Those answers are kept and go to the computer when it is back", "ios": "JournalActions.swift", "iosMark": "func flush(_ api: RealAPI) async -> [Note]", "android": "todo" }
+      ]
+    },
+    {
+      "id": "settings",
+      "title": "Settings",
+      "ios": "ios/Real/SettingsView.swift",
+      "stage": 6,
+      "since": "deploy",
+      "actions": [
+        { "id": "settings.theme", "does": "Theme: System, Light or Dark; changes at once, also under an open sheet", "ios": "SettingsView.swift", "iosMark": "Label(\"Theme\", systemImage: \"circle.lefthalf.filled\")", "since": "deploy", "android": "todo" },
+        { "id": "settings.app-icon", "does": "App Icon shows the icon now and opens the list", "ios": "SettingsView.swift", "iosMark": "Label(\"App Icon\", systemImage: \"app.badge.checkmark\")", "since": "deploy", "android": "todo" },
+        { "id": "settings.open-in", "does": "Open Chats In: Terminal or Chat", "ios": "SettingsView.swift", "iosMark": "Label(\"Open Chats In\"", "since": "deploy", "android": "todo" },
+        { "id": "settings.notifications", "does": "Notifications: On, Off or Not Set Up; opens the system's page, or asks the first time", "stage": 5, "ios": "SettingsView.swift", "iosMark": "UIApplication.openNotificationSettingsURLString", "since": "deploy", "android": "todo" },
+        { "id": "settings.notifications-back", "does": "Back from the system's page the state is right at once", "stage": 5, "ios": "SettingsView.swift", "iosMark": ".task(id: phase) { notifications = ", "since": "deploy", "android": "todo" },
+        { "id": "settings.computers", "does": "Computers: the state of the one, or how many", "ios": "SettingsView.swift", "iosMark": "NavigationLink(value: Page.computers)", "since": "deploy", "android": "todo" },
+        { "id": "settings.ai", "does": "AI Services: Allowed or Not Allowed", "ios": "SettingsView.swift", "iosMark": "NavigationLink(value: Page.ai)", "since": "deploy", "android": "todo" },
+        { "id": "settings.privacy", "does": "Privacy Policy opens the website", "ios": "SettingsView.swift", "iosMark": "Label(\"Privacy Policy\", systemImage: \"hand.raised\")", "since": "deploy", "android": "todo" },
+        { "id": "settings.feedback", "does": "Send Feedback… opens the mail app with the version filled in; without one, the support page", "ios": "AboutView.swift", "iosMark": "Button(\"Send Feedback…\"", "since": "deploy", "android": "todo" },
+        { "id": "settings.support", "does": "Support opens the website", "ios": "SettingsView.swift", "iosMark": "Label(\"Support\", systemImage: \"questionmark.circle\")", "since": "deploy", "android": "todo" },
+        { "id": "settings.about", "does": "About Real", "ios": "SettingsView.swift", "iosMark": "NavigationLink(value: Page.about)", "since": "deploy", "android": "todo" },
+        { "id": "settings.leave-demo", "does": "In the demo: Leave the Demo", "ios": "SettingsView.swift", "iosMark": "Button(\"Leave the Demo\"", "since": "deploy", "android": "todo" },
+        { "id": "settings.done", "does": "Done closes Settings", "ios": "SettingsView.swift", "iosMark": "Button(\"Done\") { dismiss() }", "since": "deploy", "android": "todo" }
+      ]
+    },
+    {
+      "id": "app-icon",
+      "title": "App Icon",
+      "ios": "ios/Real/AppIcons.swift",
+      "stage": 6,
+      "since": "deploy",
+      "actions": [
+        { "id": "app-icon.pick", "does": "Ten icons in a grid; a tap changes the app's icon at once", "ios": "AppIcons.swift", "iosMark": "setAlternateIconName(icon.alternate)", "since": "deploy", "android": "todo", "note": "Android: activity aliases, one per icon; the launcher may take a moment. iOS tells of the change itself, Android does not." },
+        { "id": "app-icon.selected", "does": "The one in use has a ring and a checkmark, and is said as selected", "ios": "AppIcons.swift", "iosMark": "Image(systemName: \"checkmark.circle.fill\")", "since": "deploy", "android": "todo" },
+        { "id": "app-icon.haptic", "does": "The change is felt", "ios": "AppIcons.swift", "iosMark": ".sensoryFeedback(.selection, trigger: current)", "since": "deploy", "android": "todo" },
+        { "id": "app-icon.failed", "does": "\"The icon did not change\" with the reason; the old one stays marked", "ios": "AppIcons.swift", "iosMark": "\"The icon did not change\"", "since": "deploy", "android": "todo" },
+        { "id": "app-icon.large-text", "does": "Largest text sizes: two in a row, not three", "ios": "AppIcons.swift", "iosMark": "if type.isAccessibilitySize { return", "since": "deploy", "android": "todo" }
+      ]
+    },
+    {
+      "id": "about",
+      "title": "About Real",
+      "ios": "ios/Real/AboutView.swift",
+      "stage": 6,
+      "actions": [
+        { "id": "about.version", "does": "The version, which can be selected and copied", "ios": "AboutView.swift", "iosMark": "Text(version)", "android": "todo" },
+        { "id": "about.what", "does": "One line on what the app is: no account, nothing collected", "ios": "AboutView.swift", "iosMark": "No account, and nothing is collected.", "android": "todo" },
+        { "id": "about.tour", "does": "Take the Tour starts it again", "ios": "AboutView.swift", "iosMark": "Button(\"Take the Tour\"", "android": "todo" },
+        { "id": "about.checklist", "does": "Show Checklist brings the list back", "ios": "AboutView.swift", "iosMark": "Button(\"Show Checklist\"", "android": "todo" },
+        { "id": "about.ai", "does": "AI Services: the state, and the page to change it", "ios": "AboutView.swift", "iosMark": ".accessibilityIdentifier(\"ai-services\")", "android": "todo" },
+        { "id": "about.links", "does": "Privacy Policy, Support, Real for Mac and Source Code open the website", "ios": "AboutView.swift", "iosMark": "Label(\"Source Code\"", "android": "todo" },
+        { "id": "about.license", "does": "The licenses of the open-source code inside, and Real's own", "ios": "AboutView.swift", "iosMark": "License(name: \"SwiftTerm\", text: Self.swiftTerm)", "android": "todo", "note": "Android lists its own libraries (the terminal's and AndroidX), not SwiftTerm." }
+      ]
+    },
+    {
+      "id": "computers",
+      "title": "Computers",
+      "ios": "ios/Real/MachinesView.swift",
+      "stage": 6,
+      "actions": [
+        { "id": "computers.list", "does": "Every paired computer with its state: Online, Connecting…, Offline with when it was last seen", "ios": "Machines.swift", "iosMark": "Offline · last seen", "android": "todo" },
+        { "id": "computers.removed", "does": "One that removed this phone stays, with \"pair again or remove it\"", "ios": "AppModel.swift", "iosMark": "pair again or remove it", "android": "todo" },
+        { "id": "computers.rename", "does": "Swipe or touch and hold: Rename… changes the name on this phone", "ios": "MachinesView.swift", "iosMark": "Button(\"Rename…\", systemImage: \"pencil\")", "android": "todo", "note": "Android: the long-press menu or a button on the row; a swipe is not expected there." },
+        { "id": "computers.remove", "does": "Swipe or touch and hold: Remove… asks, and says to remove the phone there too", "ios": "MachinesView.swift", "iosMark": "Button(\"Remove…\", systemImage: \"trash\", role: .destructive)", "android": "todo" },
+        { "id": "computers.remove-last", "does": "Removing the last one goes back to pairing", "ios": "MachinesView.swift", "iosMark": "if model.machines.isEmpty { dismiss() }", "android": "todo" },
+        { "id": "computers.add", "does": "Add Computer… pairs one more, by code or link (also a server)", "ios": "MachinesView.swift", "iosMark": "Button(\"Add Computer…\"", "android": "todo" },
+        { "id": "computers.add-close", "does": "That page closes by itself once it is paired", "ios": "MachinesView.swift", "iosMark": ".onChange(of: model.paired) { dismiss() }", "android": "todo" },
+        { "id": "computers.merged", "does": "Chats and Spaces of all computers stand in one list", "ios": "AppModel.swift", "iosMark": "MachineMerge.agents(", "android": "todo" }
+      ]
+    },
+    {
+      "id": "demo",
+      "title": "Demo",
+      "ios": "ios/Real/AppModel.swift",
+      "stage": 6,
+      "actions": [
+        { "id": "demo.world", "does": "Sample Spaces (Northwind, Research, Personal), chats, notes and moments, without a computer", "ios": "AppModel.swift", "iosMark": "func startDemo()", "android": "todo" },
+        { "id": "demo.banner", "does": "\"Demo · sample data, nothing is sent\" with Leave", "ios": "Components.swift", "iosMark": "\"Demo · sample data, nothing is sent\"", "android": "todo" },
+        { "id": "demo.send", "does": "A message there gets a sample reply after a moment", "ios": "ChatModel.swift", "iosMark": "let reply = ChatMessage.demo(\"assistant\", Fixtures.reply)", "android": "todo" },
+        { "id": "demo.new-chat", "does": "New chats, Spaces, projects and notes can be made; they are gone after it", "ios": "AppModel.swift", "iosMark": "codex-new-\\(agents.count + 1)", "android": "todo" },
+        { "id": "demo.no-questions", "does": "It asks for no permission to send or notify", "ios": "AppModel.swift", "iosMark": "isDemo ? true : await AIConsent.shared.ask()", "android": "todo" },
+        { "id": "demo.leave", "does": "Leaving brings the pairings back, or the pairing screen", "ios": "AppModel.swift", "iosMark": "func leaveDemo()", "android": "todo" }
+      ]
+    },
+    {
+      "id": "tour",
+      "title": "Tour and Get started",
+      "ios": "ios/Real/Tour.swift",
+      "stage": 6,
+      "actions": [
+        { "id": "tour.starts", "does": "The first pairing, or the demo, starts the tour once", "ios": "RealApp.swift", "iosMark": "if has { tour.paired() }", "android": "todo" },
+        { "id": "tour.spotlight", "does": "A spotlight on the next step's control; a tap in it does the step", "ios": "Tour.swift", "iosMark": ".contentShape(Hole(hole: hole), eoFill: true)", "android": "todo" },
+        { "id": "tour.card", "does": "A card says what the step is, which of how many", "ios": "Tour.swift", "iosMark": ".accessibilityLabel(\"Tour: \\(t.title)\")", "android": "todo" },
+        { "id": "tour.skip", "does": "Skip, or a tap outside, hands over to the list", "ios": "Tour.swift", "iosMark": "Button(\"Skip\") { tour.leave() }", "android": "todo" },
+        { "id": "tour.list", "does": "Get started over the tab bar: the steps with N of 3 done", "ios": "Tour.swift", "iosMark": "Text(\"Get started\")", "android": "todo" },
+        { "id": "tour.list-fold", "does": "A tap on its head folds it; kept on this phone", "ios": "Tour.swift", "iosMark": "tour.collapsed.toggle()", "android": "todo" },
+        { "id": "tour.list-do", "does": "Open the Chat or Open Map does the next step", "ios": "Tour.swift", "iosMark": "\"Open Map\" : \"Open the Chat\"", "android": "todo" },
+        { "id": "tour.list-show", "does": "Show Me puts the spotlight on it", "ios": "Tour.swift", "iosMark": "Button(\"Show Me\")", "android": "todo" },
+        { "id": "tour.list-close", "does": "× closes the list for good", "ios": "Tour.swift", "iosMark": "Button(\"Close the List\"", "android": "todo" },
+        { "id": "tour.waits", "does": "Both wait while a chat is open or no computer answers", "ios": "Tour.swift", "iosMark": "if let step = tour.next, tour.chats == 0", "android": "todo" }
+      ]
+    },
+    {
+      "id": "intro",
+      "title": "New feature window",
+      "ios": "ios/Real/Intros.swift",
+      "stage": 6,
+      "since": "deploy",
+      "actions": [
+        { "id": "intro.shows", "does": "One new feature in a sheet, once, in a quiet moment; never to someone new", "ios": "Intros.swift", "iosMark": "if calm >= 4 { return show(next) }", "since": "deploy", "android": "todo" },
+        { "id": "intro.try", "does": "Its button opens the feature", "ios": "Intros.swift", "iosMark": "Text(intro.button)", "since": "deploy", "android": "todo" },
+        { "id": "intro.not-now", "does": "Not Now closes it, and it does not come back", "ios": "Intros.swift", "iosMark": "Button(\"Not Now\") { dismiss() }", "since": "deploy", "android": "todo" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,436 @@
+// The lists of chats: Home, a Space, a project, Search and the switcher (ios/Real/SpacesView.swift).
+package local.real.phone
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+import realkit.Agent
+import realkit.ChatOrder
+import realkit.ChatState
+import realkit.Space
+
+/** A list screen: the bar whose title appears as the large one scrolls away, pull to refresh, the rows held still under
+ * a finger. */
+@Composable
+fun ListScreen(title: String, subtitle: String?, onBack: (() -> Unit)?, actions: @Composable RowScope.() -> Unit = {}, rows: LazyListScope.() -> Unit) {
+    val model = LocalModel.current
+    val scope = rememberCoroutineScope()
+    val list = rememberLazyListState()
+    var refreshing by remember { mutableStateOf(false) }
+    val scrolled by remember { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 90 } }
+    LaunchedEffect(list.isScrollInProgress) { model.holdOrder(list.isScrollInProgress) }
+    Column(Modifier.fillMaxSize().background(palette.ground)) {
+        TopBar(if (scrolled) title else null, onBack, actions = actions)
+        ConnectionBanner()
+        PullToRefreshBox(refreshing, { scope.launch { refreshing = true; model.refresh(); refreshing = false } }, Modifier.weight(1f)) {
+            LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(bottom = 32.dp)) {
+                item("title") { LargeTitle(title, subtitle) }
+                rows()
+            }
+        }
+    }
+}
+
+/** Rows drawn as one card, each a row of the list, so a long card scrolls well. */
+private fun <T> LazyListScope.card(items: List<T>, key: (T) -> Any, line: Dp = 35.dp, more: (@Composable () -> Unit)? = null, row: @Composable LazyItemScope.(T) -> Unit) {
+    itemsIndexed(items, { _, x -> key(x) }) { i, x ->
+        Column(Modifier.animateItem().padding(horizontal = 16.dp).clip(cardShape(i == 0, i == items.size - 1 && more == null)).background(palette.card)) {
+            if (i > 0) Line(line)
+            row(x)
+        }
+    }
+    if (more != null) item(key = "more:" + items.firstOrNull()?.let(key)) {
+        Column(Modifier.animateItem().padding(horizontal = 16.dp).clip(cardShape(items.isEmpty(), true)).background(palette.card)) { if (items.isNotEmpty()) Line(line); more() }
+    }
+}
+
+@Composable
+private fun More(text: String, onClick: () -> Unit) =
+    Words(text, Type.sub.copy(fontWeight = FontWeight.Medium), Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(start = 35.dp, top = 15.dp, bottom = 15.dp), palette.link)
+
+private fun LazyListScope.title(text: String, color: @Composable () -> Color = { palette.text }) =
+    item("section:$text") { SectionTitle(text, color(), Modifier.animateItem().padding(start = 16.dp, end = 16.dp, top = 22.dp, bottom = 10.dp)) }
+
+// Home
+
+private const val ROWS = 8
+
+@Composable
+fun HomeScreen(go: (Route) -> Unit, actions: @Composable RowScope.() -> Unit) {
+    val model = LocalModel.current
+    val spaces = model.visibleSpaces
+    val space = spaces.firstOrNull { it.id == model.homeSpace }?.id
+    val home = ChatOrder.home(model.ordering.filter { space == null || it.spaceId == space })
+    var open by rememberSaveable { mutableStateOf("") }
+    ListScreen("Real", homeSubtitle(model), null, actions) {
+        if (spaces.size > 1) item("chips") { SpaceChips(spaces, space) }
+        fun group(name: String, chats: List<Agent>, amber: Boolean = false) {
+            if (chats.isEmpty()) return
+            title(name) { if (amber) palette.needsText else palette.text }
+            val all = name in open || chats.size <= ROWS
+            card(if (all) chats else chats.take(ROWS), { it.id }, more = if (all) null else ({ More("Show ${chats.size - ROWS} more") { open += name } })) { a ->
+                val now = model.current(a)
+                ChatItem(now, { go(Route.Chat(a.id)) }) { ChatRow(now, if (space == null) PlaceText.FULL else PlaceText.PROJECT, RowText.EVENT) }
+            }
+        }
+        group("Needs you", home.needs, amber = true)
+        group("Working", home.working)
+        group("Open", home.open)
+        group("Recent", home.recent)
+        if (spaces.isNotEmpty()) {
+            title("Spaces")
+            itemsIndexed(spaces, { _, s -> "space:" + s.id }) { _, s -> SpaceCard(s) { go(Route.Space(s.id)) } }
+        } else item("empty") {
+            if (model.loaded) Empty(Icons.layers, "No Spaces yet", "A Space is a folder on your computer; its folders are its projects. Make one in Real there.", Modifier.padding(top = 80.dp))
+            else Busy(Modifier.padding(top = 160.dp))
+        }
+    }
+}
+
+private fun homeSubtitle(model: AppModel): String {
+    val on = model.machines.count { it.ready }
+    val name = when {
+        model.demo != null || model.machines.size < 2 -> model.computerName
+        on == model.machines.size -> "$on computers"
+        else -> "$on of ${model.machines.size} computers online"
+    }
+    if (!model.ready) return name
+    val working = model.live.count { it.status == "working" }
+    val needs = model.live.count { it.status == "needs_input" }
+    return listOfNotNull(name, "$working working".takeIf { working > 0 }, "$needs waiting".takeIf { needs > 0 }).joinToString(" · ")
+}
+
+/** "All · Northwind · Research …": narrows the lists to one Space, with how many of its chats need you. */
+@Composable
+private fun SpaceChips(spaces: List<Space>, current: String?) {
+    val model = LocalModel.current
+    @Composable
+    fun chip(title: String, id: String, accent: Color?) {
+        val on = current.orEmpty() == id
+        val needs = if (id.isEmpty()) 0 else model.live.count { it.spaceId == id && it.state == ChatState.NEEDS }
+        val ink = if (on) palette.ground else palette.text
+        // the chip is 36 high in a 48 dp target
+        Box(
+            Modifier.heightIn(min = 48.dp).clip(CircleShape).clickable(role = Role.Tab) { model.homeSpace = id }
+                .semantics { selected = on; if (needs > 0) stateDescription = "$needs need you" },
+            contentAlignment = Alignment.Center,
+        ) {
+            Row(Modifier.heightIn(min = 36.dp).background(if (on) palette.text else palette.card, CircleShape).padding(horizontal = 14.dp, vertical = 6.dp), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
+                if (accent != null) Dot(accent, 8.dp)
+                Words(title, Type.sub.copy(fontWeight = FontWeight.SemiBold), color = ink, lines = 1)
+                if (needs > 0) Words("$needs", Type.small.copy(fontWeight = FontWeight.Bold), Modifier.clearAndSetSemantics {}.background(palette.needs, CircleShape).padding(horizontal = 7.dp, vertical = 1.dp), Color.Black)
+            }
+        }
+    }
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
+        chip("All", "", null)
+        spaces.forEach { chip(it.title, it.id, palette.space(it.id, model.spaces)) }
+    }
+}
+
+/** A Space's mark: its initials on its accent colour. */
+@Composable
+fun SpaceMark(space: Space, size: Dp = 46.dp) {
+    val c = palette.space(space.id, LocalModel.current.spaces)
+    Box(
+        Modifier.size(size).background(Brush.verticalGradient(listOf(c.copy(alpha = 0.88f), c)), RoundedCornerShape(size * 0.3f)).clearAndSetSemantics {}, contentAlignment = Alignment.Center,
+    ) { androidx.compose.material3.Text(initials(space.title), color = Color.White, fontSize = (size.value * 0.36f / androidx.compose.ui.platform.LocalDensity.current.fontScale).sp, fontWeight = FontWeight.Bold) }
+}
+
+@Composable
+private fun SpaceCard(space: Space, onOpen: () -> Unit) {
+    val model = LocalModel.current
+    val chats = model.chats(space.id)
+    val projects = (chats.mapNotNull { it.projectId } + space.projects.orEmpty().map { it.id }).toSet().size
+    val big = largeText
+    Column(
+        Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(palette.card).clickable(role = Role.Button, onClick = onOpen)
+            .semantics(mergeDescendants = true) {}.padding(16.dp),
+        Arrangement.spacedBy(12.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (!big) SpaceMark(space)
+            Column(Modifier.weight(1f)) {
+                Words(space.title + (model.placeName(space.id)?.let { "  $it" } ?: ""), Type.headline, lines = if (big) 2 else 1)
+                Words(plural(chats.size, "chat") + if (projects > 0) " · " + plural(projects, "project") else "", Type.sub, color = palette.secondary)
+                if (big) Counts(chats, Modifier.padding(top = 4.dp))
+            }
+            if (!big) Counts(chats)
+            Glyph(Icons.chevronRight, 16.dp, palette.faint)
+        }
+        val latest = chats.firstOrNull()
+        if (latest != null && !big) {
+            Line()
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                StatusDot(latest.dot, 7.dp)
+                Words(latest.title, Type.sub.copy(fontWeight = FontWeight.Medium), Modifier.weight(1f, fill = false), lines = 1)
+                Words(preview(latest.lastPrompt.orEmpty()), Type.sub, Modifier.weight(1.4f), palette.secondary, 1)
+                Words(ago(latest.lastActive, LocalNow.current), Type.note, color = palette.secondary)
+            }
+        }
+    }
+}
+
+/** How many chats need you and how many work: a dot and the number in its colour. */
+@Composable
+private fun Counts(chats: List<Agent>, modifier: Modifier = Modifier, total: Boolean = false) {
+    val needs = chats.count { it.state == ChatState.NEEDS }
+    val working = chats.count { it.state == ChatState.WORKING }
+    if (needs + working == 0 && !(total && chats.isNotEmpty())) return
+    Row(
+        modifier.clearAndSetSemantics { contentDescription = listOfNotNull("$needs need you".takeIf { needs > 0 }, "$working working".takeIf { working > 0 }, plural(chats.size, "chat").takeIf { total }).joinToString(", ") },
+        Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
+    ) {
+        @Composable
+        fun count(n: Int, dot: Color, ink: Color) = Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Dot(dot, 8.dp)
+            Words("$n", Type.sub.copy(fontWeight = FontWeight.SemiBold), color = ink)
+        }
+        if (needs > 0) count(needs, palette.needs, palette.needsText)
+        if (working > 0) count(working, palette.accent, palette.link)
+        if (total) Words("${chats.size}", Type.sub, color = palette.secondary)
+    }
+}
+
+// a Space
+
+@Composable
+fun SpaceScreen(spaceId: String, go: (Route) -> Unit, onBack: () -> Unit) {
+    val model = LocalModel.current
+    val space = model.space(spaceId)
+    val chats = model.ordering.filter { it.spaceId == spaceId }
+    val archived = ChatOrder.archived(model.agents, spaceId)
+    val byProject = chats.groupBy { it.projectId }
+    val sort = ChatOrder.ProjectSort.entries.firstOrNull { it.name == model.projectSort } ?: ChatOrder.ProjectSort.RECENT
+    val projects = ChatOrder.spaceProjects(space?.projects.orEmpty().map { it.id }, chats, sort) { space?.projectTitle(it) ?: it }
+    val rows = ChatOrder.spaceRows(projects, chats, LocalNow.current.toDouble())
+    val home = ChatOrder.home(chats)
+    val live = home.needs + home.working
+    var showsArchived by rememberSaveable { mutableStateOf(false) }
+
+    val folds = model.spaceFolds.lines().filter { it.isNotEmpty() }.toSet()
+    fun isOpen(key: String) = ("$spaceId/$key" in folds) == (key == "older")
+    fun toggle(key: String) { model.spaceFolds = "$spaceId/$key".let { if (it in folds) folds - it else folds + it }.sorted().joinToString("\n") }
+
+    val place = listOfNotNull(model.placeName(spaceId)?.let { if (model.readyFor(spaceId)) it else "$it · offline" }, shortPath(space?.root)).joinToString(" · ")
+    ListScreen(space?.title ?: "Space", place, onBack) {
+        if (chats.isEmpty() && archived.isEmpty()) item("none") { Note("No chats here yet.") }
+        if (live.isNotEmpty()) {
+            section("now", "Now", null, isOpen("now"), { toggle("now") })
+            if (isOpen("now")) card(live, { it.id }) { a ->
+                val now = model.current(a)
+                ChatItem(now, { go(Route.Chat(a.id)) }) { ChatRow(now, PlaceText.INLINE, lines = 1) }
+            }
+        }
+        fun projectRows(ids: List<String?>) = card(ids, { "project:" + (it ?: "") }, 56.dp) { id ->
+            ProjectRow(space?.projectTitle(id) ?: id ?: "General", id == null, byProject[id].orEmpty().map(model::current)) { go(Route.Project(spaceId, id)) }
+        }
+        if (rows.shown.isNotEmpty()) {
+            section("active", if (rows.quiet) "Recent" else "Active", rows.shown.size, isOpen("active"), { toggle("active") }) { SortButton(sort) { model.projectSort = it.name } }
+            if (isOpen("active")) projectRows(rows.shown)
+        }
+        if (rows.older.isNotEmpty()) {
+            section("older", "Older", rows.older.size, isOpen("older"), { toggle("older") })
+            if (isOpen("older")) projectRows(rows.older)
+        }
+        if (rows.general) {
+            item("gap") { Spacer(Modifier.size(20.dp)) }
+            projectRows(listOf(null))
+        }
+        if (archived.isNotEmpty()) {
+            section("archived", "Archived", archived.size, showsArchived, { showsArchived = !showsArchived })
+            if (showsArchived) card(archived, { it.id }) { a -> ChatItem(a, { go(Route.Chat(a.id)) }) { ChatRow(a, PlaceText.INLINE, lines = 1) } }
+        }
+    }
+}
+
+@Composable
+private fun Note(text: String) = Card(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { Words(text, Type.sub, Modifier.padding(16.dp), palette.secondary) }
+
+/** A section whose header folds and opens it: a chevron, the name, how many rows it has. */
+private fun LazyListScope.section(key: String, title: String, count: Int?, open: Boolean, toggle: () -> Unit, tools: (@Composable () -> Unit)? = null) = item("section:$key") {
+    val turn by animateFloatAsState(if (open) 90f else 0f, label = "chevron")
+    Row(Modifier.animateItem().fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = if (open) "Fold" else "Open", role = Role.Button, onClick = toggle)
+                .semantics(mergeDescendants = true) { heading(); stateDescription = if (open) "Open" else "Folded" }.padding(horizontal = 4.dp),
+            Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
+        ) {
+            Glyph(Icons.chevronRight, 16.dp, palette.secondary, modifier = Modifier.rotate(turn))
+            Words(title, Type.headline, lines = 1)
+            if (count != null) Words("$count", Type.sub, color = palette.secondary)
+        }
+        tools?.invoke()
+    }
+}
+
+@Composable
+private fun SortButton(sort: ChatOrder.ProjectSort, pick: (ChatOrder.ProjectSort) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(Icons.sort, "Sort Projects", Modifier.semantics { stateDescription = sort.label }) { open = true }
+        Menu(open, { open = false }, ChatOrder.ProjectSort.entries.map { s -> MenuItem(s.label, if (s == sort) Icons.check else Icons.sort) { pick(s) } })
+    }
+}
+
+/** A project, as a folder: its name and newest chat with when; who waits and who works, how many chats. */
+@Composable
+private fun ProjectRow(title: String, general: Boolean, chats: List<Agent>, onOpen: () -> Unit) {
+    val newest = ChatOrder.newestFirst(chats).firstOrNull()
+    val now = LocalNow.current
+    val busy = chats.any { it.state == ChatState.NEEDS || it.state == ChatState.WORKING }
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onOpen).semantics(mergeDescendants = true) { if (chats.isEmpty()) stateDescription = "No chats" }
+            .heightIn(min = 60.dp).padding(horizontal = 14.dp, vertical = 10.dp),
+        Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
+    ) {
+        if (!largeText) Glyph(if (general) Icons.inbox else Icons.folder, 24.dp, if (chats.isEmpty()) palette.faint else palette.secondary)
+        Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
+            androidx.compose.material3.Text(
+                title, color = if (chats.isEmpty()) palette.secondary else palette.text, maxLines = 1, overflow = TextOverflow.MiddleEllipsis,
+                style = Type.headline.copy(fontWeight = if (busy) FontWeight.SemiBold else FontWeight.Normal),
+            )
+            if (newest != null) Words("${newest.title} · ${ago(newest.lastActive, now)}", Type.sub, color = palette.secondary, lines = 1)
+            if (largeText) Counts(chats, total = true)
+        }
+        if (!largeText) Counts(chats, total = true)
+        Glyph(Icons.chevronRight, 16.dp, palette.faint)
+    }
+}
+
+/** One project's chats (null: General): the pinned first, then the newest; the ones asleep for days wait. */
+@Composable
+fun ProjectScreen(spaceId: String, projectId: String?, go: (Route) -> Unit, onBack: () -> Unit) {
+    val model = LocalModel.current
+    val space = model.space(spaceId)
+    val (shown, older) = ChatOrder.project(model.ordering.filter { it.spaceId == spaceId && it.projectId == projectId }, LocalNow.current.toDouble())
+    var all by rememberSaveable { mutableStateOf(false) }
+    ListScreen(space?.projectTitle(projectId) ?: "Project", space?.title, onBack) {
+        if (shown.isEmpty()) item("none") { Note("No chats here yet.") }
+        card(if (all) shown + older else shown, { it.id }, more = if (all || older.isEmpty()) null else ({ More("Show ${older.size} older") { all = true } })) { a ->
+            val now = model.current(a)
+            ChatItem(now, { go(Route.Chat(a.id)) }) { ChatRow(now) }
+        }
+    }
+}
+
+// Search and the switcher
+
+@Composable
+fun SearchField(text: String, onText: (String) -> Unit, modifier: Modifier = Modifier) = BasicTextField(
+    text, onText, modifier.fillMaxWidth(), textStyle = Type.body.copy(color = palette.text), singleLine = true, cursorBrush = SolidColor(palette.link),
+    decorationBox = { field ->
+        Row(Modifier.clip(CircleShape).background(if (palette.dark) palette.card else Color(0xFFE6E6EB)).heightIn(min = 48.dp).padding(start = 14.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+            Glyph(Icons.search)
+            Box(Modifier.weight(1f)) {
+                if (text.isEmpty()) Words("Search chats", Type.body, color = palette.secondary, lines = 1)
+                field()
+            }
+            if (text.isNotEmpty()) IconButton(Icons.close, "Clear", tint = palette.secondary) { onText("") } else Spacer(Modifier.size(48.dp))
+        }
+    },
+)
+
+@Composable
+fun SearchScreen(go: (Route) -> Unit) {
+    var query by rememberSaveable { mutableStateOf("") }
+    Column(Modifier.fillMaxSize().background(palette.ground)) {
+        TopBar(null, null)
+        LargeTitle("Search", null)
+        SearchField(query, { query = it }, Modifier.padding(horizontal = 16.dp))
+        ChatFinder(null, query, Modifier.weight(1f)) { go(Route.Chat(it)) }
+    }
+}
+
+/** Before typing: Back to the chat before, this chat's project, Needs you, Recent. Typing: every word in the Space,
+ * project or chat name first, then in a prompt or reply. */
+@Composable
+fun ChatFinder(current: String?, query: String, modifier: Modifier = Modifier, pick: (String) -> Unit) {
+    val model = LocalModel.current
+    val q = query.trim()
+    val me = current?.let(model::agent)
+    val live = model.live
+    fun LazyListScope.chats(name: String?, list: List<Agent>, place: PlaceText?) {
+        if (list.isEmpty()) return
+        if (name != null) item("title:$name") { Words(name, Type.sub.copy(fontWeight = FontWeight.SemiBold), Modifier.padding(start = 20.dp, top = 20.dp, bottom = 8.dp, end = 20.dp).semantics { heading() }, palette.secondary) }
+        card(list, { "$name:${it.id}" }) { a -> ChatItem(a, { pick(a.id) }, swipes = false) { ChatRow(a, place, lines = 1) } }
+    }
+    val found = if (q.isEmpty()) emptyList() else {
+        fun rank(a: Agent) = model.space(a.spaceId).let { s -> ChatOrder.match(q, listOfNotNull(s?.title, s?.projectTitle(a.projectId), a.title), listOfNotNull(a.lastPrompt, a.lastReply)) }
+        ChatOrder.newestFirst(model.agents).map { it to rank(it) }.filter { it.second > 0 }.sortedWith(compareBy({ it.first.archived == true }, { -it.second })).map { it.first }
+    }
+    if (q.isNotEmpty() && found.isEmpty()) return Empty(Icons.search, "No results for “$q”", "Check the spelling or try other words.", modifier.imePadding())
+    LazyColumn(modifier.fillMaxWidth().imePadding(), contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp)) {
+        if (q.isNotEmpty()) return@LazyColumn chats(null, found, PlaceText.FULL)
+        if (current != null) model.previous(current)?.let { before ->
+            item("back") {
+                Card(Modifier.padding(horizontal = 16.dp).clickable(role = Role.Button) { pick(before.id) }) {
+                    Row(Modifier.padding(16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { Glyph(Icons.back, tint = palette.link); Words("Back to ${before.title}", Type.body, lines = 1) }
+                }
+            }
+        }
+        if (me != null) {
+            val space = model.space(me.spaceId)
+            val near = ChatOrder.project(live.filter { it.spaceId == me.spaceId && it.projectId == me.projectId }, System.currentTimeMillis().toDouble()).first
+            chats("${space?.title.orEmpty()} › ${space?.projectTitle(me.projectId).orEmpty()}", near.filter { it.id != me.id }, null)
+        }
+        chats("Needs you", ChatOrder.home(live).needs.filter { it.id != current }, PlaceText.FULL)
+        val opened = model.opened.filter { it != current }.mapNotNull(model::agent).filter { it.archived != true && it.state != ChatState.NEEDS }.take(8)
+        chats("Recent", opened.ifEmpty { if (current == null) ChatOrder.newestFirst(live).take(8) else emptyList() }, PlaceText.FULL)
+    }
+}

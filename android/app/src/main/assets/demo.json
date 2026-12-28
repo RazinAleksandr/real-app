@@ -1,0 +1,417 @@
+{
+ "spaces": [
+  {
+   "id": "northwind",
+   "title": "Northwind",
+   "root": "~/work/northwind",
+   "accounts": {
+    "claude": {
+     "id": "northwind",
+     "agent": "claude",
+     "loggedIn": true,
+     "email": "dev@northwind.example",
+     "orgName": "Northwind",
+     "label": "Northwind"
+    },
+    "codex": {
+     "id": "codex",
+     "agent": "codex",
+     "loggedIn": true,
+     "email": "dev@northwind.example",
+     "plan": "team",
+     "label": "dev@northwind.example"
+    },
+    "antigravity": {
+     "id": "antigravity",
+     "loggedIn": true,
+     "email": "dev@personal.example"
+    },
+    "qwen": {
+     "loggedIn": true,
+     "signIn": "terminal",
+     "label": "qwen3-coder-plus"
+    },
+    "kimi": {
+     "loggedIn": false,
+     "signIn": "terminal"
+    },
+    "opencode": {
+     "loggedIn": true,
+     "signIn": "terminal",
+     "label": "opencode/big-pickle"
+    }
+   },
+   "projects": [
+    {
+     "id": "atlas",
+     "title": "atlas",
+     "path": "/Users/dev/work/northwind/atlas",
+     "checkouts": [
+      {
+       "path": "/Users/dev/work/northwind/atlas/atlas-main",
+       "branch": "main",
+       "main": true
+      },
+      {
+       "path": "/Users/dev/work/northwind/atlas/atlas-passkeys",
+       "branch": "feat/passkeys"
+      },
+      {
+       "path": "/Users/dev/work/northwind/atlas/atlas-streaming",
+       "branch": "fix/stream-flush"
+      }
+     ]
+    },
+    {
+     "id": "billing",
+     "title": "billing"
+    },
+    {
+     "id": "design-system",
+     "title": "design-system"
+    },
+    {
+     "id": "docs",
+     "title": "docs"
+    }
+   ]
+  },
+  {
+   "id": "research",
+   "title": "Research",
+   "root": "~/work/fabrikam",
+   "projects": [
+    {
+     "id": "evals",
+     "title": "evals"
+    },
+    {
+     "id": "proposals",
+     "title": "proposals"
+    }
+   ]
+  },
+  {
+   "id": "personal",
+   "title": "Personal",
+   "root": "~/work/projects",
+   "projects": [
+    {
+     "id": "site",
+     "title": "site"
+    },
+    {
+     "id": "dotfiles",
+     "title": "dotfiles"
+    }
+   ]
+  }
+ ],
+ "agents": [
+  {
+   "id": "a1",
+   "name": "atlas-passkeys",
+   "cwd": "/Users/dev/work/northwind/atlas/atlas-passkeys",
+   "spaceId": "northwind",
+   "projectId": "atlas",
+   "status": "needs_input",
+   "agentKind": "claude",
+   "attachable": true,
+   "lastActive": -2,
+   "lastPrompt": "Add passkey sign-in to the admin console, keep password login as a fallback"
+  },
+  {
+   "id": "a2",
+   "name": "billing-retries",
+   "spaceId": "northwind",
+   "projectId": "billing",
+   "status": "working",
+   "agentKind": "claude",
+   "attachable": true,
+   "lastActive": -0.2,
+   "lastPrompt": "Retry failed invoices with exponential backoff and a dead-letter queue"
+  },
+  {
+   "id": "a3",
+   "name": "atlas-tests",
+   "spaceId": "northwind",
+   "projectId": "atlas",
+   "status": "idle",
+   "agentKind": "codex",
+   "attachable": true,
+   "lastActive": -48,
+   "lastPrompt": "Make the **session-expiry** test deterministic",
+   "lastReply": "The `session-expiry` test now passes."
+  },
+  {
+   "id": "a4",
+   "name": "eval-harness",
+   "spaceId": "research",
+   "projectId": "evals",
+   "status": "idle",
+   "agentKind": "claude",
+   "attachable": true,
+   "lastActive": -190,
+   "lastPrompt": "Compare the three retrieval setups on the held-out questions"
+  },
+  {
+   "id": "a5",
+   "name": "reading-notes",
+   "spaceId": "research",
+   "projectId": null,
+   "status": "dormant",
+   "agentKind": "claude",
+   "lastActive": -1500,
+   "lastPrompt": "Summarize the two papers on long-context evaluation"
+  },
+  {
+   "id": "a6",
+   "name": "site-redesign",
+   "spaceId": "personal",
+   "projectId": "site",
+   "status": "dormant",
+   "agentKind": "claude",
+   "lastActive": -4300,
+   "lastPrompt": "Make the landing page lighter and faster"
+  },
+  {
+   "id": "a7",
+   "name": "atlas-release-notes",
+   "spaceId": "northwind",
+   "projectId": "atlas",
+   "status": "dormant",
+   "agentKind": "claude",
+   "pinned": true,
+   "lastActive": -4400,
+   "lastPrompt": "Draft the release notes for atlas 1.8 from the merged pull requests"
+  },
+  {
+   "id": "a8",
+   "name": "atlas-streaming",
+   "cwd": "/Users/dev/work/northwind/atlas/atlas-streaming",
+   "spaceId": "northwind",
+   "projectId": "atlas",
+   "status": "idle",
+   "agentKind": "claude",
+   "attachable": true,
+   "branchOf": "a1",
+   "branchedAt": -59.5,
+   "lastActive": -180,
+   "lastPrompt": "Fix the stream dropping its last token on slow connections"
+  },
+  {
+   "id": "a9",
+   "name": "atlas-i18n",
+   "spaceId": "northwind",
+   "projectId": "atlas",
+   "status": "dormant",
+   "agentKind": "claude",
+   "lastActive": -7300,
+   "lastPrompt": "Answer in the user’s language; check the Japanese prompts"
+  },
+  {
+   "id": "a10",
+   "name": "atlas-rate-limits",
+   "spaceId": "northwind",
+   "projectId": "atlas",
+   "status": "dormant",
+   "agentKind": "claude",
+   "lastActive": -11600,
+   "lastPrompt": "Per-user rate limits with a friendly message"
+  },
+  {
+   "id": "a11",
+   "name": "billing-export",
+   "spaceId": "northwind",
+   "projectId": "billing",
+   "status": "live_elsewhere",
+   "agentKind": "claude",
+   "lastActive": -12,
+   "lastPrompt": "Export the current ledger view to CSV"
+  },
+  {
+   "id": "a12",
+   "name": "billing-flaky-test",
+   "spaceId": "northwind",
+   "projectId": "billing",
+   "status": "failed",
+   "agentKind": "claude",
+   "attachable": true,
+   "lastActive": -300,
+   "lastPrompt": "Find out why the currency test fails on CI only"
+  },
+  {
+   "id": "a13",
+   "name": "weekly-notes",
+   "spaceId": "northwind",
+   "projectId": null,
+   "status": "idle",
+   "agentKind": "claude",
+   "attachable": false,
+   "branchOf": "a-deleted",
+   "branchedAt": -59.5,
+   "lastActive": -1560,
+   "lastPrompt": "Summarize this week: merged pull requests, incidents, decisions"
+  },
+  {
+   "id": "a14",
+   "name": "eval-report",
+   "spaceId": "research",
+   "projectId": "evals",
+   "status": "working",
+   "agentKind": "claude",
+   "attachable": true,
+   "lastActive": -9,
+   "lastPrompt": "Write the weekly comparison of the retrieval setups"
+  },
+  {
+   "id": "a16",
+   "name": "eval-questions",
+   "spaceId": "research",
+   "projectId": "evals",
+   "status": "needs_input",
+   "agentKind": "claude",
+   "attachable": true,
+   "lastActive": -6,
+   "lastPrompt": "Write 40 held-out questions for the retrieval evals"
+  },
+  {
+   "id": "a17",
+   "name": "atlas-old-spike",
+   "spaceId": "northwind",
+   "projectId": "atlas",
+   "status": "dormant",
+   "agentKind": "claude",
+   "archived": true,
+   "lastActive": -17300,
+   "lastPrompt": "Spike: streaming tool calls over SSE"
+  },
+  {
+   "id": "a18",
+   "name": "docs-search-draft",
+   "spaceId": "northwind",
+   "projectId": "docs",
+   "status": "dormant",
+   "agentKind": "codex",
+   "archived": true,
+   "lastActive": -23000,
+   "lastPrompt": "Draft a search page for the docs"
+  },
+  {
+   "id": "o1",
+   "name": "acme-api-auth",
+   "spaceId": "other",
+   "cwd": "/Users/dev/work/acme/api",
+   "status": "dormant",
+   "agentKind": "claude",
+   "lastActive": -16000,
+   "lastPrompt": "Add API keys with scopes to the admin endpoints"
+  },
+  {
+   "id": "o2",
+   "name": "acme-web-forms",
+   "spaceId": "other",
+   "cwd": "/Users/dev/work/acme/web",
+   "status": "dormant",
+   "agentKind": "claude",
+   "lastActive": -17500,
+   "lastPrompt": "Validate the signup form on the client too"
+  },
+  {
+   "id": "o3",
+   "name": "scratch-script",
+   "spaceId": "other",
+   "cwd": "/Users/dev/scratch",
+   "status": "dormant",
+   "agentKind": "claude",
+   "lastActive": -21000,
+   "lastPrompt": "A script that renames the photos by date"
+  },
+  {
+   "id": "a15",
+   "name": "zsh-startup",
+   "spaceId": "personal",
+   "projectId": "dotfiles",
+   "status": "idle",
+   "agentKind": "codex",
+   "attachable": true,
+   "lastActive": -1200,
+   "lastPrompt": "Speed up zsh startup, it takes 900 ms"
+  }
+ ],
+ "plan": [
+  {
+   "id": "m1",
+   "role": "user",
+   "ts": -9,
+   "text": "Add passkey sign-in to the admin console, keep password login as a fallback"
+  },
+  {
+   "id": "m2",
+   "role": "assistant",
+   "ts": -8,
+   "text": "I’ll look at how sign-in works today, then add **WebAuthn** next to it."
+  },
+  {
+   "id": "m3",
+   "role": "tool",
+   "ts": -8,
+   "tool": {
+    "name": "Grep",
+    "title": "signIn|session in admin/",
+    "status": "ok"
+   }
+  },
+  {
+   "id": "m4",
+   "role": "tool",
+   "ts": -8,
+   "tool": {
+    "name": "Read",
+    "title": "admin/auth/session.ts",
+    "status": "ok"
+   }
+  },
+  {
+   "id": "m5",
+   "role": "tool",
+   "ts": -7,
+   "tool": {
+    "name": "Read",
+    "title": "admin/auth/password.ts",
+    "status": "ok"
+   }
+  },
+  {
+   "id": "m6",
+   "role": "assistant",
+   "ts": -6,
+   "text": "Here is the plan:\n\n1. Add a `passkeys` table keyed by user and credential id\n2. Register and verify with `@simplewebauthn/server`\n3. Show **Sign in with a passkey** above the password form\n\n```ts\nconst options = await generateAuthenticationOptions({ rpID, userVerification: 'preferred' })\n```\n\nOne thing to decide first."
+  },
+  {
+   "id": "m7",
+   "role": "question",
+   "ts": -2,
+   "question": {
+    "header": "Recovery",
+    "text": "What should happen when someone loses their only passkey?",
+    "multiSelect": false,
+    "options": [
+     {
+      "label": "Fall back to password",
+      "description": "Keep the password login for everyone"
+     },
+     {
+      "label": "Email a one-time link",
+      "description": "Recovery link valid for 15 minutes"
+     },
+     {
+      "label": "Ask an admin",
+      "description": "An admin resets the account by hand"
+     }
+    ]
+   }
+  }
+ ],
+ "streamingReply": "Found it: the reader closed the stream before the last chunk was flushed. The fix is in `src/stream/flush.ts:42`, with a test in test/stream.test.ts.\n\n- How it works now: docs/streaming.md\n- Before and after on a slow connection: traces/slow-3g.png and reports/latency.pdf\n- The other readers in src/stream/ are unchanged; src/stream/legacy.ts was already gone."
+}

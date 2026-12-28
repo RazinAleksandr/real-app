@@ -199,3 +199,51 @@ class OrderTest {
         assertEquals("z", two.withOlder(MessagesPage(listOf(m("z", "user", "old"), m("u", "user", "hi")))).items.first().id)
     }
 }
+
+class TextTest {
+    @Test fun blocks() {
+        val b = MarkdownBlock.parse("# Plan\n\nHello\nthere\n1. one\n  - two\n> said\n```ts\nx = 1\n```\n| a | b |\n| - | - |")
+        assertEquals(listOf(
+            MarkdownBlock.Heading("Plan", 1), MarkdownBlock.Paragraph("Hello\nthere"), MarkdownBlock.Item("1.", "one", 0), MarkdownBlock.Item("•", "two", 1),
+            MarkdownBlock.Quote("said"), MarkdownBlock.Code("x = 1"), MarkdownBlock.Table("| a | b |\n| - | - |"),
+        ), b)
+    }
+
+    @Test fun `marks inside a line`() {
+        assertEquals(listOf(Inline("a "), Inline("b", bold = true), Inline(" and "), Inline("*c*", code = true)), Inline.parse("a **b** and `*c*`"))
+        assertEquals(listOf(Inline("site", url = "https://x.example"), Inline(", "), Inline("https://y.example/a", url = "https://y.example/a"), Inline(".")),
+            Inline.parse("[site](https://x.example), https://y.example/a."))
+        assertEquals("snake_case_name 2*3*4 **open", Inline.parse("snake_case_name 2*3*4 **open").joinToString("") { it.text })
+        assertTrue(Inline.parse("_it_ is ***both***").let { it.first().italic && it.last().text.trim('*') == "both" })
+    }
+
+    @Test fun `attachments of a message`() {
+        val (chips, parts) = MessageAttachments.split("[Image #1] '/h/uploads/spec v2.pdf' @~/r/journal/n1/note.md see it")
+        assertEquals(listOf(MessageAttachments.Chip.Image("Image #1"), MessageAttachments.Chip.File("spec v2.pdf"), MessageAttachments.Chip.Note("n1", false)), chips)
+        assertEquals(listOf<MessageAttachments.Part>(MessageAttachments.Part.Text("see it")), parts)
+        assertEquals("'/a b/it'\\''s'", MessageAttachments.quoted("/a b/it's"))
+    }
+
+    @Test fun `slash commands`() {
+        val all = listOf(SlashCommand("compact", "Shorten"), SlashCommand("pr:review", "Review bugs", "skill"), SlashCommand("preview", "Show compact view"))
+        assertEquals(listOf("pr:review", "preview"), Slash.matches(all, "re").map { it.name })
+        assertEquals(listOf("compact", "preview"), Slash.matches(all, "comp").map { it.name })
+        assertEquals("/compact now", Slash.canonical("/Compact now", all))
+    }
+
+    @Test fun `the mouse mode across two messages, a wheel tick, a waking session`() {
+        val s = TerminalStream()
+        s.feed("x\u001B[?10")
+        s.feed("00;1006hy")
+        assertTrue(s.mouseOn && s.sgr)
+        assertEquals("\u001B[<64;3;4M", s.mouse(64, 3, 4))
+        assertTrue(AISharing.isPassive(s.mouse(65, 1, 1)) && !AISharing.isPassive(s.mouse(0, 1, 1)))
+        s.feed("\u001B[?1000l")
+        assertFalse(s.mouseOn)
+        s.feed("Waking session…")
+        assertTrue(s.waking)
+        s.feed("\u276F ")
+        assertFalse(s.waking)
+        assertEquals("Hello", ChatText.revealed("Hello world again", 300).take(5))
+    }
+}

@@ -1,0 +1,146 @@
+// Real's colours and type, the same as the iPhone app's (ios/Real/Theme.swift): the backgrounds of iOS's grouped lists,
+// one accent, and colour only for a status or a Space.
+package local.real.phone
+
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import realkit.Space
+
+@Immutable
+data class Palette(
+    val dark: Boolean,
+    /** Behind the cards of a list. */
+    val ground: Color,
+    val card: Color,
+    /** A chat's page, a sheet. */
+    val page: Color,
+    /** A bubble, a field, a code box on the page. */
+    val fill: Color,
+    val text: Color,
+    val secondary: Color,
+    val faint: Color,
+    val line: Color,
+    /** The amber of "needs you" for words, dark enough to read on white. */
+    val needsText: Color,
+) {
+    val accent = Color(0xFF3794FF)
+    /** The accent for words and small marks: darker on white, so it has the contrast text needs. */
+    val link = if (dark) Color(0xFF4DA0FF) else Color(0xFF0A66D6)
+    val needs = Color(0xFFE0B000)
+    val open = Color(0xFF3FB950)
+    val openText = if (dark) Color(0xFF3FB950) else Color(0xFF1F7F33)
+    val failed = if (dark) Color(0xFFF14C4C) else Color(0xFFD02B2B)
+
+    fun status(status: String) = when (status) {
+        "working" -> accent
+        "needs_input" -> needs
+        "failed" -> Color(0xFFF14C4C)
+        "idle", "live_elsewhere" -> open
+        else -> faint
+    }
+
+    /** One accent per Space, by its place in the list. */
+    fun space(id: String?, spaces: List<Space>): Color {
+        if (id == null || id == "other") return Color(if (dark) 0xFFA0A0A0 else 0xFF839496)
+        val (d, l) = ACCENTS[spaces.indexOfFirst { it.id == id }.coerceAtLeast(0) % ACCENTS.size]
+        return Color(if (dark) d else l)
+    }
+
+    private companion object {
+        val ACCENTS = listOf(
+            0xFF35C4A8 to 0xFF2AA198, 0xFFA990FF to 0xFF6C71C4, 0xFFF2789F to 0xFFD33682, 0xFF9CCC58 to 0xFF859900, 0xFFF0A35E to 0xFFCB4B16, 0xFF62C3E8 to 0xFF2C8FBF,
+        )
+    }
+}
+
+private val Dark = Palette(
+    dark = true, ground = Color.Black, card = Color(0xFF1C1C1E), page = Color.Black, fill = Color(0xFF1C1C1E), text = Color.White,
+    secondary = Color(0xFF98989F), faint = Color(0xFF636369), line = Color(0xFF38383A), needsText = Color(0xFFE0B000),
+)
+private val Light = Palette(
+    dark = false, ground = Color(0xFFF2F2F7), card = Color.White, page = Color.White, fill = Color(0xFFF0F0F4), text = Color.Black,
+    secondary = Color(0xFF6A6A70), faint = Color(0xFFAEAEB4), line = Color(0xFFD8D8DC), needsText = Color(0xFF8A6400),
+)
+
+/** The iPhone's text styles at Android's usual body size; all of them grow with the system's font size. */
+object Type {
+    val largeTitle = TextStyle(fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold)
+    val title = TextStyle(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold)
+    val headline = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
+    val body = TextStyle(fontSize = 16.sp, lineHeight = 23.sp)
+    val sub = TextStyle(fontSize = 14.sp, lineHeight = 19.sp)
+    val note = TextStyle(fontSize = 13.sp, lineHeight = 18.sp)
+    val small = TextStyle(fontSize = 12.sp, lineHeight = 16.sp)
+}
+
+val LocalPalette = staticCompositionLocalOf { Dark }
+val palette: Palette @Composable get() = LocalPalette.current
+
+enum class AppTheme(val label: String) { SYSTEM("System"), LIGHT("Light"), DARK("Dark") }
+
+@Composable
+fun RealTheme(theme: AppTheme = AppTheme.SYSTEM, content: @Composable () -> Unit) {
+    val dark = when (theme) { AppTheme.SYSTEM -> isSystemInDarkTheme(); AppTheme.DARK -> true; AppTheme.LIGHT -> false }
+    val p = if (dark) Dark else Light
+    val scheme = (if (dark) darkColorScheme() else lightColorScheme()).copy(
+        primary = p.link, onPrimary = Color.White, background = p.ground, onBackground = p.text, surface = p.ground, onSurface = p.text,
+        onSurfaceVariant = p.secondary, surfaceContainerLowest = p.card, surfaceContainerLow = p.card, surfaceContainer = p.card, surfaceContainerHigh = p.card,
+        surfaceContainerHighest = p.fill, outline = p.faint, outlineVariant = p.line, error = p.failed, secondaryContainer = p.fill, onSecondaryContainer = p.text,
+    )
+    val type = Typography(bodyLarge = Type.body, bodyMedium = Type.sub, bodySmall = Type.small, titleMedium = Type.headline, labelLarge = Type.sub.copy(fontWeight = FontWeight.SemiBold))
+    CompositionLocalProvider(LocalPalette provides p) { MaterialTheme(scheme, typography = type, content = content) }
+}
+
+/** "Northwind" → "NO", "Side project" → "SP" (web/src/lib.js initials). */
+fun initials(title: String): String {
+    val words = title.split(' ', '-').filter { it.isNotEmpty() }
+    if (words.size >= 2) return "${words[0].first()}${words[1].first()}".uppercase()
+    val w = words.firstOrNull() ?: "?"
+    val caps = w.filter { it.isUpperCase() }
+    return if (caps.length in 2..<w.length) caps.take(2) else w.take(2).uppercase()
+}
+
+fun statusLabel(status: String) = when (status) {
+    "working" -> "Working"
+    "needs_input" -> "Needs you"
+    "failed" -> "Failed"
+    "live_elsewhere" -> "Open on the computer"
+    "dormant" -> "Not running"
+    "unknown" -> "Activity unknown"
+    else -> "Open"
+}
+
+/** "now", "5m", "2h", "3d" */
+fun ago(ms: Double?, now: Long): String {
+    val s = ((now - (ms ?: return "")) / 1000).coerceAtLeast(0.0).toLong()
+    return when {
+        s < 60 -> "now"
+        s < 3600 -> "${s / 60}m"
+        s < 86_400 -> "${s / 3600}h"
+        else -> "${s / 86_400}d"
+    }
+}
+
+/** The same for TalkBack: "now", "5 minutes ago". */
+fun spokenAgo(ms: Double?, now: Long): String {
+    val short = ago(ms, now)
+    val n = short.dropLast(1).toIntOrNull() ?: return short
+    val unit = when (short.last()) { 'm' -> "minute"; 'h' -> "hour"; else -> "day" }
+    return "${plural(n, unit)} ago"
+}
+
+fun plural(n: Int, word: String) = if (n == 1) "1 $word" else "$n ${word}s"
+
+/** "~/work/northwind" for a folder on the computer. */
+fun shortPath(path: String?) = path?.replace(Regex("^(/Users|/home)/[^/]+"), "~")
