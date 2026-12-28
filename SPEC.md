@@ -1477,7 +1477,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   order comes in animated. New Space (`NewSpaceSheet` in `ios/Real/NewSpaceView.swift`, folder rules in `NewSpace`),
   New project (`NewProjectField`) and the projects' order (`ChatOrder.spaceProjects`) as in "Phone navigation"; in the demo they change only the
   demo, with the server's messages (`AppModel.demoCheck`). A project's row ends with **+** (its own
-  button, at least 44 pt), a new chat in that project; its page starts with a **New Chat** row. Other has neither.
+  button, at least 44 pt), a new chat in that project; on its page the pencil at the top is the only
+  button for it. Other has neither.
   A refusal (`prompt_required` from a Mac without it) shows in its words. On `agent_renamed {from, to}` (a Codex or Antigravity chat
   started without a message gets its real id) the tabs move a screen on `from` to `to` (`followsRenames`), and Recent
   follows; the demo does the same with its own Codex chats.
