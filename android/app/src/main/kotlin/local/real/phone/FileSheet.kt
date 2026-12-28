@@ -119,14 +119,14 @@ fun FileSheet(name: String, folder: String?, line: Int? = null, load: (suspend (
                 Shown.Failed("Can’t open the file", AppModel.describe(e))
             }
         }
-        Column(Modifier.fillMaxSize().background(palette.page).safeDrawingPadding()) {
+        Column(Modifier.fillMaxSize().background(if (palette.dark) palette.card else palette.page).safeDrawingPadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(Icons.close, "Close", tint = palette.text, onClick = onClose)
+                IconButton(Icons.close, "Close", onClick = onClose)
                 Column(Modifier.weight(1f).padding(horizontal = 6.dp)) {
                     Words(name, Type.headline, Modifier.semantics { heading() }, lines = 1)
                     if (!folder.isNullOrEmpty()) Words(folder, Type.small, color = palette.secondary, lines = 1)
                 }
-                copy?.let { f -> IconButton(Icons.share, "Share", tint = palette.text) { context.send(f, Intent.ACTION_SEND) } }
+                copy?.let { f -> IconButton(Icons.share, "Share") { context.send(f, Intent.ACTION_SEND) } }
             }
             Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
                 when (val s = shown) {

@@ -114,54 +114,56 @@ fun NewSpaceScreen(onClose: () -> Unit, open: (String) -> Unit) {
         }
     }
 
-    Column(Modifier.fillMaxSize().background(palette.ground).navigationBarsPadding().imePadding()) {
-        TopBar("New Space", null)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
-            @Composable
-            fun title(text: String) = Words(text, Type.sub.copy(fontWeight = FontWeight.SemiBold), Modifier.padding(start = 4.dp, top = 18.dp, bottom = 8.dp).semantics { heading() }, palette.secondary)
-            if (model.machines.size > 1 && model.demo == null) {
-                title("Where")
-                Card {
-                    model.machines.forEachIndexed { i, m ->
-                        if (i > 0) Line(14.dp)
-                        Row(Modifier.fillMaxWidth().clickable(role = Role.RadioButton) { on = m.id }.semantics { selected = m === machine }.heightIn(min = 52.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Words(if (m.ready) m.name else "${m.name} · offline", Type.body, Modifier.weight(1f), lines = 1)
-                            if (m === machine) Glyph(Icons.check, 20.dp, palette.link)
+    Raised {
+        Column(Modifier.fillMaxSize().background(palette.ground).navigationBarsPadding().imePadding()) {
+            TopBar("New Space", null)
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+                @Composable
+                fun title(text: String) = Words(text, Type.sub.copy(fontWeight = FontWeight.SemiBold), Modifier.padding(start = 4.dp, top = 18.dp, bottom = 8.dp).semantics { heading() }, palette.secondary)
+                if (model.machines.size > 1 && model.demo == null) {
+                    title("Where")
+                    Card {
+                        model.machines.forEachIndexed { i, m ->
+                            if (i > 0) Line(14.dp)
+                            Row(Modifier.fillMaxWidth().clickable(role = Role.RadioButton) { on = m.id }.semantics { selected = m === machine }.heightIn(min = 52.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Words(if (m.ready) m.name else "${m.name} · offline", Type.body, Modifier.weight(1f), lines = 1)
+                                if (m === machine) Glyph(Icons.check, 20.dp, palette.link)
+                            }
+                        }
+                    }
+                }
+                title("Name")
+                Card { Input(name, { name = it; if (!folderSet) { folder = NewSpace.folder(it, roots); error = null; existing = null } }, "Name", "Acme", Type.body, Modifier.focusRequester(field).padding(horizontal = 14.dp), caps = true, done = ::create) }
+                title("Folder")
+                Card { Input(folder, ::setFolder, "Folder", "~/work/acme", Type.body.copy(fontFamily = FontFamily.Monospace), Modifier.padding(horizontal = 14.dp), done = ::create) }
+                Words("A folder on ${if (model.demo != null) model.computerName else machine?.name ?: model.computerName}; Real makes it if it isn’t there. Its folders become the Space’s projects.", Type.note, Modifier.padding(horizontal = 4.dp, vertical = 8.dp), palette.secondary)
+                error?.let { text ->
+                    Card(Modifier.padding(top = 8.dp)) {
+                        Refusal(text, Modifier.padding(14.dp))
+                        model.space(existing)?.let { s -> Line(14.dp); Words("Open ${s.title}", Type.body, Modifier.fillMaxWidth().clickable(role = Role.Button) { onClose(); open(s.id) }.padding(14.dp), palette.link) }
+                    }
+                }
+                val found = NewSpace.suggestions(model.agents.filter { here(it.id) }, roots)
+                if (found.isNotEmpty()) {
+                    title("Folders of chats outside your Spaces")
+                    Card {
+                        found.forEachIndexed { i, s ->
+                            if (i > 0) Line(14.dp)
+                            Column(
+                                Modifier.fillMaxWidth().clickable(onClickLabel = "Use this folder", role = Role.Button) { folder = s.path; folderSet = true; error = null; existing = null; if (name.isBlank()) name = s.title }
+                                    .heightIn(min = 52.dp).padding(horizontal = 14.dp, vertical = 9.dp), Arrangement.spacedBy(2.dp),
+                            ) {
+                                Words(s.path, Type.body.copy(fontFamily = FontFamily.Monospace), lines = 2)
+                                Words(listOfNotNull(plural(s.chats, "chat"), plural(s.projects, "project").takeIf { s.projects > 0 }).joinToString(" · "), Type.small, color = palette.secondary)
+                            }
                         }
                     }
                 }
             }
-            title("Name")
-            Card { Input(name, { name = it; if (!folderSet) { folder = NewSpace.folder(it, roots); error = null; existing = null } }, "Name", "Acme", Type.body, Modifier.focusRequester(field).padding(horizontal = 14.dp), caps = true, done = ::create) }
-            title("Folder")
-            Card { Input(folder, ::setFolder, "Folder", "~/work/acme", Type.body.copy(fontFamily = FontFamily.Monospace), Modifier.padding(horizontal = 14.dp), done = ::create) }
-            Words("A folder on ${if (model.demo != null) model.computerName else machine?.name ?: model.computerName}; Real makes it if it isn’t there. Its folders become the Space’s projects.", Type.note, Modifier.padding(horizontal = 4.dp, vertical = 8.dp), palette.secondary)
-            error?.let { text ->
-                Card(Modifier.padding(top = 8.dp)) {
-                    Refusal(text, Modifier.padding(14.dp))
-                    model.space(existing)?.let { s -> Line(14.dp); Words("Open ${s.title}", Type.body, Modifier.fillMaxWidth().clickable(role = Role.Button) { onClose(); open(s.id) }.padding(14.dp), palette.link) }
-                }
+            Row(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(12.dp)) {
+                MainButton("Cancel", Modifier.weight(1f), quiet = true, onClick = onClose)
+                MainButton("Create", Modifier.weight(1f), busy = busy, enabled = can || busy, onClick = ::create)
             }
-            val found = NewSpace.suggestions(model.agents.filter { here(it.id) }, roots)
-            if (found.isNotEmpty()) {
-                title("Folders of chats outside your Spaces")
-                Card {
-                    found.forEachIndexed { i, s ->
-                        if (i > 0) Line(14.dp)
-                        Column(
-                            Modifier.fillMaxWidth().clickable(onClickLabel = "Use this folder", role = Role.Button) { folder = s.path; folderSet = true; error = null; existing = null; if (name.isBlank()) name = s.title }
-                                .heightIn(min = 52.dp).padding(horizontal = 14.dp, vertical = 9.dp), Arrangement.spacedBy(2.dp),
-                        ) {
-                            Words(s.path, Type.body.copy(fontFamily = FontFamily.Monospace), lines = 2)
-                            Words(listOfNotNull(plural(s.chats, "chat"), plural(s.projects, "project").takeIf { s.projects > 0 }).joinToString(" · "), Type.small, color = palette.secondary)
-                        }
-                    }
-                }
-            }
-        }
-        Row(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(12.dp)) {
-            MainButton("Cancel", Modifier.weight(1f), quiet = true, onClick = onClose)
-            MainButton("Create", Modifier.weight(1f), busy = busy, enabled = can || busy, onClick = ::create)
         }
     }
 }
