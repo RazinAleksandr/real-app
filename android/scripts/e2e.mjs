@@ -4,6 +4,7 @@
 //   node scripts/e2e.mjs            the core module (E2eTest) pairs and talks through the relay
 //   node scripts/e2e.mjs --serve    keeps the server up for the app in the emulator and prints a pairing link
 //                                   (with `adb reverse` for the relay's port); Ctrl-C ends and cleans up
+// Two computers at once: a second --serve with its own E2E_PORT and E2E_NAME.
 import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
@@ -117,7 +118,7 @@ function world() {
 // This computer's name stays out of screenshots and logs.
 const bin = path.join(TMP, 'bin');
 fs.mkdirSync(bin);
-fs.writeFileSync(path.join(bin, 'scutil'), '#!/bin/sh\necho "MacBook Pro"\n', { mode: 0o755 });
+fs.writeFileSync(path.join(bin, 'scutil'), `#!/bin/sh\necho "${process.env.E2E_NAME || 'MacBook Pro'}"\n`, { mode: 0o755 });
 
 // Nothing of the Real this runs inside: with its ORBIT_PARENT_PID the scratch server would stop with that Real.app.
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('ORBIT_') && k !== 'CLAUDE_CONFIG_DIR'));

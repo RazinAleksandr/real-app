@@ -17,7 +17,8 @@ const ios = arg('--ios', path.join(android, '..', 'ios'));
 const web = arg('--web', path.join(android, '..', 'web'));
 
 const USED = ['settings', 'plus', 'sort', 'info', 'close', 'chevronRight', 'chevronDown', 'back', 'search', 'pin', 'folder', 'inbox', 'chat', 'archive', 'terminal', 'people',
-  'link', 'branch', 'journal', 'image', 'trash', 'copy', 'more', 'check', 'arrowUp', 'file', 'clock', 'pencil', 'globe', 'tool', 'layers', 'map', 'keyboard', 'text', 'send', 'compose', 'command', 'moon', 'lock', 'camera', 'qr', 'paste', 'play', 'window', 'share', 'select', 'bookmark', 'mic', 'paperclip', 'waveform', 'sparkle', 'pause', 'stop', 'bell', 'upload', 'circle', 'updown', 'square', 'hand', 'box', 'warning', 'open', 'home', 'grid'];
+  'link', 'branch', 'journal', 'image', 'trash', 'copy', 'more', 'check', 'arrowUp', 'file', 'clock', 'pencil', 'globe', 'tool', 'layers', 'map', 'keyboard', 'text', 'send', 'compose', 'command', 'moon', 'lock', 'camera', 'qr', 'paste', 'play', 'window', 'share', 'select', 'bookmark', 'mic', 'paperclip', 'waveform', 'sparkle', 'pause', 'stop', 'bell', 'upload', 'circle', 'updown', 'square', 'hand', 'box', 'warning', 'open', 'home', 'grid',
+  'desktop', 'code', 'theme', 'appIcon', 'mail', 'help', 'target', 'checklist', 'closeRound', 'checkRound'];
 const src = fs.readFileSync(path.join(web, 'src', 'icons.jsx'), 'utf8');
 // names of this app's own, drawn in the same way
 const OWN = {
@@ -37,6 +38,15 @@ const OWN = {
   box: '<path d="M2.500 5 8 2.200 13.500 5v6L8 13.800 2.500 11ZM2.500 5 8 7.800 13.500 5M8 7.800v6M5.200 3.600l5.500 2.800" />',
   warning: '<path d="M8 2.500 14 13H2ZM8 6.500v3M8 11.200v.1" />',
   open: '<path d="M7 3.500H3.500v9h9V9M9.500 2.500h4v4M13.500 2.500 7.500 8.500" />',
+  theme: '<circle cx="8" cy="8" r="5.500" /><path d="M8 2.500v11M10 3v10M12 4.500v7" />',
+  appIcon: '<path d="M13.500 7.500V4.700a2.200 2.200 0 0 0-2.200-2.200H4.700a2.200 2.200 0 0 0-2.200 2.200v6.600a2.200 2.200 0 0 0 2.200 2.200h3M9.500 12l1.800 1.800 3.200-3.600" />',
+  mail: '<rect x="2" y="3.500" width="12" height="9" rx="1.200" /><path d="M2.300 4.500 8 8.700l5.700-4.200" />',
+  help: '<circle cx="8" cy="8" r="6" /><path d="M6.200 6.300a1.800 1.800 0 1 1 2.700 1.500c-.6.400-.9.700-.9 1.400M8 11.300v.1" />',
+  target: '<circle cx="8" cy="8" r="4.500" /><path d="M8 1.500v4M8 10.500v4M1.500 8h4M10.500 8h4" />',
+  checklist: '<path d="M2.300 4l1.200 1.200 2-2.400M2.300 10.500l1.200 1.200 2-2.400M8 4.200h5.700M8 10.700h5.700" />',
+  closeRound: '<circle cx="8" cy="8" r="6" /><path d="M6 6l4 4M10 6l-4 4" />',
+  checkRound: '<circle cx="8" cy="8" r="6" /><path d="M5.500 8.200l1.800 1.800 3.200-3.800" />',
+  upDown: '<path d="M5 6l3-3 3 3M5 10l3 3 3-3" />',
   bookmark: '<path d="M4.500 2.500h7v11L8 10.800l-3.500 2.700Z" />',
 };
 const draw = (body) => {
