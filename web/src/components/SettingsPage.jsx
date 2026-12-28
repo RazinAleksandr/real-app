@@ -751,7 +751,7 @@ export default function SettingsPage() {
     if (!el) return;
     setState({ settingsRow: null });
     el.scrollIntoView({ block: 'center' });
-    el.querySelector('.sp-control [tabindex="0"], .sp-control button')?.focus();
+    (el.querySelector('.sp-control [tabindex="0"]') || el.querySelector('.sp-control button'))?.focus();
   }, [row]);
 
   useEffect(() => {

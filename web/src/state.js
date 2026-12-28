@@ -2251,8 +2251,8 @@ export function resetSettings(keys = Object.keys(SETTING_DEFAULTS)) {
 /** The Settings tab (⌘, · the gear · the app menu). */
 export function openSettings(row = null) { // row: a setting's id, to show it (SettingsPage)
   if (state.isMobile) return;
-  setState({ settingsRow: row });
   openTab('settings');
+  setState({ settingsRow: row }); // after the tab is in front: a hidden page cannot take the keyboard
 }
 
 /** The Usage tab: plan limits and what the chats used, per account. */
