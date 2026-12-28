@@ -8,7 +8,7 @@ when the console says something else.
 |---|---|
 | Name, short and full description, release notes, English and Russian | `listing/`, checked by `node android/play/check.mjs` |
 | Notes for the reviewer (App access, and the closed test) | `review_notes.txt` |
-| Screenshots 1080 × 1920, the feature graphic 1024 × 500, the icon 512 × 512 | `node android/play/screenshots.mjs`; they go outside the repository, `~/.config/real/play` |
+| Screenshots 1080 × 1920, the feature graphic 1024 × 500, the icon 512 × 512 | `node android/play/screenshots.mjs`, from the debug build on an emulator; they go outside the repository, `~/.config/real/play` |
 | The signed `.aab` and `.apk` | `android/release.sh`, see [android/README.md](../README.md) |
 
 ## Before the first upload
