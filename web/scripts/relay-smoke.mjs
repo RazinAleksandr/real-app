@@ -230,6 +230,7 @@ try {
     expect(direct.length === 0, `direct calls: ${direct.join()}`);
     const devs = (await api('GET', '/api/relay')).devices;
     expect(devs.some((d) => d.label === 'Android' && d.online), JSON.stringify(devs));
+    await pg.click('.m-gear');
     await pg.waitForSelector('.m-notify');
     const st = await pg.locator('.m-notify').getAttribute('data-state');
     expect(st === 'off' && (await pg.locator('.m-notify button:has-text("Turn on")').count()) === 1, `notifications: ${st}`);
@@ -349,7 +350,9 @@ try {
       PushManager.prototype.subscribe = async (o) => (window.sub = make(o.applicationServerKey, 'new'));
     });
     await pg.goto((await api('POST', '/api/relay/pair')).pair.link);
-    await pg.waitForSelector('.m-notify[data-state="on"]', { timeout: 15000 });
+    await pg.waitForFunction(() => window.sub.endpoint.endsWith('/new'), null, { timeout: 15000 }); // by itself, Settings closed
+    await pg.click('.m-gear');
+    await pg.waitForSelector('.m-notify[data-state="on"]');
     expect((await pg.evaluate(() => window.sub.endpoint)).endsWith('/new'), 'kept the subscription of the other computer');
     const after = await api('GET', '/api/push');
     expect(after.subscriptions === before.subscriptions + 1, `subscriptions: ${before.subscriptions} → ${after.subscriptions}`);
@@ -386,10 +389,10 @@ try {
     await pg.click('.pair-screen button:has-text("Try the Demo")');
     await pg.waitForSelector('.app.mobile .demo-bar');
     await pg.locator('.m-row').first().click();
-    await pg.waitForSelector('.m-composer input');
-    await pg.fill('.m-composer input', 'Hello');
+    await pg.waitForSelector('.m-composer .m-text');
+    await pg.fill('.m-composer .m-text', 'Hello');
     await pg.click('.m-composer .m-send');
-    await pg.waitForFunction(() => document.querySelector('.m-composer input').value === '');
+    await pg.waitForFunction(() => document.querySelector('.m-composer .m-text').value === '');
     expect(!(await pg.locator('.m-consent').count()), 'the demo asks to send');
     await pg.click('.demo-bar button');
     await pg.waitForSelector('.pair-screen h1:has-text("Pair with your Mac")');
@@ -419,15 +422,16 @@ try {
     await pg.click('.m-consent button:has-text("Allow")');
     await pg.waitForSelector('.jn-sheet', { state: 'detached' });
     expect(await has('Waits for a yes'), 'Allow did not send it');
-    // kept after a restart; taken back in About Real: a new Space is asked for again
+    // kept after a restart; taken back in Settings: a new Space is asked for again
     await pg.reload();
     await pg.waitForSelector('.app.mobile');
     await pg.click('[data-tab="spaces"]');
-    await pg.click('.m-about-row:has-text("About Real")');
-    await pg.click('.m-about .m-about-row:has-text("AI Services"):has-text("Allowed")');
+    await pg.click('.m-gear');
+    await pg.click('.m-settings .m-about-row:has-text("AI Services"):has-text("Allowed")');
     await pg.click('.m-about .m-switch');
-    await pg.click('.m-about .m-switcher-cancel');
-    await pg.click('.m-about .m-switcher-cancel');
+    await pg.click('.m-switcher-cancel:has-text("Settings")');
+    await pg.waitForSelector('.m-settings .m-about-row:has-text("Not Allowed")');
+    await pg.click('.m-settings .m-switcher-cancel');
     await pg.click('.m-new-space');
     await pg.keyboard.type('Acme');
     await pg.click('.m-create-go');

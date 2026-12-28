@@ -1156,7 +1156,7 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   when empty, growing to 6 lines, only then scrolling — its height counts the border, so it never overflows by a few
   pixels; Enter = new line, Send submits) posts `/send {text, submit:true}` and shows the text as a dim pending bubble until
   the transcript has it (or 20 s); errors show under it (`live_elsewhere`/`not_reachable`: open it on the Mac; `not_signed_in`:
-  the sign-in dialog). A key row behind ⌨︎ (Esc, ↑, ↓, Enter, Tab, Shift+Tab, Ctrl+C) sends raw keys (`submit:false`), because
+  the sign-in dialog). On the phone **+** (`ComposerPlus`, in Terminal too) has Photos, Files, Notes, Skills and commands and, in Chat, Show Keys; elsewhere ⌨︎ and the notes button stand there. A chat's row swipes right for Pin and left for Archive (`swipe.jsx`). The key row (Esc, ↑, ↓, Enter, Tab, Shift+Tab, Ctrl+C) sends raw keys (`submit:false`), because
   phone keyboards lack them. The header says status · project · where it runs (`sendVia`: background, asleep — will wake on
   send, open in VS Code, or read-only, which disables the composer with `reason`). A Terminal | Chat switch keeps the xterm
   (with its own key row and input) for attachable chats: a chat opens in Terminal, as on the iPhone, and the last pick
@@ -1172,7 +1172,7 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   under the point even when a toast lies over it (`elementsFromPoint`). What is typed and not sent is kept per chat
   (`localStorage` `orbit.chatDraft.<id>`, and the attachments in `orbit.chatAttach.<id>`) until it is sent. A user message keeps the text Claude Code wraps in
   `<pasted_content id="…">` tags without the tags (also for `lastPrompt`).
-  Home ends with **This device → Notifications**: "Needs HTTPS" on plain http, "Share → Add to Home Screen" in iPhone
+  **Settings → Notifications**: "Needs HTTPS" on plain http, "Share → Add to Home Screen" in iPhone
   Safari, Blocked, or Turn on (permission from the tap, then `pushManager.subscribe` with the VAPID key →
   `/api/push/subscribe`) / Send test / Turn off. `web/public/sw.js` only shows pushes (no fetch handler); a tap focuses
   Real and opens the agent (`open-agent` message), or opens `./?agent=<id>`. Registered only on a live server.
@@ -1258,7 +1258,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     an empty group is not shown. Rows: dot, name, Space › project (only the project, or General, while one Space's chip
     is on), the last reply or prompt (green "Finished ·" after a
     `done` notify, until the chat is opened), age. Then the Space cards (initials on the Space's colour, chats ·
-    projects, the counts, its newest chat), then This device (push for a phone's browser; not in the mobile layout on a computer, where
+    projects, the counts, its newest chat), and at the top right the gear, **Settings** (`MobileSettings.jsx`, the iPhone app's groups in its order: Theme, Open Chats In,
+    notifications, the computer, Privacy, About; not in the mobile layout on a computer, where
     the chips wrap instead of scrolling sideways and rows highlight on hover).
   - *Rows hold still* (`web/src/components/stable.js`): while a list is touched or scrolled and 2 s after, every project
     and every chat
@@ -1281,8 +1282,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     Not Now rejects with `cancelled`, which no screen shows as an error. The answer is `localStorage` `real.aiConsent`
     (a version: a new list of services asks again). Not asked in the demo. **Not paired** (`RelayScreens.jsx`): Scan QR
     Code (`BarcodeDetector`; hidden where the browser has none), Paste Link, Try the Demo, and ⓘ, About Real
-    (`AboutReal.jsx`: version, tour, AI Services, privacy policy, support, Pair with Another Mac…), which is also a row
-    of This device. **A pairing link in an open page** (`onPairLink()` in `state.js`): Android brings the running app to
+    (`AboutReal.jsx`: version, tour, AI Services, privacy policy, support), which is also a row
+    of Settings. **A pairing link in an open page** (`onPairLink()` in `state.js`): Android brings the running app to
     the front and only the address's hash changes, so the page listens for `hashchange`. Not paired (or in the demo): it
     pairs. The computer it is paired with: nothing changes. Another computer, here and at a start: *Pair with the other
     computer?* Cancel keeps everything. Pair reloads the page with that offer; the stored pairing is replaced only once

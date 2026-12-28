@@ -3,6 +3,6 @@
      behind it (values-night has the dark one), so the system bars and the start match the page. -->
 <resources>
     <color name="bar_light">#EEE8D5</color>
-    <color name="bar_dark">#181818</color>
+    <color name="bar_dark">#000000</color>
     <color name="background">#EEE8D5</color>
 </resources>

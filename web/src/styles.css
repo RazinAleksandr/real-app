@@ -3684,7 +3684,117 @@ button.sb-item:hover {
   cursor: pointer;
 }
 
-/* notifications for this phone (Home → This device) */
+/* the terminal's composer: "+", what is attached, the "/" list */
+.m-term-write {
+  flex: none;
+  position: relative;
+}
+.m-term-write .att-tray {
+  margin: 0;
+  padding: 8px 12px 0;
+  background: var(--m-bg);
+}
+.c-plus {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  margin-bottom: 1px;
+  display: grid;
+  place-items: center;
+  border-radius: 18px;
+  color: var(--m-tint);
+}
+.c-plus:active {
+  background: var(--m-fill);
+}
+.c-plus:disabled {
+  opacity: 0.4;
+}
+
+/* swipe a chat's row: Pin on its left, Archive on its right (swipe.jsx) */
+.m-swipe {
+  overflow: hidden;
+}
+.m-swipe > .m-row {
+  position: relative;
+  touch-action: pan-y;
+}
+.m-swipe-act {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 132px;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+.m-swipe-act.archive {
+  inset: 0 0 0 auto;
+}
+.m-swipe[data-side='pin'] > .pin,
+.m-swipe[data-side='archive'] > .archive {
+  display: flex;
+}
+.m-swipe.go > .m-swipe-act {
+  color: var(--m-tint);
+}
+
+/* Settings: the iPhone app's groups; a choice opens the phone's own list */
+.m-settings .m-section {
+  margin: 22px 32px 8px;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 20px;
+  color: var(--fg-muted);
+}
+.m-settings .m-section + .m-card {
+  margin-top: 0;
+}
+.m-set-pick {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  padding: 0 40px 0 0;
+  border: 0;
+  background: none;
+  appearance: none;
+  color: var(--m-tint);
+  font: inherit;
+  text-align: right;
+  text-align-last: right;
+  outline-offset: -3px;
+}
+.m-set-pick option {
+  background: var(--m-card);
+  color: var(--fg-strong);
+}
+.m-about .m-about-row > .icon:first-child,
+.m-set-updown,
+.m-settings .m-notify-line > .icon {
+  color: var(--m-tint);
+}
+
+/* the phone in the dark: the iPhone's black page and its two greys (a sheet is lighter than the page) */
+:root[data-theme='dark'] .app.mobile {
+  --m-bg: #000;
+  --m-card: #1c1c1e;
+}
+:root[data-theme='dark'] .app.mobile :is(.m-create, .m-switcher) {
+  --m-bg: #1c1c1e;
+  --m-card: #2c2c2e;
+  --m-pressed: #3a3a3c;
+}
+:root[data-theme='dark'] .app.mobile .m-agent {
+  --m-bg: var(--bg-editor);
+}
+:root[data-theme='dark'] .app.mobile .m-agent.in-chat {
+  --bg-editor: #000;
+}
+
+/* notifications for this phone (Settings) */
 .m-notify {
   padding: 14px 16px 16px;
 }

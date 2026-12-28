@@ -180,6 +180,11 @@ try {
   });
 
   // map helpers (window.__orbitMap is a fixtures-only test hook)
+  // "+" by the message on the phone page, and one item of its menu
+  const plus = async (p, item) => {
+    await p.click('.c-plus');
+    await p.click(`.context-menu .cm-item:has-text("${item}")`);
+  };
   const mapIdle = () => page.waitForFunction(() => window.__orbitMap && !window.__orbitMap.busy(), null, { timeout: 4000 });
   const mapPoint = async (idOrName) => {
     await mapIdle();
@@ -2723,6 +2728,72 @@ try {
     }
   }
 
+  await check('phone page as the iPhone app: the gear opens Settings (theme, view, computer), a swipe pins and archives, "+" attaches a file in Terminal and Chat', async () => {
+    const ctx = await browser.newContext({ ...devices['Pixel 7'], colorScheme: 'dark' });
+    const p = await ctx.newPage();
+    p.setDefaultTimeout(6000);
+    p.on('pageerror', (e) => errors.push(e.message));
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.tap('.m-gear');
+      await p.waitForSelector('.m-settings');
+      expect((await p.locator('.m-settings .m-section').allInnerTexts()).join() === 'Appearance,Chats,Privacy', 'groups');
+      await p.selectOption('.m-settings label:has-text("Theme") select', 'light');
+      expect((await p.evaluate(() => document.documentElement.dataset.theme)) === 'light', 'the theme');
+      await p.selectOption('.m-settings label:has-text("Theme") select', 'system');
+      expect((await p.evaluate(() => document.documentElement.dataset.theme)) === 'dark', 'the system theme');
+      await p.selectOption('.m-settings label:has-text("Open Chats In") select', 'chat');
+      expect(await p.evaluate(() => window.__realSystemBack()), 'Back left Real from Settings');
+      await p.waitForSelector('.m-settings', { state: 'detached' });
+
+      const cdp = await ctx.newCDPSession(p);
+      const swipe = async (name, dx, dy = 0) => {
+        const r = await p.locator(`.m-swipe:has(.m-row-name:text-is("${name}"))`).first().boundingBox();
+        const x = r.x + r.width / 2;
+        const y = r.y + r.height / 2;
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+        for (let i = 1; i <= 8; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + (dx * i) / 8, y: y + (dy * i) / 8 }] });
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await p.waitForTimeout(250);
+      };
+      const names = () => p.locator('.m-project .m-row-name').allInnerTexts();
+      await p.locator('.m-spaces button:has-text("Northwind")').first().tap();
+      await p.locator('.m-project-row:has-text("Atlas")').first().tap();
+      await p.waitForSelector('.m-project .m-row');
+      const name = (await names())[2];
+      await swipe(name, 50); // too short: nothing, and no tap
+      await swipe(name, 0, -30); // the list
+      expect(!(await p.locator(`.m-row:has(.m-row-name:text-is("${name}")) .m-pin`).count()) && (await p.locator('.m-project').count()) === 1, 'a short swipe did something');
+      await swipe(name, 150);
+      await p.waitForSelector(`.m-row:has(.m-row-name:text-is("${name}")) .m-pin`);
+      const quiet = 'atlas-ui-polish';
+      await swipe(quiet, -150);
+      await p.waitForFunction((n) => ![...document.querySelectorAll('.m-project .m-row-name')].some((x) => x.textContent === n), quiet);
+
+      await p.locator('.m-project .m-row:has(.m-row-name:text-is("atlas-main"))').tap();
+      await p.waitForSelector('.m-seg-btn.on:text-is("Chat")'); // the view picked in Settings
+      const pick = async (label, file) => {
+        const chooser = p.waitForEvent('filechooser');
+        await plus(p, label);
+        await (await chooser).setFiles(file);
+      };
+      await pick('Files', { name: 'plan.txt', mimeType: 'text/plain', buffer: Buffer.from('one') });
+      await p.waitForSelector('.c-composer .att-chip:has-text("plan.txt")');
+      await p.fill('.c-text', 'Read it');
+      await p.tap('.m-seg-btn:text-is("Terminal")');
+      await p.waitForSelector('.m-term-write .att-chip:has-text("plan.txt")'); // the same message in both views
+      expect((await p.inputValue('.m-text')) === 'Read it', 'the words stayed in the other view');
+      await p.tap('.m-send');
+      await p.waitForSelector('.m-term-write .att-tray', { state: 'detached' });
+      const sent = await p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.path.endsWith('/send')).at(-1)?.body);
+      expect(/plan\.txt'? Read it$/.test(sent?.text || '') && sent.submit !== false, `sent: ${JSON.stringify(sent)}`);
+      await plus(p, 'Skills and commands');
+      await p.waitForSelector('.m-term-write .c-slash-name');
+    } finally {
+      await ctx.close();
+    }
+  });
+
   await check('mobile notifications row: plain http says HTTPS is needed; iPhone Safari says Add to Home Screen', async () => {
     const shown = async (ctxOpts, init) => {
       const ctx = await browser.newContext({ colorScheme: 'dark', ...ctxOpts });
@@ -2732,6 +2803,7 @@ try {
       m.on('console', (msg) => msg.type() === 'error' && errors.push(msg.text()));
       try {
         await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+        await m.click('.m-gear');
         await m.waitForSelector('.m-notify');
         return {
           state: await m.locator('.m-notify').getAttribute('data-state'),
@@ -2881,16 +2953,16 @@ try {
         expect(/^(Running|Reading|Searching for|Editing|Writing|Finding|Thinking)\b/.test(live), `live line: ${live}`);
       });
 
-      await check('phone chat: the key row hides behind ⌨︎ and sends raw keys (submit:false)', async () => {
+      await check('phone chat: the key row is in + → Show Keys and sends raw keys (submit:false)', async () => {
         expect((await m.locator('.c-keys').count()) === 0, 'key row open by default');
-        await m.click('.c-kbd');
+        await plus(m, 'Show Keys');
         const labels = await m.locator('.c-keys .m-key').allInnerTexts();
         expect(labels.join(' ') === 'Esc ↑ ↓ Enter Tab ⇧Tab ^C', `keys: ${labels}`);
         await m.click('.c-keys .m-key:has-text("Esc")');
         await m.waitForFunction(() => (globalThis.__orbitFixtureRequests || []).filter((r) => /\/send$/.test(r.path)).pop()?.body.text === '\x1b');
         const last = (await sends()).pop();
         expect(last.body.submit === false, `Esc body: ${JSON.stringify(last.body)}`);
-        await m.click('.c-kbd');
+        await plus(m, 'Hide Keys');
         expect((await m.locator('.c-keys').count()) === 0, 'key row did not close');
       });
 
@@ -3034,7 +3106,7 @@ try {
         await m.waitForSelector('.c-readonly:has-text("Terminal.app")');
         expect(await m.locator('.c-text').isDisabled(), 'textarea enabled');
         expect(await m.locator('.c-send').isDisabled(), 'Send enabled');
-        expect(await m.locator('.c-kbd').isDisabled(), 'keys enabled');
+        expect(await m.locator('.c-plus').isDisabled(), '+ enabled');
         expect((await m.locator('.m-title-sub').innerText()).endsWith('· read-only'), 'header');
         expect(await m.locator('.m-seg-btn:has-text("Terminal")').isDisabled(), 'Terminal enabled for a chat that is not attachable');
       });
@@ -7299,8 +7371,7 @@ try {
       await m.waitForSelector('.m-top .m-title-text:text-is("atlas-evals")');
 
       // A chat's Notes: its project's notes and its Space's General, a tap puts one in the message; nothing is sent.
-      await m.waitForSelector('.c-notes .c-notes-count');
-      await m.click('.c-notes');
+      await plus(m, 'Notes');
       await m.waitForSelector('.jn-picker .jn-group-head:has-text("Atlas")');
       await m.click('.jn-picker .jn-entry:has-text("Rerun the evals")');
       await m.waitForSelector('.jn-picker', { state: 'detached' });
@@ -7310,7 +7381,7 @@ try {
       expect(sends === 0, `sent ${sends} times`);
       await m.click('.att-chip[data-attach="note"] .att-x');
       await m.waitForSelector('.att-tray', { state: 'detached' });
-      await m.click('.c-notes');
+      await plus(m, 'Notes');
       await m.click('.jn-picker .jn-entry:has-text("Rerun the evals")');
       await m.waitForSelector('.att-chip[data-attach="note"]');
       await m.click('.c-text');
@@ -7319,7 +7390,7 @@ try {
       await m.waitForSelector('.c-user .att-pill:has-text("Eval drop: rerun first")');
       const sent = await m.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.path.endsWith('/send')).map((r) => r.body.text));
       expect(sent.length === 1 && /^@~\/\.config\/orbit\/journal\/[\w-]+\/note\.md Rerun them now$/.test(sent[0]), `sent: ${JSON.stringify(sent)}`);
-      await m.click('.c-notes');
+      await plus(m, 'Notes');
       await m.click('.jn-picker .jn-entry:has-text("Rerun the evals")');
       await m.waitForSelector('.att-chip[data-attach="note"]');
       await m.click('.c-send');
@@ -10952,7 +11023,7 @@ try {
       }, '.jn-sheet', { phone: true, goTo: true }],
       ['phone with a keyboard: a chat\'s Notes', async (p) => {
         await toChat(p);
-        await p.click('.c-notes');
+        await plus(p, 'Notes');
       }, '.jn-picker', { phone: true, goTo: true }],
       ['phone with a keyboard: a Markdown file', async (p) => {
         await toChat(p);

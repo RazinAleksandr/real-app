@@ -331,7 +331,7 @@ function applyTheme() {
   const resolved = state.theme === 'system' ? (darkMq.matches ? 'dark' : 'light') : state.theme;
   document.documentElement.dataset.theme = resolved;
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', resolved === 'dark' ? '#181818' : '#eee8d5');
+  if (meta) meta.setAttribute('content', resolved !== 'dark' ? '#eee8d5' : state.isMobile ? '#000000' : '#181818');
   if (resolved !== state.resolvedTheme) setState({ resolvedTheme: resolved });
 }
 export function setTheme(theme) {
@@ -478,7 +478,7 @@ function onPairLink() {
   const c = relayClient();
   const saved = loadPairing();
   if (c && c.auth.pair === offer.secret && !['ready', 'failed', 'stopped'].includes(c.state)) return; // on its way
-  setState({ aboutReal: null });
+  setState({ aboutReal: null, mobile: { ...state.mobile, settings: false } });
   if (!saved) return bootRelay();
   clearOfferFromAddress();
   if (saved.hostId === offer.hostId) {

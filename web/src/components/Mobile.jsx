@@ -6,17 +6,17 @@ import { MessagePreview } from './Markdown.jsx';
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import {
-  useApp, setState, getState, counts, agentById, openContextMenu, visibleSpaces, toast, errorToast,
+  useApp, setState, getState, counts, agentById, deliverText, openContextMenu, visibleSpaces, toast, errorToast,
   setJournalAt, openAgent, openNewForm, openRenameSpace, branchedFrom, projectSortMenu, openMapAt, isDue, openNote,
   mobileChatId, setChatMode, activeTabKey, openNewSpace, closeNewProject, noteOpened,
   toggleProactivePanel, proactiveMarked,
   machineFor, machineLine,
 } from '../state.js';
 import { api, RELAY_MODE } from '../api.js';
-import { openAboutReal } from './AboutReal.jsx';
+import { openMobileSettings } from './MobileSettings.jsx';
 import { askToSend } from '../consent.js';
 import { windowOpen } from '../focus.js';
-import { pushStatus, enablePush, disablePush, renewPush } from '../push.js';
+import { renewPush } from '../push.js';
 import { getSession } from '../terminals.js';
 import {
   relTime, STATUS_LABEL, cx, shortPath, initials, runsInOf, rootLabel, projectTitle, sortChats, splitOlder, sortProjects, liveGroup, store,
@@ -26,8 +26,13 @@ import { isBusyOp } from '../app.js';
 import { agentMenuItems, spaceMenuItems, copy } from '../menus.js';
 import { StatusDot, useNow, Spinner } from './common.jsx';
 import { AgentView } from './Editor.jsx';
-import { ChatView, useChat, viaLabel, KEYS, readDraft, saveDraft } from './Chat.jsx';
-import { NoteSheet, noteMenuItems, placeParts, summaryOf, whenLabel } from './Journal.jsx';
+import {
+  ChatView, ComposerPlus, SlashList, useAttachments, useChat, useSlash, canonical, viaLabel, KEYS, readDraft, saveDraft,
+} from './Chat.jsx';
+import { AttachTray } from './Attachments.jsx';
+import { messageWith } from '../attachments.js';
+import { SwipeRow } from './swipe.jsx';
+import { ChatNotesSheet, NoteSheet, noteMenuItems, placeParts, summaryOf, whenLabel } from './Journal.jsx';
 import { useStableGroups, useFlip } from './stable.js';
 import { SpaceWindows } from './Sidebar.jsx';
 import { dragAgent, endDrag, useChatDrop } from './drag.js';
@@ -92,6 +97,9 @@ export default function Mobile() {
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
+  }, []);
+  useEffect(() => {
+    if (!IN_DEMO) renewPush().catch(() => {}); // on for another computer before: on for this one too
   }, []);
   return (
     <>
@@ -247,8 +255,9 @@ function AgentRow({ a, now, place, inSpace, spaces }) {
   const finished = useApp((s) => !!s.done[a.id]); // it finished while you were away, until you open it
   const open = useApp((s) => openChatId(s) === a.id);
   const drags = useApp((s) => s.simple && !s.touch);
+  const phone = useApp((s) => s.isMobile);
   const { tapped, props } = useHold(() => agentMenuItems(a), holds());
-  return (
+  const row = (
     <button
       type="button"
       className={cx('m-row', place === 'full' && 'm-row-home', !place && 'm-row-two', open && 'open', proactiveMarked(a) && 'proactive')}
@@ -284,6 +293,7 @@ function AgentRow({ a, now, place, inSpace, spaces }) {
       {place !== 'full' && <Icon name="chevronRight" size={13} strokeWidth={1.8} className="m-row-chev" />}
     </button>
   );
+  return phone ? <SwipeRow agent={a}>{row}</SwipeRow> : row;
 }
 
 // Home: every live chat from every Space, by what it needs from you (waiting longest first, then the busy and the open
@@ -337,6 +347,7 @@ function MobileHome() {
   useFlip(scroll);
   const c = counts(agents);
   const sub = [c.working && `${c.working} working`, c.needs_input && `${c.needs_input} waiting`, fixtures && !IN_DEMO && 'fixtures'].filter(Boolean).join(' · ');
+  const mac = useApp((s) => RELAY_MODE && s.relay?.mac); // next to the buttons there is no room for it: only under the large title
   // New chat: in the Space its chip shows, else the one open on the Mac
   const newChatSpace = sid || (shownSpaces.find((sp) => sp.id === getState().selectedSpaceId && !sp.virtual) || shownSpaces.find((sp) => !sp.virtual))?.id;
   return (
@@ -346,15 +357,16 @@ function MobileHome() {
         sub={sub}
         large
         scrolled={scrolled}
+        lead={!simple && <MobileOrb />}
         actions={
           <>
-            {!simple && <MobileOrb />}
             {newChatSpace && <Round icon="compose" label="New Chat" className="m-compose" onClick={() => openNewForm({ spaceId: newChatSpace })} />}
+            {!simple && <Round icon="settings" label="Settings" className="m-gear" onClick={openMobileSettings} />}
           </>
         }
       />
       <div className="m-scroll" ref={scroll}>
-        {!simple && <LargeTitle title="Real" sub={sub} />}
+        {!simple && <LargeTitle title="Real" sub={[mac, sub].filter(Boolean).join(' · ')} />}
         {shownSpaces.length > 1 && (
           <SpaceChips spaces={shownSpaces} sid={sid} agents={agents} theme={theme} onPick={setFilter} />
         )}
@@ -396,21 +408,6 @@ function MobileHome() {
             <SpaceCard key={sp.id} space={sp} spaces={spaces} agents={agents} now={now} theme={theme} />
           ))}
         </section>
-        {!simple && (
-          <section className="m-device">
-            <h2 className="m-section">This device</h2>
-            <div className="m-card">
-              {!IN_DEMO && <MobileNotify />}
-              {RELAY_MODE && (
-                <button type="button" className="m-about-row" onClick={openAboutReal}>
-                  <Icon name="info" size={18} />
-                  <span>About Real</span>
-                  <Icon name="chevronRight" size={13} className="m-chev" />
-                </button>
-              )}
-            </div>
-          </section>
-        )}
       </div>
     </div>
   );
@@ -536,82 +533,6 @@ function SpaceCard({ space, spaces, agents, now, theme }) {
         </div>
       )}
     </button>
-  );
-}
-
-// Push notifications for this phone (push.js): what is missing, or the switch and a test.
-const NOTIFY = {
-  unsupported: ['Unavailable', 'Needs HTTPS: open the Tailscale https address from the Remote panel on the Mac.'],
-  browser: ['Unavailable', 'This browser cannot receive push notifications.'],
-  install: ['Not installed', 'Share → Add to Home Screen, then open Real from the icon.'],
-  denied: ['Blocked', 'Notifications are blocked for Real. Allow them in Settings → Notifications → Real, then come back.'],
-  off: ['Off', 'Get a notification when an agent needs input or finishes.'],
-  on: ['On', 'This device gets a notification when an agent needs input or finishes.'],
-};
-const NOTIFY_ANDROID = {
-  denied: ['Blocked', 'Notifications are blocked for Real. Touch and hold Real’s icon, open App info → Notifications and allow them, then come back.'],
-};
-
-function MobileNotify() {
-  const [st, setSt] = useState(null);
-  const [key, setKey] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const reload = () => pushStatus().then(setSt, () => setSt({ state: 'unsupported', reason: 'browser' }));
-  useEffect(() => {
-    renewPush().catch(() => {}).then(reload);
-    // permission changed in Settings while Real was in the background
-    const onShow = () => document.visibilityState === 'visible' && reload();
-    document.addEventListener('visibilitychange', onShow);
-    return () => document.removeEventListener('visibilitychange', onShow);
-  }, []);
-  // the VAPID key is fetched before the tap, so Turn on goes straight to the permission prompt
-  useEffect(() => {
-    if (st?.state === 'off' && !key) api.push().then((r) => setKey(r.publicKey), () => {});
-  }, [st?.state]);
-  const run = async (fn) => {
-    setBusy(true);
-    try {
-      await fn();
-    } catch (e) {
-      errorToast(e, 'Notifications');
-    }
-    setBusy(false);
-    reload();
-  };
-  const test = async () => {
-    const r = await api.pushTest(st.sub.endpoint);
-    if (r?.sent) toast({ kind: 'success', title: 'Test notification sent' });
-    else toast({ kind: 'error', title: 'Test notification failed', body: 'Turn notifications off and on again.' });
-  };
-  if (!st) return null;
-  const k = st.state === 'unsupported' && st.reason === 'browser' ? 'browser' : st.state;
-  const [tag, text] = (/Android/.test(navigator.userAgent) && NOTIFY_ANDROID[k]) || NOTIFY[k];
-  return (
-    <div className="m-notify" data-state={st.state}>
-      <div className="m-notify-line">
-        <Icon name="bell" size={18} />
-        <span className="m-notify-title">Notifications</span>
-        <span className={cx('tag', st.state === 'on' ? 'tag-done' : st.state !== 'off' && 'tag-warn')}>{tag}</span>
-      </div>
-      <div className="m-notify-text">{text}</div>
-      {st.state === 'off' && (
-        <div className="m-notify-actions">
-          <button type="button" className="btn primary" disabled={busy} onClick={() => run(() => enablePush(key))}>
-            Turn on
-          </button>
-        </div>
-      )}
-      {st.state === 'on' && (
-        <div className="m-notify-actions">
-          <button type="button" className="btn" disabled={busy} onClick={() => run(test)}>
-            Send test
-          </button>
-          <button type="button" className="btn" disabled={busy} onClick={() => run(disablePush)}>
-            Turn off
-          </button>
-        </div>
-      )}
-    </div>
   );
 }
 
@@ -1031,7 +952,7 @@ function MobileAgent({ id }) {
   const where = chat.loaded ? viaLabel(chat.sendVia) : null;
   const sub = agent ? [STATUS_LABEL[agent.status], agent.projectId ? projectTitle(space, agent.projectId) : space?.title, where].filter(Boolean).join(' · ') : '';
   return (
-    <div className="m-screen m-agent">
+    <div className={cx('m-screen m-agent', view === 'chat' && 'in-chat')}>
       <NavBar
         title={agent ? agent.name : id.slice(0, 8)}
         sub={sub}
@@ -1125,33 +1046,60 @@ export function TermKeys({ agent }) {
 // The line under a chat's terminal: its text goes to the terminal with Enter, an empty one sends Enter itself. What is
 // typed stays with the chat until it is sent, whatever the window or the layout does meanwhile.
 function TermComposer({ agent }) {
-  const key = `term.${agent.id}`;
-  const [text, setTextState] = useState(() => readDraft(key));
-  const setText = (t) => {
-    setTextState(t);
-    saveDraft(key, t);
-  };
+  const id = agent.id;
+  const input = useRef(null);
+  const root = useRef(null);
+  const [notesOpen, setNotesOpen] = useState(false);
+  const [text, setText] = useState(() => readDraft(id)); // one draft for both views, as on the iPhone
+  useEffect(() => saveDraft(id, text), [id, text]);
+  const { attached, setAttached, detach, addFiles, addNotes } = useAttachments(id, input, root, () => setNotesOpen(false));
+  const { commands, slash, slashSel, pickSlash, browseSkills } = useSlash(id, text, setText, input);
   const submit = async (e) => {
     e.preventDefault();
     if (!(await askToSend())) return; // what is typed stays
-    if (!text) return getSession(agent.id).send('\r');
-    getSession(agent.id).submitText(text);
+    const words = canonical(text, commands);
+    if (!attached.length) {
+      if (words) getSession(id).submitText(words);
+      else getSession(id).send('\r');
+      return setText('');
+    }
+    // files go through the server, which gives each to the agent as its own paste
+    const sentWith = attached;
     setText('');
+    setAttached([]);
+    try {
+      await deliverText(id, messageWith(sentWith, words, agent.agentKind), true);
+    } catch (err) {
+      setText((cur) => cur || words);
+      setAttached((cur) => (cur.length ? cur : sentWith));
+      if (!err.cancelled) errorToast(err, 'Could not send the message');
+    }
   };
   return (
-    <form className="m-input m-composer" onSubmit={submit}>
-      <input
-        className={cx('input', 'm-text')}
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        placeholder={`Message ${agent.name}`}
-        enterKeyHint="send"
-        autoCapitalize="sentences"
-        autoComplete="off"
-      />
-      <button type="submit" className="m-send" aria-label="Send" title="Send" onPointerDown={(e) => e.preventDefault()}>
-        <Icon name="arrowUp" size={17} strokeWidth={2} />
-      </button>
+    <form className="m-term-write" ref={root} onSubmit={submit}>
+      {slash.length > 0 && <SlashList sections={slash} sel={slashSel} onPick={pickSlash} />}
+      <AttachTray items={attached} onRemove={detach} />
+      <div className="m-input m-composer">
+        <ComposerPlus
+          onFiles={addFiles}
+          onNotes={() => setNotesOpen(true)}
+          onSkill={text.trim() ? null : browseSkills}
+        />
+        <input
+          ref={input}
+          className={cx('input', 'm-text')}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder={`Message ${agent.name}`}
+          enterKeyHint="send"
+          autoCapitalize="sentences"
+          autoComplete="off"
+        />
+        <button type="submit" className="m-send" aria-label="Send" title="Send" onPointerDown={(e) => e.preventDefault()}>
+          <Icon name="arrowUp" size={17} strokeWidth={2} />
+        </button>
+      </div>
+      {notesOpen && <ChatNotesSheet agent={agent} onPick={addNotes} onClose={() => setNotesOpen(false)} />}
     </form>
   );
 }

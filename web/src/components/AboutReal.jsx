@@ -3,18 +3,19 @@
 // the question before anything of the user's goes to an AI service (consent.js).
 import { useEffect, useRef } from 'react';
 import Icon from '../icons.jsx';
-import { useApp, setState, getState, confirmDialog, forgetRelayMac } from '../state.js';
+import { useApp, setState, getState } from '../state.js';
 import { useConsent, consentApplies, answerConsent, setConsent } from '../consent.js';
 import { useFocusReturn } from '../focus.js';
-import { IN_DEMO } from '../lib.js';
 import { showTour, showChecklist } from '../tour.js';
 import { version } from '../../package.json';
 
 const SITE = 'https://real-agents.dev/';
-const PRIVACY = `${SITE}privacy/`;
+export const PRIVACY = `${SITE}privacy/`;
+export const SUPPORT = `${SITE}support/`;
 const SOURCE = 'https://github.com/RazinAleksandr/real-app';
 
 export const openAboutReal = () => setState({ aboutReal: 'about' });
+export const openAIServices = () => setState({ aboutReal: 'ai-settings' }); // from Settings, and back there
 const close = () => setState({ aboutReal: null });
 
 // What is sent and who gets it. Keep it in step with ios/Real/Consent.swift and the privacy page (site/src/pages/); a
@@ -82,14 +83,14 @@ function Question() {
           Not Now
         </button>
         <p>
-          You can change this in About Real → AI Services. <Out href={PRIVACY}>Privacy Policy</Out>
+          You can change this in Settings → AI Services. <Out href={PRIVACY}>Privacy Policy</Out>
         </p>
       </div>
     </div>
   );
 }
 
-function Top({ title, back, backLabel }) {
+export function Top({ title, back, backLabel }) {
   return (
     <header className="m-create-top">
       <button type="button" className="m-switcher-cancel" onClick={back} data-back>
@@ -101,7 +102,7 @@ function Top({ title, back, backLabel }) {
   );
 }
 
-function Row({ icon, label, value, href, onClick }) {
+export function Row({ icon, label, value, href, onClick }) {
   const inner = (
     <>
       <Icon name={icon} size={18} />
@@ -133,6 +134,7 @@ function Pages({ page }) {
   const macVersion = useApp((s) => s.version);
   const ready = useApp((s) => s.boot === 'ready');
   const { allowed } = useConsent();
+  const ai = page !== 'about';
   const back = page === 'ai' ? openAboutReal : close;
   const onKey = (e) => {
     if (e.key !== 'Escape') return;
@@ -140,17 +142,11 @@ function Pages({ page }) {
     e.stopPropagation();
     back();
   };
-  const other = async () => {
-    if (await confirmDialog({ title: 'Pair with another Mac?', body: `This phone forgets ${mac || 'this Mac'} and shows the pairing screen. Nothing on the Mac changes.`, ok: 'Forget This Mac' })) {
-      close();
-      forgetRelayMac();
-    }
-  };
   return (
-    <div className="m-switcher m-create m-page m-about" ref={box} tabIndex={-1} role="dialog" aria-label={page === 'ai' ? 'AI Services' : 'About Real'} onKeyDown={onKey}>
-      {page === 'ai' ? (
+    <div className="m-switcher m-create m-page m-about" ref={box} tabIndex={-1} role="dialog" aria-label={ai ? 'AI Services' : 'About Real'} onKeyDown={onKey}>
+      {ai ? (
         <>
-          <Top title="AI Services" back={back} backLabel="About" />
+          <Top title="AI Services" back={back} backLabel={page === 'ai' ? 'About' : 'Settings'} />
           <div className="m-create-body">
             <div className="m-card">
               <label className="m-about-row">
@@ -177,22 +173,17 @@ function Pages({ page }) {
             </div>
             {ready && getState().isMobile && (
               <div className="m-card">
-                <Row icon="sparkle" label="Take the Tour" onClick={() => (close(), setState({ mobile: { ...getState().mobile, screen: 'home' } }), showTour())} />
-                <Row icon="check" label="Show Checklist" onClick={() => (close(), showChecklist())} />
+                <Row icon="sparkle" label="Take the Tour" onClick={() => (close(), setState({ mobile: { ...getState().mobile, screen: 'home', settings: false } }), showTour())} />
+                <Row icon="check" label="Show Checklist" onClick={() => (close(), setState({ mobile: { ...getState().mobile, settings: false } }), showChecklist())} />
               </div>
             )}
             <div className="m-card">
               {consentApplies() && <Row icon="sparkle" label="AI Services" value={allowed ? 'Allowed' : 'Not Allowed'} onClick={() => setState({ aboutReal: 'ai' })} />}
-              <Row icon="info" label="Privacy Policy" href={PRIVACY} />
-              <Row icon="chat" label="Support" href={`${SITE}support/`} />
+              <Row icon="lock" label="Privacy Policy" href={PRIVACY} />
+              <Row icon="chat" label="Support" href={SUPPORT} />
               <Row icon="desktop" label="Real for Mac" href={SITE} />
               <Row icon="file" label="Source Code · MIT License" href={SOURCE} />
             </div>
-            {ready && !IN_DEMO && (
-              <div className="m-card">
-                <Row icon="remote" label="Pair with Another Mac…" onClick={other} />
-              </div>
-            )}
           </div>
         </>
       )}

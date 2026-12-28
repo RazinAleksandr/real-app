@@ -20,13 +20,13 @@ web app: a change to the phone page reaches Android with the next relay deploy.
 - **Before the first message** it asks *Send to AI Services?*, as the iPhone app does (`web/src/consent.js`).
 - **Back** (the gesture or the button) goes back a screen or closes a sheet, as Back on the screen does
   (`web/src/back.js`); on Home it leaves Real. It never discards typed text.
-- **Notifications**: Home → This device → Notifications → **Turn on** (Android 13 and later ask once). They are Web
+- **Notifications**: the gear on Home → Notifications → **Turn on** (Android 13 and later ask once). They are Web
   Push, encrypted for this phone's Chrome, and show as Real's own notifications; a tap opens the chat.
 - **Without a network** the page opens from the phone and says so.
 - **Remove** in the Mac's Remote panel cuts the phone off, as for any paired phone.
 
-Compared with Real for iPhone it lacks: several machines at once, notes written while the Mac is offline, swipe to pin
-or archive (touch and hold a chat instead), and a native terminal (xterm.js, as in the browser).
+Compared with Real for iPhone it lacks: several machines at once, notes written while the Mac is offline, the choice of
+an app icon, and a native terminal (xterm.js, as in the browser).
 
 ## Build
 
