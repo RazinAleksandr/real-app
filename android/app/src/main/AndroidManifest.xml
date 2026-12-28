@@ -39,10 +39,6 @@
             android:exported="true"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -50,6 +46,16 @@
                 <data android:host="${relayHost}" android:scheme="https" />
             </intent-filter>
         </activity>
+        <!-- The name the app before this one had: an icon on somebody's home screen stays after the update -->
+        <activity-alias
+            android:name="com.google.androidbrowserhelper.trusted.LauncherActivity"
+            android:exported="true"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <service android:name=".RecordingService" android:exported="false" android:foregroundServiceType="microphone" />
         <receiver android:name=".ReminderReceiver" android:exported="false">

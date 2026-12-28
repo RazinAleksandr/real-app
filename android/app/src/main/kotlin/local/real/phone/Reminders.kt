@@ -54,6 +54,9 @@ object Reminders {
         prefs(c).edit { putStringSet(TIMES, next.map { "${it.key} ${it.value}" }.toSet()) }
     }
 
+    /** The computer says a note's time has come: as if its alarm rang. */
+    fun due(c: Context, id: String) = c.sendBroadcast(Intent(c, ReminderReceiver::class.java).setAction(ReminderReceiver.DUE).setData(Uri.fromParts("note", id, null)))
+
     fun hide(c: Context, id: String) = c.getSystemService(NotificationManager::class.java).cancel(id, 72)
 
     fun show(c: Context, n: Note, place: String?) {
@@ -63,7 +66,7 @@ object Reminders {
         fun act(action: String) = PendingIntent.getBroadcast(c, 0, Intent(c, ReminderReceiver::class.java).setAction(action).setData(Uri.fromParts("note", n.id, null)), PendingIntent.FLAG_IMMUTABLE)
         val open = PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java).setAction(OPEN).setData(Uri.fromParts("note", n.id, null)), PendingIntent.FLAG_IMMUTABLE)
         m.notify(n.id, 72, NotificationCompat.Builder(c, CHANNEL).setSmallIcon(R.drawable.ic_notification).setContentTitle(n.headline).setContentText(place)
-            .setCategory(NotificationCompat.CATEGORY_REMINDER).setPriority(NotificationCompat.PRIORITY_HIGH).setAutoCancel(true).setContentIntent(open)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER).setPriority(NotificationCompat.PRIORITY_HIGH).setAutoCancel(true).setOnlyAlertOnce(true).setContentIntent(open)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).addAction(0, "Remind Me in 1 Hour", act(ReminderReceiver.LATER)).addAction(0, "Done", act(ReminderReceiver.DONE)).build())
     }
 

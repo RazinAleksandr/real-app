@@ -148,8 +148,8 @@ class Push(private val app: Context) {
             val (host, m) = Addresses(c).load().firstNotNullOfOrNull { a -> WebPush.open(body, a.keys)?.let { a.host to it } } ?: return
             when (m.kind) {
                 "test" -> if (System.currentTimeMillis() - trying < 60_000) return
-                // the phone sets a note's alarm itself (Reminders.kt)
-                "reminder" -> return
+                // on time also while the phone sleeps, when its own alarm may be late; whichever comes first takes the other off
+                "reminder" -> return m.noteId?.let { Reminders.due(c, it) } ?: Unit
             }
             show(c, host, m)
         }
