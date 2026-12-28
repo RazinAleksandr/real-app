@@ -59,7 +59,7 @@ const ASSETS = {
 const v = createHash('sha1').update(Object.values(ASSETS).join('')).digest('hex').slice(0, 8);
 const today = new Date().toISOString().slice(0, 10);
 // The date the Privacy Policy last changed: bump it with the policy (both languages).
-const POLICY_DATE = '2026-12-26';
+const POLICY_DATE = '2026-12-28';
 
 // The author's public contacts: footer, JSON-LD and llms.txt (published on the author's request).
 const AUTHOR = {
@@ -123,6 +123,8 @@ const downloads = DL_ON ? await fetchDownloads() : null;
 // The owner's own visits are not counted: ?me on any page sets localStorage real-me (?me=0 clears it); with it the page
 // loads neither the Cloudflare beacon nor Google Analytics, and frame.js adds me=1 to the download links, which the
 // download Worker does not count. Nothing on the page shows it, only a line in the console.
+// ?from=<platform> (dl/src/sources.js) says where a post's reader came from: window.realFrom, which frame.js adds to the
+// download buttons and the links to other pages. It stays in the addresses, never in the browser's storage.
 // Cloudflare Web Analytics (site.config.json cfBeaconToken): counts visits without cookies or local storage, so it needs
 // no consent and runs alongside Google Analytics below.
 const CF_TOKEN = String(cfg.cfBeaconToken || '').trim();
@@ -132,6 +134,7 @@ const meHead = `<script>(function(){var k='real-me',q=new URLSearchParams(locati
   `q.delete('me');var r=q.toString();history.replaceState(null,'',location.pathname+(r?'?'+r:'')+location.hash);` +
   `console.log('Real: visits from this browser are '+(localStorage.getItem(k)?'not counted (?me=0 counts them again)':'counted'))}` +
   `me=localStorage.getItem(k)==='1'}catch(e){}window.realMe=me;` +
+  `var f=(q.get('from')||'').toLowerCase();window.realFrom=/^[a-z0-9]{1,20}$/.test(f)?f:'';` +
   (CF_TOKEN
     ? `if(!me){var s=document.createElement('script');s.defer=true;s.src='https://static.cloudflareinsights.com/beacon.min.js';` +
       `s.setAttribute('data-cf-beacon','{"token":"${CF_TOKEN}"}');document.head.appendChild(s)}`
@@ -572,11 +575,11 @@ for (const lang of ['en', 'ru']) {
 }
 for (const r of REDIRECTS) {
   const to = siteUrl + r.to;
-  const rel = '../'.repeat(r.from.split('/').filter(Boolean).length) + r.to; // with the old address's #anchor
+  const rel = '../'.repeat(r.from.split('/').filter(Boolean).length) + r.to; // with the old address's ?from and #anchor
   await mkdir(path.join(dist, r.from), { recursive: true });
   await writeFile(path.join(dist, r.from, 'index.html'), `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Moved</title><link rel="canonical" href="${to}">
-<script>location.replace(${JSON.stringify(rel)} + location.hash)</script>
+<script>location.replace(${JSON.stringify(rel)} + location.search + location.hash)</script>
 <meta http-equiv="refresh" content="0; url=${rel}"></head>
 <body><p>This page moved to <a href="${rel}">${to}</a>.</p></body></html>
 `);

@@ -33,6 +33,7 @@ const ARGS = {
   // Kimi's names mean other things: its --yolo still asks about risky actions, its --auto never asks. Asking about
   // everything is its default and has no flag.
   kimi: { ask: [], auto: ['--yolo'], full: ['--auto'] },
+  orbit: { ask: ['--mode', 'ask'], auto: ['--mode', 'auto'], full: ['--mode', 'full'] },
 };
 export const modeArgs = (kind, mode) => ARGS[kind]?.[mode] || [];
 

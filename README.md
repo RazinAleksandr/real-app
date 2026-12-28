@@ -3,12 +3,10 @@
 <p><a href="https://real-agents.dev/media/clip.mp4"><img width="100%" src="demo/assets/readme/demo.gif" alt="Real in 15 seconds, with sample data: answer a chat from the phone while the Map shows every Space; the agent explains a bug with sticky notes on the board; AJournal on the Mac and the phone; Proactive suggests the next step and the chat starts working. Click for the video."></a></p>
 
 **Real** is a free, open-source app for Mac and Windows, for people who run many coding-agent sessions at once:
-Claude Code, Codex, Google Antigravity, Qwen Code, Kimi Code and OpenCode. They are in one window, and every chat stays
+Claude Code, Codex, Google Antigravity, Qwen Code, Kimi Code, OpenCode and Orbit. They are in one window, and every chat stays
 a normal session that your terminal can open too.
 
 [Website](https://real-agents.dev/) · [Guide](docs/guide.md) · [Releases](https://github.com/RazinAleksandr/real-app/releases) · **English** · [Русский](README.ru.md) · [简体中文](README.zh-CN.md)
-
-The orb at the top of the window is Real's proactive layer, off until you turn it on for a Space. It points out work that looks forgotten or half-done (a question you owe, broken work, the next step, an idea) right in the chat it is about, and you answer **Yes**, **Later** or **No**. A slider sets how much it says; nothing is sent without your Yes.
 
 ## Install
 
@@ -34,8 +32,9 @@ and the phone: [docs/self-hosting.md](docs/self-hosting.md).
 
 You need at least one agent installed: [Claude Code](https://docs.anthropic.com/en/docs/claude-code),
 [Codex](https://github.com/openai/codex), [Google Antigravity](https://antigravity.google/docs/cli/),
-[Qwen Code](https://github.com/QwenLM/qwen-code), [Kimi Code](https://github.com/MoonshotAI/kimi-code) or
-[OpenCode](https://github.com/sst/opencode) 2. On first launch press **+** in the left bar and pick a folder
+[Qwen Code](https://github.com/QwenLM/qwen-code), [Kimi Code](https://github.com/MoonshotAI/kimi-code),
+[OpenCode](https://github.com/sst/opencode) 2 or [Orbit](https://github.com/RazinAleksandr/orbit-agent), a small new one
+made alongside Real. On first launch press **+** in the left bar and pick a folder
 you work in, such as `~/work/acme`: it becomes a Space, its folders become projects, and the chats that ran there show
 up in them.
 
@@ -101,8 +100,6 @@ privacy and network, FAQ), [use cases](https://real-agents.dev/use-cases/), and
   you open or message them.
 - Real for Android (the phone page in Chrome, with notifications) isn't on Google Play yet; build it from source
   ([android/README.md](android/README.md)) or open Real in Chrome on the phone from the same QR code.
-- Building the Mac app from source needs `ctx`, whose sources aren't public yet. The server and the web UI build
-  without it ([CONTRIBUTING.md](CONTRIBUTING.md)).
 
 </details>
 

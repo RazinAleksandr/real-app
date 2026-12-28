@@ -256,6 +256,13 @@ export const store = {
       /* private mode */
     }
   },
+  keys(start) {
+    try {
+      return Object.keys(localStorage).filter((k) => k.startsWith(STORE_PREFIX + start)).map((k) => k.slice(STORE_PREFIX.length));
+    } catch {
+      return [];
+    }
+  },
 };
 
 export function initials(title) {
@@ -446,14 +453,39 @@ export const machineOf = (id) => {
 export function windowsOpen(space) {
   const w = space?.windows;
   if (!w) return null;
-  return (w.chromeWindows || 0) > 0 || !!w.vscodeOpen;
+  return (w.windowCount || 0) > 0 || (w.chromeWindows || 0) > 0 || !!w.vscodeOpen;
 }
-// "Open · Chrome 2 · VS Code", "Closed", or "Window state unknown".
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+// The Space's windows by desktop, as saved (Real.app saves them per desktop): [{ n, items }], desktop 1 first.
+export function windowsByDesktop(space) {
+  const list = space?.windows?.list || [];
+  const by = new Map(list.length ? (space.windows.desktops || []).map((n) => [n, []]) : []); // one may be empty
+  for (const w of list) {
+    const n = w.desktop || 1;
+    if (!by.has(n)) by.set(n, []);
+    by.get(n).push(w);
+  }
+  return [...by.entries()].sort((a, b) => a[0] - b[0]).map(([n, items]) => ({ n, items }));
+}
+// The list can be changed while the Space is not open on its own desktops (there the windows themselves are the list).
+export const windowsEditable = (space) => hasWindows(space) && !!space.windows && !(space.windows.mode === 'desktops' && windowsOpen(space));
+// Windows a Close left open because of unsaved changes.
+export const windowsNeed = (space) => space?.windows?.need || [];
+// "3 desktops · 7 windows", "Closed · 2 desktops · 5 windows", "Open · Chrome 2 · VS Code", "Closed", or
+// "Window state unknown".
 export function windowsSummary(space) {
   const open = windowsOpen(space);
   if (open === null) return 'Window state unknown';
-  if (!open) return 'Closed';
   const w = space.windows;
+  const desks = windowsByDesktop(space).length;
+  if (desks) {
+    const all = w.list.length;
+    const some = open && w.list.filter((x) => x.open).length;
+    const count = some && some < all ? `${some} of ${all} windows` : plural(open ? w.windowCount ?? all : all, 'window');
+    const parts = [desks > 1 ? plural(desks, 'desktop') : null, count].filter(Boolean);
+    return open ? (desks > 1 ? parts.join(' · ') : `Open · ${parts.join(' · ')}`) : ['Closed', ...parts].join(' · ');
+  }
+  if (!open) return 'Closed';
   const parts = ['Open'];
   if (w.chromeWindows) parts.push(w.chromeWindows > 1 ? `Chrome ${w.chromeWindows}` : 'Chrome');
   if (w.vscodeOpen) parts.push('VS Code');
@@ -468,20 +500,21 @@ export function savedAgoText(savedAt, now = Date.now()) {
 }
 
 // ---------------------------------------------------------------- Accounts (one per Space and coding agent)
-// Space.accounts = { claude, codex, antigravity, qwen, kimi, opencode }, each { id, agent, configDir, label, loggedIn, email, orgName, plan, problem };
+// Space.accounts = { claude, codex, antigravity, qwen, kimi, opencode, orbit }, each { id, agent, configDir, label, loggedIn, email, orgName, plan, problem };
 // Space.account is the Claude one (older servers send only that). configDir null = the default (~/.claude, ~/.codex),
 // loggedIn null = not checked yet; label = orgName || email || dir name. GET /api/accounts adds isDefault, path
 // ("~/.claude-accounts/northwind"), authMethod and spaces. problem: 'expired' (Codex said its login no longer works),
 // 'not_installed' (the agent's CLI is not on the Space's computer) or 'unavailable' (the sign-in check failed).
 // signIn: 'terminal' (Qwen Code, Kimi Code, OpenCode): the agent signs in inside its own chat, so Real has no sign-in to start.
-export const AGENT_KINDS = ['claude', 'codex', 'antigravity', 'qwen', 'kimi', 'opencode'];
-export const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', qwen: 'Qwen Code', kimi: 'Kimi Code', opencode: 'OpenCode' };
-export const AGENT_SHORT = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', qwen: 'Qwen', kimi: 'Kimi', opencode: 'OpenCode' };
-const DEFAULT_DIRS = { claude: '~/.claude', codex: '~/.codex', antigravity: '~/.gemini/antigravity-cli', qwen: '~/.qwen', kimi: '~/.kimi-code', opencode: '~/.config/opencode' };
+// Orbit has none of its own: it uses Codex's, or an API key.
+export const AGENT_KINDS = ['claude', 'codex', 'antigravity', 'qwen', 'kimi', 'opencode', 'orbit'];
+export const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', qwen: 'Qwen Code', kimi: 'Kimi Code', opencode: 'OpenCode', orbit: 'Orbit' };
+export const AGENT_SHORT = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', qwen: 'Qwen', kimi: 'Kimi', opencode: 'OpenCode', orbit: 'Orbit' };
+const DEFAULT_DIRS = { claude: '~/.claude', codex: '~/.codex', antigravity: '~/.gemini/antigravity-cli', qwen: '~/.qwen', kimi: '~/.kimi-code', opencode: '~/.config/opencode', orbit: '~/.orbit-agent' };
 // How to install each agent's CLI (Claude Code's own installer is claudeInstall()).
-export const AGENT_INSTALL = { codex: 'npm i -g @openai/codex', antigravity: 'the Antigravity CLI (agy)', qwen: 'npm i -g @qwen-code/qwen-code', kimi: 'npm i -g @moonshot-ai/kimi-code', opencode: 'npm i -g @opencode/cli' };
+export const AGENT_INSTALL = { codex: 'npm i -g @openai/codex', antigravity: 'the Antigravity CLI (agy)', qwen: 'npm i -g @qwen-code/qwen-code', kimi: 'npm i -g @moonshot-ai/kimi-code', opencode: 'npm i -g @opencode/cli', orbit: 'npm i -g github:RazinAleksandr/orbit-agent' };
 // Agents with one sign-in on the computer, shared by every Space (Real lists it, never switches it).
-export const sharedAccount = (kind) => kind === 'antigravity' || kind === 'qwen' || kind === 'kimi' || kind === 'opencode';
+export const sharedAccount = (kind) => kind === 'antigravity' || kind === 'qwen' || kind === 'kimi' || kind === 'opencode' || kind === 'orbit';
 export const signsInTerminal = (acc) => acc?.signIn === 'terminal';
 // What to type in the chat of an agent that signs in there.
 export const SIGN_IN_COMMAND = { qwen: '/auth', kimi: '/login', opencode: '/connect' };
@@ -493,6 +526,7 @@ export function resumeCommand(a) {
   if (a.agentKind === 'qwen') return `qwen --resume ${a.id}`;
   if (a.agentKind === 'kimi') return `kimi --session ${a.id}`;
   if (a.agentKind === 'opencode') return `opencode -s ${a.id}`;
+  if (a.agentKind === 'orbit') return `orbit-agent --resume ${a.id}`;
   return a.agentKind === 'codex' ? `codex resume ${a.id}` : `claude --resume ${a.id}`;
 }
 export const accountKind = (acc) => AGENT_KINDS.includes(acc?.agent) ? acc.agent : AGENT_KINDS.includes(acc?.id) ? acc.id : 'claude';
@@ -503,8 +537,36 @@ export const accountLabel = (acc) => acc?.label || acc?.email || (isDefaultAccou
 export const notInstalled = (acc) => acc?.problem === 'not_installed' || acc?.problem === 'outdated'; // outdated: Real runs only a newer version
 // A sign-in would help (one Real can start: not an agent that signs in inside its own chat).
 export const isSignedOut = (acc) => !!acc && acc.loggedIn === false && !notInstalled(acc) && !signsInTerminal(acc);
-// Claude Code's own installer, for the computer Real runs on (a phone shows that computer's command too).
-export const claudeInstall = () => (hostCaps.host === 'windows'
+// The login of an account: agent, e-mail and organization, as the server tells accounts apart (accounts.js identityOf),
+// also of a login that expired. Null without an e-mail to know it by, and for another provider's key.
+const loginOf = (a) => (a?.email && !a.provider ? [accountKind(a), a.email.toLowerCase(), a.orgId || a.orgName || ''].join('\n') : null);
+const worksRank = (a) => (a.loggedIn === false ? 2 : a.loggedIn ? 0 : 1);
+// The accounts a new chat in a Space can start on, for one agent. `all` (GET /api/accounts) lists sign-in folders; here
+// each login is one row: the Space's folder, first, for its own login, else the first folder that works. Another
+// computer's Space has only its own: the accounts there are not known here. As the iPhone's Space.accounts(of:known:).
+export function chatAccounts(space, kind, all) {
+  const own = spaceAccount(space, kind);
+  if (!own) return [];
+  const listed = space.machine ? [] : (all || []).filter((a) => accountKind(a) === kind);
+  const rows = [listed.find((a) => a.id === own.id) || own];
+  for (const a of listed) {
+    if (a.id === own.id || notInstalled(a)) continue;
+    const login = loginOf(a);
+    const i = login ? rows.findIndex((b) => loginOf(b) === login) : -1;
+    if (i < 0) rows.push(a);
+    else if (i > 0 && worksRank(a) < worksRank(rows[i])) rows[i] = a;
+  }
+  return rows;
+}
+// The row for a picked id (none: the Space's); a folder without a row of its own is its login's row.
+export function chatAccount(space, kind, all, id) {
+  const rows = chatAccounts(space, kind, all);
+  const login = loginOf((all || []).find((a) => a.id === id));
+  return rows.find((a) => a.id === id) || (login && rows.find((a) => loginOf(a) === login)) || rows[0] || null;
+}
+// Claude Code's own installer, for the computer the Space is on: another machine (machineFor), or the one Real runs on
+// (a phone shows that computer's command too).
+export const claudeInstall = (machine = null) => ((machine ? machine.host : hostCaps.host) === 'windows'
   ? { where: 'PowerShell', command: 'irm https://claude.ai/install.ps1 | iex' }
   : { where: 'a terminal', command: 'curl -fsSL https://claude.ai/install.sh | bash' });
 const planName = (p) => (p ? `ChatGPT ${p.charAt(0).toUpperCase()}${p.slice(1)}` : null);
@@ -528,6 +590,7 @@ export function accountProblem(acc) {
   if (acc.problem === 'outdated') return `Update ${AGENT_SHORT[accountKind(acc)]}: Real runs version 2`;
   if (acc.problem === 'unavailable') return 'Sign-in status unavailable';
   if (acc.problem === 'expired') return 'Signed out: the login expired';
+  if (acc.loggedIn === false && accountKind(acc) === 'orbit') return 'Not set up: sign in to Codex (codex login)';
   if (acc.loggedIn === false && signsInTerminal(acc)) return `Not set up: type ${SIGN_IN_COMMAND[accountKind(acc)] || '/login'} in a chat`;
   if (acc.loggedIn === false) return 'Not signed in';
   return null;
@@ -585,6 +648,20 @@ export const releaseSummary = (md) =>
 
 // Search over chats, the same on the phone page and the iPhone ("northwind atlas pass"): every word in the chat's
 // Space, project or name → 2; failing that, in its prompt or reply too → 1; else 0.
+// A project's copies besides the main one, with when a chat last ran in each (ms): the last used first, then by name
+// (as RealKit's Worktree.list on the iPhone). A chat in a copy inside another one ran in the inner.
+export function worktreesOf(project, agents) {
+  const all = project?.checkouts || [];
+  const used = new Map();
+  for (const a of agents) {
+    if (!a.cwd || !a.lastActive) continue;
+    const home = all.filter((c) => a.cwd === c.path || a.cwd.startsWith(`${c.path}/`)).sort((x, y) => y.path.length - x.path.length)[0];
+    if (home) used.set(home.path, Math.max(used.get(home.path) || 0, a.lastActive));
+  }
+  const name = (c) => c.path.split('/').pop();
+  return all.slice(1).map((c) => ({ ...c, lastUsed: used.get(c.path) || 0 }))
+    .sort((x, y) => y.lastUsed - x.lastUsed || name(x).localeCompare(name(y), undefined, { numeric: true, sensitivity: 'base' }));
+}
 export function matchChat(query, names, text) {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return 0;

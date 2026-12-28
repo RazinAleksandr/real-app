@@ -7,6 +7,7 @@ import { updateApp } from '../app.js';
 import { parseReleaseNotes } from '../lib.js';
 import { useFocusReturn } from '../focus.js';
 import { FEEDBACK_LABEL, canSendFeedback, openFeedback } from '../feedback.js';
+import { knownIntros, openIntro } from '../intro.js';
 import Icon from '../icons.jsx';
 
 // **bold**, `code` and [links](…) (as their text) inside an item.
@@ -57,6 +58,19 @@ export function WhatsNew() {
               </ul>
             </section>
           ))}
+          {knownIntros().length > 0 && (
+            <section className="wn-section">
+              <h4>In your Real now</h4>
+              <ul>
+                {knownIntros().map((i) => (
+                  <li key={i.id}>
+                    {i.title}{' '}
+                    <button type="button" className="link" onClick={() => { closeWhatsNew(); openIntro(i); }}>Show</button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
         </div>
         {canSendFeedback() && (
           <div className="wn-feedback">

@@ -19,6 +19,23 @@ const TURN_MS = Number(process.env.FAKE_CODEX_TURN_MS || 1500);
 const META_MS = Number(process.env.FAKE_CODEX_META_MS || 0);
 const args = process.argv.slice(2);
 if (args.includes('--version')) { console.log('codex-cli 0.172.0'); process.exit(0); }
+// os.userInfo() ignores $HOME: this is the folder of the person who runs the test, whose chat list must not get fake ones.
+if (args[0] !== 'login' && path.resolve(HOME) === path.join(os.userInfo().homedir, '.codex')) {
+  console.error('fake-codex: refuses to work in the real ~/.codex; give the test its own HOME or CODEX_HOME');
+  process.exit(1);
+}
+// `codex delete --force <id>`: the thread and its sub-agents, as Codex 0.177 does. $CODEX_HOME/no-delete: it fails.
+if (args[0] === 'delete') {
+  if (fs.existsSync(path.join(HOME, 'no-delete'))) { console.error('Error: failed to delete session'); process.exit(1); }
+  const root = path.join(HOME, 'sessions');
+  const all = fs.readdirSync(root, { recursive: true }).map((f) => path.join(root, String(f))).filter((f) => f.endsWith('.jsonl'))
+    .map((f) => ({ f, m: JSON.parse(fs.readFileSync(f, 'utf8').split('\n')[0]).payload }));
+  const drop = (id) => { for (const { f, m } of all) if (m.id === id) fs.rmSync(f, { force: true }); else if (m.source?.subagent?.thread_spawn?.parent_thread_id === id) drop(m.id); };
+  if (!all.some(({ m }) => m.id === args.at(-1))) { console.error('Error: failed to delete session'); process.exit(1); }
+  drop(args.at(-1));
+  console.log(`Deleted session ${args.at(-1)}.`);
+  process.exit(0);
+}
 if (args[0] === 'app-server' && args.includes('--listen')) {
   if (process.env.FAKE_CODEX_ARGS_LOG) fs.appendFileSync(process.env.FAKE_CODEX_ARGS_LOG, JSON.stringify(args) + '\n');
   await (await import('./fake-codex-protocol.mjs')).server();

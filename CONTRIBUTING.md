@@ -44,9 +44,9 @@ cd app && ./build.sh install                     # Real.app in /Applications
 On Windows, `windows\build.ps1` builds `Real.exe` and `windows\build\Real-Setup.exe` (it needs Node 22, the .NET SDK
 and Inno Setup 6; see the top of the script). It does not need `ctx`.
 
-`app/build.sh` bundles `ctx`, the tool that saves and restores a Space's windows. It reads its sources from
-`ORBIT_CTX_SRC`. Those sources are not public yet, so outside contributors can run the server and the web UI, but
-not build the `.app`; use the [release](https://github.com/RazinAleksandr/real-app/releases/latest) for that.
+The Mac app needs an Apple silicon Mac, Xcode's Command Line Tools and an official Node 22 build (Homebrew's links
+libraries the app cannot carry). It bundles `ctx` ([`app/ctx/`](app/ctx/), Python without dependencies), the tool that
+saves and restores a Space's windows; `ORBIT_CTX_SRC=<folder>` makes `app/build.sh` bundle another copy.
 
 ## Branches, checks and coding patterns
 

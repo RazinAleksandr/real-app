@@ -14,7 +14,8 @@ fs.mkdirSync(kimiHome);
 process.env.ORBIT_HOME = orbit;
 process.env.ORBIT_CONTEXTS_FILE = path.join(tmp, 'contexts.json');
 process.env.KIMI_CODE_HOME = kimiHome;
-for (const k of ['QWEN', 'KIMI', 'AGY']) { // found, never run
+process.env.ORBIT_AGENT_HOME = path.join(tmp, 'orbit-agent');
+for (const k of ['QWEN', 'KIMI', 'AGY', 'AGENT']) { // found, never run
   process.env[`ORBIT_${k}_BIN`] = path.join(tmp, `${k.toLowerCase()}-standin`);
   fs.writeFileSync(path.join(tmp, `${k.toLowerCase()}-standin`), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
 }
@@ -22,6 +23,7 @@ const { defaultMode, initPermissions, modeArgs, permissionsPayload, pickMode, se
 const { Agents } = await import('../lib/agents.js');
 const { loadConfig } = await import('../lib/util.js');
 const { qwenRuntime } = await import('../lib/qwen.js');
+const { orbitRuntime } = await import('../lib/orbit-agent.js');
 const { kimiRuntime } = await import('../lib/kimi.js');
 const { antigravityRuntime } = await import('../lib/antigravity.js');
 
@@ -42,9 +44,9 @@ const start = (files, spaces) => {
   return again();
 };
 const again = () => { const c = loadConfig(); initPermissions(c); return c; };
-const modes = (c) => Object.fromEntries(['claude', 'codex', 'antigravity', 'qwen', 'kimi', 'opencode'].map((k) => [k, defaultMode(c, k)]));
-const AUTO = { claude: 'auto', codex: 'auto', antigravity: 'auto', qwen: 'auto', kimi: 'auto', opencode: null };
-const KEPT = { claude: 'full', codex: 'full', antigravity: null, qwen: null, kimi: null, opencode: null };
+const modes = (c) => Object.fromEntries(['claude', 'codex', 'antigravity', 'qwen', 'kimi', 'opencode', 'orbit'].map((k) => [k, defaultMode(c, k)]));
+const AUTO = { claude: 'auto', codex: 'auto', antigravity: 'auto', qwen: 'auto', kimi: 'auto', opencode: null, orbit: 'auto' };
+const KEPT = { claude: 'full', codex: 'full', antigravity: null, qwen: null, kimi: null, opencode: null, orbit: null };
 
 try {
   await test('someone new: Auto, also with the logs the apps write before the first start, and after a restart', () => {
@@ -65,7 +67,7 @@ try {
     const c = start({ 'config.json': { port: 47801 } });
     setDefaultMode(c, 'ask');
     assert.deepEqual([saved().port, saved().permissions], [47801, 'ask']);
-    assert.deepEqual(modes(again()), { ...AUTO, claude: 'ask', codex: 'ask', antigravity: 'ask', qwen: 'ask', kimi: 'ask' });
+    assert.deepEqual(modes(again()), { ...AUTO, claude: 'ask', codex: 'ask', antigravity: 'ask', qwen: 'ask', kimi: 'ask', orbit: 'ask' });
     assert.throws(() => setDefaultMode(c, 'kept'), /Choose Ask/);
   });
   await test('config.json\'s own arguments are used as they are, and that agent has no choice', () => {
@@ -105,6 +107,11 @@ try {
     }
     assert.ok(!(await run(qwenRuntime, { prompt: 'hi', args: modeArgs('qwen', null) })).includes('--approval-mode'));
     assert.deepEqual((await run(qwenRuntime, { id: '1111aaaa-0000-4000-8000-000000000001', args: modeArgs('qwen', 'auto') })).slice(-2), ['--approval-mode', 'auto']);
+  });
+  await test('Orbit: --mode, again at a resume; none when nothing was chosen', async () => {
+    const id = '1111aaaa-0000-4000-8000-000000000001';
+    for (const mode of ['ask', 'auto', 'full']) assert.deepEqual(await run(orbitRuntime, { id, args: modeArgs('orbit', mode) }), ['--resume', id, '--mode', mode]);
+    assert.ok(!(await run(orbitRuntime, { prompt: '--mode full', args: modeArgs('orbit', null) })).includes('--mode'));
   });
   await test('Kimi Code: its --yolo is Auto and its --auto is Full Access; a session keeps its own', async () => {
     assert.deepEqual(await run(kimiRuntime, { args: modeArgs('kimi', 'ask') }), []);

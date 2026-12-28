@@ -105,6 +105,17 @@ export function clearOfferFromAddress() {
   history.replaceState(null, '', location.pathname + (qs ? `?${qs}` : '') + (hs ? `#${hs}` : ''));
 }
 
+// An invitation from another person's Real (#join=…, server/lib/people.js), opened in a browser: Real itself takes it, so
+// this page only hands it over. Taken out of the address at once, before anything else runs: what stays in the address
+// bar, the history or a screenshot could be used by someone else.
+export function takeInvite() {
+  const m = /^#join=(v1\.[\w-]{22}\.[\w-]{43}\.[\w-]{22,64})$/.exec(location.hash);
+  if (!m) return null;
+  const link = `${location.origin}/#join=${m[1]}`;
+  history.replaceState(null, '', location.pathname + location.search);
+  return link;
+}
+
 export const offerText = (o) => `v1.${o.hostId}.${o.key}.${o.secret}`;
 
 export const isIOSSafari = () =>

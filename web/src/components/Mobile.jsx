@@ -5,12 +5,13 @@
 import { MessagePreview } from './Markdown.jsx';
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
+import { openShared, sharedMenuItems } from '../share.js';
+import { MobileShared, sharedDot } from './Share.jsx';
 import {
   useApp, setState, getState, counts, agentById, openContextMenu, visibleSpaces, toast, errorToast,
-  setJournalAt, openAgent, openNewForm, openRenameSpace, branchedFrom, projectSortMenu, openMapAt, isDue, openNote,
+  setJournalAt, openAgent, openNewForm, openRenameSpace, branchedFrom, projectSortMenu, openMapAt, isDue, reminderNotes, openNote,
   mobileChatId, setChatMode, activeTabKey, openNewSpace, closeNewProject, noteOpened,
-  toggleProactivePanel, proactiveMarked,
-  machineFor, machineLine,
+  machineFor, machineLine, toggleProactivePanel, proactiveMarked,
 } from '../state.js';
 import { api, RELAY_MODE } from '../api.js';
 import { FEEDBACK_LABEL, canSendFeedback, openFeedback } from '../feedback.js';
@@ -24,16 +25,17 @@ import {
   spaceRows, spaceAccent, matchChat, hasWindows, IN_DEMO, agentKindOf, AGENT_SHORT,
 } from '../lib.js';
 import { isBusyOp } from '../app.js';
-import { agentMenuItems, spaceMenuItems, copy } from '../menus.js';
+import { agentMenuItems, spaceMenuItems, openNewSpaceMenu, copy } from '../menus.js';
 import { StatusDot, useNow, Spinner } from './common.jsx';
 import { AgentView } from './Editor.jsx';
 import { ChatView, useChat, viaLabel, KEYS, readDraft, saveDraft } from './Chat.jsx';
 import { NoteSheet, noteMenuItems, placeParts, summaryOf, whenLabel } from './Journal.jsx';
 import { useStableGroups, useFlip } from './stable.js';
-import { SpaceWindows } from './Sidebar.jsx';
+import { SpaceWindows, WindowRows } from './Sidebar.jsx';
 import { dragAgent, endDrag, useChatDrop } from './drag.js';
 import { Switcher, openSwitcher, switchTo, backFromChat, nextWaiting } from './Switcher.jsx';
-import { NewSpaceScreen, NewProjectField, NewChatScreen, openNewSpaceScreen } from './MobileCreate.jsx';
+import { NewSpaceScreen, NewProjectField, openNewSpaceScreen } from './MobileCreate.jsx';
+import { NewChatScreen } from './MobileNewChat.jsx';
 import { NavBar, LargeTitle, Round, useHold, useScrolled } from './MobileBars.jsx';
 import { JournalHome } from './JournalHome.jsx';
 import { ChatMoment, Orb, ProactivePanel, useOrbState } from './Proactive.jsx';
@@ -78,6 +80,7 @@ export default function Mobile() {
   // ⌘K opens Go to Chat
   const palette = useApp((s) => s.palette);
   const chat = useApp((s) => mobileChatId(s));
+  const shared = useApp((s) => (s.mobile.screen === 'shared' ? s.mobile.sharedId : null));
   useEffect(() => {
     if (!palette) return;
     setState({ palette: null });
@@ -98,6 +101,8 @@ export default function Mobile() {
     <>
       {chat ? (
         <MobileAgent key={chat} id={chat} />
+      ) : shared ? (
+        <MobileShared key={shared} id={shared} />
       ) : (
         <>
           <MobileScreen />
@@ -287,6 +292,31 @@ function AgentRow({ a, now, place, inSpace, spaces }) {
   );
 }
 
+// Other people's chats, shown here live (share.js).
+function SharedRows({ sid }) {
+  const list = useApp((s) => s.sharedChats);
+  const mine = list.filter((v) => !sid || v.spaceId === sid);
+  if (!mine.length) return null;
+  return (
+    <section className="m-group" data-group="shared">
+      <h2 className="m-section">Shared with me</h2>
+      <div className="m-card">{mine.map((v) => <SharedRow key={v.id} v={v} />)}</div>
+    </section>
+  );
+}
+function SharedRow({ v }) {
+  const { tapped, props } = useHold(() => sharedMenuItems(v), holds());
+  return (
+    <button type="button" className="m-row m-row-home" data-shared={v.id} onClick={() => tapped() && openShared(v.id)} {...props}>
+      <StatusDot state={sharedDot(v)} />
+      <div className="m-row-main">
+        <div className="m-row-line"><span className="m-row-name">{v.title}</span></div>
+        <div className="m-row-sub">{v.owner}’s chat</div>
+      </div>
+    </button>
+  );
+}
+
 // Home: every live chat from every Space, by what it needs from you (waiting longest first, then the busy and the open
 // ones, newest first), then the last few asleep; then the Spaces. Space chips narrow the lists in place; the choice
 // is kept.
@@ -325,8 +355,7 @@ function MobileHome() {
   const live = agents.filter((a) => !a.archived && (!sid || a.spaceId === sid));
   const within = (items, n) => items.filter((a, i) => i < n || a.id === openId);
   // AJournal notes whose reminder has come wait in Needs you too, before the chats.
-  const notes = useApp((s) => s.notes);
-  const due = notes.filter((n) => isDue(n, now) && (!sid || n.spaceId === sid)).sort((x, y) => x.remindAt - y.remindAt);
+  const due = useApp(reminderNotes).filter((n) => isDue(n, now) && (!sid || n.spaceId === sid)).sort((x, y) => x.remindAt - y.remindAt);
   const reminders = due.map((n) => <ReminderRow key={n.id} note={n} now={now} spaces={spaces} inSpace={!!sid} />);
   const groups = useStableGroups(
     HOME_GROUPS.map(([key, title, order]) => {
@@ -385,11 +414,12 @@ function MobileHome() {
             </section>
           );
         })}
+        <SharedRows sid={sid} />
         {!groups.length && !due.length && <div className="m-empty">{sid ? 'No chats in this Space yet.' : 'No chats yet.'}</div>}
         <section className="m-spaces">
           <h2 className="m-section m-section-add">
             Spaces
-            <button type="button" className="m-section-plus m-new-space" aria-label="New Space" title="New Space" onClick={() => (simple ? openNewSpace() : openNewSpaceScreen())}>
+            <button type="button" className="m-section-plus m-new-space" aria-label="New Space" title="New Space" onClick={(e) => (simple ? openNewSpaceMenu(e) : openNewSpaceScreen())}>
               <Icon name="plus" size={20} strokeWidth={1.6} />
             </button>
           </h2>
@@ -844,6 +874,7 @@ function MobileSpace({ id }) {
             {simple && hasWindows(space) && (
               <FoldSection id="windows" title="Windows" open={open('windows') || windowsBusy} onToggle={() => toggle('windows')}>
                 <SpaceWindows space={space} op={op} />
+                <WindowRows space={space} />
               </FoldSection>
             )}
             {archived.length > 0 && (
@@ -930,8 +961,8 @@ function ProjectRow({ space, pid, title, items, now, canChat }) {
   );
 }
 
-// A project's chats (General's for `projectId` null): New chat first, the pinned ones, then the newest; the ones
-// asleep for more than two days wait behind "Show N older".
+// A project's chats (General's for `projectId` null): the pinned ones first, then the newest; the ones asleep for
+// more than two days wait behind "Show N older". The pencil at the top is the only button for a new one.
 function MobileProject({ spaceId, projectId }) {
   const space = useApp((s) => s.spaces.find((sp) => sp.id === spaceId) || null);
   const agents = useApp((s) => s.agents);
@@ -961,24 +992,21 @@ function MobileProject({ spaceId, projectId }) {
       />
       <div className="m-scroll" ref={scroll}>
         {!simple && <LargeTitle title={title} sub={space.title} />}
-        <div className="m-group">
-          <div className="m-card">
-            {newChat && (
-              <button type="button" className="m-more m-add m-new-chat-row" onClick={newChat}>
-                <Icon name="compose" size={17} strokeWidth={1.4} /> New chat
-              </button>
-            )}
-            {[...split.shown, ...openOlder].map((a) => (
-              <AgentRow key={a.id} a={a} now={now} spaces={spaces} />
-            ))}
-            {split.older.length > openOlder.length && (
-              <button type="button" className="m-more" onClick={() => setOlder(true)}>
-                Show {split.older.length - openOlder.length} older
-              </button>
-            )}
+        {list.length > 0 && (
+          <div className="m-group">
+            <div className="m-card">
+              {[...split.shown, ...openOlder].map((a) => (
+                <AgentRow key={a.id} a={a} now={now} spaces={spaces} />
+              ))}
+              {split.older.length > openOlder.length && (
+                <button type="button" className="m-more" onClick={() => setOlder(true)}>
+                  Show {split.older.length - openOlder.length} older
+                </button>
+              )}
+            </div>
           </div>
-        </div>
-        {!list.length && <div className="m-empty">No chats in {title} yet.</div>}
+        )}
+        {!list.length && <div className="m-empty">No chats in {title} yet.{newChat ? ' Start one with the pencil above.' : ''}</div>}
       </div>
     </div>
   );

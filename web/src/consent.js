@@ -7,7 +7,7 @@ import { useSyncExternalStore } from 'react';
 import { IN_DEMO } from './lib.js';
 
 // Goes up when what is sent, or the services it goes to, change: everyone is asked again.
-export const CONSENT_VERSION = 1;
+export const CONSENT_VERSION = 2; // 2: Orbit
 const KEY = 'real.aiConsent'; // one answer for every computer, outside the settings the demo keeps of its own
 
 const asksHere = typeof navigator !== 'undefined' && /Android/.test(navigator.userAgent || '') && import.meta.env?.MODE === 'relay';
@@ -87,6 +87,10 @@ const FREE = [
   /^POST \/api\/notes\/[^/]+\/(work|suggested-files)$/,
   // Send Feedback: to Real's author, on the person's own Send, not to an AI
   /^POST \/api\/feedback$/,
+  // Tidy Up and the archive: chats put away, brought back, deleted; which ones this page holds
+  /^PUT \/api\/tidy(\/held)?$/,
+  /^POST \/api\/tidy\/(snooze|archive|undo)$/,
+  /^POST \/api\/archive\/(restore|delete)$/,
   // Proactive: quiet hours, a kind wanted again, answers that send nothing
   /^PUT \/api\/proactive\/quiet$/,
   /^POST \/api\/proactive\/unmute$/,

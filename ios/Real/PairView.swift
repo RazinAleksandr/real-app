@@ -40,7 +40,7 @@ struct PairView: View {
         use(code)
       }
     }
-    .sheet(isPresented: $about) { AboutView() }
+    .sheet(isPresented: $about) { AboutSheet() }
     .alert("Camera access is off", isPresented: $cameraOff) {
       Button("Open Settings") { UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!) }
       Button("Cancel", role: .cancel) {}
