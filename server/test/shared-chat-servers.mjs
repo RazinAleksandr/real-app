@@ -2,14 +2,16 @@
 // A shared chat between two whole Reals (lib/people.js, lib/chat-share.js in index.js): two servers with scratch homes, a
 // stand-in Codex and a stand-in relay. What the in-process test (shared-chat.mjs) cannot see: that a guest's Real shows
 // the chat nowhere but among the shared ones, that its agents' `orbit` does not find it, and restarts.
-//   node test/shared-chat-servers.mjs            (SHARED_TEST_PORT, default 47841; the guest on the next port)
+//   node test/shared-chat-servers.mjs
 import fs from 'node:fs';
 import os from 'node:os';
+import net from 'node:net';
 import path from 'node:path';
-import { execFile, spawn } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
 import { startDevRelay } from './dev-relay.mjs';
+import { startServer } from './start-server.mjs';
 import { RelayClient } from '../lib/relay-client.js';
 import { decodeOffer } from '../lib/relay-wire.js';
 import { noise } from '../lib/noise-node.js';
@@ -17,7 +19,6 @@ import { noise } from '../lib/noise-node.js';
 const SERVER_DIR = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const FAKE_CODEX = path.join(SERVER_DIR, 'test', 'fake-codex.mjs');
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'real-shared-servers-')));
-const PORT = Number(process.env.SHARED_TEST_PORT || 47841);
 const results = [];
 const check = (name, ok, evidence = '') => {
   results.push(!!ok);
@@ -34,15 +35,15 @@ const baseEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !
 const relay = await startDevRelay();
 
 class Real {
-  constructor(name, port) {
-    Object.assign(this, { name, port, dir: path.join(TMP, name) });
+  constructor(name) {
+    Object.assign(this, { name, dir: path.join(TMP, name) });
     this.work = path.join(this.dir, 'work');
     this.home = path.join(this.dir, 'orbit');
     fs.mkdirSync(path.join(this.work, 'atlas'), { recursive: true });
     fs.mkdirSync(this.home, { recursive: true });
     fs.writeFileSync(path.join(this.home, 'contexts.json'), JSON.stringify({ contexts: { desk: { title: 'Desk', folders: [this.work] } } }));
-    fs.writeFileSync(path.join(this.home, 'config.json'), JSON.stringify({ port, activeDays: 1, people: true }));
-    this.env = { ...baseEnv, HOME: this.dir, ORBIT_HOME: this.home, ORBIT_CONTEXTS_FILE: path.join(this.home, 'contexts.json'), ORBIT_PORT: String(port), ORBIT_NO_AUTOSAVE: '1', ORBIT_NO_OSNOTIFY: '1',
+    fs.writeFileSync(path.join(this.home, 'config.json'), JSON.stringify({ activeDays: 1, people: true }));
+    this.env = { ...baseEnv, HOME: this.dir, ORBIT_HOME: this.home, ORBIT_CONTEXTS_FILE: path.join(this.home, 'contexts.json'), ORBIT_NO_AUTOSAVE: '1', ORBIT_NO_OSNOTIFY: '1',
       ORBIT_RELAY_URL: relay.url, ORBIT_CLAUDE_BIN: '/usr/bin/false', ORBIT_CTX_BIN: '/usr/bin/true', ORBIT_CODEX_BIN: FAKE_CODEX, FAKE_CODEX_TURN_MS: '300',
       ORBIT_CLAUDE_ACCOUNTS_DIR: path.join(this.dir, 'claude-accounts'), ORBIT_CODEX_ACCOUNTS_DIR: path.join(this.dir, 'codex-accounts') };
   }
@@ -52,9 +53,8 @@ class Real {
     try { return { status: res.status, data: JSON.parse(text) }; } catch { return { status: res.status, data: text }; }
   }
   async start() {
-    const log = fs.openSync(path.join(TMP, `${this.name}.log`), 'a');
-    this.server = spawn(process.execPath, [path.join(SERVER_DIR, 'index.js')], { env: this.env, stdio: ['ignore', log, log] });
-    if (!(await until(async () => (await this.call('GET', '/api/health')).status === 200, 15000))) throw new Error(`${this.name} did not start: ${fs.readFileSync(path.join(TMP, `${this.name}.log`), 'utf8').slice(-600)}`);
+    const { child, port } = await startServer({ env: this.env, log: path.join(TMP, `${this.name}.log`), port: this.port });
+    Object.assign(this, { server: child, port });
   }
   async stop() {
     if (!this.server || this.server.exitCode !== null) return;
@@ -65,14 +65,19 @@ class Real {
     return new Promise((r) => execFile(process.execPath, [path.join(SERVER_DIR, 'bin', 'orbit.js'), ...args], { env: { ...this.env, ORBIT_URL: `http://127.0.0.1:${this.port}` }, timeout: 15000 }, (e, out, err) => r({ ok: !e, text: `${out}${err}` })));
   }
 }
-const maya = new Real('maya', PORT);
-const ben = new Real('ben', PORT + 1);
+const maya = new Real('maya');
+const ben = new Real('ben');
 const M = (...a) => maya.call(...a);
 const B = (...a) => ben.call(...a);
 
 try {
   fs.chmodSync(FAKE_CODEX, 0o755);
+  const other = net.createServer().listen(0, '127.0.0.1');
+  await new Promise((r) => other.once('listening', r));
+  ben.port = other.address().port; // another program has it
   await Promise.all([maya.start(), ben.start()]);
+  check('a port that is taken: the test takes another one', ben.port !== other.address().port);
+  other.close();
   const made = await M('POST', '/api/agents', { spaceId: 'desk', projectId: 'atlas', runIn: 'root', name: 'zebra-chat', prompt: 'hello QUOKKA', agentKind: 'codex' });
   const chat = await until(async () => (await M('GET', '/api/agents')).data.find((a) => a.name === 'zebra-chat' && !a.pending && a.userCount));
   check('Maya has a chat', made.status === 200 && chat, chat?.id);
@@ -146,7 +151,7 @@ try {
 
   // ---- off by default ----
   await maya.stop();
-  fs.writeFileSync(path.join(maya.home, 'config.json'), JSON.stringify({ port: maya.port, activeDays: 1 }));
+  fs.writeFileSync(path.join(maya.home, 'config.json'), JSON.stringify({ activeDays: 1 }));
   await maya.start();
   check('without people in config.json there is none of it', (await M('GET', '/api/people')).status === 404 && (await M('GET', at)).status === 404 && (await until(async () => !relay.rooms.size || [...relay.rooms.values()].every((r) => !r.host))));
   ws.terminate();
