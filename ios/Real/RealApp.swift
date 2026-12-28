@@ -6,6 +6,7 @@ struct RealApp: App {
   @UIApplicationDelegateAdaptor(JournalNotificationDelegate.self) private var notifications
   @State private var model = AppModel()
   @State private var tour = GettingStarted(paired: !MachineStore.load().isEmpty)
+  @State private var intros = Intros(newcomer: MachineStore.load().isEmpty)
   @Environment(\.scenePhase) private var phase
 
   var body: some Scene {
@@ -13,6 +14,7 @@ struct RealApp: App {
       RootView()
         .environment(model)
         .environment(tour)
+        .environment(intros)
         .tint(Theme.accent)
     }
     .onChange(of: phase) { _, now in
@@ -45,9 +47,20 @@ struct RootView: View {
 struct MainView: View {
   @Environment(AppModel.self) private var model
   @Environment(GettingStarted.self) private var tour
+  @Environment(Intros.self) private var intros
+
+  /// Nothing else is on screen or asks for you: no tour, sheet, open chat, Needs you, or demo.
+  private var quiet: Bool {
+    let root = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+      .first { $0.activationState == .foregroundActive }?.keyWindow?.rootViewController
+    guard let root, root.presentedViewController == nil else { return false }
+    let needsYou = model.live.contains { $0.status == "needs_input" } || !model.journal.due().isEmpty
+    return tour.mode != .tour && tour.chats == 0 && !needsYou && !model.isDemo && model.isReady && model.tab == .spaces
+  }
 
   var body: some View {
     @Bindable var model = model
+    @Bindable var intros = intros
     @Bindable var proactive = model.proactive
     TabView(selection: $model.tab) {
       Tab("Spaces", systemImage: "square.stack.3d.up.fill", value: AppTab.spaces) { SpacesTab() }
@@ -88,6 +101,8 @@ struct MainView: View {
       AddToChatSheet(note: note).presentationDetents([.medium, .large])
     }
     .sheet(item: $model.newChat) { NewChatSheet(start: $0) }
+    .sheet(item: $intros.showing) { i in IntroSheet(intro: i) { intros.action = i.action } }
+    .task { await intros.wait { quiet } }
     // the orb's sheet; an idea's Yes closes it and opens New chat
     .sheet(isPresented: $proactive.showing) {
       model.newChat = model.ideaChat ?? model.newChat
