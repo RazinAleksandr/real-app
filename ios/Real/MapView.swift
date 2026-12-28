@@ -175,7 +175,7 @@ private struct MapScreen: View {
 
     ZStack {
       if list {
-        TeamList(teams: Team.bySize(teams), lead: $lead) { selection = Selection(id: $0) }
+        TeamList(teams: teams, lead: $lead) { selection = Selection(id: $0) }
       } else {
         map(spaces: spaces, chats: chats, groups: groups, byId: byId)
       }

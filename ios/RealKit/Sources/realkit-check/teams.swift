@@ -40,20 +40,25 @@ private func link(_ s: String, _ t: String, _ since: Double?, _ at: Double?) -> 
   let h = [chat("needs", "needs_input", active: 60, reply: "Which one?"), chat("failed", "failed"), chat("quiet", "dormant", active: 50), chat("busy", "working"), chat("back", active: 95, reply: "Done."), chat("again", "idle", active: 40), chat("made", parent: "l")]
   let links = [link("l", "made", nil, nil)] + ["needs", "failed", "quiet", "busy", "back"].map { link("l", $0, 10, 20) } + [link("back", "l", 90, 90), link("l", "again", 10, 80), link("again", "l", 30, 30)]
   guard let t = Team.all([chat("l", "working")] + h, links).first else { return check("team: where the work stands", false, "no team") }
-  check("team: needs you, failed, no report (asked again and silent too), working, reported back, idle", t.helpers.map(\.id) == ["needs", "failed", "again", "quiet", "busy", "back", "made"]
-    && t.helpers.map(\.work) == [.needs, .failed, .quiet, .quiet, .working, .reported, .idle], t.helpers.map(\.id).joined(separator: " "))
-  check("team: the web's words", Work.allCases.map(\.label) == ["Needs you", "Failed", "No report", "Working", "Reported back", "Idle"])
+  let work = Dictionary(uniqueKeysWithValues: t.helpers.map { ($0.id, $0.work) })
+  check("team: needs you, failed, working, no report (asked again and silent too), reported back, idle", work
+    == ["needs": .needs, "failed": .failed, "busy": .working, "again": .quiet, "quiet": .quiet, "back": .reported, "made": .idle], "\(work)")
+  check("team: the web's words", Work.allCases.map(\.label) == ["Needs you", "Failed", "Working", "No report", "Reported back", "Idle"]
+    && TeamGroup.allCases.map(\.label) == ["Needs you", "Failed", "Working", "Recent", "Older"])
   let words = t.summary.replacingOccurrences(of: "\u{a0}", with: " ")
-  check("team: the summary", words == "1 needs you · 1 failed · 2 no report · 1 working · 1 reported · 1 idle", words)
+  check("team: the summary", words == "1 needs you · 1 failed · 1 working · 2 no report · 1 reported · 1 idle", words)
   let pair = Team.all([chat("l"), chat("p", "needs_input"), chat("q", "needs_input")], [link("l", "p", 1, 1), link("l", "q", 1, 1)]).first
   check("team: two need you", pair?.summary == "2\u{a0}need\u{a0}you", pair?.summary ?? "")
-  let ages = t.helpers.map { $0.when { "\(Int(100 - $0))m" } }
+  let rows = ["needs", "failed", "again", "quiet", "busy", "back", "made"].map { id in t.helpers.first { $0.id == id }! }
+  let ages = rows.map { $0.when { "\(Int(100 - $0))m" } }
   check("team: waits, silent, for, ago", ages == ["waits 40m", "0m ago", "silent 60m", "silent 50m", "for 80m", "10m ago", "0m ago"], ages.joined(separator: ", "))
-  let fresh = t.helpers.map { $0.when { _ in "now" } }
+  let fresh = rows.map { $0.when { _ in "now" } }
   check("team: just now reads as words", fresh == ["waits", "just now", "silent", "silent", "working", "just now", "just now"], fresh.joined(separator: ", "))
-  check("team: a row says the question or the report, else the task", t.helpers.first?.says == "Which one?" && t.helpers.first { $0.id == "back" }?.says == "Done." && t.helpers.first { $0.id == "busy" }?.says == "task of busy")
+  check("team: a row says the question or the report, else the task", rows[0].says == "Which one?" && t.helpers.first { $0.id == "back" }?.says == "Done." && t.helpers.first { $0.id == "busy" }?.says == "task of busy")
   let big = Team.all([chat("l")] + (0..<24).map { chat("h\($0)", active: Double($0)) }, (0..<24).map { link("l", "h\($0)", 1, 1) })
   check("team: 24 helpers, the newest first", big.first?.helpers.count == 24 && big.first?.helpers.first?.id == "h23")
+
+  orderChecks()
 
   // one more message; several machines
   let talk = TeamLinks.after([link("a", "b", 1, 2)], source: "a", target: "b", at: 7)
@@ -63,6 +68,50 @@ private func link(_ s: String, _ t: String, _ since: Double?, _ at: Double?) -> 
   check("team: a chat's parent is on its machine", chat("h", parent: "l").onMachine("~HoMeLaB0").parent == "l~HoMeLaB0" && chat("h", parent: "l").onMachine("~HoMeLaB0").offMachine("~HoMeLaB0").parent == "l")
 
   routeChecks()
+}
+
+/// The list's order: who works is above old chats, and rows hold still (the web's groupOf and settle).
+private func orderChecks() {
+  let hour = 3_600_000.0
+  let now = 1000 * hour
+  func ago(_ h: Double) -> Double { now - h * hour }
+  func helper(_ id: String, _ status: String, _ h: Double) -> Agent { chat(id, status, active: ago(h)) }
+  let agents = [
+    helper("old-ask", "needs_input", 90), helper("old-run", "working", 80), helper("fail", "failed", 2), helper("old-fail", "failed", 25), helper("back", "idle", 3),
+    helper("silent", "dormant", 24), helper("old-back", "idle", 30), helper("old-silent", "dormant", 26),
+  ]
+  let links = agents.map { link("l", $0.id, ago(200), ago(200)) } + [link("back", "l", ago(3), ago(3)), link("old-back", "l", ago(30), ago(30))]
+  let team = Team.all([chat("l")] + agents, links).first
+  func list(_ helpers: [Team.Helper], _ before: [TeamGroup: [String]]? = nil, at: Double = now) -> [TeamGroup: [String]] {
+    settle(helpers, group: { $0.group(now: at) }, time: \.last, before: before).mapValues { $0.map(\.id) }
+  }
+  let first = list(team?.helpers ?? [])
+  check("team order: needs you and working at any age, failed and recent within a day, the rest older, the newest first",
+    first == [.needs: ["old-ask"], .failed: ["fail"], .working: ["old-run"], .recent: ["back", "silent"], .older: ["old-fail", "old-silent", "old-back"]], "\(first)")
+  let later = list(team?.helpers ?? [], first, at: now + hour)
+  check("team order: a day passes: silent goes to older, before the ones that are older", later[.recent] == ["back"] && later[.older] == ["silent", "old-fail", "old-silent", "old-back"], "\(later)")
+  let asked = Team.all([chat("l")] + agents, TeamLinks.after(links, source: "l", target: "old-back", at: now)).first
+  check("team order: a new message to an old chat brings it up to recent", list(asked?.helpers ?? [], first)[.recent] == ["old-back", "back", "silent"])
+
+  struct Row: Identifiable {
+    let id: String
+    let group: Int
+    let time: Double
+  }
+  func hold(_ rows: [Row], _ before: [Int: [String]]?) -> [Int: [String]] { settle(rows, group: \.group, time: \.time, before: before).mapValues { $0.map(\.id) } }
+  let before = hold([Row(id: "a", group: 0, time: 30), Row(id: "b", group: 0, time: 20), Row(id: "c", group: 0, time: 10), Row(id: "z", group: 1, time: 5)], nil)
+  let active = [Row(id: "a", group: 0, time: 30), Row(id: "b", group: 0, time: 20), Row(id: "c", group: 0, time: 99), Row(id: "z", group: 1, time: 5)]
+  check("team order: a row that gets newer keeps its place; a fresh look puts it first", before == [0: ["a", "b", "c"], 1: ["z"]] && hold(active, before) == before && hold(active, nil)[0] == ["c", "a", "b"])
+  let moved = hold([Row(id: "a", group: 0, time: 30), Row(id: "c", group: 0, time: 10), Row(id: "z", group: 0, time: 25), Row(id: "b", group: 1, time: 20)], before)
+  check("team order: one that changes group goes where its time puts it, the others stay; one that is gone leaves no gap",
+    moved == [0: ["a", "z", "c"], 1: ["b"]] && hold([Row(id: "c", group: 0, time: 10)], before) == [0: ["c"]], "\(moved)")
+
+  // the lead chats
+  let teams = Team.all(
+    [chat("big", active: ago(50)), chat("x", active: ago(60)), chat("y", active: ago(70)), chat("runs", "working", active: ago(5)), chat("r", active: ago(9)), chat("waits", active: ago(400)), chat("w", "needs_input", active: ago(4)), chat("calm", active: ago(1)), chat("k", active: ago(2))],
+    [("big", "x"), ("big", "y"), ("runs", "r"), ("waits", "w"), ("calm", "k")].map { link($0.0, $0.1, ago(500), ago(500)) })
+  let leads = settle(teams, group: \.isActive, time: \.last, before: nil).mapValues { $0.map(\.id) }
+  check("team order: teams where someone waits or works first, then by the last activity, not by size", leads == [true: ["waits", "runs"], false: ["calm", "big"]], "\(leads)")
 }
 
 private func routeChecks() {
