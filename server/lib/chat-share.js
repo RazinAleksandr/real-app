@@ -157,9 +157,9 @@ export class ChatShares extends EventEmitter {
   drop(s, person, why) {
     s.people = s.people.filter((id) => id !== person);
     this.live.get(s.id)?.watchers.delete(person);
-    if (!s.people.length) return this.end(s, why);
-    this.save();
-    this.offer(person);
+    if (s.people.length) this.save();
+    else this.end(s, why);
+    this.offer(person); // they hear it, also when they were the only one
   }
   // A chat of a closed Space sent its report to another chat (agents.js send): whoever sees that one does not see it.
   report(text) {

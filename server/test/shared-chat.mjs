@@ -260,6 +260,12 @@ try {
   chloe.shared.leave(view(chloe, 'open').id);
   check('1.6 Chloe leaves: nobody sees it, sharing is over', await until(() => !maya.shares.of('open')));
 
+  chat('only', [say('only one')]);
+  await maya.shares.share('only', { person: benId });
+  await until(() => words(ben, 'only') === 'only one');
+  maya.shares.remove('only', benId);
+  check('1.6 the only guest is taken out: it goes from his Real too', await until(() => !view(ben, 'only')));
+
   // ---- 1.7 cuts and restarts ----
   chat('long', Array.from({ length: 450 }, (_, i) => (i % 2 ? reply(`answer ${i}`) : say(`ask ${i}`))));
   await maya.shares.share('long', { person: benId });
