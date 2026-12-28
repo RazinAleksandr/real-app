@@ -62,7 +62,7 @@ export function withTalk(links, { source, target, at }) {
   const old = links.find((l) => l.source === source && l.target === target);
   return [...links.filter((l) => l !== old), { source, target, since: old ? old.since : at, at }];
 }
-const lastOf = (h) => Math.max(h.asked || 0, h.replied || 0, h.agent.lastActive || 0);
+export const lastOf = (h) => Math.max(h.asked || 0, h.replied || 0, h.agent.lastActive || 0);
 
 // "2 need you · 3 working · 6 reported"
 export const teamSummary = (counts) =>

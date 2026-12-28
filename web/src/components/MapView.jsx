@@ -25,6 +25,7 @@ import { buildModel, regionIdFor, HEAD, SPACE_HEAD, CHIP_W } from './map/layout.
 import { buildStyle, themeColors, stateColor } from './map/style.js';
 import { teamsOf, teamOfChat, teamSummary, withTalk, WORK_LABEL } from './map/team.js';
 import { TeamLines, HubSign } from './map/TeamLines.jsx';
+import { TeamView } from './map/TeamView.jsx';
 import { laneGrid, routesFrom } from './map/routes.js';
 
 const AIM_DELAY = 140; // a pointer that only passes over a chat does not change the Map
@@ -169,6 +170,8 @@ export default function MapView({ visible, mobile = false }) {
 
   // ---- teams: the chats that gave work to others (map/team.js)
   const [links, setLinks] = useState([]); // who wrote to whom, when
+  const [asked, setAsked] = useState('map'); // 'map' | 'team': the view picked at the top left
+  const [lead, setLead] = useState(null); // whose team the Team view shows
   const [placed, setPlaced] = useState(null); // the layout the lines are drawn for: { key, model, zoom }
   const [aimed, setAimed] = useState(null); // the chat under the pointer, after a moment
   const [pulses, setPulses] = useState([]);
@@ -180,13 +183,14 @@ export default function MapView({ visible, mobile = false }) {
     const ids = new Set(scopeSpaces(getState()).map((s) => s.id));
     return teamsOf(agents.filter((a) => ids.has(a.spaceId) && !a.archived), links);
   }, [agents, links, spaces]);
+  const mode = teams.size ? asked : 'map';
   const aim = picked || aimed;
   const team = teamOfChat(teams, aim);
   const hoverTeam = hover ? teamOfChat(teams, hover.id) : null;
   const teamIds = useMemo(() => (team ? new Set([team.lead, ...team.helpers.map((h) => h.id)]) : null), [team]);
 
   const live = useRef({});
-  live.current = { range, query, focus, picked, mobile, small, theme, visible, teamIds };
+  live.current = { range, query, focus, picked, mobile, small, theme, visible, teamIds, mode };
 
   // ------------------------------------------------------------------ overlay (HTML region labels)
 
@@ -962,7 +966,7 @@ export default function MapView({ visible, mobile = false }) {
   // a picked team that is partly out of view (or under the card) comes into view; the chats keep their places
   useEffect(() => {
     const cy = cyRef.current;
-    if (!cy || !picked || !teamIds || !cy.width()) return;
+    if (!cy || !picked || !teamIds || live.current.mode !== 'map' || !cy.width()) return;
     const eles = cy.nodes('.chat').filter((n) => teamIds.has(n.id()));
     const bb = eles.boundingBox({ includeLabels: false, includeUnderlays: false, includeOutlines: false });
     const rb = eles.renderedBoundingBox({ includeLabels: false, includeUnderlays: false, includeOutlines: false });
@@ -999,6 +1003,7 @@ export default function MapView({ visible, mobile = false }) {
   useEffect(() => {
     if (!mapFocus || !visible || !ready || focusNonceRef.current === mapFocus.nonce) return;
     focusNonceRef.current = mapFocus.nonce;
+    setAsked('map');
     const cy = cyRef.current;
     const pid = mapFocus.projectId ? `P:${mapFocus.spaceId}/${mapFocus.projectId}` : null;
     const rid = pid && cy.getElementById(pid).nonempty() ? pid : `S:${mapFocus.spaceId}`;
@@ -1083,12 +1088,21 @@ export default function MapView({ visible, mobile = false }) {
       if (t && t.classList?.contains('map-search') && qq) return; // the search box clears itself first
       e.preventDefault();
       if (p) setPicked(null);
+      else if (live.current.mode === 'team') setAsked('map');
       else if (f.regionId) zoomRef.current(`S:${f.spaceId}`);
       else if (f.spaceId) fitRef.current(true);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [visible]);
+
+  // Team opens on the team of the picked chat
+  const showMode = (k) => {
+    if (k === mode) return;
+    if (k === 'team' && team && picked) setLead(team.lead);
+    setPicked(null);
+    setAsked(k);
+  };
 
   // ------------------------------------------------------------------ render
 
@@ -1133,7 +1147,7 @@ export default function MapView({ visible, mobile = false }) {
           focus={team}
           aim={aim}
           branches={aim ? agents.filter((a) => a.branchOf && a.branchOf !== a.id && (a.id === aim || a.branchOf === aim)).map((a) => [a.branchOf, a.id]) : []}
-          pulses={pulses}
+          pulses={mode === 'map' ? pulses : []}
         />
       )}
       <div className="map-overlay" ref={overlayRef}>
@@ -1168,11 +1182,22 @@ export default function MapView({ visible, mobile = false }) {
         )}
       </div>
 
+      {mode === 'team' && (
+        <TeamView teams={teams} lead={lead} setLead={setLead} agents={agents} spaces={spaces} theme={theme} picked={picked} setPicked={setPicked} pulses={pulses} small={small} mobile={mobile} />
+      )}
+
       <div className="map-top">
-        <nav className="map-crumbs" aria-label="Map location">
-          <button type="button" className={cx('crumb', !crumbSpace && !crumbRegion && 'current')} onClick={() => fitAll(true)}>
+        {teams.size > 0 && (
+          <div className="seg map-mode" role="tablist" aria-label="View">
+            {[['map', 'Map'], ['team', 'Team']].map(([k, label]) => (
+              <button key={k} type="button" role="tab" aria-selected={mode === k} className={cx(mode === k && 'on')} onClick={() => showMode(k)}>{label}</button>
+            ))}
+          </div>
+        )}
+        {mode === 'map' && <nav className="map-crumbs" aria-label="Map location">
+          <button type="button" className={cx('crumb', !crumbSpace && !crumbRegion && 'current')} aria-label="All" onClick={() => fitAll(true)}>
             {mobile && <Icon name="grid" size={14} />}
-            All
+            {!(mobile && crumbSpace) && 'All'}
           </button>
           {crumbSpace && (
             <>
@@ -1180,22 +1205,23 @@ export default function MapView({ visible, mobile = false }) {
               <button
                 type="button"
                 className={cx('crumb', !crumbRegion && 'current')}
+                aria-label={crumbSpace.title}
                 style={{ '--accent': accentOf(crumbSpace.id) }}
                 onClick={() => zoomTo(`S:${crumbSpace.id}`)}
               >
                 <span className="crumb-dot" />
-                {crumbSpace.title}
+                {!(mobile && crumbRegion) && <span className="crumb-name">{crumbSpace.title}</span>}
               </button>
             </>
           )}
           {crumbRegion && (
             <>
               <Icon name="chevronRight" size={12} className="crumb-sep" />
-              <span className="crumb current">{crumbRegion.title}</span>
+              <span className="crumb current"><span className="crumb-name">{crumbRegion.title}</span></span>
             </>
           )}
-        </nav>
-        <div className="map-tools">
+        </nav>}
+        {mode === 'map' && <div className="map-tools">
           {!mobile && (
             <div className="map-search-box">
               <Icon name="search" size={13} />
@@ -1229,6 +1255,7 @@ export default function MapView({ visible, mobile = false }) {
               className="map-range-menu"
               aria-haspopup="menu"
               title="Time window"
+              aria-label={`Time window: ${RANGE_TITLES[range]}`}
               onClick={(e) => {
                 const r = e.currentTarget.getBoundingClientRect();
                 openContextMenu(
@@ -1242,7 +1269,7 @@ export default function MapView({ visible, mobile = false }) {
               }}
             >
               <Icon name="clock" size={14} />
-              {RANGE_TITLES[range]}
+              {!(mobile && crumbSpace && range === 'all') && RANGE_TITLES[range]}
             </button>
           ) : (
             <div className="chips" role="radiogroup" aria-label="Time window">
@@ -1263,12 +1290,12 @@ export default function MapView({ visible, mobile = false }) {
             </div>
           )}
           {!mobile && <IconButton icon={<Icon name="fit" size={14} />} title="Show everything" className="map-fit" onClick={() => fitAll(true)} />}
-        </div>
+        </div>}
       </div>
 
-      {!small && <Legend />}
+      {!small && mode === 'map' && <Legend />}
 
-      {!small && !pickedAgent && !focus.regionId && (
+      {!small && mode === 'map' && !pickedAgent && !focus.regionId && (
         <Hints
           open={hintsOpen}
           setOpen={(v) => {
@@ -1282,11 +1309,11 @@ export default function MapView({ visible, mobile = false }) {
         />
       )}
 
-      {hoverAgent && !mobile && !menuOpen && (
+      {hoverAgent && mode === 'map' && !mobile && !menuOpen && (
         <Tooltip agent={hoverAgent} team={teams.get(hoverAgent.id)} avoid={hoverTeam ? () => takenBy(hoverTeam) : null} space={spaceOf(hoverAgent.spaceId)} hover={hover} wrap={wrapRef.current} />
       )}
 
-      {pickedAgent && <ChatCard key={pickedAgent.id} agent={pickedAgent} teams={teams} onPick={setPicked} space={spaceOf(pickedAgent.spaceId)} mobile={mobile} onClose={() => setPicked(null)} />}
+      {pickedAgent && <ChatCard key={pickedAgent.id} agent={pickedAgent} teams={teams} inTeam={mode === 'team'} onPick={setPicked} space={spaceOf(pickedAgent.spaceId)} mobile={mobile} onClose={() => setPicked(null)} />}
 
       {!ready && (
         <div className="map-empty">
@@ -1556,10 +1583,11 @@ function Tooltip({ team, avoid, agent: a, space, hover, wrap }) {
 }
 
 // In a chat's card: the team it leads (each row lights its chat on the Map), or the chat that gave it work.
-function CardTeam({ a, teams, mobile, onPick }) {
+function CardTeam({ a, teams, inTeam, mobile, onPick }) {
   const own = teams.get(a.id);
   const [all, setAll] = useState(false);
   if (own) {
+    if (inTeam) return null; // it is on the screen already
     const rows = all ? own.helpers : own.helpers.slice(0, mobile ? 3 : 7);
     return (
       <div className="mc-block mc-team">
@@ -1591,7 +1619,7 @@ function CardTeam({ a, teams, mobile, onPick }) {
   );
 }
 
-function ChatCard({ agent: a, space, mobile, onClose, teams, onPick }) {
+function ChatCard({ agent: a, space, mobile, onClose, teams, inTeam, onPick }) {
   const source = branchSource(a);
   const narrow = useApp((s) => s.narrow);
   const [text, setText] = useState('');
@@ -1675,7 +1703,7 @@ function ChatCard({ agent: a, space, mobile, onClose, teams, onPick }) {
           </>
         )}
       </div>
-      <CardTeam a={a} teams={teams} mobile={mobile} onPick={onPick} />
+      <CardTeam a={a} teams={teams} inTeam={inTeam} mobile={mobile} onPick={onPick} />
       {a.lastPrompt && !teams.has(a.id) && (
         <div className="mc-block">
           <div className="mc-k">Last prompt</div>

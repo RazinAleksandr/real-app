@@ -1012,11 +1012,17 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   (`map/routes.js`, an SVG over the canvas) keep to the gaps between blocks, columns and rows and never cross a chat
   or a name at the zoom that fits the whole Map. On a `talk` event one spark runs along the line, once (with reduced
   motion the line only shows for a moment). A branch's arrow from its source shows the same way, on hover or pick.
-  The tooltip names the source and the card opens it through *Branched from*. One shared clock drives every blinking dot (sidebar, tabs, status bar, mobile, Map); it runs only while
+  The tooltip names the source and the card opens it through *Branched from*.
+  **Map | Team** (`map/TeamView.jsx`; the switch shows once some chat leads others): Team is one lead chat and its
+  helpers as a list, grouped by needs you, failed, no report, working, reported back (5, then *Show more*), idle. A row has the
+  chat, its project, its question or last reply, a time line from the request to now on a scale that gives the last hours
+  the most room, and how long it waits, works or is silent; on the phone page and in a narrow window there is no time line. It opens on
+  the picked chat's team, else the largest; names above the list switch teams. Click = the chat's card, double-click or
+  Enter opens the chat, arrows walk the rows, Esc closes the card, then goes back to the Map. One shared clock drives every blinking dot (sidebar, tabs, status bar, mobile, Map); it runs only while
   some chat works or waits for input, and stops while the page is hidden and with reduced motion. Click a region to zoom (breadcrumb, Esc
   steps out), hover for a tooltip, click a chat for a card (Open, Open to the Side, Open in VS Code, Move to project, Pin,
   Send), double-click opens. Search and Today/Week/Month/All chips filter (the phone page and a narrow window: one
-  menu, Today / 7 days / 30 days / All time, as on the iPhone; no legend and no hints there). Dragging a root chat onto a project reassigns it.
+  menu, Today / 7 days / 30 days / All time, as on the iPhone; on the phone page it is only its icon while zoomed in with All time; no legend and no hints there). Dragging a root chat onto a project reassigns it.
   The last prompt and reply in chat details render Markdown, including lists, code blocks and links. Compact previews
   keep inline formatting and show link labels inside the row that opens the chat.
   Live updates move only what changed.

@@ -2293,6 +2293,52 @@ try {
     } finally { await p.close(); }
   });
 
+  await check('Map: Team lists a lead\'s work by what needs you first; arrows, Enter and Esc work; the phone has it too', async () => {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    p.setDefaultTimeout(5000);
+    const m = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    m.setDefaultTimeout(5000);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.activity-bar');
+      await p.keyboard.press('Meta+g');
+      await p.click('.map-mode button:text-is("Team")');
+      await p.waitForSelector('.tv-lead:has-text("research-planning"):has-text("2 chats")');
+      await p.waitForSelector('.tv-head:has-text("Reported back")'); // the messages' times have come
+      const heads = await p.locator('.tv-head').allInnerTexts();
+      expect(heads.map((h) => h.replace(/\s*\d+$/, '')).join() === 'Needs you,Reported back', `groups: ${heads}`);
+      expect((await p.locator('.tv-row .tv-name').allInnerTexts()).join() === 'voice-latency,dash-gpu-usage', 'the order of the rows');
+      expect(!(await p.locator('.map-legend, .map-tools, .map-crumbs').count()), 'the Map\'s own tools show over Team');
+      expect((await p.locator('.tv-row.reported .tv-tick').count()) === 1 && (await p.locator('.tv-row.needs .tv-bar.needs').count()) === 1, 'the time lines');
+      // a click shows the chat's card, Esc closes it, then goes back to the Map
+      await p.click('.tv-row:has-text("dash-gpu-usage")');
+      await p.waitForSelector('.map-card:has-text("dash-gpu-usage") .mc-given:has-text("research-planning")');
+      await p.keyboard.press('Escape');
+      await p.waitForSelector('.map-card', { state: 'detached' });
+      // a report moves its row while the view is open
+      await p.evaluate(() => window.__orbitFixtureTalk('research-planning', 'dash-gpu-usage', 'Add a weekly view.'));
+      await p.waitForSelector('.tv-row.working:has-text("dash-gpu-usage")');
+      await p.keyboard.press('Escape');
+      await p.waitForSelector('.team-view', { state: 'detached' });
+      await p.waitForSelector('.map-legend');
+      // keyboard: down to the first row, Enter opens it
+      await p.click('.map-mode button:text-is("Team")');
+      await p.locator('.tv-lead').focus();
+      await p.keyboard.press('ArrowDown');
+      expect((await p.evaluate(() => document.activeElement.querySelector('.tv-name')?.textContent)) === 'voice-latency', 'ArrowDown does not reach the first row');
+      await p.keyboard.press('Enter');
+      await p.waitForSelector('.tab.active:has-text("voice-latency")');
+
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await m.locator('.m-tab[data-tab="map"]').tap();
+      await m.tap('.map-mode button:text-is("Team")');
+      await m.tap('.tv-row:has-text("voice-latency")');
+      await m.waitForSelector('.map-card.sheet:has-text("voice-latency")');
+      const free = await m.evaluate(() => document.querySelector('.map-card.sheet').getBoundingClientRect().bottom <= document.querySelector('.m-tabbar').getBoundingClientRect().top);
+      expect(free, 'the tab bar covers the card');
+    } finally { await p.close(); await m.close(); }
+  });
+
   await check('Map: double-click opens a chat; search highlights matches', async () => {
     await page.keyboard.press('Meta+g');
     await mapIdle();
@@ -2602,7 +2648,9 @@ try {
     await m.touchscreen.tap(p.x, p.y);
     await m.waitForSelector('.map-card.sheet:has-text("atlas-main")');
     expect((await m.locator('.map-view.mobile .chips').count()) === 0, 'the narrow Map shows the time chips');
-    expect((await m.innerText('.map-range-menu')).trim() === 'All time', `time window: ${await m.innerText('.map-range-menu')}`);
+    // zoomed in, with no filter on, the button is its icon: the crumbs get the room
+    const range = await m.getAttribute('.map-range-menu', 'aria-label');
+    expect(range === 'Time window: All time' && !(await m.innerText('.map-range-menu')).trim(), `time window: ${range}`);
     await m.click('.map-range-menu');
     const items = (await m.locator('.context-menu .cm-item').allTextContents()).map((t) => t.replace('✓', '').trim());
     expect(items.join() === 'Today,7 days,30 days,All time', `menu: ${items}`);
