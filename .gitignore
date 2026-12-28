@@ -7,6 +7,7 @@ relay/.wrangler/
 feedback/.wrangler/
 web/screenshots/
 app/build/
+__pycache__/
 demo/out/
 site/dist/
 site/.media-tmp/
@@ -29,3 +30,4 @@ AGENTS.local.md
 windows/build/
 windows/bin/
 windows/obj/
+dl/.wrangler/

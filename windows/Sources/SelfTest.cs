@@ -68,6 +68,7 @@ namespace Real
             {
                 Rules();
                 IconCheck();
+            ChosenIconCheck();
                 StoreCheck();
                 if (StorePackage.IsPackaged) StartupTaskCheck(); else LoginItemCheck();
                 PipeCheck();
@@ -213,6 +214,54 @@ namespace Real
                     }
                 diff /= a.Width * a.Height * 4.0;
                 Check("Real.exe's own icon (shortcuts, Apps & features) is Real.ico", a.Size == b.Size && diff < 3, $"{a.Size} mean difference {diff:F1}");
+            }
+        }
+
+        /// Settings → App Icon, on shortcuts in a scratch folder: this Real.exe's change and come back, others stay.
+        static void ChosenIconCheck()
+        {
+            Section("app icon");
+            var ids = new[] { "ink", "pixel", "blocks", "sunrise", "keycap", "neon", "ribbon", "poster", "glass" };
+            var missing = ids.Where(id => AppIcons.FileOf(id) == null).ToList();
+            Check("the nine other icons are beside Real.exe", missing.Count == 0, string.Join(", ", missing));
+            Check("an unknown or odd name is no icon", !AppIcons.Exists("nope") && !AppIcons.Exists("..\\x") && AppIcons.Exists(AppIcons.Classic));
+            if (missing.Count > 0) return;
+            var bad = ids.Where(id =>
+            {
+                using (var small = AppIcons.Load(id, new Size(16, 16)))
+                using (var big = AppIcons.Load(id, new Size(48, 48)))
+                using (var a = small.ToBitmap())
+                using (var b = big.ToBitmap())
+                    return a.Width != 16 || b.Width != 48 || b.GetPixel(24, 24).A != 255;
+            }).ToList();
+            Check("each has its 16 and 48 px frames", bad.Count == 0, string.Join(", ", bad));
+
+            var dir = Path.Combine(Path.GetTempPath(), $"real-icons-{Process.GetCurrentProcess().Id}");
+            Directory.CreateDirectory(dir);
+            try
+            {
+                var shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+                object Invoke(object o, string name, BindingFlags kind, params object[] args) => o.GetType().InvokeMember(name, kind, null, o, args);
+                object Link(string name) => Invoke(shell, "CreateShortcut", BindingFlags.InvokeMethod, Path.Combine(dir, name));
+                string IconOf(string name) => (string)Invoke(Link(name), "IconLocation", BindingFlags.GetProperty);
+                foreach (var (name, target) in new[] { ("Real.lnk", AppPaths.ExePath), ("Other.lnk", Path.Combine(Environment.SystemDirectory, "notepad.exe")) })
+                {
+                    var link = Link(name);
+                    Invoke(link, "TargetPath", BindingFlags.SetProperty, target);
+                    Invoke(link, "Save", BindingFlags.InvokeMethod);
+                }
+                var other = IconOf("Other.lnk");
+                var n = AppIcons.UpdateShortcuts("ink", new[] { dir });
+                Check("a shortcut to Real gets the icon, another app's does not",
+                    n == 1 && IconOf("Real.lnk").StartsWith(AppIcons.FileOf("ink"), StringComparison.OrdinalIgnoreCase) && IconOf("Other.lnk") == other, $"{n} {IconOf("Real.lnk")}");
+                Check("the same icon again changes nothing", AppIcons.UpdateShortcuts("ink", new[] { dir }) == 0);
+                n = AppIcons.UpdateShortcuts(AppIcons.Classic, new[] { dir });
+                Check("Classic gives Real.exe's own back", n == 1 && IconOf("Real.lnk").StartsWith(AppPaths.ExePath, StringComparison.OrdinalIgnoreCase), IconOf("Real.lnk"));
+                Check("no shortcut is made", Directory.GetFiles(dir).Length == 2);
+            }
+            finally
+            {
+                try { Directory.Delete(dir, true); } catch { /* a temp folder */ }
             }
         }
 
@@ -466,16 +515,13 @@ namespace Real
                             await window.Web.CapturePreviewAsync(Microsoft.Web.WebView2.Core.CoreWebView2CapturePreviewImageFormat.Png, shot);
                     Check("Leave the Demo goes back to Real", await PageHas(window, Press("Leave the Demo")) && await Until(() => readies == 2, 30000)
                         && await PageHas(window, "location.search === '' && !document.body.innerText.includes('dark-mode')"));
-
                     Task<bool> OnPage(string expression) =>
                         Until(async () => await window.Web.ExecuteScriptAsync(expression) == "true", 5000);
                     Task<bool> Click(string selector) => OnPage(
                         $"(() => {{ const button = document.querySelector('{selector}'); button?.click(); return !!button; }})()");
                     // + opens a menu (New Space…, Add Computer…, Connect iPhone…): its first item is New Space…
                     Check("New Space fills the chosen folder and suggests its name",
-                        await Click(".ab-add") && await OnPage(
-                            "(() => { const item = [...document.querySelectorAll('.cm-item')].find((e) => e.textContent.trim().startsWith('New Space')); item?.click(); return !!item; })()")
-                        && await Click(".ns-choose") && await OnPage(
+                        await Click(".ab-add") && await Click(".cm-item") && await Click(".ns-choose") && await OnPage(
                             $"document.querySelector('#ns-root')?.value === {Json.Stringify(folder)} && " +
                             "document.querySelector('#ns-title-input')?.value === 'Acme' && " +
                             "document.querySelector('.ns-create')?.disabled === false"), string.Join(",", bridge));

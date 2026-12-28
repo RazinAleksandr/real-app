@@ -231,6 +231,14 @@ process.stdin.on('data', (data) => {
   await waitFor(() => other.exitCode !== null || other.signalCode !== null, 'the other terminal to close');
   console.log('PASS Kimi Code: a chat open in another terminal, and Move here');
 
+  // made from another chat with a first message (`orbit new`): the graph has when, also once it has its real id
+  const helper = await request('agents', { ...options, parent: id, prompt: 'Check the totals', name: 'Totals' });
+  await waitFor(() => renames.find((r) => r.from === helper.id), 'the helper\'s session id');
+  const helperId = renames.at(-1).to;
+  const asked = (await request('graph')).edges.find((e) => e.type === 'delegates' && e.target === helperId);
+  assert.equal(asked?.source, id);
+  assert.ok(asked.since && asked.since === asked.at, JSON.stringify(asked));
+  await request('agents/' + helperId + '/stop', {});
   const blank = await request('agents', { ...options, name: 'Empty' });
   assert.ok(blank.attachable && blank.pending);
   await request('agents/' + blank.id + '/stop', {});

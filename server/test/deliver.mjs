@@ -9,7 +9,7 @@ import path from 'node:path';
 import Module, { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { removeSandboxTranscripts } from './sandbox-cleanup.mjs';
+import { removeSandboxTranscripts, untilStopped } from './sandbox-cleanup.mjs';
 
 const require = createRequire(import.meta.url);
 const pty = require('node-pty');
@@ -147,8 +147,9 @@ async function main() {
 
 let createdBg = null;
 
+removeSandboxTranscripts(path.dirname(DEMO)); // of a run that was killed
 try {
-  await main();
+  await untilStopped(main);
 } catch (e) {
   check('deliver test completed', false, e.stack || e.message);
 } finally {

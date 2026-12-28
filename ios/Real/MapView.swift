@@ -2,7 +2,8 @@ import RealKit
 import SwiftUI
 
 /// The Map (web MapView.jsx, phone mode): every Space as a region, its projects as blocks, the newest chats as chips and
-/// the older ones as dots. Tap a region to zoom into it, a chat for its card.
+/// the older ones as dots. Tap a region to zoom into it, a chat for its card. A chat that gave work to others has a mark
+/// with their number: tap it for its team, with lines to its chats, while the others step back; Team lists that work.
 struct MapTab: View {
   @State private var path: [Route] = []
 
@@ -71,7 +72,7 @@ private func mapState(_ a: Agent) -> String {
 }
 
 /// "now", "5m", "3h", "2d", "3w", "2mo"
-private func mapAge(_ ms: Double?, now: Date) -> String {
+func mapAge(_ ms: Double?, now: Date) -> String {
   guard let ms else { return "" }
   let s = max(0, now.timeIntervalSince1970 - ms / 1000)
   if s < 60 { return "now" }
@@ -110,11 +111,20 @@ private struct Selection: Identifiable {
   let id: String
 }
 
+/// A lead's team on the Map: who stays bright, and the lines to them (world coordinates).
+private struct Shown {
+  let lead: String
+  let ids: Set<String>
+  let regions: Set<String>
+  let lines: Path
+}
+
 private struct MapScreen: View {
   @Environment(AppModel.self) private var model
   @Environment(\.colorScheme) private var scheme
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Binding var path: [Route]
+  @Environment(\.scenePhase) private var phase
   @AppStorage("mapRange") private var range: MapRange = .all
 
   @State private var layout = MapLayout.Model()
@@ -135,8 +145,22 @@ private struct MapScreen: View {
   @State private var touched = false
   @State private var area: CGRect = .zero
 
+  /// The chats that gave work to others, with their helpers (none: no marks, no Team).
+  @State private var teams: [Team] = []
+  /// The lead whose mark was tapped, and its team as drawn.
+  @State private var picked: String?
+  @State private var shown: Shown?
+  /// The team that shows now fading over the one before it.
+  @State private var turn: (from: Shown?, start: Date)?
+  /// Where the Map was before it moved to show the whole team, until the fingers move it.
+  @State private var home: (camera: Camera, focus: String?)?
+  /// Team instead of the Map, and whose team it lists.
+  @State private var listing = false
+  @State private var lead: String?
+
   nonisolated private static let flightTime = 0.48
   private static let glideTime = 0.52
+  private static let turnTime = 0.22
   private static let readZoom: CGFloat = 1.3
   private static let maxZoom: CGFloat = 3
 
@@ -147,6 +171,111 @@ private struct MapScreen: View {
     let groups = MapLayout.groups(spaces: spaces, chats: chats) { model.projectTitle($0, $1) }
     let byId = Dictionary(chats.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
 
+    let list = listing && !teams.isEmpty
+
+    ZStack {
+      if list {
+        TeamList(teams: Team.bySize(teams), lead: $lead) { selection = Selection(id: $0) }
+      } else {
+        map(spaces: spaces, chats: chats, groups: groups, byId: byId)
+      }
+    }
+    .background(Color(.systemBackground))
+    .overlay(alignment: .top) { if !list { controls } }
+    .overlay {
+      if list {
+        EmptyView()
+      } else if layout.regions.isEmpty && !model.spaces.isEmpty {
+        ContentUnavailableView("Nothing here", systemImage: "map", description: Text("No chats in this time window."))
+      } else if model.spaces.isEmpty {
+        ProgressView()
+      }
+    }
+    .navigationTitle("Map")
+    .navigationBarTitleDisplayMode(.inline)
+    .navigationSubtitle("\(chats.count) chats · \(spaces.count) Spaces")
+    .toolbar {
+      if !teams.isEmpty {
+        ToolbarItem(placement: .topBarLeading) { modes }.sharedBackgroundVisibility(.hidden)
+      }
+    }
+    .onChange(of: TeamKey(agents: model.agents, spaces: model.spaces, links: model.links), initial: true) { _, _ in
+      teams = model.teams
+      showTeam(turning: false)
+    }
+    .task(id: LinksKey(chats: model.agents.map(\.id), ready: model.machines.filter(\.isReady).map(\.id), active: phase == .active)) {
+      // when chats come or go they often do in groups
+      if !model.links.isEmpty { try? await Task.sleep(for: .seconds(1.2)) }
+      if !Task.isCancelled, phase == .active { await model.loadLinks() }
+    }
+    .onChange(of: model.mapFocus) { _, _ in applyMapFocus() }
+    .sheet(item: $selection) { sel in
+      ChatCard(agentId: sel.id, height: $cardHeight) {
+        selection = nil
+        path.append(.chat(sel.id))
+      }
+      .presentationDetents([.height(cardHeight), .large])
+      .presentationBackgroundInteraction(.enabled(upThrough: .height(cardHeight)))
+    }
+    .task(id: flight?.start) {
+      guard let f = flight else { return }
+      try? await Task.sleep(for: .seconds(f.time))
+      if flight?.start == f.start { flight = nil }
+    }
+    .task(id: turn?.start) {
+      guard turn != nil else { return }
+      try? await Task.sleep(for: .seconds(Self.turnTime))
+      if !Task.isCancelled { turn = nil }
+    }
+    .task(id: glide?.start) {
+      guard glide != nil else { return }
+      try? await Task.sleep(for: .seconds(Self.glideTime))
+      glide = nil
+    }
+    #if DEBUG
+      .task {
+        // `-RealMapFocus <space id>` and `-RealMapChat <chat id>`: screenshots of a zoomed Space and of a chat's card.
+        // `-RealMapAfter <seconds>`: later, so the app preview shows the zoom
+        let after = UserDefaults.standard.double(forKey: "RealMapAfter")
+        try? await Task.sleep(for: .seconds(after > 0 ? after : 0.6))
+        if let sid = UserDefaults.standard.string(forKey: "RealMapFocus") { model.mapFocus = sid }
+        if let id = UserDefaults.standard.string(forKey: "RealMapChat") { selection = Selection(id: id) }
+        // `-RealMapTeam <chat id>`: that lead's mark tapped; `-RealMapList YES`: Team, of that lead when both are given
+        if let id = UserDefaults.standard.string(forKey: "RealMapTeam") { pick(id) }
+        if UserDefaults.standard.bool(forKey: "RealMapList") { showList(true) }
+      }
+    #endif
+  }
+
+  private struct TeamKey: Equatable {
+    let agents: [Agent]
+    let spaces: [Space]
+    let links: [TeamLink]
+  }
+
+  private struct LinksKey: Equatable {
+    let chats, ready: [String]
+    let active: Bool
+  }
+
+  /// Map or Team, once some chat leads others.
+  private var modes: some View {
+    Picker("View", selection: Binding(get: { listing }, set: { showList($0) })) {
+      Text("Map").tag(false)
+      Text("Team").tag(true)
+    }
+    .pickerStyle(.segmented)
+    .fixedSize()
+  }
+
+  /// Team opens on the team that shows on the Map, else on that of the chat whose card is open.
+  private func showList(_ on: Bool) {
+    if on, let t = Team.of(picked ?? selection?.id, in: teams) { lead = t.id }
+    selection = nil
+    listing = on
+  }
+
+  private func map(spaces: [Space], chats: [Agent], groups: [MapLayout.Group], byId: [String: Agent]) -> some View {
     GeometryReader { geo in
       let insets = geo.safeAreaInsets
       let full = CGSize(width: geo.size.width + insets.leading + insets.trailing, height: geo.size.height + insets.top + insets.bottom)
@@ -155,13 +284,14 @@ private struct MapScreen: View {
       let key = LayoutKey(groups: groups.map { "\($0.id):\($0.ids.joined(separator: ","))" }, spaces: spaces.map(\.id), aspect: Int(aspect * 100))
       let blinking = !reduceMotion && chats.contains { $0.status == "working" || $0.status == "needs_input" }
 
-      TimelineView(.animation(minimumInterval: 1.0 / 60, paused: flight == nil && glide == nil && !blinking)) { tl in
+      TimelineView(.animation(minimumInterval: 1.0 / 60, paused: flight == nil && glide == nil && turn == nil && !blinking)) { tl in
         let cam = currentCamera(tl.date)
         ZStack(alignment: .topLeading) {
           Canvas { ctx, size in
             draw(&ctx, size: size, cam: cam, byId: byId, spaces: spaces, now: tl.date)
           }
           labels(cam: cam, full: full, byId: byId)
+          marks(cam: cam, full: full, byId: byId)
         }
         // zoomed in, the labels are wider than the screen: without a fixed frame the stack grows and centres itself,
         // and the whole Map slides off its camera
@@ -186,47 +316,6 @@ private struct MapScreen: View {
         if !touched { camera = fit(layout.bounds) }
       }
     }
-    .background(Color(.systemBackground))
-    .overlay(alignment: .top) { controls }
-    .overlay {
-      if layout.regions.isEmpty && !model.spaces.isEmpty {
-        ContentUnavailableView("Nothing here", systemImage: "map", description: Text("No chats in this time window."))
-      } else if model.spaces.isEmpty {
-        ProgressView()
-      }
-    }
-    .navigationTitle("Map")
-    .navigationBarTitleDisplayMode(.inline)
-    .navigationSubtitle("\(chats.count) chats · \(spaces.count) Spaces")
-    .onChange(of: model.mapFocus) { _, _ in applyMapFocus() }
-    .sheet(item: $selection) { sel in
-      ChatCard(agentId: sel.id, height: $cardHeight) {
-        selection = nil
-        path.append(.chat(sel.id))
-      }
-      .presentationDetents([.height(cardHeight), .large])
-      .presentationBackgroundInteraction(.enabled(upThrough: .height(cardHeight)))
-    }
-    .task(id: flight?.start) {
-      guard let f = flight else { return }
-      try? await Task.sleep(for: .seconds(f.time))
-      if flight?.start == f.start { flight = nil }
-    }
-    .task(id: glide?.start) {
-      guard glide != nil else { return }
-      try? await Task.sleep(for: .seconds(Self.glideTime))
-      glide = nil
-    }
-    #if DEBUG
-      .task {
-        // `-RealMapFocus <space id>` and `-RealMapChat <chat id>`: screenshots of a zoomed Space and of a chat's card.
-        // `-RealMapAfter <seconds>`: later, so the app preview shows the zoom
-        let after = UserDefaults.standard.double(forKey: "RealMapAfter")
-        try? await Task.sleep(for: .seconds(after > 0 ? after : 0.6))
-        if let sid = UserDefaults.standard.string(forKey: "RealMapFocus") { model.mapFocus = sid }
-        if let id = UserDefaults.standard.string(forKey: "RealMapChat") { selection = Selection(id: id) }
-      }
-    #endif
   }
 
   private struct LayoutKey: Equatable {
@@ -317,11 +406,13 @@ private struct MapScreen: View {
   }
 
   private func fitAll() {
+    clearTeam()
     focus = nil
     move(to: fit(layout.bounds))
   }
 
   private func zoom(to region: MapLayout.Region) {
+    clearTeam()
     focus = region.id
     touched = true
     move(to: fit(region.rect))
@@ -341,6 +432,7 @@ private struct MapScreen: View {
     }
     layout = next
     if let f = focus, layout.region(f) == nil { focus = nil }
+    if let p = picked, layout.chats[p] == nil { clearTeam() } else { showTeam(turning: false) }
     if model.mapFocus != nil {
       applyMapFocus()
     } else if reshaped && !touched {
@@ -363,6 +455,7 @@ private struct MapScreen: View {
     var c = held ?? currentCamera(.now)
     flight = nil
     touched = true
+    home = nil
     // zoom around the point between the fingers, then follow them
     let s = min(Self.maxZoom * 1.4, max(minZoom * 0.5, c.scale * k))
     let f = s / c.scale
@@ -388,12 +481,19 @@ private struct MapScreen: View {
     if target.scale <= minZoom * 1.001 { focus = nil }
   }
 
-  /// A chat opens its card; a project or General zooms to it; a Space's margin zooms to the Space; the background closes
-  /// the card.
+  /// A lead's mark shows its team, again hides it; a chat opens its card. With a team on, any other place hides it;
+  /// else a project or General zooms to it, a Space's margin to the Space, and the background closes the card.
   private func tap(_ p: CGPoint, byId: [String: Agent]) {
     let cam = currentCamera(.now)
     let w = cam.world(p)
     let slack = 6 / cam.scale
+    let signs = signs(cam: cam, byId: byId)
+    // the nearest mark within `reach` points of the finger
+    func sign(_ reach: CGFloat) -> Sign? {
+      signs.filter { $0.rect.insetBy(dx: -reach, dy: -reach).contains(p) }
+        .min { hypot($0.rect.midX - p.x, $0.rect.midY - p.y) < hypot($1.rect.midX - p.x, $1.rect.midY - p.y) }
+    }
+    if let s = sign(4) { return pick(s.team.id) }
     if let hit = layout.chats.values.first(where: { c in
       c.chip
         ? CGRect(x: c.center.x - MapLayout.chipW / 2, y: c.center.y - MapLayout.chipH / 2, width: MapLayout.chipW, height: MapLayout.chipH)
@@ -403,6 +503,8 @@ private struct MapScreen: View {
       selection = Selection(id: hit.id)
       return
     }
+    if let s = sign(10) { return pick(s.team.id) }
+    if picked != nil { return pick(nil) }
     if let block = layout.regions.first(where: { $0.kind != .space && $0.rect.contains(w) }) {
       zoom(to: block)
     } else if let space = layout.regions.first(where: { $0.kind == .space && $0.rect.contains(w) }) {
@@ -412,11 +514,181 @@ private struct MapScreen: View {
     }
   }
 
+  // MARK: teams
+
+  /// A lead's mark on its chip, in screen space: a sign and the number of its helpers.
+  private struct Sign: Identifiable {
+    let team: Team
+    let rect: CGRect
+    let scale: CGFloat
+    var id: String { team.id }
+  }
+
+  /// The marks of the leads whose chats have their name on the Map (an older one is a dot, without room for it). Zoomed
+  /// out they shrink less than the Map does, so they can still be read and tapped.
+  private func signs(cam: Camera, byId: [String: Agent]) -> [Sign] {
+    teams.compactMap { t in
+      guard let c = layout.chats[t.id], c.chip, let a = byId[t.id] else { return nil }
+      let k = max(cam.scale, 0.8)
+      let size = CGSize(width: (23 + 6.2 * CGFloat("\(t.helpers.count)".count)) * k, height: 15 * k)
+      let p = cam.screen(CGPoint(x: c.center.x + MapLayout.chipW / 2 - (houses(a) ? 20 : 5), y: c.center.y))
+      return Sign(team: t, rect: CGRect(x: p.x - size.width, y: p.y - size.height / 2, width: size.width, height: size.height), scale: k)
+    }
+  }
+
+  /// Runs in the Space root though it is about a project: its chip has a house.
+  private func houses(_ a: Agent) -> Bool { a.runsIn == "root" && a.projectId != nil }
+
+  /// The team of a tapped mark; the same mark again, or nil: the whole Map, back where it was.
+  private func pick(_ id: String?) {
+    let id = id == picked ? nil : id
+    guard id != picked else { return }
+    picked = id
+    if let id, let t = teams.first(where: { $0.id == id }) {
+      bring(t)
+    } else if let h = home {
+      home = nil
+      focus = h.focus
+      move(to: h.camera)
+    }
+    showTeam(turning: true)
+  }
+
+  private func clearTeam() {
+    home = nil
+    guard picked != nil else { return }
+    picked = nil
+    showTeam(turning: true)
+  }
+
+  /// A team partly off screen comes into view, without zooming in; the chats keep their places.
+  private func bring(_ team: Team) {
+    let half = CGSize(width: MapLayout.chipW / 2, height: MapLayout.chipH / 2)
+    let box = team.ids.compactMap { layout.chats[$0] }.reduce(CGRect.null) { r, c in
+      r.union(CGRect(x: c.center.x, y: c.center.y, width: 0, height: 0).insetBy(dx: c.chip ? -half.width : -10, dy: c.chip ? -half.height : -10))
+    }
+    guard !box.isNull, !viewport.contains(camera.screen(box)) else { return }
+    // room for the names over the blocks and the lines beside them
+    var to = fit(CGRect(x: box.minX - 24, y: box.minY - 40, width: box.width + 48, height: box.height + 60))
+    if to.scale > camera.scale {
+      let mid = CGPoint(x: box.midX, y: box.midY)
+      to = Camera(scale: camera.scale, x: viewport.midX - mid.x * camera.scale, y: viewport.midY - mid.y * camera.scale)
+    }
+    if home == nil { home = (camera, focus) }
+    focus = nil
+    touched = true
+    move(to: settled(to))
+  }
+
+  /// Draws the picked team anew: its helpers, the layout or the pick changed. `turning`: over the one before.
+  private func showTeam(turning: Bool) {
+    let before = shown
+    if let t = teams.first(where: { $0.id == picked }), layout.chats[t.id] != nil {
+      shown = Shown(lead: t.id, ids: t.ids, regions: Set(t.ids.compactMap { layout.chats[$0]?.regionId }), lines: lines(t))
+    } else {
+      (picked, shown) = (nil, nil)
+    }
+    if turning, !reduceMotion, before?.lead != shown?.lead { turn = (before, .now) }
+  }
+
+  /// The lines from a lead to its helpers, in the gaps of the layout, clear of the names at the zoom of the whole Map
+  /// (where they cover the most).
+  private func lines(_ team: Team) -> Path {
+    let s = max(0.1, minZoom)
+    var slots: [String: [MapLanes.Slot]] = [:]
+    for c in layout.chats.values { slots[c.regionId, default: []].append(.init(id: c.id, center: c.center, chip: c.chip)) }
+    let spaces = layout.regions.filter { $0.kind == .space }.map { r in
+      let over = MapLayout.spaceHead * s >= 30 ? 0 : min(25 / s, 52)
+      return (rect: r.rect, name: CGRect(x: r.rect.minX, y: r.rect.minY - over, width: r.rect.width, height: over + MapLayout.spaceHead - 9))
+    }
+    let blocks = layout.regions.filter { $0.kind != .space }.map { r in
+      let inside = MapLayout.head * s >= 19
+      let width = min(r.rect.width - 3, (CGFloat(r.title.count) * (inside ? 7.4 : 5.8) + (inside ? 52 : 16)) / s)
+      let over = inside ? 2 : min(8 / s, 20)
+      let name = CGRect(x: r.rect.minX + 3, y: r.rect.minY - over, width: width, height: over + MapLayout.head - 3)
+      return MapLanes.Block(rect: r.rect, name: name, slots: (slots[r.id] ?? []).sorted { $0.id < $1.id })
+    }
+    let lanes = MapLanes(spaces: spaces, blocks: blocks, chip: CGSize(width: MapLayout.chipW, height: MapLayout.chipH))
+    var path = Path()
+    for pts in lanes.routes(from: team.id, to: team.helpers.map(\.id)).values where pts.count > 1 {
+      path.move(to: pts[0])
+      for i in pts.indices.dropFirst().dropLast() {
+        let r = min(7, hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y) / 2, hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y) / 2)
+        path.addArc(tangent1End: pts[i], tangent2End: pts[i + 1], radius: r)
+      }
+      path.addLine(to: pts[pts.count - 1])
+    }
+    return path
+  }
+
+  /// How far the team that shows now has come over the one before.
+  private func turned(_ now: Date) -> Double { turn.map { Double(ease(now.timeIntervalSince($0.start) / Self.turnTime)) } ?? 1 }
+
+  /// Whether a chat steps back: it is not in the team that shows, or without one outside the zoomed-in region.
+  private func stepsBack(_ c: MapLayout.Chat, spaceId: String?, team: Shown?) -> Bool {
+    team.map { !$0.ids.contains(c.id) } ?? chatFaded(c, spaceId: spaceId)
+  }
+
+  private func draw(lines team: Shown, _ ctx: inout GraphicsContext, cam: Camera, opacity: Double) {
+    let path = team.lines.applying(CGAffineTransform(a: cam.scale, b: 0, c: 0, d: cam.scale, tx: cam.x, ty: cam.y))
+    let w = min(2, max(1.2, 1.4 * cam.scale))
+    let round = { (w: CGFloat) in StrokeStyle(lineWidth: w, lineCap: .round, lineJoin: .round) }
+    ctx.stroke(path, with: .color(Color(.systemBackground).opacity(opacity)), style: round(w + 2.6))
+    ctx.stroke(path, with: .color(Color(.secondaryLabel).opacity(opacity)), style: round(w))
+  }
+
+  /// The mark: one point that parts in two (web HubSign), and the number of helpers; filled while its team shows.
+  private func draw(_ sign: Sign, _ ctx: inout GraphicsContext, on: Bool, opacity: Double) {
+    let (r, k) = (sign.rect, sign.scale)
+    let back = Color(.systemBackground)
+    let ink = on ? back : Color.primary
+    let pill = Path(roundedRect: r, cornerRadius: r.height / 2)
+    ctx.fill(pill, with: .color(back.opacity(opacity)))
+    ctx.fill(pill, with: .color(Color.primary.opacity((on ? 1 : 0.16) * opacity)))
+    let at = { (x: CGFloat, y: CGFloat) in CGPoint(x: r.minX + x * k, y: r.minY + y * k) }
+    var fork = Path()
+    fork.move(to: at(6.4, 7.5))
+    fork.addLine(to: at(9.6, 7.5))
+    fork.move(to: at(13.4, 4.2))
+    fork.addLine(to: at(11.4, 4.2))
+    fork.addQuadCurve(to: at(9.6, 6), control: at(9.6, 4.2))
+    fork.addLine(to: at(9.6, 9))
+    fork.addQuadCurve(to: at(11.4, 10.8), control: at(9.6, 10.8))
+    fork.addLine(to: at(13.4, 10.8))
+    ctx.stroke(fork, with: .color(ink.opacity(opacity)), lineWidth: 1.1 * k)
+    for (x, y, d) in [(6, 7.5, 1.7), (13.8, 4.2, 1.3), (13.8, 10.8, 1.3)] as [(CGFloat, CGFloat, CGFloat)] {
+      let c = at(x, y)
+      ctx.fill(Path(ellipseIn: CGRect(x: c.x - d * k, y: c.y - d * k, width: 2 * d * k, height: 2 * d * k)), with: .color(ink.opacity(opacity)))
+    }
+    ctx.draw(
+      Text("\(sign.team.helpers.count)").font(.system(size: 10 * k, weight: .semibold)).foregroundStyle(ink.opacity(opacity)),
+      at: at(18, 7.5), anchor: .leading)
+  }
+
+  /// The marks for VoiceOver: the Map itself is one drawing.
+  private func marks(cam: Camera, full: CGSize, byId: [String: Agent]) -> some View {
+    let screen = CGRect(origin: .zero, size: full)
+    return ForEach(signs(cam: cam, byId: byId).filter { $0.rect.intersects(screen) }) { s in
+      let on = picked == s.id
+      Color.clear
+        .frame(width: s.rect.width, height: s.rect.height)
+        .accessibilityElement()
+        .accessibilityLabel("\(s.team.lead.title) leads \(s.team.helpers.count) \(s.team.helpers.count == 1 ? "chat" : "chats")")
+        .accessibilityValue(s.team.summary)
+        .accessibilityHint(on ? "Shows every chat again." : "Shows its team on the Map.")
+        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { pick(s.id) }
+        .accessibilityIdentifier("lead-\(s.id)")
+        .offset(x: s.rect.minX, y: s.rect.minY)
+    }
+    .allowsHitTesting(false)
+  }
+
   // MARK: drawing
 
   /// Whether a region or chat is outside the zoomed-in region.
   private func faded(regionId: String, spaceId: String) -> Bool {
-    guard let focus else { return false }
+    guard let focus, shown?.regions.contains(regionId) != true else { return false }
     if focus.hasPrefix("S:") { return focus != "S:\(spaceId)" }
     return regionId != focus && regionId != "S:\(spaceId)"
   }
@@ -476,8 +748,14 @@ private struct MapScreen: View {
         with: .color(model.accent(sid).opacity(0.9 * fade)))
     }
 
-    // chats
     let glideT = glide.map { ease(now.timeIntervalSince($0.start) / Self.glideTime) } ?? 1
+    // the picked team's lines, under the chats; they come back once the chats have moved
+    let turnT = turned(now)
+    if let from = turn?.from, turnT < 1 { draw(lines: from, &ctx, cam: cam, opacity: 1 - turnT) }
+    if let shown { draw(lines: shown, &ctx, cam: cam, opacity: turnT * (glide == nil ? 1 : Double(glideT * glideT))) }
+    let signs = Dictionary(signs(cam: cam, byId: byId).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+
+    // chats
     for c in layout.chats.values {
       guard let a = byId[c.id] else { continue }
       var center = c.center
@@ -489,7 +767,10 @@ private struct MapScreen: View {
       guard screen.insetBy(dx: -half.width, dy: -half.height).contains(p) else { continue }
       let state = mapState(a)
       let color = colors.of(state)
-      var opacity = chatFaded(c, spaceId: a.spaceId) ? 0.22 : 1.0
+      let level = { (team: Shown?) in stepsBack(c, spaceId: a.spaceId, team: team) ? 0.22 : 1.0 }
+      var opacity = level(shown)
+      if let turn, turnT < 1 { opacity = level(turn.from) + (opacity - level(turn.from)) * turnT }
+      let sign = signs[c.id]
       if glide != nil, glide?.from[c.id] == nil { opacity *= Double(glideT) }
       let pulse = blink(state, now: now)
       let selected = selection?.id == c.id
@@ -512,20 +793,26 @@ private struct MapScreen: View {
         }
         dot(&ctx, at: CGPoint(x: rect.minX + 11 * s, y: p.y), size: 8 * s, state: state, colors: colors, opacity: opacity, pulse: pulse)
         if s >= 0.5 {
-          let name = a.title.count > 16 ? a.title.prefix(15) + "…" : a.title
+          let left = rect.minX + 22 * s
+          // a lead's name ends before its mark, which stands in place of the age
+          let fits = sign.map { min(16, max(1, Int(($0.rect.minX - left - 3 * s) / (6.4 * s)))) } ?? 16
+          let name = a.title.count > fits ? a.title.prefix(fits - 1) + "…" : a.title
           ctx.draw(
             Text(name).font(.system(size: 11 * s, weight: .medium)).foregroundStyle(ink.opacity((state == "off" ? 0.75 : 1) * opacity)),
-            at: CGPoint(x: rect.minX + 22 * s, y: p.y), anchor: .leading)
-          let root = a.runsIn == "root" && a.projectId != nil
-          ctx.draw(
-            Text(mapAge(a.lastActive, now: now)).font(.system(size: 10 * s)).monospacedDigit().foregroundStyle(.secondary.opacity(opacity)),
-            at: CGPoint(x: rect.maxX - (root ? 21 : 8) * s, y: p.y), anchor: .trailing)
+            at: CGPoint(x: left, y: p.y), anchor: .leading)
+          let root = houses(a)
+          if sign == nil {
+            ctx.draw(
+              Text(mapAge(a.lastActive, now: now)).font(.system(size: 10 * s)).monospacedDigit().foregroundStyle(.secondary.opacity(opacity)),
+              at: CGPoint(x: rect.maxX - (root ? 21 : 8) * s, y: p.y), anchor: .trailing)
+          }
           if root {
             ctx.draw(
               Text(Image(systemName: "house")).font(.system(size: 8 * s)).foregroundStyle(.secondary.opacity(opacity)),
               at: CGPoint(x: rect.maxX - 10 * s, y: p.y))
           }
         }
+        if let sign { draw(sign, &ctx, on: picked == c.id, opacity: opacity) }
       } else {
         let size: CGFloat = 9 * s
         let fade = state == "off" ? recency(a, now: now) : 1

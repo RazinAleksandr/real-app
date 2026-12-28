@@ -9,6 +9,7 @@
     "deploy": "wrangler deploy",
     "db:init": "wrangler d1 execute real-dl --remote --file schema.sql",
     "stats": "node stats.mjs",
+    "test": "node test/worker.mjs",
     "dev": "wrangler dev --port 47831"
   },
   "devDependencies": {

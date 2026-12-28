@@ -205,6 +205,16 @@ export const api = {
   health: () => request('GET', '/api/health'),
   about: () => request('GET', '/api/about'),
   sendFeedback: (body) => request('POST', '/api/feedback', body),
+  // Tidy Up and the archive (server lib/tidy.js). `look`: also after Not Now. The changes answer { agents, tidy, … }.
+  tidy: (look) => request('GET', '/api/tidy' + (look ? '?look=1' : '')),
+  held: (report) => request('PUT', '/api/tidy/held', report),
+  setTidy: (patch) => request('PUT', '/api/tidy', patch),
+  tidySnooze: () => request('POST', '/api/tidy/snooze'),
+  tidyArchive: (ids, keep = []) => request('POST', '/api/tidy/archive', { ids, keep }),
+  tidyUndo: (id) => request('POST', '/api/tidy/undo', { id }),
+  archive: () => request('GET', '/api/archive'),
+  unarchive: (ids) => request('POST', '/api/archive/restore', { ids }),
+  deleteChats: (ids) => request('POST', '/api/archive/delete', { ids }),
   // The proactive layer: levels, quiet hours, moments and the answers to them (server lib/brain.js)
   proactive: () => request('GET', '/api/proactive'),
   setProactiveLevel: (spaceId, projectId, level) => request('PUT', '/api/proactive/level', { spaceId, projectId, level }),
@@ -284,7 +294,9 @@ export const api = {
   patch: (id, body) => request('PATCH', `/api/agents/${encodeURIComponent(id)}`, body),
   route: (body) => request('POST', '/api/route', body),
   feedback: (text, chosenId) => request('POST', '/api/route/feedback', { text, chosenId }),
-  windows: (spaceId, action) => request('POST', `/api/spaces/${encodeURIComponent(spaceId)}/windows/${action}`),
+  windows: (spaceId, action, body) => request('POST', `/api/spaces/${encodeURIComponent(spaceId)}/windows/${action}`, body),
+  // One VS Code or Cursor window that Close left open: show it, or close it ({ folder, save }).
+  windowOne: (spaceId, action, body) => request('POST', `/api/spaces/${encodeURIComponent(spaceId)}/windows/window/${action}`, body),
   remote: () => request('GET', '/api/remote'),
   setRemote: (enabled) => request('POST', '/api/remote', { enabled }),
   pair: (code) => request('POST', '/api/pair', { code }),
@@ -333,7 +345,7 @@ export async function probeServer(timeoutMs = 1500) {
     const res = await fetch('/api/health', { headers, signal: ctrl.signal });
     if (!res.ok) return { ok: false, reason: `health returned ${res.status}` };
     const data = await res.json();
-    return data && data.ok ? { ok: true, version: data.version, capabilities: data.capabilities || null } : { ok: false, reason: 'health not ok' };
+    return data && data.ok ? { ok: true, version: data.version, features: data.features, capabilities: data.capabilities || null } : { ok: false, reason: 'health not ok' };
   } catch (e) {
     return { ok: false, reason: e.name === 'AbortError' ? 'timeout' : e.message };
   } finally {

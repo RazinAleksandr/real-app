@@ -13,19 +13,23 @@ import { JournalPanel } from './components/Journal.jsx';
 import Palette, { close as dismissPalette } from './components/Palette.jsx';
 import Mobile from './components/Mobile.jsx';
 import { SimpleList } from './components/Simple.jsx';
-import { NewChatScreen } from './components/MobileCreate.jsx';
+import { NewChatScreen } from './components/MobileNewChat.jsx';
 import { TitleBar, StatusBar, DemoBar } from './components/Chrome.jsx';
+import { ShareDialog } from './components/ShareChat.jsx';
 import { ContextMenu, Toasts, Dialog, QuickPick } from './components/Overlays.jsx';
 import { FileViewer } from './components/FileViewer.jsx';
 import { AccountDialog, SignInDialog } from './components/Accounts.jsx';
 import { SpaceDialog } from './components/SpaceDialog.jsx';
 import { ServerDialog } from './components/ServerDialog.jsx';
+import { JoinDialog, PeopleDialog } from './components/Share.jsx';
 import { PhoneDialog } from './components/PhoneDialog.jsx';
 import { HelpLayer } from './components/Guide.jsx';
 import Tour from './components/Tour.jsx';
 import { WhatsNew } from './components/WhatsNew.jsx';
 import { Feedback } from './components/Feedback.jsx';
+import { Intro } from './components/Intro.jsx';
 import { ProactivePanel } from './components/Proactive.jsx';
+import { TidyReview } from './components/Tidy.jsx';
 import { ZoomHud } from './components/SettingsPage.jsx';
 import { Spinner } from './components/common.jsx';
 import PairScreen from './components/Pair.jsx';
@@ -158,16 +162,21 @@ export default function App() {
       <ContextMenu />
       <QuickPick />
       <Toasts />
+      {!isMobile && <TidyReview />}
       <Dialog />
+      <ShareDialog />
       <AccountDialog />
       <SpaceDialog />
       <ServerDialog />
+      <PeopleDialog />
+      <JoinDialog />
       <PhoneDialog />
       <SignInDialog />
       <HelpLayer />
       <Tour />
       <WhatsNew />
       <Feedback />
+      <Intro />
       <ZoomHud />
       {RELAY_MODE && <AboutReal />}
       {RELAY_MODE && <ConsentSheet />}
