@@ -56,6 +56,10 @@ const xdg = (name, fallback) => (process.env[name] ? path.resolve(process.env[na
 export const OPENCODE_DATA_DIR = path.join(xdg('XDG_DATA_HOME', '.local/share'), 'opencode');
 export const OPENCODE_STATE_DIR = path.join(xdg('XDG_STATE_HOME', '.local/state'), 'opencode');
 export const OPENCODE_CONFIG_DIR = process.env.OPENCODE_CONFIG_DIR ? path.resolve(process.env.OPENCODE_CONFIG_DIR) : path.join(xdg('XDG_CONFIG_HOME', '.config'), 'opencode');
+export const ORBIT_AGENT_BIN = process.env.ORBIT_AGENT_BIN || 'orbit-agent';
+// Orbit's own folder: settings, chats, what it learned (ORBIT_AGENT_HOME moves it, as it does for orbit-agent). Not
+// ORBIT_HOME, which is Real's.
+export const ORBIT_AGENT_DIR = process.env.ORBIT_AGENT_HOME ? path.resolve(process.env.ORBIT_AGENT_HOME) : path.join(HOME, '.orbit-agent');
 // Separate Claude accounts live here, one config dir each (ctx reads the same CLAUDE_ACCOUNTS_DIR).
 export const CLAUDE_ACCOUNTS_DIR = path.resolve(process.env.ORBIT_CLAUDE_ACCOUNTS_DIR || process.env.CLAUDE_ACCOUNTS_DIR || path.join(HOME, '.claude-accounts'));
 // Separate Codex accounts are created here (one folder per Space), like ctx's ~/.claude-accounts.

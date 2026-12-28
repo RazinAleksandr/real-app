@@ -2,7 +2,7 @@
 //   Codex        codex delete --force <id>            (its sub-agents go with it)
 //   OpenCode     opencode session delete <id>         (its sub-agents go with it)
 //   Antigravity  agy conversations clean <id> --yes   (since 1.5.19)
-// Claude Code, Qwen Code and Kimi Code have no command that deletes one chat, so theirs cannot be deleted here. Real
+// Claude Code, Qwen Code, Kimi Code and Orbit have no command that deletes one chat, so theirs cannot be deleted here. Real
 // never removes an agent's files itself, nor a worktree, code, notes or boards.
 import fs from 'node:fs';
 import { AGY_BIN, CODEX_BIN, HOME, OPENCODE_BIN, codexEnv, run } from './util.js';

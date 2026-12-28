@@ -1,6 +1,6 @@
 // The Space header, Accounts, browser sign-in, and New Chat use the same account data.
 // Claude and Codex allow separate accounts per Space. Antigravity shares the computer's Google sign-in; Qwen Code, Kimi
-// Code and OpenCode their own setup, made in their terminal (/auth, /login, /connect).
+// Code and OpenCode their own setup, made in their terminal (/auth, /login, /connect); Orbit uses Codex's sign-in or an API key.
 
 import { useEffect, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
@@ -90,6 +90,14 @@ export function AgentMark({ kind, size = 12, className }) {
     return (
       <svg className={cx('agent-mark', kind, className)} width={size} height={size} viewBox="0 0 16 16" aria-hidden="true">
         <path d="M3.5 2.5h9v11h-9zM6.5 8.5h3v5h-3z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+      </svg>
+    );
+  }
+  if (kind === 'orbit') {
+    return (
+      <svg className={cx('agent-mark', kind, className)} width={size} height={size} viewBox="0 0 16 16" aria-hidden="true">
+        <circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" strokeWidth="1.6" />
+        <circle cx="12" cy="4" r="2.3" fill="currentColor" />
       </svg>
     );
   }
@@ -394,6 +402,7 @@ function AccountDialogInner({ spaceId, kind, setKind }) {
         {missing && kind === 'claude' && <InstallClaude />}
         <p className="acct-note">
           {kind === 'antigravity' ? 'All Spaces use the Google account signed in through the Antigravity CLI on this computer.'
+            : kind === 'orbit' ? `All Spaces use Orbit's own setup on this computer (${accountDir(spaceAcc)}). It runs on the ChatGPT plan Codex is signed in to (codex login), or on an API key in its config.json.`
             : google ? `All Spaces use ${AGENT_NAMES[kind]}'s own setup on this computer (${accountDir(spaceAcc)}). Change it with ${SIGN_IN_COMMAND[kind]} in ${/^[AEIOU]/.test(AGENT_NAMES[kind]) ? 'an' : 'a'} ${AGENT_NAMES[kind]} chat.`
             : kind === 'codex'
             ? 'New Codex chats in this Space use this account. A Codex chat keeps the account it started with: its history lives there.'

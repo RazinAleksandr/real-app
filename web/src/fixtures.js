@@ -343,6 +343,9 @@ function buildState() {
   // OpenCode works without a sign-in (its free models): the model in its settings names the account.
   const opencode = { id: 'opencode', agent: 'opencode', configDir: null, path: '~/.config/opencode', loggedIn: true, email: null, label: 'opencode/big-pickle',
     authMethod: null, signIn: 'terminal' };
+  // Orbit has no sign-in of its own (Codex's, or an API key): the model it runs names the account.
+  const orbit = { id: 'orbit', agent: 'orbit', configDir: null, path: '~/.orbit-agent', loggedIn: true, email: null, label: 'gpt-6.2-sol',
+    authMethod: 'codex', signIn: 'terminal' };
   return {
     spaces,
     agents,
@@ -373,6 +376,7 @@ function buildState() {
           qwen,
           kimi,
           opencode,
+          orbit,
         ]
       : [
           { id: 'default', agent: 'claude', configDir: null, path: '~/.claude', loggedIn: true, email: 'user@fabrikam.example', orgId: 'f0a1b2c3-0001', orgName: 'Fabrikam', authMethod: 'claude.ai' },
@@ -384,6 +388,7 @@ function buildState() {
           qwen,
           kimi,
           opencode,
+          orbit,
         ],
     spaceAccount: DEMO ? { ...DEMO_SPACE_ACCOUNT } : { northwind: 'northwind', research: 'default', personal: 'default' },
     spaceCodex: {}, // spaceId -> Codex account id (default: 'codex')
@@ -457,7 +462,7 @@ export class FixtureHttpError extends Error {
 
 // ---------------------------------------------------------------- Accounts
 
-const SHARED = ['antigravity', 'qwen', 'kimi', 'opencode']; // one sign-in on the computer for every Space
+const SHARED = ['antigravity', 'qwen', 'kimi', 'opencode', 'orbit']; // one sign-in on the computer for every Space
 const labelOf = (a) => (a.provider ? [a.provider.model, a.provider.host].filter(Boolean).join(' · ') : null)
   || (a.agent === 'codex' ? a.email : a.orgName || a.email) || a.label
   || (a.agent === 'antigravity' ? 'Google account' : a.path.split('/').pop().replace(/^\./, ''));
@@ -536,8 +541,8 @@ function usageView() {
       week: codex(14.2e6, [{ model: 'gpt-5-codex', tokens: 14.2e6 }]),
     },
   };
-  // Qwen Code, Kimi Code and OpenCode report no limits or usage of their own: Usage has no card for them, as on a server.
-  const accounts = accountsView().accounts.filter((a) => !['qwen', 'kimi', 'opencode'].includes(a.agent)).map((a) => ({
+  // Qwen Code, Kimi Code, OpenCode and Orbit report no limits or usage of their own: Usage has no card for them, as on a server.
+  const accounts = accountsView().accounts.filter((a) => !['qwen', 'kimi', 'opencode', 'orbit'].includes(a.agent)).map((a) => ({
     id: a.id, agent: a.agent, label: a.label, spaces: a.spaces, loggedIn: a.loggedIn, ...(a.provider && { provider: a.provider }),
     ...(byId[a.id] || {
       plan: null,
@@ -2082,7 +2087,7 @@ export async function fixtureRequest(method, rawPath, body, { keepalive = false 
       emit({ type: 'permissions' });
     }
     const modes = ['ask', 'auto', 'full'];
-    return { mode: d.permissions, agents: Object.fromEntries(['claude', 'codex', 'antigravity', 'qwen', 'kimi', 'opencode'].map((k) => [k, k === 'opencode' ? { modes: [], mode: null } : { modes, mode: d.permissions }])) };
+    return { mode: d.permissions, agents: Object.fromEntries(['claude', 'codex', 'antigravity', 'qwen', 'kimi', 'opencode', 'orbit'].map((k) => [k, k === 'opencode' ? { modes: [], mode: null } : { modes, mode: d.permissions }])) };
   }
   if (method === 'POST' && path === '/api/trust') {
     // the smoke test: Claude Code has a question of its own first
@@ -2123,7 +2128,7 @@ export async function fixtureRequest(method, rawPath, body, { keepalive = false 
   let m = path.match(/^\/api\/spaces\/([^/]+)\/account$/);
   if (m && method === 'PUT') {
     if (body?.agent === 'antigravity') throw new FixtureHttpError(400, { error: 'bad_account', message: 'Antigravity uses one Google account for all Spaces.' });
-    if (['qwen', 'kimi', 'opencode'].includes(body?.agent)) throw new FixtureHttpError(400, { error: 'bad_account', message: 'This agent uses the same sign-in in every Space.' });
+    if (['qwen', 'kimi', 'opencode', 'orbit'].includes(body?.agent)) throw new FixtureHttpError(400, { error: 'bad_account', message: 'This agent uses the same sign-in in every Space.' });
     const s = d.spaces.find((x) => x.id === m[1]);
     if (!s) throw new FixtureHttpError(404, { error: 'not_found', message: `Unknown space ${m[1]}` });
     const choice = body?.account;
@@ -2176,7 +2181,8 @@ export async function fixtureRequest(method, rawPath, body, { keepalive = false 
   }
   m = path.match(/^\/api\/accounts\/([^/]+)\/login$/);
   if (m && m[1] === 'new' && body?.agent === 'antigravity') m = [null, 'antigravity'];
-  const inTerminal = m && method === 'POST' && (['qwen', 'kimi', 'opencode'].includes(m[1]) ? m[1] : m[1] === 'new' && ['qwen', 'kimi', 'opencode'].includes(body?.agent) ? body.agent : null);
+  const inTerminal = m && method === 'POST' && (['qwen', 'kimi', 'opencode', 'orbit'].includes(m[1]) ? m[1] : m[1] === 'new' && ['qwen', 'kimi', 'opencode', 'orbit'].includes(body?.agent) ? body.agent : null);
+  if (inTerminal === 'orbit') throw new FixtureHttpError(400, { error: 'sign_in_in_terminal', agent: 'orbit', message: 'Orbit has no sign-in of its own: sign in to Codex (codex login), or put an API key in ~/.orbit-agent/config.json.' });
   if (inTerminal) {
     const [title, command] = { qwen: ['Qwen Code', '/auth'], kimi: ['Kimi Code', '/login'], opencode: ['OpenCode', '/connect'] }[inTerminal];
     throw new FixtureHttpError(400, { error: 'sign_in_in_terminal', agent: inTerminal, message: `${title} signs in inside its chat: start a ${title} chat and type ${command}.` });
@@ -2823,8 +2829,8 @@ export class FakeTermSocket {
   // Like a real TUI, repaint everything for the current width.
   _redraw() {
     const c = this.cols;
-    if (['antigravity', 'qwen', 'kimi', 'opencode'].includes(this.agent.agentKind)) {
-      const title = { qwen: '>_ Qwen Code', kimi: 'Kimi Code', opencode: 'OpenCode' }[this.agent.agentKind] || 'Google Antigravity';
+    if (['antigravity', 'qwen', 'kimi', 'opencode', 'orbit'].includes(this.agent.agentKind)) {
+      const title = { qwen: '>_ Qwen Code', kimi: 'Kimi Code', opencode: 'OpenCode', orbit: '○ Orbit' }[this.agent.agentKind] || 'Google Antigravity';
       this._out(`${ESC}?2004h${ESC}H${ESC}2J${title}\r\n${this.history.join('\r\n')}\r\n› ${this.buf}`);
       return;
     }
@@ -2887,7 +2893,7 @@ export class FakeTermSocket {
   _submit() {
     const text = this.buf;
     this.buf = '';
-    if (['antigravity', 'qwen', 'kimi', 'opencode'].includes(this.agent.agentKind)) {
+    if (['antigravity', 'qwen', 'kimi', 'opencode', 'orbit'].includes(this.agent.agentKind)) {
       if (text.trim()) this.history.push(text);
       this._redraw();
       return;

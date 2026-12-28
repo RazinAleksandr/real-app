@@ -26,6 +26,7 @@ const SERVICES = [
   ['Qwen Code', 'the provider set in it'],
   ['Kimi Code', 'Moonshot AI, or the provider set in it'],
   ['OpenCode', 'the provider set in it, or its own free models without one'],
+  ['Orbit', 'OpenAI through Codex’s sign-in, or the provider set in it'],
 ];
 function ConsentText() {
   return (

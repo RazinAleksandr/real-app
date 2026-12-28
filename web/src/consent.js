@@ -7,7 +7,7 @@ import { useSyncExternalStore } from 'react';
 import { IN_DEMO } from './lib.js';
 
 // Goes up when what is sent, or the services it goes to, change: everyone is asked again.
-export const CONSENT_VERSION = 1;
+export const CONSENT_VERSION = 2; // 2: Orbit
 const KEY = 'real.aiConsent'; // one answer for every computer, outside the settings the demo keeps of its own
 
 const asksHere = typeof navigator !== 'undefined' && /Android/.test(navigator.userAgent || '') && import.meta.env?.MODE === 'relay';

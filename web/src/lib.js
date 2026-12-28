@@ -500,20 +500,21 @@ export function savedAgoText(savedAt, now = Date.now()) {
 }
 
 // ---------------------------------------------------------------- Accounts (one per Space and coding agent)
-// Space.accounts = { claude, codex, antigravity, qwen, kimi, opencode }, each { id, agent, configDir, label, loggedIn, email, orgName, plan, problem };
+// Space.accounts = { claude, codex, antigravity, qwen, kimi, opencode, orbit }, each { id, agent, configDir, label, loggedIn, email, orgName, plan, problem };
 // Space.account is the Claude one (older servers send only that). configDir null = the default (~/.claude, ~/.codex),
 // loggedIn null = not checked yet; label = orgName || email || dir name. GET /api/accounts adds isDefault, path
 // ("~/.claude-accounts/northwind"), authMethod and spaces. problem: 'expired' (Codex said its login no longer works),
 // 'not_installed' (the agent's CLI is not on the Space's computer) or 'unavailable' (the sign-in check failed).
 // signIn: 'terminal' (Qwen Code, Kimi Code, OpenCode): the agent signs in inside its own chat, so Real has no sign-in to start.
-export const AGENT_KINDS = ['claude', 'codex', 'antigravity', 'qwen', 'kimi', 'opencode'];
-export const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', qwen: 'Qwen Code', kimi: 'Kimi Code', opencode: 'OpenCode' };
-export const AGENT_SHORT = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', qwen: 'Qwen', kimi: 'Kimi', opencode: 'OpenCode' };
-const DEFAULT_DIRS = { claude: '~/.claude', codex: '~/.codex', antigravity: '~/.gemini/antigravity-cli', qwen: '~/.qwen', kimi: '~/.kimi-code', opencode: '~/.config/opencode' };
+// Orbit has none of its own: it uses Codex's, or an API key.
+export const AGENT_KINDS = ['claude', 'codex', 'antigravity', 'qwen', 'kimi', 'opencode', 'orbit'];
+export const AGENT_NAMES = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', qwen: 'Qwen Code', kimi: 'Kimi Code', opencode: 'OpenCode', orbit: 'Orbit' };
+export const AGENT_SHORT = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity', qwen: 'Qwen', kimi: 'Kimi', opencode: 'OpenCode', orbit: 'Orbit' };
+const DEFAULT_DIRS = { claude: '~/.claude', codex: '~/.codex', antigravity: '~/.gemini/antigravity-cli', qwen: '~/.qwen', kimi: '~/.kimi-code', opencode: '~/.config/opencode', orbit: '~/.orbit-agent' };
 // How to install each agent's CLI (Claude Code's own installer is claudeInstall()).
-export const AGENT_INSTALL = { codex: 'npm i -g @openai/codex', antigravity: 'the Antigravity CLI (agy)', qwen: 'npm i -g @qwen-code/qwen-code', kimi: 'npm i -g @moonshot-ai/kimi-code', opencode: 'npm i -g @opencode/cli' };
+export const AGENT_INSTALL = { codex: 'npm i -g @openai/codex', antigravity: 'the Antigravity CLI (agy)', qwen: 'npm i -g @qwen-code/qwen-code', kimi: 'npm i -g @moonshot-ai/kimi-code', opencode: 'npm i -g @opencode/cli', orbit: 'npm i -g github:RazinAleksandr/orbit-agent' };
 // Agents with one sign-in on the computer, shared by every Space (Real lists it, never switches it).
-export const sharedAccount = (kind) => kind === 'antigravity' || kind === 'qwen' || kind === 'kimi' || kind === 'opencode';
+export const sharedAccount = (kind) => kind === 'antigravity' || kind === 'qwen' || kind === 'kimi' || kind === 'opencode' || kind === 'orbit';
 export const signsInTerminal = (acc) => acc?.signIn === 'terminal';
 // What to type in the chat of an agent that signs in there.
 export const SIGN_IN_COMMAND = { qwen: '/auth', kimi: '/login', opencode: '/connect' };
@@ -525,6 +526,7 @@ export function resumeCommand(a) {
   if (a.agentKind === 'qwen') return `qwen --resume ${a.id}`;
   if (a.agentKind === 'kimi') return `kimi --session ${a.id}`;
   if (a.agentKind === 'opencode') return `opencode -s ${a.id}`;
+  if (a.agentKind === 'orbit') return `orbit-agent --resume ${a.id}`;
   return a.agentKind === 'codex' ? `codex resume ${a.id}` : `claude --resume ${a.id}`;
 }
 export const accountKind = (acc) => AGENT_KINDS.includes(acc?.agent) ? acc.agent : AGENT_KINDS.includes(acc?.id) ? acc.id : 'claude';
@@ -561,6 +563,7 @@ export function accountProblem(acc) {
   if (acc.problem === 'outdated') return `Update ${AGENT_SHORT[accountKind(acc)]}: Real runs version 2`;
   if (acc.problem === 'unavailable') return 'Sign-in status unavailable';
   if (acc.problem === 'expired') return 'Signed out: the login expired';
+  if (acc.loggedIn === false && accountKind(acc) === 'orbit') return 'Not set up: sign in to Codex (codex login)';
   if (acc.loggedIn === false && signsInTerminal(acc)) return `Not set up: type ${SIGN_IN_COMMAND[accountKind(acc)] || '/login'} in a chat`;
   if (acc.loggedIn === false) return 'Not signed in';
   return null;

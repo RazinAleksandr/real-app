@@ -134,7 +134,7 @@ Space   = { id, title, root, chromeProfile, folders: string[], projects: Project
             savedAt: ISO string | null,      // last snapshot (manual Save, Close or autosave)
             autosave: { everySec: number },  // 0 = autosave off
             account: SpaceAccount,                           // the Claude account (older clients read only this)
-            accounts: { claude: SpaceAccount, codex: SpaceAccount, antigravity: SpaceAccount, qwen: SpaceAccount, kimi: SpaceAccount, opencode: SpaceAccount } }
+            accounts: { claude: SpaceAccount, codex: SpaceAccount, antigravity: SpaceAccount, qwen: SpaceAccount, kimi: SpaceAccount, opencode: SpaceAccount, orbit: SpaceAccount } }
 SpaceWindows = { chromeWindows: number, vscodeOpen: boolean, savedAt,
             windowCount: number | null,      // the Space's open windows (null from an older ctx)
             mode: 'desktops' | 'single',     // desktops: Real.app shows the Space on its own desktops (desktops.json)
@@ -143,11 +143,11 @@ SpaceWindows = { chromeWindows: number, vscodeOpen: boolean, savedAt,
             list: [{ desktop, kind: 'chrome'|'code'|'cursor'|'finder', title, detail, folder?, wid?,
                      key?, open?, tabs?: [{ title, url }] }],  // as saved; key names it in an edit, open: it is open now
             need: [{ kind, app, folder, title, files: string[], reason? }] }  // windows Close left open (unsaved changes)
-SpaceAccount = { id, agent: "claude"|"codex"|"antigravity"|"qwen"|"kimi"|"opencode", configDir: string|null, path, label, loggedIn: boolean|null, email, orgId,
+SpaceAccount = { id, agent: "claude"|"codex"|"antigravity"|"qwen"|"kimi"|"opencode"|"orbit", configDir: string|null, path, label, loggedIn: boolean|null, email, orgId,
             orgName, plan, problem: null|"expired"|"not_installed"|"outdated"|"unavailable", signIn?: "terminal", provider?: {host, model} }
-Account = { id: "default"|"codex"|"antigravity"|"qwen"|"kimi"|"opencode"|string, agent, configDir: string|null, isDefault, path, label, loggedIn: boolean|null,
+Account = { id: "default"|"codex"|"antigravity"|"qwen"|"kimi"|"opencode"|"orbit"|string, agent, configDir: string|null, isDefault, path, label, loggedIn: boolean|null,
             email, orgId, orgName, plan, problem, authMethod, signIn?, provider?, spaces: string[] }  // configDir null = agent's default
-// signIn "terminal": the agent signs in inside its own chat (Qwen Code's /auth, Kimi Code's /login, OpenCode's /connect); Real starts no sign-in for it.
+// signIn "terminal": the agent signs in inside its own chat (Qwen Code's /auth, Kimi Code's /login, OpenCode's /connect; Orbit uses Codex's sign-in or an API key); Real starts no sign-in for it.
 // problem "outdated": the CLI is too old for Real (OpenCode 1).
 // provider: a Claude account whose settings.json sets env.ANTHROPIC_BASE_URL (another provider with an
 // Anthropic-compatible API): {host, model: env.ANTHROPIC_MODEL or null}; its label is "<model> · <host>". Usage asks it
@@ -166,7 +166,7 @@ Account = { id: "default"|"codex"|"antigravity"|"qwen"|"kimi"|"opencode"|string,
 Project = { id, title, path, agentCount, lastActive: number|null }
 Agent   = { id: sessionId, short: id8, name, spaceId, projectId: string|null, cwd,
             spaceSource: "folder"|"manual", folderSpaceId,  // manual = moved to another Space (Move to Space); folderSpaceId = its folder's
-            agentKind: "claude"|"codex"|"antigravity"|"qwen"|"kimi"|"opencode", pending?: boolean,  // Codex: short = the id's last 8 hex digits (Codex ids share their head)
+            agentKind: "claude"|"codex"|"antigravity"|"qwen"|"kimi"|"opencode"|"orbit", pending?: boolean,  // Codex: short = the id's last 8 hex digits (Codex ids share their head)
             parent: string|null,  // the chat that started it (`orbit new` from inside a chat)
             branchOf: string|null,  // a branch: the chat it was branched from (Branch… in Real: a flag; /branch: transcript
                                     // `forkedFrom`; Codex: rollout `forked_from_id`). Lists
@@ -264,7 +264,7 @@ itself. Both while remote or the relay is on, if nobody has touched the Mac for 
 | GET | `/api/dirs?path=&hidden=1` | | `{path, home, parent, dirs, truncated}`: the folder picker of a page without Real.app. The names of the folders in `path` (empty: the home folder; `~/…` or a full path), never files; hidden ones only with `hidden=1`; at most 2000. Only the home folder of the user Real runs as and the Spaces' folders: the path is resolved to its real path first, so `..` and links cannot lead outside, and a link inside that points outside is left out. `parent` is null at the top of what may be shown. 400 `bad_path` (relative), `not_a_folder`; 403 `outside_home`, `unreadable`; 404 `not_found` With `&machine=<short>`: the same on that other computer, through it ([Machines](#machines)). |
 | GET | `/api/agents` | `?space=&all=1` | `Agent[]` |
 | GET | `/api/graph` | `?space=` | `{nodes:[{id,type:"space"|"project"|"agent",label,spaceId,projectId,status}], edges:[{source,target,type:"contains"|"delegates"|"branches"}]}`. A `branches` edge points from `branchOf` to the new chat when both are in the result. |
-| POST | `/api/agents` | `{spaceId, projectId|null, name?, prompt?, runIn?: "checkout"\|"project"\|"root", checkout?, agentKind?: "claude"\|"codex"\|"antigravity"\|"qwen"\|"kimi"\|"opencode", account?, persistEmpty?, permissions?: "ask"\|"auto"\|"full"}` | `Agent`: creates a background session in the project folder. `runIn`: `checkout` runs in `checkout`, one of the project's `checkouts` (else 400 `bad_checkout`), the default for a project with copies (its main copy); `project` its folder; `root` the Space root (the chat still belongs to the project, `projectSet`). A Claude chat outside the copies (the Space root, the folder that holds them) starts with `--add-dir <main copy> --settings '{"env":{"CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD":"1"}}'`, so it loads the repository's CLAUDE.md (an environment variable on `claude --bg` does not reach the session; the flags stay in the job's `respawnFlags`, so resume and Branch… keep them; checked live with Claude Code 2.1.346); the prompt then follows `--` (`--add-dir` takes several folders). A copy Claude has not trusted ("Added folder not trusted") starts it without them. Codex has no such option. A chat from history resumed outside its project's copies gets the same flags. `agentKind:"codex"` starts `codex` in a PTY of the server with the Space's Codex account. `prompt` is optional for both agents. Codex 0.172.0+ uses a Real-owned app-server per account and the native remote TUI. A new chat receives its real ID before the first message, even without a rollout. Closing an empty chat drops it unless `persistEmpty:true` named and persisted it. `name` is optional: without one the agent names the chat (Claude Code from its first prompt, `claude --bg` without `-n`; Codex its thread name, else its first message, else `codex`), and only a given name is checked (409 `name_taken`). `persistEmpty` needs a name (400 `bad_name`). `account`: an account id of that agent (`GET /api/accounts`) to run this chat on instead of the Space's; unknown or another agent's → 400 `bad_account`. 409 `untrusted` is then answered with `POST /api/trust {path, account}`, which trusts the folder for that account |
+| POST | `/api/agents` | `{spaceId, projectId|null, name?, prompt?, runIn?: "checkout"\|"project"\|"root", checkout?, agentKind?: "claude"\|"codex"\|"antigravity"\|"qwen"\|"kimi"\|"opencode"\|"orbit", account?, persistEmpty?, permissions?: "ask"\|"auto"\|"full"}` | `Agent`: creates a background session in the project folder. `runIn`: `checkout` runs in `checkout`, one of the project's `checkouts` (else 400 `bad_checkout`), the default for a project with copies (its main copy); `project` its folder; `root` the Space root (the chat still belongs to the project, `projectSet`). A Claude chat outside the copies (the Space root, the folder that holds them) starts with `--add-dir <main copy> --settings '{"env":{"CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD":"1"}}'`, so it loads the repository's CLAUDE.md (an environment variable on `claude --bg` does not reach the session; the flags stay in the job's `respawnFlags`, so resume and Branch… keep them; checked live with Claude Code 2.1.346); the prompt then follows `--` (`--add-dir` takes several folders). A copy Claude has not trusted ("Added folder not trusted") starts it without them. Codex has no such option. A chat from history resumed outside its project's copies gets the same flags. `agentKind:"codex"` starts `codex` in a PTY of the server with the Space's Codex account. `prompt` is optional for both agents. Codex 0.172.0+ uses a Real-owned app-server per account and the native remote TUI. A new chat receives its real ID before the first message, even without a rollout. Closing an empty chat drops it unless `persistEmpty:true` named and persisted it. `name` is optional: without one the agent names the chat (Claude Code from its first prompt, `claude --bg` without `-n`; Codex its thread name, else its first message, else `codex`), and only a given name is checked (409 `name_taken`). `persistEmpty` needs a name (400 `bad_name`). `account`: an account id of that agent (`GET /api/accounts`) to run this chat on instead of the Space's; unknown or another agent's → 400 `bad_account`. 409 `untrusted` is then answered with `POST /api/trust {path, account}`, which trusts the folder for that account |
 | POST | `/api/agents/:id/branch` | `{name?}` | `Agent`: Branch…, a new running chat with this chat's conversation so far, in the same folder, Space, project and account; the first chat goes on as it was. Claude: `claude --resume <id> --fork-session --bg [-n name]` with the chat's options (a new session id and a new job). Codex: `thread/fork` (`codex app-server`), then `thread/name/set` when named, and the fork runs in a PTY like a resumed chat; Codex keeps the history in the first chat's rollout (`history_base`), so the branch's `/messages` start at the fork (its terminal shows all). No name: the agent's (both keep the first chat's name; a Codex chat without a thread name shows its first message). Its `branchOf` names the first chat. 409 `name_taken`, 409 `nothing_to_branch` (no message yet), 400 `bad_root` (its folder is gone), 409 `untrusted`, 401 `not_signed_in`, 500 `branch_failed` with the agent's own first line, 504 `create_timeout` |
 | POST | `/api/agents/:id/resume` | `{free?: true}` | `Agent`: `claude --resume <id> --bg` (`-n <name>`, and the flag of Full Access for a chat that has it, when no background service knows it). 409 `job_taken` (`other`: the chat its job runs now, `running`) when its job runs another session after `/branch` or `/clear`; with `free: true` (the user confirmed) Real stops and removes that job and starts both under their own ids (SPEC above); 409 `job_not_removed` when Claude refuses to remove the job. 409 `live_elsewhere` (with `pid` for Codex) while it runs in another terminal; 500 `resume_failed` with Claude's own first line in `message` and its output in `output` |
 | POST | `/api/agents/:id/take-over` | | `Agent`: "Move here", only when the user explicitly picks it and confirms. Opening a chat (list, Map, palette, notification) leaves it running in its other terminal. Ends the chat in the terminal it runs in (SIGHUP, then SIGTERM; never SIGKILL) and resumes it in Real under the same id. Claude: the pid in its session file, if its start time still matches (Claude Code records it in UTC). Codex: the `codex` process that holds its rollout open (`lsof`); Codex does not restore its terminal, so the server then writes a reset to that tty (keyboard protocol, focus events, synchronized output off; cursor on). 409 `not_found` (no process to end), `still_running` (it ignored both signals) |
@@ -398,6 +398,7 @@ that name none use the default of the computer the chat runs on. A mode the agen
 | Qwen Code | `--approval-mode default` | `--approval-mode auto` | `--approval-mode yolo` |
 | Kimi Code | none (not offered when its config.toml has another `default_permission_mode`) | `--yolo` | `--auto` |
 | OpenCode | no choice at its start: nothing is passed | | |
+| Orbit | `--mode ask` | `--mode auto` | `--mode full` |
 
 - **Auto that is not available** (account, plan, model, policy): Claude Code and Antigravity start in their asking mode by
   themselves. Codex refuses; Real starts it again with `ask`.
@@ -407,8 +408,8 @@ that name none use the default of the computer the chat runs on. A mode the agen
 - **`claudeArgs` and `codexArgs`** in config.json are used as they are instead, and that agent offers no choice.
 - **Later starts.** A Claude job keeps its options (resume, Branch…). A Claude chat no job knows gets the flag of Full
   Access when it was created with it (or the default is Full Access and nothing is recorded); otherwise no flag, and
-  Claude Code restores the mode from the transcript. A Codex thread and a Kimi session keep theirs. Qwen Code and
-  Antigravity get the recorded one again. Nothing in Real shows a chat's current mode: Shift+Tab changes it in the terminal.
+  Claude Code restores the mode from the transcript. A Codex thread and a Kimi session keep theirs. Qwen Code, Orbit
+  and Antigravity get the recorded one again. Nothing in Real shows a chat's current mode: Shift+Tab changes it in the terminal.
 - `GET /api/permissions` → `{mode, agents: {[kind]: {modes, mode, custom?}}}` (`?space=`: of that Space's computer).
   `modes` is empty for an agent without a choice; `mode: null`: it starts as it is set up itself; `custom`: config.json has
   its arguments. `PUT` `{mode}` sets the default and broadcasts `{type:"permissions"}`.
@@ -485,6 +486,24 @@ replies and tool calls from `session_message` and `session_part`, not thinking o
 to `ORBIT_HOME/cache/opencode/<id>.jsonl`, which the Chat view, search and the rest read like any transcript. The copy
 grows as the chat goes on, starts again when OpenCode takes messages back (`/undo`), and goes with the session. A chat may
 be open in several OpenCode terminals at once, so there is no `live_elsewhere` for it. Branch, VS Code attach and
+programmatic trust return `not_supported`.
+
+**Orbit** (`lib/orbit-agent.js`; [its repository](https://github.com/RazinAleksandr/orbit-agent)) runs the same way. The local
+`orbit-agent` executable (`ORBIT_AGENT_BIN` overrides it) keeps its settings and chats in `~/.orbit-agent`
+(`ORBIT_AGENT_HOME` moves it). It is not Real's own `orbit` command or `~/.config/orbit`. The account `orbit` comes from
+`orbit-agent status`, one JSON line `{signedIn, provider, model, effort, mode}`: its label is the model. Orbit has no
+sign-in of its own (it uses the ChatGPT sign-in of Codex, or an API key in its `config.json`), so it has
+`signIn: "terminal"`, `POST /api/accounts/orbit/login` returns 400 `sign_in_in_terminal` with what to do, and Usage shows
+no card for it. Real starts it without its own `ORBIT_*` variables, except `ORBIT_AGENT_*` and `ORBIT_CODEX_BIN`. A new chat
+starts with `--session-id <uuid>` and `--prompt-interactive=<text>`; a stopped one resumes with `--resume <uuid>`. Status
+comes from OSC 7501. `blocked:kind=question` is `needs_input` too, but its prompt still takes a message: Orbit asks about
+something it noticed while nothing was running. At an approval (`blocked:kind=approval`)
+Orbit takes a sent `y`, `yes`, `ok` or `да` as a yes; any other text refuses, and words that are not a plain no then reach
+it as a message. Every chat in `sessions/<uuid>.jsonl` is listed (the first line names its
+folder), shown in the Chat view with its tool calls and indexed for search; of a user message only `shown`, what the
+person typed, is chat text. A running Orbit names its chat in `open/<pid>.json`: a chat another process holds is
+`live_elsewhere`, and Move here ends that process and resumes it. After `/new` or `/resume` in the terminal,
+`agent_renamed` moves the tab to the chat the process has open at its next message. Branch, VS Code attach and
 programmatic trust return `not_supported`.
 
 Codex sessions: Codex has no background service, so the server runs each Codex chat it opens as a `codex` TUI in a PTY
@@ -1162,7 +1181,7 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   take the keyboard from it: both ask the same `windowOpen`. The palette is the exception, the shortcuts work in it.
   On the phone's page a note, a chat's notes and a file are screens, not windows: Cmd+K opens Go to Chat over them
   (layer 350). Esc goes back to them; a chat picked there closes the note, which saves its words.
-- **Usage tab** (the gauge in the activity bar, *Open Usage* in Cmd+K): one card per signed-in account (`GET /api/usage`; none for Qwen Code, Kimi Code or OpenCode),
+- **Usage tab** (the gauge in the activity bar, *Open Usage* in Cmd+K): one card per signed-in account (`GET /api/usage`; none for Qwen Code, Kimi Code, OpenCode or Orbit),
   also accounts no Space uses ("No Space uses it"). **Add Account…** (also in Settings → General → Accounts and in Cmd+K)
   opens the sign-in dialog without a Space. Antigravity shows the computer’s Google login or starts
   `POST /api/accounts/antigravity/login`. Claude Code and Codex use `POST /api/accounts/new/login`. A hint says that
