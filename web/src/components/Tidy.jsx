@@ -5,9 +5,9 @@ import Icon from '../icons.jsx';
 import { api } from '../api.js';
 import { useApp, setState, openAgent, agentById, rememberHistoryAgent, toggleProactivePanel, openContextMenu } from '../state.js';
 import {
-  ARCHIVED_WHY, TIDY_REASONS, archiveTidy, chats, deleteChats, notNowTidy, openArchive, openTidyReview, reasonText, setTidy, tidyItems, unarchive, undoTidy,
+  ARCHIVED_WHY, TIDY_REASONS, archiveTidy, chats, deleteChats, notNowTidy, openArchive, openTidyReview, reasonText, setTidy, tidyItems, tidyTree, unarchive, undoTidy,
 } from '../tidy.js';
-import { cx, relTime, projectTitle } from '../lib.js';
+import { cx, relTime, projectTitle, spaceAccent } from '../lib.js';
 import { messagePreview } from '../markdown.js';
 import { ChatAgentMark } from './Accounts.jsx';
 import { useFocusReturn } from '../focus.js';
@@ -80,63 +80,123 @@ export function TidyReview() {
   return open ? <Review /> : null;
 }
 
-function Tick({ checked, some, onChange, label }) {
-  const ref = useRef(null);
-  useEffect(() => { ref.current.indeterminate = !!some && !checked; }, [some, checked]);
-  return <input ref={ref} type="checkbox" checked={checked} onChange={onChange} aria-label={label} />;
+const MANY = 60; // from here on the projects start folded: the whole list is on one screen
+
+// A Space or a project of the list: its tick is for every chat in it, "some" when only a part is ticked.
+function Group({ id, title, level, accent, ids, off, flip, folded, fold, stop, children }) {
+  const tick = useRef(null);
+  const on = ids.filter((x) => !off.has(x)).length;
+  const closed = folded.has(id);
+  useEffect(() => { tick.current.indeterminate = on > 0 && on < ids.length; }, [on, ids.length]);
+  return (
+    <section role="group" aria-label={title}>
+      <div className={cx('td-group', `td-l${level}`, !on && 'off')} data-older={closed ? ids.join(' ') : undefined}>
+        <input ref={tick} type="checkbox" checked={on === ids.length} onChange={() => flip(ids, on < ids.length)} aria-label={`${title}, ${chats(ids.length)}`} {...stop(id)} />
+        <button type="button" className="td-group-name" tabIndex={-1} aria-expanded={!closed} onClick={() => fold(id, !closed)}>
+          <Icon name={closed ? 'chevronRight' : 'chevronDown'} size={12} className="chev" />
+          {accent && <span className="td-dot" style={{ background: accent }} />}
+          <span>{title}</span>
+        </button>
+        <span className="count">{ids.length}</span>
+      </div>
+      {!closed && children}
+    </section>
+  );
 }
 
 function Review() {
   const tidy = useApp((s) => s.tidy);
   const agents = useApp((s) => s.agents);
   const spaces = useApp((s) => s.spaces);
+  const theme = useApp((s) => s.resolvedTheme);
+  const sort = useApp((s) => s.projectSort.sidebar);
   const [off, setOff] = useState(() => new Set());
   const [busy, setBusy] = useState(false);
+  const [at, setAt] = useState(null); // the line the keyboard is on: the list is one stop for Tab, ↑ ↓ go through it
   const box = useRef(null);
   const ok = useRef(null);
   useFocusReturn(box);
-  useEffect(() => ok.current?.focus(), []);
-  const items = useMemo(() => tidyItems(), [tidy, agents]);
-  const groups = TIDY_REASONS.map((r) => [r, items.filter((x) => x.reason === r).map((x) => agentById(x.id)).sort((a, b) => a.lastActive - b.lastActive)]).filter(([, l]) => l.length);
-  const ids = items.map((x) => x.id).filter((id) => !off.has(id));
+  useEffect(() => (ok.current.disabled ? ok.current.previousElementSibling : ok.current).focus(), []); // nothing to archive: Cancel
+  const tree = useMemo(() => tidyTree(), [tidy, agents, spaces, sort]);
+  const keyOf = (space, p) => `${space.id}/${p.id || ''}`;
+  const [folded, setFolded] = useState(() => {
+    const projects = tree.flatMap((g) => g.projects.map((p) => keyOf(g.space, p)));
+    return new Set(tree.reduce((n, g) => n + g.ids.length, 0) > MANY && projects.length > 1 ? projects : []);
+  });
+  const all = tree.flatMap((g) => g.ids);
+  const ids = all.filter((id) => !off.has(id));
+  const one = tree.length === 1; // a Space of its own says nothing then
   const close = () => !busy && setState({ tidyReview: false });
-  const flip = (list, on) => setOff((o) => { const n = new Set(o); for (const id of list) on ? n.delete(id) : n.add(id); return n; });
+  const change = (set) => (list, on) => set((o) => { const n = new Set(o); for (const id of list) on ? n.add(id) : n.delete(id); return n; });
+  const flip = (list, on) => change(setOff)(list, !on);
+  const fold = (id, closed) => change(setFolded)([id], closed);
+  // the line Tab comes to: where the keyboard was, else the first one
+  const shown = tree.flatMap((g) => [...(one ? [] : [g.space.id]), ...(folded.has(g.space.id) ? [] : g.projects.flatMap((p) => [keyOf(g.space, p), ...(folded.has(keyOf(g.space, p)) ? [] : p.ids)]))]);
+  const here = shown.includes(at) ? at : shown[0];
+  const stop = (id) => ({ 'data-line': id, tabIndex: id === here ? 0 : -1, onFocus: () => setAt(id) });
+  // ↑ ↓ Home End: the lines; → unfolds, ← folds or goes to the group; Space ticks, as in any checkbox
+  const keys = (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const line = e.target.closest('.td-row, .td-group')?.querySelector('input')?.dataset.line;
+    const i = shown.indexOf(line);
+    if (i < 0) return;
+    const group = !all.includes(line);
+    const go = (id) => id && e.currentTarget.querySelector(`[data-line="${CSS.escape(id)}"]`)?.focus();
+    const acts = {
+      ArrowDown: () => go(shown[i + 1]),
+      ArrowUp: () => go(shown[i - 1]),
+      Home: () => go(shown[0]),
+      End: () => go(shown.at(-1)),
+      ArrowRight: () => (group && folded.has(line) ? fold(line, false) : group && go(shown[i + 1])),
+      ArrowLeft: () => {
+        if (group && !folded.has(line)) return fold(line, true);
+        go(parentOf(line));
+      },
+    };
+    if (!acts[e.key]) return;
+    e.preventDefault();
+    acts[e.key]();
+  };
+  const parentOf = (line) => {
+    for (const g of tree) for (const p of g.projects) {
+      if (p.ids.includes(line)) return keyOf(g.space, p);
+      if (keyOf(g.space, p) === line) return one ? null : g.space.id;
+    }
+    return null;
+  };
+  const project = (g, p) => (
+    <Group key={keyOf(g.space, p)} id={keyOf(g.space, p)} title={p.title} level={one ? 1 : 2} {...{ ids: p.ids, off, flip, folded, fold, stop }}>
+      {p.chats.map((a) => (
+        <label key={a.id} className={cx('td-row', !one && 'td-deep', off.has(a.id) && 'off')} data-agent={a.id}>
+          <input type="checkbox" checked={!off.has(a.id)} onChange={(e) => flip([a.id], e.target.checked)} aria-label={`${a.name}, ${ARCHIVED_WHY[a.why]}, ${ago(a.lastActive)}`} {...stop(a.id)} />
+          <span className="td-name">{a.name}</span>
+          <span className="td-last" title={a.lastPrompt || ''}>{a.lastPrompt ? messagePreview(a.lastPrompt, { plain: true }) : ''}</span>
+          <span className="td-place">{ARCHIVED_WHY[a.why]}</span>
+          <ChatAgentMark agent={a} />
+          <span className="row-time">{relTime(a.lastActive)}</span>
+        </label>
+      ))}
+    </Group>
+  );
   return (
     <div className={cx('modal-backdrop td-backdrop', busy && 'leaving')} onMouseDown={(e) => e.target === e.currentTarget && close()} onKeyDown={(e) => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
     }}>
       <div ref={box} className="modal td-review" role="dialog" aria-modal="true" aria-labelledby="td-title">
         <h3 id="td-title">Tidy Up Chats</h3>
-        <p className="muted">Untick a chat to keep it: Real will not suggest it again until you use it.</p>
-        <div className="td-list">
-          {!items.length && <div className="td-empty">Nothing to tidy up.</div>}
-          {groups.map(([reason, list]) => {
-            const on = list.filter((a) => !off.has(a.id)).length;
-            return (
-              <section key={reason}>
-                <label className="td-group">
-                  <Tick checked={on === list.length} some={on > 0} onChange={() => flip(list.map((a) => a.id), on < list.length)} label={`All: ${reasonText(reason, tidy.days)}`} />
-                  <span className="td-group-name">{reasonText(reason, tidy.days)}</span>
-                  <span className="count">{list.length}</span>
-                </label>
-                {list.map((a) => (
-                  <label key={a.id} className={cx('td-row', off.has(a.id) && 'off')} data-agent={a.id}>
-                    <input type="checkbox" checked={!off.has(a.id)} onChange={(e) => flip([a.id], e.target.checked)} />
-                    <span className="td-name">{a.name}</span>
-                    <span className="td-last" title={a.lastPrompt || ''}>{a.lastPrompt ? messagePreview(a.lastPrompt, { plain: true }) : ''}</span>
-                    <span className="td-place">{placeOf(a, spaces)}</span>
-                    <ChatAgentMark agent={a} />
-                    <span className="row-time">{relTime(a.lastActive)}</span>
-                  </label>
-                ))}
-              </section>
-            );
-          })}
+        <p className="muted">Untick what you want to keep: Real will not suggest those chats again until you use them.</p>
+        <div className="td-list" role="group" aria-label="Chats to archive" onKeyDown={keys}>
+          {!all.length && <div className="td-empty">Nothing to tidy up.</div>}
+          {tree.map((g) => (one ? g.projects.map((p) => project(g, p)) : (
+            <Group key={g.space.id} id={g.space.id} title={g.space.title} level={1} accent={spaceAccent(spaces, g.space.id, theme)} {...{ ids: g.ids, off, flip, folded, fold, stop }}>
+              {g.projects.map((p) => project(g, p))}
+            </Group>
+          )))}
         </div>
         <div className="btn-row right">
-          <span className="td-foot">{off.size > 0 && `${off.size} will stay`}</span>
+          <span className="td-foot">{all.length > ids.length && `${all.length - ids.length} will stay`}</span>
           <button type="button" className="btn" onClick={close} data-back>Cancel</button>
-          <button ref={ok} type="button" className="btn primary" disabled={!ids.length || busy} onClick={() => { setBusy(true); archiveTidy(ids, [...off]); }}>Archive {ids.length || ''}</button>
+          <button ref={ok} type="button" className="btn primary" disabled={!ids.length || busy} onClick={() => { setBusy(true); archiveTidy(ids, all.filter((id) => off.has(id))); }}>Archive {ids.length || ''}</button>
         </div>
       </div>
     </div>

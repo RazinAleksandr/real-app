@@ -13263,10 +13263,13 @@ body.mod-held .wall-index {
   border-radius: 6px;
   background: var(--bg-editor);
 }
+.td-list {
+  scroll-padding: 56px 0 4px; /* a line the keyboard comes to is not under the group names */
+}
 .td-group {
   position: sticky;
   top: 0;
-  z-index: 1;
+  z-index: 2;
   display: flex;
   align-items: center;
   gap: 9px;
@@ -13276,11 +13279,71 @@ body.mod-held .wall-index {
   background: var(--bg-widget);
   color: var(--fg-strong);
   font-size: 12px;
-  font-weight: 600;
+}
+.td-group.td-l2 {
+  top: 28px;
+  z-index: 1;
+  padding-left: 30px;
+}
+.td-row.td-deep {
+  padding-left: 48px;
+}
+.td-group-name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
   cursor: pointer;
 }
-.td-group-name::first-letter {
-  text-transform: uppercase;
+.td-l1 .td-group-name {
+  font-weight: 600;
+}
+.td-group-name > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.td-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+.td-group.off .td-group-name {
+  color: var(--fg-faint);
+}
+/* a narrow window: the name has the room of the last message */
+@media (max-width: 760px) {
+  .td-review .td-last {
+    display: none;
+  }
+  .td-review .td-name {
+    flex: 1;
+    max-width: none;
+  }
+  .td-review .td-group,
+  .td-review .td-row {
+    gap: 7px;
+    padding: 0 8px;
+  }
+  .td-review .td-group.td-l2 {
+    padding-left: 18px;
+  }
+  .td-review .td-row.td-deep {
+    padding-left: 28px;
+  }
+}
+.td-review .td-row:has(input:focus-visible),
+.td-group:has(input:focus-visible) {
+  box-shadow: inset 2px 0 0 var(--accent);
 }
 .td-group input,
 .td-row input {

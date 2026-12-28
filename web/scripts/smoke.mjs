@@ -2033,7 +2033,7 @@ try {
       const errors = [];
       p.on('pageerror', (e) => errors.push(e.message));
       await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&features=proactive&proactive=${proactive}&${query}`);
-      await p.waitForSelector(options.isMobile ? '.m-row, .m-card' : '.row-agent');
+      await p.waitForSelector(options.viewport ? '.m-row, .m-card' : '.row-agent'); // a small window has the phone's layout
       const sent = (path) => p.evaluate((x) => (globalThis.__orbitFixtureRequests || []).filter((r) => r.path.startsWith(x)).map((r) => ({ method: r.method, body: r.body })), path);
       await run(p, sent);
       expect(!errors.length, `page errors: ${errors}`);
@@ -2084,6 +2084,107 @@ try {
     await p.waitForSelector('.toast:has-text("Archived")', { state: 'detached' });
     expect((await sent('/api/tidy/undo')).length === 1, 'no Undo sent');
   }));
+
+  const review = async (p) => {
+    await runCommand(p, 'Tidy Up Chats');
+    await p.waitForSelector('.td-review .td-group');
+    return {
+      // [level, name, count, ticked: true, false or 'some', folded]
+      groups: () => p.$$eval('.td-review .td-group', (l) => l.map((g) => {
+        const i = g.querySelector('input');
+        return [g.classList.contains('td-l2') ? 2 : 1, g.querySelector('.td-group-name').innerText.trim(), Number(g.querySelector('.count').textContent), i.indeterminate ? 'some' : i.checked, g.querySelector('.td-group-name').getAttribute('aria-expanded') === 'false'];
+      })),
+      group: (name) => p.locator('.td-review .td-group').filter({ has: p.locator(`.td-group-name > span:text-is("${name}")`) }).first(),
+      at: () => p.evaluate(() => document.activeElement?.getAttribute('aria-label') || document.activeElement?.textContent),
+    };
+  };
+
+  await check('Tidy Up: Review is by Space and project as in the sidebar; one tick keeps a whole project, "some" shows above it', () => tidyPage(async (p, sent) => {
+    const r = await review(p);
+    const was = await r.groups();
+    expect(was.filter((g) => g[0] === 1).map((g) => g[1]).join() === 'Northwind,Research,Personal', JSON.stringify(was));
+    expect(was.slice(1, 4).map((g) => g[1]).join() === 'Atlas,ledger,General', `projects: ${JSON.stringify(was)}`);
+    expect(was[0][2] === was[1][2] + was[2][2] + was[3][2], 'a Space counts its projects');
+    const ages = await p.$$eval('.td-review .td-row', (l) => l.slice(0, 5).map((x) => x.innerText.replace(/\s+/g, ' ')));
+    expect(/Quiet for a while/.test(ages[0]) && /atlas-onboarding-copy/.test(ages[0]), `not the oldest first, or no reason: ${ages}`);
+    await r.group('ledger').locator('input').click();
+    let now = await r.groups();
+    expect(now[0][3] === 'some' && now[1][3] === true && now[2][3] === false && now[4][3] === true, JSON.stringify(now));
+    await p.click('.td-review .td-row:has-text("ledger-rounding")'); // one of them goes after all
+    now = await r.groups();
+    expect(now[2][3] === 'some', JSON.stringify(now));
+    await r.group('ledger').locator('input').click(); // a part → all → none
+    expect((await r.groups())[2][3] === true, 'a tick on "some" does not take all');
+    await r.group('ledger').locator('input').click();
+    await r.group('ledger').locator('.td-group-name').click(); // folded, they still count
+    expect(!(await p.locator('.td-review .td-row:has-text("ledger-rounding")').count()) && (await r.groups())[2][4], 'not folded');
+    await r.group('Personal').locator('input').click();
+    const total = was.filter((g) => g[0] === 1).reduce((n, g) => n + g[2], 0);
+    const stay = was[2][2] + was.find((g) => g[1] === 'Personal')[2];
+    await p.waitForSelector(`.td-foot:has-text("${stay} will stay")`);
+    await p.click(`.td-review .btn.primary:has-text("Archive ${total - stay}")`);
+    const { body } = await untilSome(async () => (await sent('/api/tidy/archive'))[0]);
+    expect(body.keep.length === stay && body.ids.length === total - stay && !body.ids.some((id) => body.keep.includes(id)), JSON.stringify([body.ids.length, body.keep.length]));
+  }));
+
+  await check('Tidy Up: Review by the keyboard: one stop for Tab, arrows go through the lines and fold, Space ticks; the names a screen reader says', () => tidyPage(async (p) => {
+    const r = await review(p);
+    await p.waitForFunction(() => /^Archive/.test(document.activeElement?.textContent));
+    await p.keyboard.press('Shift+Tab');
+    await p.keyboard.press('Shift+Tab');
+    expect((await r.at()) === 'Northwind, 15 chats', `Tab came to ${await r.at()}`);
+    await p.keyboard.press('ArrowDown');
+    expect((await r.at()) === 'Atlas, 10 chats', await r.at());
+    await p.keyboard.press('ArrowDown');
+    expect(/^atlas-onboarding-copy, Quiet for a while, 3w ago$/.test(await r.at()), await r.at());
+    await p.keyboard.press('ArrowLeft'); // to its project
+    expect((await r.at()) === 'Atlas, 10 chats', await r.at());
+    await p.keyboard.press('ArrowLeft'); // folds it
+    await p.keyboard.press('ArrowDown');
+    expect((await r.at()) === 'ledger, 3 chats', await r.at());
+    await p.keyboard.press('Space');
+    const now = await r.groups();
+    expect(now[1][4] === true && now[2][3] === false && now[0][3] === 'some', JSON.stringify(now));
+    await p.keyboard.press('Tab');
+    expect((await r.at()) === 'Cancel', `Tab goes on to ${await r.at()}`);
+    await p.keyboard.press('Shift+Tab');
+    expect((await r.at()) === 'ledger, 3 chats', `Tab came back to ${await r.at()}`);
+    await p.keyboard.press('End');
+    const hidden = await p.evaluate(() => { const l = document.querySelector('.td-list').getBoundingClientRect(); const x = document.activeElement.getBoundingClientRect(); return x.top < l.top + 56 || x.bottom > l.bottom; });
+    expect(!hidden, 'the last line is not in sight');
+    await p.keyboard.press('Home');
+    expect((await r.at()) === 'Northwind, 15 chats', await r.at());
+    await p.keyboard.press('Escape');
+    await p.waitForSelector('.td-review', { state: 'detached' });
+  }));
+
+  await check('Tidy Up: Review of 339 chats starts folded by project; one Space has no level of its own; a narrow window fits', async () => {
+    await tidyPage(async (p, sent) => {
+      const r = await review(p);
+      expect(!(await p.locator('.td-review .td-row').count()) && (await r.groups()).every((g) => g[4] === (g[0] === 2)), JSON.stringify(await r.groups()));
+      const ms = await p.evaluate(async () => {
+        const t = performance.now();
+        for (const b of document.querySelectorAll('.td-l2 .td-group-name')) b.click();
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+        return performance.now() - t;
+      });
+      expect((await p.locator('.td-review .td-row').count()) === 339 && ms < 1500, `${await p.locator('.td-review .td-row').count()} rows in ${ms} ms`);
+      await r.group('Northwind').locator('input').click();
+      const { 2: n } = (await r.groups())[0];
+      await p.click(`.td-review .btn.primary:has-text("Archive ${339 - n}")`);
+      const { body } = await untilSome(async () => (await sent('/api/tidy/archive'))[0]);
+      expect(body.keep.length === n && body.ids.length === 339 - n, JSON.stringify([body.ids.length, body.keep.length]));
+    }, { query: 'tidy=many' });
+    await tidyPage(async (p) => {
+      const g = await (await review(p)).groups();
+      expect(g.map((x) => x[1]).join() === 'Atlas,ledger,General' && g.every((x) => x[0] === 1), JSON.stringify(g));
+    }, { query: 'tidy=one' });
+    await tidyPage(async (p) => {
+      await review(p);
+      const wide = await p.evaluate(() => { const l = document.querySelector('.td-list'); const n = document.querySelector('.td-row .td-name'); return { over: l.scrollWidth - l.clientWidth, page: document.documentElement.scrollWidth - innerWidth, name: n.clientWidth }; });
+      expect(wide.over <= 0 && wide.page <= 0 && wide.name >= 80, JSON.stringify(wide));
+    }, { viewport: { width: 390, height: 844 } });
+  });
 
   await check('Tidy Up: the rows on screen fly to the orb in less than a second', () => tidyPage(async (p) => {
     // the old chats are behind "Show N older": on screen first
@@ -12159,6 +12260,7 @@ try {
         await p.locator('.new-form .nf-permissions').selectOption('full');
         await press(p, '.new-form .btn.primary');
       }, '.modal.accept', { back: '.new-form' }],
+      ['Tidy Up Chats', command('tidy up chats', 'Tidy Up Chats…'), '.td-review'],
       ['Open a Space Beside', command('space beside', 'Open a Space Beside…'), '.quick-pick'],
       ['the palette', (p) => p.keyboard.press('Meta+k'), '.palette', { keys: false }],
       ['Accounts', async (p) => {
