@@ -11,6 +11,7 @@ import path from 'node:path';
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
+import { WebSocket } from 'ws';
 
 const SERVER_DIR = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-send-')));
@@ -111,6 +112,27 @@ const test = async (name, fn) => {
 try {
   await until(() => log.includes('listening on'), 'the server did not start');
   await until(async () => (await (await fetch(`http://127.0.0.1:${port}/api/agents?all=1`)).json()).length === 4, 'the four chats listed');
+
+  await test('sent from inside a chat: the graph has who, to whom and when, windows hear of it, and no text is kept or sent', async () => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/events`);
+    const heard = [];
+    ws.on('message', (d) => heard.push(JSON.parse(d)));
+    await once(ws, 'open');
+    const t0 = Date.now();
+    const say = (from, to, text) => orbit(['send', to, text], { env: { ORBIT_URL: `http://127.0.0.1:${port}`, ORBIT_AGENT_ID: sid(from) } });
+    for (const [from, to, text] of [['4444dddd', '2222bbbb', 'collect the figures'], ['2222bbbb', '4444dddd', 'figures are ready']]) {
+      const r = await say(from, to, text);
+      assert.equal(r.code, 0, r.err);
+    }
+    const talks = await until(() => { const t = heard.filter((m) => m.type === 'talk'); return t.length === 2 && t; }, 'two talk events', 5000);
+    ws.close();
+    assert.deepEqual(Object.keys(talks[0]).sort(), ['at', 'source', 'target', 'type']);
+    const { edges } = await (await fetch(`http://127.0.0.1:${port}/api/graph`)).json();
+    const [there, back] = [['4444dddd', '2222bbbb'], ['2222bbbb', '4444dddd']].map(([a, b]) => edges.find((e) => e.type === 'delegates' && e.source === sid(a) && e.target === sid(b)));
+    assert.ok(there.since >= t0 && there.since === there.at && back.since > there.since, JSON.stringify([there, back]));
+    assert.ok(!/figures/.test(fs.readFileSync(path.join(orbitHome, 'state.json'), 'utf8')), 'the text is in state.json');
+    for (const id of ['2222bbbb', '4444dddd']) fs.rmSync(path.join(TYPED, id), { force: true });
+  });
 
   await test('a stopped chat, by name from another Space\'s chat: started and sent, and the command says so', async () => {
     const r = await orbit(['send', 'site-chat', 'Here are the instructions: ship it.']);

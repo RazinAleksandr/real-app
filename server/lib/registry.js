@@ -419,6 +419,7 @@ export class Registry extends EventEmitter {
   // Name/id resolution used by the CLI-facing endpoints: exact name, id prefix, case-insensitive substring.
   resolve(q) {
     if (!q) return { agent: null, matches: [] };
+    if (this.agents.has(q)) return { agent: this.agents.get(q), matches: [this.agents.get(q)] }; // any agent's full id (Kimi's is not hex)
     const all = [...this.agents.values()];
     const pick = (arr) => (arr.length === 1 ? { agent: arr[0], matches: arr } : arr.length > 1 ? { agent: null, matches: arr } : null);
     return (
@@ -442,16 +443,24 @@ export class Registry extends EventEmitter {
     updateTopics(files, roots).catch(() => {});
   }
 
-  // Remember that one agent sent work to another (orbit send from inside a session), for the graph.
-  addLink(from, to) {
+  // One chat wrote to another (`orbit send` from inside a chat, or `orbit new` with a first message): who, to whom, the
+  // first and the last time, never what. For the Map's teams. An older Real kept only the last time (a number).
+  addLink(from, to, at = Date.now()) {
     if (!from || !to || from === to || !this.agents.has(from) || !this.agents.has(to)) return;
     if (!this.state.links) this.state.links = {};
-    this.state.links[`${from}>${to}`] = Date.now();
+    const key = `${from}>${to}`;
+    const old = this.state.links[key];
+    this.state.links[key] = { first: old ? old.first || null : at, last: at };
     saveState(this.state);
+    this.emit('talk', { source: from, target: to, at });
   }
 
+  // → [{ from, to, first, last }]; `first` is null when it is not known
   links() {
-    return Object.keys(this.state.links || {}).map((k) => k.split('>'));
+    return Object.entries(this.state.links || {}).map(([k, v]) => {
+      const [from, to] = k.split('>');
+      return { from, to, first: v?.first || null, last: v?.last || (typeof v === 'number' ? v : null) };
+    });
   }
 
   // Proactive sent this chat a message: every window and the phone mark it (`proactiveAt`) while it works on it and
@@ -477,11 +486,18 @@ export class Registry extends EventEmitter {
     saveState(this.state);
   }
 
+  // A chat got its real id: its flags, its messages with other chats and the chats it made follow it.
   moveFlags(from, to) {
     const cur = this.state.agents[from];
-    if (!cur) return;
+    const linked = Object.keys(this.state.links || {}).filter((k) => k.split('>').includes(from));
+    if (!cur && !linked.length) return;
     delete this.state.agents[from];
-    if (to) this.state.agents[to] = { ...cur, ...(this.state.agents[to] || {}) };
+    if (cur && to) this.state.agents[to] = { ...cur, ...(this.state.agents[to] || {}) };
+    for (const k of linked) {
+      if (to) this.state.links[k.split('>').map((id) => (id === from ? to : id)).join('>')] = this.state.links[k];
+      delete this.state.links[k];
+    }
+    if (to) for (const f of Object.values(this.state.agents)) if (f.parent === from) f.parent = to;
     saveState(this.state);
   }
 

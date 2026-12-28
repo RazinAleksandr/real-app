@@ -92,7 +92,7 @@ which the existing `ctx` tool already handles.
   stays. A cwd outside every Space whose repository is a project's (a worktree of the Codex app or Conductor) belongs
   to that project, not to Other. Folders not in Git stay one project each.
 - `~/.config/orbit/state.json` (server-owned):
-  `{ agents: { [sessionId]: { pinned?, archived?, parent?: sessionId, name? /* Codex */, permissions? /* what it was created with */ } }, settings: {...}, routerExamples: [...], proactive: { spaces: {[spaceId]: level}, projects: {["space/project"]: level}, muted: {[spaceId]: [kind]}, quiet: {from, to} \| null } }`
+  `{ agents: { [sessionId]: { pinned?, archived?, parent?: sessionId, name? /* Codex */, permissions? /* what it was created with */ } }, links: {["from>to"]: {first, last}} /* one chat wrote to another: when, never what */, settings: {...}, routerExamples: [...], proactive: { spaces: {[spaceId]: level}, projects: {["space/project"]: level}, muted: {[spaceId]: [kind]}, quiet: {from, to} \| null } }`
 - `~/.config/orbit/config.json` (optional): `{ port: 47800, permissions: "ask"|"auto"|"full", claudeArgs?: [...], codexArgs?: [...], activeDays: 21, remote: {enabled:false, token:"...", pushWhen:"away"|"always"} }`
 - `~/.config/orbit/cache/chat-search.sqlite` (with `-wal`, `-shm`): the chat search index ("Chat search"); it can be
   deleted at any time and is built again on the next search.
@@ -241,7 +241,7 @@ regardless.
 | GET | `/api/spaces` | | `Space[]` |
 | GET | `/api/dirs?path=&hidden=1` | | `{path, home, parent, dirs, truncated}`: the folder picker of a page without Real.app. The names of the folders in `path` (empty: the home folder; `~/…` or a full path), never files; hidden ones only with `hidden=1`; at most 2000. Only the home folder of the user Real runs as and the Spaces' folders: the path is resolved to its real path first, so `..` and links cannot lead outside, and a link inside that points outside is left out. `parent` is null at the top of what may be shown. 400 `bad_path` (relative), `not_a_folder`; 403 `outside_home`, `unreadable`; 404 `not_found` With `&machine=<short>`: the same on that other computer, through it ([Machines](#machines)). |
 | GET | `/api/agents` | `?space=&all=1` | `Agent[]` |
-| GET | `/api/graph` | `?space=` | `{nodes:[{id,type:"space"|"project"|"agent",label,spaceId,projectId,status}], edges:[{source,target,type:"contains"|"delegates"|"branches"}]}`. A `branches` edge points from `branchOf` to the new chat when both are in the result. |
+| GET | `/api/graph` | `?space=` | `{nodes:[{id,type:"space"|"project"|"agent",label,spaceId,projectId,status}], edges:[{source,target,type:"contains"|"delegates"|"branches",since?,at?}]}`. A `delegates` edge: the source made the target chat or wrote to it (`orbit new`, `orbit send`), so a helper's report is an edge back; `since` and `at` are the times of the first and the last message this way, null when not known. A `branches` edge points from `branchOf` to the new chat when both are in the result. |
 | POST | `/api/agents` | `{spaceId, projectId|null, name?, prompt?, runIn?: "checkout"\|"project"\|"root", checkout?, agentKind?: "claude"\|"codex"\|"antigravity"\|"qwen"\|"kimi"\|"opencode", account?, persistEmpty?, permissions?: "ask"\|"auto"\|"full"}` | `Agent`: creates a background session in the project folder. `runIn`: `checkout` runs in `checkout`, one of the project's `checkouts` (else 400 `bad_checkout`), the default for a project with copies (its main copy); `project` its folder; `root` the Space root (the chat still belongs to the project, `projectSet`). A Claude chat outside the copies (the Space root, the folder that holds them) starts with `--add-dir <main copy> --settings '{"env":{"CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD":"1"}}'`, so it loads the repository's CLAUDE.md (an environment variable on `claude --bg` does not reach the session; the flags stay in the job's `respawnFlags`, so resume and Branch… keep them; checked live with Claude Code 2.1.346); the prompt then follows `--` (`--add-dir` takes several folders). A copy Claude has not trusted ("Added folder not trusted") starts it without them. Codex has no such option. A chat from history resumed outside its project's copies gets the same flags. `agentKind:"codex"` starts `codex` in a PTY of the server with the Space's Codex account. `prompt` is optional for both agents. Codex 0.172.0+ uses a Real-owned app-server per account and the native remote TUI. A new chat receives its real ID before the first message, even without a rollout. Closing an empty chat drops it unless `persistEmpty:true` named and persisted it. `name` is optional: without one the agent names the chat (Claude Code from its first prompt, `claude --bg` without `-n`; Codex its thread name, else its first message, else `codex`), and only a given name is checked (409 `name_taken`). `persistEmpty` needs a name (400 `bad_name`). `account`: an account id of that agent (`GET /api/accounts`) to run this chat on instead of the Space's; unknown or another agent's → 400 `bad_account`. 409 `untrusted` is then answered with `POST /api/trust {path, account}`, which trusts the folder for that account |
 | POST | `/api/agents/:id/branch` | `{name?}` | `Agent`: Branch…, a new running chat with this chat's conversation so far, in the same folder, Space, project and account; the first chat goes on as it was. Claude: `claude --resume <id> --fork-session --bg [-n name]` with the chat's options (a new session id and a new job). Codex: `thread/fork` (`codex app-server`), then `thread/name/set` when named, and the fork runs in a PTY like a resumed chat; Codex keeps the history in the first chat's rollout (`history_base`), so the branch's `/messages` start at the fork (its terminal shows all). No name: the agent's (both keep the first chat's name; a Codex chat without a thread name shows its first message). Its `branchOf` names the first chat. 409 `name_taken`, 409 `nothing_to_branch` (no message yet), 400 `bad_root` (its folder is gone), 409 `untrusted`, 401 `not_signed_in`, 500 `branch_failed` with the agent's own first line, 504 `create_timeout` |
 | POST | `/api/agents/:id/resume` | `{free?: true}` | `Agent`: `claude --resume <id> --bg` (`-n <name>`, and the flag of Full Access for a chat that has it, when no background service knows it). 409 `job_taken` (`other`: the chat its job runs now, `running`) when its job runs another session after `/branch` or `/clear`; with `free: true` (the user confirmed) Real stops and removes that job and starts both under their own ids (SPEC above); 409 `job_not_removed` when Claude refuses to remove the job. 409 `live_elsewhere` (with `pid` for Codex) while it runs in another terminal; 500 `resume_failed` with Claude's own first line in `message` and its output in `output` |
@@ -514,6 +514,7 @@ WebSocket:
 - `/ws/events[?token=]` pushes `{"type":"agents","agents":Agent[]}` whenever anything changes (a scan every 2 s and
   diff; an account's `claude agents --json` runs again only when its `sessions/*.json` or `jobs/*/state.json` change, a
   process it listed ends, its list is 30 s old, or after the user's own action: each run costs a tenth of a CPU second), and `{"type":"notify","agentId","kind":"needs_input"|"done","name"}` on transitions working→needs_input and working→idle/done for Claude. Codex notifications follow protocol events and include `turnId`.
+  `{"type":"talk","source","target","at"}` when one chat writes to another (never the text).
   `{"type":"note","note":Note}` when a note is made, changed or placed; `{"type":"note","id","deleted":true}` when one is deleted;
   `{"type":"reminder","note":Note}` when a note's reminder comes (the page shows a toast, Real.app a notification).
   `{"type":"board","board":Board & {by, sceneChanged, elements?, files?}}` when a board is made, renamed, moved or saved
@@ -572,7 +573,7 @@ ciphertext; nothing new is trusted. The tokens are in `ORBIT_HOME/machines.json`
   `unknown_machine`. `/ws/term?agent=<id>~<m>` opens that machine's `/ws/term` through the session and passes frames
   both ways as they are; offline it closes at once with 4503.
 - **Events.** One `/ws/events` per online machine: its `agents` replace its part of the list, `spaces` reloads its
-  Spaces, `agent_renamed` and `notify` pass on with rewritten ids. A `notify` shows in this Real's windows and as this
+  Spaces, `agent_renamed`, `talk` and `notify` pass on with rewritten ids. A `notify` shows in this Real's windows and as this
   Mac's notification; phones hear from that machine directly (pair them with it), not twice through this one.
 - **States.** `online`; `connecting`; `offline` (its Real is not on the relay, or the relay is out of reach after two
   tries; `lastSeen` is when it was last online); `failed` (it removed this Real: pair again). The session reconnects
@@ -1001,13 +1002,27 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   are labelled chips (name clipped to ~18 characters, age, a house when `runsIn` is `root`); older chats are dots (size =
   log(`userCount`), opacity = recency, name on hover or zoom). When activity changes, chats glide to their new place.
   Status: open (idle and attachable) = steady green with a halo, `live_elsewhere` = the same with an outline, working = blue
-  blinking on a 1.2 s cycle, needs input = amber blinking faster, failed = red, not running = grey ring;
-  dashed `delegates` edges show delegation. A solid `branches` arrow points from each visible source to its branch.
-  The tooltip names the source and the card opens it through *Branched from*. One shared clock drives every blinking dot (sidebar, tabs, status bar, mobile, Map); it runs only while
+  blinking on a 1.2 s cycle, needs input = amber blinking faster, failed = red, not running = grey ring.
+  **Teams** (`map/team.js`): a chat that made other chats or wrote to them first leads them (`parent`, else the older
+  `since`, else the one that writes to more chats). Its chip has a mark with the number of its helpers and a bar of
+  where they stand: reported (it wrote to the lead after the last request), working, idle, no report (asked, not
+  working, has not written back), failed, needs you. At rest there are no lines. Pointing at a chat of a team or
+  picking it shows the team's lines, steps everyone else back and marks who reported (✓) and who did not (?); the
+  lead's tooltip sums the team up and stands clear of it, its card lists the team (a row picks that chat). The lines
+  (`map/routes.js`, an SVG over the canvas) keep to the gaps between blocks, columns and rows and never cross a chat
+  or a name at the zoom that fits the whole Map. On a `talk` event one spark runs along the line, once (with reduced
+  motion the line only shows for a moment). A branch's arrow from its source shows the same way, on hover or pick.
+  The tooltip names the source and the card opens it through *Branched from*.
+  **Map | Team** (`map/TeamView.jsx`; the switch shows once some chat leads others): Team is one lead chat and its
+  helpers as a list, grouped by needs you, failed, no report, working, reported back (5, then *Show more*), idle. A row has the
+  chat, its project, its question or last reply, a time line from the request to now on a scale that gives the last hours
+  the most room, and how long it waits, works or is silent; on the phone page and in a narrow window there is no time line. It opens on
+  the picked chat's team, else the largest; names above the list switch teams. Click = the chat's card, double-click or
+  Enter opens the chat, arrows walk the rows, Esc closes the card, then goes back to the Map. One shared clock drives every blinking dot (sidebar, tabs, status bar, mobile, Map); it runs only while
   some chat works or waits for input, and stops while the page is hidden and with reduced motion. Click a region to zoom (breadcrumb, Esc
   steps out), hover for a tooltip, click a chat for a card (Open, Open to the Side, Open in VS Code, Move to project, Pin,
   Send), double-click opens. Search and Today/Week/Month/All chips filter (the phone page and a narrow window: one
-  menu, Today / 7 days / 30 days / All time, as on the iPhone; no legend and no hints there). Dragging a root chat onto a project reassigns it.
+  menu, Today / 7 days / 30 days / All time, as on the iPhone; on the phone page it is only its icon while zoomed in with All time; no legend and no hints there). Dragging a root chat onto a project reassigns it.
   The last prompt and reply in chat details render Markdown, including lists, code blocks and links. Compact previews
   keep inline formatting and show link labels inside the row that opens the chat.
   Live updates move only what changed.
