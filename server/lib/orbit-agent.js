@@ -101,25 +101,12 @@ class OrbitRuntime extends PtyRuntime {
   }
 
   // Each report may follow a session change (/new or /resume in the terminal): the tab follows the chat its process has
-  // open. Orbit takes keys from its first report on, also while it works or asks something, so an answer to an approval in
-  // the first turn is not held back.
+  // open. Orbit takes input from its first report on, also while it works or asks something, so an answer to an approval in
+  // the first turn is not held back. At an approval it takes only a plain yes as a yes; other words refuse and are read.
   onProgramStatus(proc, report) {
     if (proc.alive) this.follow(proc);
     super.onProgramStatus(proc, report);
-    proc.approval = report.state === 'blocked' && report.kind === 'approval';
     proc.setReady(true);
-  }
-
-  // An approval is answered with a key: y, n or a (yes to all). Enter means yes there whatever was pasted before it, so
-  // a text is never typed at it: anything but a plain yes refuses the action, and other words then go in as a message.
-  async send(id, text, submit, options) {
-    const proc = this.get(id);
-    const answer = String(text || '').trim().toLowerCase();
-    if (!proc?.approval || !answer) return super.send(id, text, submit, options);
-    const key = ['y', 'yes', 'да'].includes(answer) ? 'y' : answer === 'a' ? 'a' : 'n';
-    proc.approval = false;
-    proc.p.write(key);
-    if (key === 'n' && !['n', 'no', 'нет'].includes(answer)) return super.send(id, text, submit, options);
   }
 
   follow(proc) {

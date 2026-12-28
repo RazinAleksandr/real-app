@@ -114,7 +114,7 @@ const write = (message) => {
 };
 const report = (state) => process.stdout.write('\\x1b]7501;state=' + state + '\\x07');
 let blocked = false;
-// At an approval a key answers, and Enter is yes; a paste goes to the input box, as in orbit-agent.
+// At an approval Enter alone does nothing and a key in the first 500 ms is dropped; pasted words and Enter answer it.
 function answer(yes) {
   blocked = false;
   report('working');
@@ -122,6 +122,11 @@ function answer(yes) {
   report('idle');
 }
 function send(text) {
+  if (blocked) {
+    if (!text) return;
+    answer(/^(y|yes)$/i.test(text));
+    if (/^(y|yes|n|no)$/i.test(text)) return;
+  }
   if (text === '/new') { open(randomUUID()); return console.log('A new chat.'); }
   write({ role: 'user', text: 'secret context ' + text, shown: text });
   report('working');
@@ -146,7 +151,6 @@ if (process.stdin.isTTY) process.stdin.setRawMode(true);
 process.stdin.setEncoding('utf8');
 let buf = '';
 process.stdin.on('data', (data) => {
-  if (blocked && !data.startsWith('\\x1b[200~')) return answer(['y', 'a', '\\r'].includes(data[0]));
   buf += data;
   if (buf.endsWith('\\r')) { send(buf.slice(0, -1).replace(/\\x1b\\[20[01]~/g, '')); buf = ''; }
 });
@@ -220,6 +224,8 @@ process.stdin.on('data', (data) => {
   await request(url + '/send', { text: 'approve', submit: true });
   await waitFor(async () => (await current()).status === 'needs_input', 'needs input');
   await request(url + '/send', { text: '', submit: true });
+  assert.equal((await current()).status, 'needs_input');
+  await request(url + '/send', { text: 'yes', submit: true });
   await waitFor(async () => (await current()).status === 'idle', 'idle after the approval');
   await request(url + '/stop', {});
   assert.equal((await current()).status, 'dormant');

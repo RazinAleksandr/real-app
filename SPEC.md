@@ -457,8 +457,8 @@ no card for it. Real starts it without its own `ORBIT_*` variables, except `ORBI
 starts with `--session-id <uuid>` and `--prompt-interactive=<text>`; a stopped one resumes with `--resume <uuid>`. Status
 comes from OSC 7501. `blocked:kind=question` is `needs_input` too, but its prompt still takes a message: Orbit asks about
 something it noticed while nothing was running. At an approval (`blocked:kind=approval`)
-`/send` presses a key: `y`, `yes` or `да` approves, `a` approves everything in the chat, and any other text refuses; words
-other than a plain no then go in as a message. Every chat in `sessions/<uuid>.jsonl` is listed (the first line names its
+Orbit takes a sent `y`, `yes`, `ok` or `да` as a yes; any other text refuses, and words that are not a plain no then reach
+it as a message. Every chat in `sessions/<uuid>.jsonl` is listed (the first line names its
 folder), shown in the Chat view with its tool calls and indexed for search; of a user message only `shown`, what the
 person typed, is chat text. A running Orbit names its chat in `open/<pid>.json`: a chat another process holds is
 `live_elsewhere`, and Move here ends that process and resumes it. After `/new` or `/resume` in the terminal,
