@@ -7,7 +7,8 @@ import { takeTour, showChecklist } from '../tour.js';
 import { isApp } from '../app.js';
 import { MOD, cx, hostCaps } from '../lib.js';
 import { useFocusReturn } from '../focus.js';
-import { REPORT_LABEL, BY_EMAIL_LABEL, loadAbout, openReport, openSupport } from '../report.js';
+import { contactCommands } from '../feedback.js';
+import { loadAbout } from '../report.js';
 
 const BASE = import.meta.env.BASE_URL;
 const LANG_KEY = 'real.guideLang';
@@ -30,8 +31,6 @@ const TEXT = {
     secs: '40 s',
     help: 'Guide',
     close: 'Close',
-    report: REPORT_LABEL,
-    byEmail: BY_EMAIL_LABEL,
     keysInBrowser: `In a browser: ${MOD}K instead of ⌥Space`,
     keysOnWindows: `${MOD}K anywhere in Real`,
   },
@@ -52,8 +51,7 @@ const TEXT = {
     secs: '40 с',
     help: 'Гайд',
     close: 'Закрыть',
-    report: 'Сообщить о проблеме…',
-    byEmail: 'Сообщить по почте…',
+    contact: { feedback: 'Написать автору…', report: 'Сообщить о проблеме…', support: 'Сообщить по почте…' },
     keysInBrowser: `В браузере: ${MOD}K вместо ⌥Space`,
     keysOnWindows: `${MOD}K в любом месте Real`,
   },
@@ -202,8 +200,9 @@ export function HelpLayer() {
           <div ref={box} className="modal guide-modal" role="dialog" aria-label={TEXT[lang].title}>
             <GuideCard />
             <div className="guide-modal-foot">
-              <button type="button" className="btn" onClick={openReport}>{TEXT[lang].report}</button>
-              <button type="button" className="btn" onClick={openSupport}>{TEXT[lang].byEmail}</button>
+              {contactCommands().map((c) => (
+                <button key={c.id} type="button" className="btn" onClick={() => (c.id === 'feedback' && closeGuide(), c.run())}>{TEXT[lang].contact?.[c.id] || c.label}</button>
+              ))}
               <span className="spacer" />
               <button type="button" className="btn" ref={close} onClick={closeGuide}>{TEXT[lang].close}</button>
             </div>

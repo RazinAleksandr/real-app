@@ -98,8 +98,9 @@ click it to see its team: lines go to its chats and the rest of the Map steps ba
 it stopped without a report. The card lists the team; click a row to go to that chat. When one chat writes to another,
 a short spark runs along the line between them.
 
-**Map | Team** at the top left shows a team as a list instead: what waits for you first, then what failed, what stopped
-without a report, what is working and what is done. Each row has the chat's question or last reply and a line of time from
+**Map | Team** at the top left shows a team as a list instead: what waits for you first, then what failed, what is working
+and what stopped within the last day. Older chats wait behind **Show N older**. The team at work opens first; the names
+above the list switch teams. Each row has the chat's question or last reply and a line of time from
 the request to now. Click a row for the chat's card, double-click to open the chat, Esc to go back to the Map. The phone page
 has it too, without the lines of time.
 
@@ -145,12 +146,14 @@ In a narrow window the Wall shows as many columns as fit, at least one. On the p
   runs inside a project folder stays in that project, so nothing lights up for it.
   If a chat is removed elsewhere, its row disappears on the next chat list update. Choosing *Archive* on a
   chat that has already disappeared also clears its row.
-- **Tidy up old chats**: when chats pile up, the orb's panel says how many can go to the archive and why: not used for 14
-  days, one message only, or their folder is gone. **Archive** takes them all, **Review** lets you untick some, **Not Now**
-  asks again in a month. **Undo** brings the whole batch back. ⌘K → *Tidy Up Chats…* does the same at any time, also with
-  Proactive off. Pinned chats, chats that work or wait for you, and the ones with a tab, a Wall tile, unsent text or a
-  reminder always stay. After the first time you can turn on *Archive old chats by itself*: once a day, with one line in
-  the panel (at the top of the archive when Proactive is off for all of Real). The period and the switch are in Settings → Chats.
+- **Tidy up old chats**: when chats pile up, the orb's panel says how many can go to the archive and why: not used for
+  14 days, one message only, or their folder is gone. **Archive** takes them all, **Review** lists them by Space and
+  project, so one tick keeps a chat, a project or a whole Space (click a name to fold it; ↑ ↓ ← → and Space work too),
+  **Not Now** asks again in a month. **Undo** brings the whole batch back. ⌘K → *Tidy Up Chats…* does the same at any
+  time, also with Proactive off. Pinned chats, chats that work or wait for you, and the ones with a tab, a Wall tile,
+  unsent text or a reminder always stay. After the first time you can turn on *Archive old chats by itself*: once a day,
+  with one line in the panel (at the top of the archive when Proactive is off for all of Real). The period and the
+  switch are in Settings → Chats.
 - **The archive**: ⌘K → *Open Archive*, or the box on the sidebar's *Archived* line. It shows when and why each chat was
   archived; tick several to bring them back. ⌘K finds archived chats too and marks them. Write in one and it is back in
   the list.
@@ -694,7 +697,8 @@ Every Space starts at **Off**: nothing is looked at until you pick a level. `"fe
   project); the iPhone remembers the chip.
 - **Settings** (the gear at the top right of Spaces): **Theme** (System, Light or Dark), **Open Chats In** (Terminal or
   Chat), **Notifications** (opens iOS Settings), **Computers**, **AI Services** (what is sent, and your permission),
-  the privacy policy, support and **About Real**. In the demo, **Leave the Demo** is here too.
+  the privacy policy, **Send Feedback…**, support and **About Real**. Send Feedback… opens a letter to the author in your
+  mail app, with Real's version and iOS under your words; you send it yourself. In the demo, **Leave the Demo** is here too.
 - **Several computers**: the iPhone can be paired with more than one: a Mac, and Real on a server or in a Coder
   workspace, with no Mac needed. On the server run `orbit pair` (a new server prints the same on its first start): a QR
   code, the link under it and "Scan with Real on your iPhone: Add Computer → Scan". **Settings → Computers → Add Computer…** has **Scan QR
@@ -1010,20 +1014,24 @@ A large new feature shows one small window after the update: what it is, **Try I
 time after the start, when you are not typing and no chat on screen needs you. The iPhone app has the same. Nothing is
 sent or counted.
 
-Now and then, when a chat has just finished, Real asks for a star on GitHub ("Enjoying Real?"); What's new ends with
-the same ask in one line. **Later** asks again in two days, five times at most; **Don't ask again** ends it, and so
-does a star.
+Now and then, when a chat has just finished, Real asks for a star on GitHub ("Enjoying Real?"). **Later** asks
+again in two days, five times at most; **Don't ask again** ends it, and so does a star.
 
-## Report a problem
+## Send feedback
 
-**Report a Problem…** is in Settings → About, in ⌘K (Ctrl+K on Windows), in Help (**?**) and in the Mac's Help menu. It
-opens the bug form on GitHub in your browser, with Real's version, your system and the installed agents filled in. Say
-what happened, change or delete anything you like, and submit it yourself: Real sends nothing. The issue is public, so
-leave out private code and names. On a phone or in a browser, the form has the version and system of the computer Real
-runs on.
+**Send Feedback…** is in Settings → About, in ⌘K (Ctrl+K on Windows), in Help (**?**), in the Mac's Help menu, at the end
+of What's new, and on the phone page. Write what works, what doesn't and what is missing; a person reads every message.
+Leave an email if you want a reply or a short call: only the author sees it, the team gets the message without it.
 
-No GitHub account? **Report by Email…** next to it opens the [support page](https://real-agents.dev/support/),
-which has an email address.
+The window shows everything that is sent: your text, the email if you gave one, and Real's version with your system.
+Nothing else goes, and nothing goes before you press Send. If it cannot be sent, your text stays for the next time.
+
+**Report a bug on GitHub** in the same window opens the bug form in your browser, with Real's version, your system and
+the installed agents filled in. Say what happened, change or delete anything you like, and submit it yourself. The issue
+is public, so leave out private code and names.
+
+If your Real has no Send Feedback…, the same places have **Report a Problem…** (the GitHub form) and **Report by
+Email…** (the [support page](https://real-agents.dev/support/), which has an email address).
 
 ## Permissions of the agents
 

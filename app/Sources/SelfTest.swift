@@ -39,6 +39,7 @@ final class SelfTest {
 
     func run() async -> Bool {
         print("Real self-test: \(Bundle.main.bundlePath)")
+        setenv("ORBIT_FEEDBACK_URL", "off", 1) // the servers it starts never write to the author
         testModels()
         testBridgeEncoding()
         testZoom()
@@ -196,15 +197,23 @@ final class SelfTest {
     private static let trickyText = "fix \"it\" \\ now\n</script><b>✓ ünï</b>\u{2028}end"
 
     private func testProblemReport() {
-        section("Help menu and Report a Problem")
+        section("Help menu, Send Feedback and Report a Problem")
         let none = Selector(("selfTest:"))
-        let report = Selector(("report:")), support = Selector(("support:"))
+        let feedback = Selector(("feedback:")), report = Selector(("report:")), support = Selector(("support:"))
         let main = MainMenu.build(MainMenu.Actions(settings: none, checkForUpdates: none, reload: none, zoomIn: none, zoomOut: none,
-                                                   actualSize: none, switchLayout: none, reportProblem: report, openSupport: support))
+                                                   actualSize: none, switchLayout: none, sendFeedback: feedback, reportProblem: report, openSupport: support))
         let help = main.items.last?.submenu
-        check("the last menu is Help, with both ways to report", help?.title == "Help"
-              && help?.items.map(\.title) == ["Report a Problem…", "Report by Email…"]
-              && help?.items.map(\.action) == [report, support], "\(help?.items.map(\.title) ?? [])")
+        let shown = { help?.items.filter { !$0.isHidden } ?? [] }
+        check("the last menu is Help, with both ways to report while the page cannot send feedback", help?.title == "Help"
+              && shown().map(\.title) == ["Report a Problem…", "Report by Email…"]
+              && shown().map(\.action) == [report, support], "\(shown().map(\.title))")
+        MainMenu.showFeedback(true, in: help)
+        check("when it can, Send Feedback… stands in for both", shown().map(\.title) == ["Send Feedback…"]
+              && shown().map(\.action) == [feedback], "\(shown().map(\.title))")
+        MainMenu.showFeedback(false, in: help)
+        check("and the two come back", shown().count == 2)
+        check("feedback message parses, a bad one is dropped", BridgeMessage(body: ["type": "feedback", "on": true]) == .feedback(on: true)
+              && BridgeMessage(body: ["type": "feedback"]) == nil)
         let system = OperatingSystemVersion(majorVersion: 15, minorVersion: 6, patchVersion: 0)
         let own = ProblemReport.form + "&version=0.12.0,%20Mac%20app&system=macOS%2015.6,%20arm64"
         let url = { (page: String?) in ProblemReport.url(fromPage: page, version: "0.12.0", system: system).absoluteString }
@@ -606,6 +615,11 @@ final class SelfTest {
               (answer?["saved"] as? Int) == 2 && (answer?["failed"] as? Int) == 0, "\(String(describing: answer))")
         let report = await bridge.problemReportURL(timeout: 2)
         check("Report a Problem asks the page for the form's address", report == "https://form.example/", report ?? "nil")
+        let opened = await bridge.openFeedback(timeout: 2)
+        check("Send Feedback opens the page's window", opened)
+        _ = await Self.evaluate(webView, "delete window.orbitApp.openFeedback; 'gone'")
+        let absent = await bridge.openFeedback(timeout: 2)
+        check("a page without it says no, so the app opens the support page", !absent)
         _ = await Self.evaluate(webView, "window.orbitApp.saveAll = () => new Promise(() => {}); 'hung'")
         let hangStarted = Date()
         let none = await bridge.saveAll(timeout: 0.5)
@@ -651,6 +665,7 @@ final class SelfTest {
     window.orbitApp = { openAgent: rec('openAgent'), selectSpace: rec('selectSpace'), openMap: rec('openMap'),
                         openPalette: rec('openPalette'), spaceEvent: rec('spaceEvent'),
                         problemReportUrl: () => Promise.resolve('https://form.example/'),
+                        openFeedback: () => true,
                         saveAll: () => new Promise((r) => setTimeout(() => r({ saved: 2, failed: 0 }), 200)) };
     const h = window.webkit.messageHandlers.orbit;
     h.postMessage({type: 'enterSpace', spaceId: 'nw'});
@@ -1389,7 +1404,7 @@ final class SelfTest {
         let line = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         process.waitUntilExit()
         let expected = ["ORBIT_APP=1", "ORBIT_NO_OSNOTIFY=1", "ORBIT_CTX_BIN=\(paths.ctxBin.path)",
-                        "ORBIT_WEB_DIST=\(paths.webDist.path)", "/.local/bin"]
+                        "ORBIT_WEB_DIST=\(paths.webDist.path)", "ORBIT_FEEDBACK_URL=off", "/.local/bin"]
         let missing = expected.filter { !line.contains($0) }
         check("server started as Resources/node Resources/server/index.js with the app's environment",
               line.hasPrefix("\(paths.node.path) \(paths.serverEntry.path)") && missing.isEmpty && !line.contains("__CFBundleIdentifier"),

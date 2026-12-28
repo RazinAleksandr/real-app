@@ -2033,7 +2033,7 @@ try {
       const errors = [];
       p.on('pageerror', (e) => errors.push(e.message));
       await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&features=proactive&proactive=${proactive}&${query}`);
-      await p.waitForSelector(options.isMobile ? '.m-row, .m-card' : '.row-agent');
+      await p.waitForSelector(options.viewport ? '.m-row, .m-card' : '.row-agent'); // a small window has the phone's layout
       const sent = (path) => p.evaluate((x) => (globalThis.__orbitFixtureRequests || []).filter((r) => r.path.startsWith(x)).map((r) => ({ method: r.method, body: r.body })), path);
       await run(p, sent);
       expect(!errors.length, `page errors: ${errors}`);
@@ -2084,6 +2084,107 @@ try {
     await p.waitForSelector('.toast:has-text("Archived")', { state: 'detached' });
     expect((await sent('/api/tidy/undo')).length === 1, 'no Undo sent');
   }));
+
+  const review = async (p) => {
+    await runCommand(p, 'Tidy Up Chats');
+    await p.waitForSelector('.td-review .td-group');
+    return {
+      // [level, name, count, ticked: true, false or 'some', folded]
+      groups: () => p.$$eval('.td-review .td-group', (l) => l.map((g) => {
+        const i = g.querySelector('input');
+        return [g.classList.contains('td-l2') ? 2 : 1, g.querySelector('.td-group-name').innerText.trim(), Number(g.querySelector('.count').textContent), i.indeterminate ? 'some' : i.checked, g.querySelector('.td-group-name').getAttribute('aria-expanded') === 'false'];
+      })),
+      group: (name) => p.locator('.td-review .td-group').filter({ has: p.locator(`.td-group-name > span:text-is("${name}")`) }).first(),
+      at: () => p.evaluate(() => document.activeElement?.getAttribute('aria-label') || document.activeElement?.textContent),
+    };
+  };
+
+  await check('Tidy Up: Review is by Space and project as in the sidebar; one tick keeps a whole project, "some" shows above it', () => tidyPage(async (p, sent) => {
+    const r = await review(p);
+    const was = await r.groups();
+    expect(was.filter((g) => g[0] === 1).map((g) => g[1]).join() === 'Northwind,Research,Personal', JSON.stringify(was));
+    expect(was.slice(1, 4).map((g) => g[1]).join() === 'Atlas,ledger,General', `projects: ${JSON.stringify(was)}`);
+    expect(was[0][2] === was[1][2] + was[2][2] + was[3][2], 'a Space counts its projects');
+    const ages = await p.$$eval('.td-review .td-row', (l) => l.slice(0, 5).map((x) => x.innerText.replace(/\s+/g, ' ')));
+    expect(/Quiet for a while/.test(ages[0]) && /atlas-onboarding-copy/.test(ages[0]), `not the oldest first, or no reason: ${ages}`);
+    await r.group('ledger').locator('input').click();
+    let now = await r.groups();
+    expect(now[0][3] === 'some' && now[1][3] === true && now[2][3] === false && now[4][3] === true, JSON.stringify(now));
+    await p.click('.td-review .td-row:has-text("ledger-rounding")'); // one of them goes after all
+    now = await r.groups();
+    expect(now[2][3] === 'some', JSON.stringify(now));
+    await r.group('ledger').locator('input').click(); // a part → all → none
+    expect((await r.groups())[2][3] === true, 'a tick on "some" does not take all');
+    await r.group('ledger').locator('input').click();
+    await r.group('ledger').locator('.td-group-name').click(); // folded, they still count
+    expect(!(await p.locator('.td-review .td-row:has-text("ledger-rounding")').count()) && (await r.groups())[2][4], 'not folded');
+    await r.group('Personal').locator('input').click();
+    const total = was.filter((g) => g[0] === 1).reduce((n, g) => n + g[2], 0);
+    const stay = was[2][2] + was.find((g) => g[1] === 'Personal')[2];
+    await p.waitForSelector(`.td-foot:has-text("${stay} will stay")`);
+    await p.click(`.td-review .btn.primary:has-text("Archive ${total - stay}")`);
+    const { body } = await untilSome(async () => (await sent('/api/tidy/archive'))[0]);
+    expect(body.keep.length === stay && body.ids.length === total - stay && !body.ids.some((id) => body.keep.includes(id)), JSON.stringify([body.ids.length, body.keep.length]));
+  }));
+
+  await check('Tidy Up: Review by the keyboard: one stop for Tab, arrows go through the lines and fold, Space ticks; the names a screen reader says', () => tidyPage(async (p) => {
+    const r = await review(p);
+    await p.waitForFunction(() => /^Archive/.test(document.activeElement?.textContent));
+    await p.keyboard.press('Shift+Tab');
+    await p.keyboard.press('Shift+Tab');
+    expect((await r.at()) === 'Northwind, 15 chats', `Tab came to ${await r.at()}`);
+    await p.keyboard.press('ArrowDown');
+    expect((await r.at()) === 'Atlas, 10 chats', await r.at());
+    await p.keyboard.press('ArrowDown');
+    expect(/^atlas-onboarding-copy, Quiet for a while, 3w ago$/.test(await r.at()), await r.at());
+    await p.keyboard.press('ArrowLeft'); // to its project
+    expect((await r.at()) === 'Atlas, 10 chats', await r.at());
+    await p.keyboard.press('ArrowLeft'); // folds it
+    await p.keyboard.press('ArrowDown');
+    expect((await r.at()) === 'ledger, 3 chats', await r.at());
+    await p.keyboard.press('Space');
+    const now = await r.groups();
+    expect(now[1][4] === true && now[2][3] === false && now[0][3] === 'some', JSON.stringify(now));
+    await p.keyboard.press('Tab');
+    expect((await r.at()) === 'Cancel', `Tab goes on to ${await r.at()}`);
+    await p.keyboard.press('Shift+Tab');
+    expect((await r.at()) === 'ledger, 3 chats', `Tab came back to ${await r.at()}`);
+    await p.keyboard.press('End');
+    const hidden = await p.evaluate(() => { const l = document.querySelector('.td-list').getBoundingClientRect(); const x = document.activeElement.getBoundingClientRect(); return x.top < l.top + 56 || x.bottom > l.bottom; });
+    expect(!hidden, 'the last line is not in sight');
+    await p.keyboard.press('Home');
+    expect((await r.at()) === 'Northwind, 15 chats', await r.at());
+    await p.keyboard.press('Escape');
+    await p.waitForSelector('.td-review', { state: 'detached' });
+  }));
+
+  await check('Tidy Up: Review of 339 chats starts folded by project; one Space has no level of its own; a narrow window fits', async () => {
+    await tidyPage(async (p, sent) => {
+      const r = await review(p);
+      expect(!(await p.locator('.td-review .td-row').count()) && (await r.groups()).every((g) => g[4] === (g[0] === 2)), JSON.stringify(await r.groups()));
+      const ms = await p.evaluate(async () => {
+        const t = performance.now();
+        for (const b of document.querySelectorAll('.td-l2 .td-group-name')) b.click();
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+        return performance.now() - t;
+      });
+      expect((await p.locator('.td-review .td-row').count()) === 339 && ms < 1500, `${await p.locator('.td-review .td-row').count()} rows in ${ms} ms`);
+      await r.group('Northwind').locator('input').click();
+      const { 2: n } = (await r.groups())[0];
+      await p.click(`.td-review .btn.primary:has-text("Archive ${339 - n}")`);
+      const { body } = await untilSome(async () => (await sent('/api/tidy/archive'))[0]);
+      expect(body.keep.length === n && body.ids.length === 339 - n, JSON.stringify([body.ids.length, body.keep.length]));
+    }, { query: 'tidy=many' });
+    await tidyPage(async (p) => {
+      const g = await (await review(p)).groups();
+      expect(g.map((x) => x[1]).join() === 'Atlas,ledger,General' && g.every((x) => x[0] === 1), JSON.stringify(g));
+    }, { query: 'tidy=one' });
+    await tidyPage(async (p) => {
+      await review(p);
+      const wide = await p.evaluate(() => { const l = document.querySelector('.td-list'); const n = document.querySelector('.td-row .td-name'); return { over: l.scrollWidth - l.clientWidth, page: document.documentElement.scrollWidth - innerWidth, name: n.clientWidth }; });
+      expect(wide.over <= 0 && wide.page <= 0 && wide.name >= 80, JSON.stringify(wide));
+    }, { viewport: { width: 390, height: 844 } });
+  });
 
   await check('Tidy Up: the rows on screen fly to the orb in less than a second', () => tidyPage(async (p) => {
     // the old chats are behind "Show N older": on screen first
@@ -2603,9 +2704,9 @@ try {
       await p.keyboard.press('Meta+g');
       await p.click('.map-mode button:text-is("Team")');
       await p.waitForSelector('.tv-lead:has-text("research-planning"):has-text("2 chats")');
-      await p.waitForSelector('.tv-head:has-text("Reported back")'); // the messages' times have come
+      await p.waitForSelector('.tv-row.reported'); // the messages' times have come
       const heads = await p.locator('.tv-head').allInnerTexts();
-      expect(heads.map((h) => h.replace(/\s*\d+$/, '')).join() === 'Needs you,Reported back', `groups: ${heads}`);
+      expect(heads.map((h) => h.replace(/\s*\d+$/, '')).join() === 'Needs you,Recent', `groups: ${heads}`);
       expect((await p.locator('.tv-row .tv-name').allInnerTexts()).join() === 'voice-latency,dash-gpu-usage', 'the order of the rows');
       expect(!(await p.locator('.map-legend, .map-tools, .map-crumbs').count()), 'the Map\'s own tools show over Team');
       expect((await p.locator('.tv-row.reported .tv-tick').count()) === 1 && (await p.locator('.tv-row.needs .tv-bar.needs').count()) === 1, 'the time lines');
@@ -2636,6 +2737,101 @@ try {
       const free = await m.evaluate(() => document.querySelector('.map-card.sheet').getBoundingClientRect().bottom <= document.querySelector('.m-tabbar').getBoundingClientRect().top);
       expect(free, 'the tab bar covers the card');
     } finally { await p.close(); await m.close(); }
+  });
+
+  await check('Map: Team of 44 chats: the wheel scrolls it and the card (WebKit, Chromium), a pinch zooms nothing; who works is on top, old ones wait behind one row, rows keep their places', async () => {
+    for (const engine of [chromium, webkit]) {
+      const which = engine === chromium ? 'Chromium' : 'WebKit';
+      const b = engine === chromium ? browser : await webkit.launch();
+      const p = await b.newPage({ viewport: { width: 1280, height: 620 } });
+      p.setDefaultTimeout(6000);
+      try {
+        await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&bigteam=1`);
+        await p.waitForSelector('.activity-bar');
+        await p.keyboard.press('Meta+g');
+        await p.waitForFunction(() => window.__orbitMap && !window.__orbitMap.busy());
+        await p.waitForTimeout(700);
+        const zoom = () => p.evaluate(() => window.__orbitMap.zoom());
+        const z0 = await zoom();
+        const at = async (sel) => { const r = await p.locator(sel).first().boundingBox(); await p.mouse.move(r.x + r.width / 2, r.y + r.height / 2); };
+        const top = (sel) => p.locator(sel).evaluate((e) => e.scrollTop);
+
+        await p.click('.map-mode button:text-is("Team")');
+        // the team at work opens, though the other one is larger and stands after it
+        await p.waitForSelector('.tv-lead:has-text("research-planning"):has-text("44 chats")');
+        const chips = await p.locator('.tv-teams .chip').allInnerTexts();
+        expect(/^research-planning/.test(chips[0]) && /^jira-triage\s*48/.test(chips[1]), `${which}: lead chats ${chips}`);
+        const heads = async () => (await p.locator('.tv-head').allInnerTexts()).map((h) => h.replace(/\s+/g, ' ')).join();
+        expect((await heads()) === 'Needs you 2,Failed 1,Working 3,Recent 7', `${which}: groups ${await heads()}`);
+        expect((await p.locator('.tv-row').last().innerText()).trim() === 'Show 31 older', `${which}: the last row`);
+        const names = () => p.locator('.tv-row .tv-name').allInnerTexts();
+        const before = await names();
+        expect(before.slice(0, 6).join() === 'voice-latency,pricing-question,nightly-import,speech-cache,usage-charts,search-titles', `${which}: the order ${before}`);
+
+        // the wheel, as a mouse sends it
+        await at('.tv-row.working');
+        await p.mouse.wheel(0, 240);
+        await p.waitForFunction(() => document.querySelector('.team-view').scrollTop > 100, null, { timeout: 2000 }).catch(() => { throw new Error(`${which}: the wheel does not scroll Team`); });
+        const covered = await p.evaluate(() => { const t = document.querySelector('.team-view'); const r = document.querySelector('.map-mode').getBoundingClientRect(); return t.getBoundingClientRect().top + t.clientTop < r.bottom; });
+        expect(!covered, `${which}: rows scroll under the Map | Team switch`);
+        await p.click('.tv-more');
+        await p.waitForSelector('.tv-more:has-text("Show fewer")');
+        expect((await names()).length === 44, `${which}: ${(await names()).length} rows with the old ones`);
+        await p.click('.tv-row:has-text("schema-sprint-1")');
+        await p.waitForSelector('.map-card');
+        await p.evaluate(() => { document.querySelector('.map-card').style.maxHeight = '160px'; });
+        const list = await top('.team-view');
+        await at('.map-card');
+        await p.mouse.wheel(0, 90);
+        await p.waitForFunction(() => document.querySelector('.map-card').scrollTop > 40, null, { timeout: 2000 }).catch(() => { throw new Error(`${which}: the wheel does not scroll the card`); });
+        expect((await top('.team-view')) === list, `${which}: the list moves under the card`);
+        // a pinch: the page must not zoom (a browser does it for a wheel with ctrl, Safari for a gesture)
+        const taken = await p.evaluate(() => ['.tv-lead', '.map-card', '.map-mode'].flatMap((s) => [
+          new WheelEvent('wheel', { deltaY: -40, ctrlKey: true, bubbles: true, cancelable: true }), new Event('gesturestart', { bubbles: true, cancelable: true }),
+        ].map((e) => !document.querySelector(s).dispatchEvent(e))));
+        expect(taken.every(Boolean), `${which}: a pinch is left to the page: ${taken}`);
+        expect((await zoom()) === z0, `${which}: the map zooms under Team`);
+        await p.keyboard.press('Escape');
+        await p.click('.tv-more');
+        await p.waitForSelector('.tv-more:has-text("Show 31 older")');
+
+        // a chat that writes in its own group stays where it is; one that goes to work moves there
+        await p.evaluate(() => window.__orbitFixtureTalk('page-links', 'research-planning', 'One more thing.'));
+        await p.waitForSelector('.tv-row:has-text("page-links"):has-text("just now")');
+        expect((await names()).join() === before.join(), `${which}: rows moved: ${await names()}`);
+        await p.click('.tv-teams .chip:has-text("jira-triage")');
+        await p.waitForSelector('.tv-lead:has-text("jira-triage")');
+        expect((await p.locator('.tv-row .tv-name').count()) === 48, `${which}: a team with old chats only shows them`);
+        await p.evaluate(() => window.__orbitFixtureTalk('research-planning', 'page-links', 'Check the time zones.'));
+        await p.waitForTimeout(600);
+        expect(await p.locator('.tv-lead:has-text("jira-triage")').count(), `${which}: the picked team was changed`);
+        await p.click('.tv-teams .chip:has-text("research-planning")');
+        await p.waitForSelector('.tv-row.working:has-text("page-links")');
+
+        // on the map itself the wheel still zooms it
+        await p.keyboard.press('Escape');
+        await p.waitForSelector('.team-view', { state: 'detached' });
+        await at('.map-canvas');
+        await p.mouse.wheel(0, -200);
+        await p.waitForTimeout(200);
+        expect((await zoom()) > z0, `${which}: the wheel no longer zooms the map`);
+      } finally { await p.close(); if (b !== browser) await b.close(); }
+    }
+    // fingers on the phone page
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 700 }, isMobile: true, hasTouch: true });
+    const m = await ctx.newPage();
+    m.setDefaultTimeout(6000);
+    try {
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1&bigteam=1`);
+      await m.locator('.m-tab[data-tab="map"]').tap();
+      await m.tap('.map-mode button:text-is("Team")');
+      await m.waitForSelector('.tv-row.working');
+      const cdp = await ctx.newCDPSession(m);
+      await cdp.send('Input.synthesizeScrollGesture', { x: 180, y: 420, yDistance: -300, gestureSourceType: 'touch', speed: 1200 });
+      expect((await m.locator('.team-view').evaluate((e) => e.scrollTop)) > 200, 'a finger does not scroll Team');
+      await cdp.send('Input.synthesizePinchGesture', { x: 180, y: 420, scaleFactor: 2, gestureSourceType: 'touch' });
+      expect((await m.evaluate(() => window.visualViewport.scale)) === 1, 'two fingers zoom the page');
+    } finally { await ctx.close(); }
   });
 
   await check('Map: double-click opens a chat; search highlights matches', async () => {
@@ -3492,7 +3688,7 @@ try {
     pg.on('pageerror', (e) => errors.push(e.message));
     pg.on('console', (msg) => msg.type() === 'error' && errors.push(msg.text()));
   };
-  const posted = (pg) => pg.evaluate(() => window.__posted.filter((m) => m.type !== 'ready' && m.type !== 'layout' && m.type !== 'theme')); // what it says at the start
+  const posted = (pg) => pg.evaluate(() => window.__posted.filter((m) => !['ready', 'layout', 'theme', 'feedback'].includes(m.type))); // what it says at the start
   const lastPosted = async (pg, n) => (await posted(pg)).slice(-n);
 
   {
@@ -3514,7 +3710,7 @@ try {
       await check('app: registers window.orbitApp and posts ready after boot', async () => {
         await a.waitForFunction(() => window.__posted.some((m) => m.type === 'ready'));
         const api = await a.evaluate(() => Object.keys(window.orbitApp || {}).sort().join(','));
-        expect(api === 'appIcon,dropFiles,folderPicked,openAgent,openMap,openNote,openPalette,openSettings,openShareLink,openSuggestion,paletteShortcut,problemReportUrl,saveAll,selectSpace,spaceEvent,spaceWindowAdded,switchLayout,updateState,zoomChanged', `orbitApp: ${api}`);
+        expect(api === 'appIcon,dropFiles,folderPicked,openAgent,openFeedback,openMap,openNote,openPalette,openSettings,openShareLink,openSuggestion,paletteShortcut,problemReportUrl,saveAll,selectSpace,spaceEvent,spaceWindowAdded,switchLayout,updateState,zoomChanged', `orbitApp: ${api}`);
       });
 
       await check('app: Spaces switch in place (no Space windows)', async () => {
@@ -6145,7 +6341,7 @@ try {
     }
   });
 
-  await check('Report a Problem: Settings, ⌘K and Help open the bug form with versions and no names; offline and without GitHub too', async () => {
+  await check('Report a Problem, in a Real that cannot send feedback: Settings, ⌘K and Help open the bug form with versions and no names; offline and without GitHub too', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
     const p = await ctx.newPage();
     watch(p);
@@ -6174,8 +6370,14 @@ try {
       await p.keyboard.press('Enter');
     };
     try {
-      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&feedback=0`);
       await p.waitForSelector('.home');
+      await p.keyboard.press('Meta+k');
+      await p.keyboard.type('>feedback');
+      await wait(200);
+      expect((await p.locator('.pal-item:has-text("Send Feedback")').count()) === 0, 'Send Feedback is offered without an address');
+      await p.keyboard.press('Escape');
+      await p.waitForSelector('.palette', { state: 'detached' });
       await palette('>report a problem', 'Report a Problem…');
       same(await last(1), FULL);
       await palette('>report by email', 'Report by Email…');
@@ -6204,101 +6406,167 @@ try {
     }
   });
 
-  await check("What's New ends with a star line until you star or choose Don't ask again: gh, the browser, already starred, keyboard", async () => {
+  await check('Send Feedback: from ⌘K, Settings, Help and the app; sends what the window shows and nothing else, keeps the text when it cannot', async () => {
     for (const engine of [chromium, webkit]) {
       const b = engine === chromium ? browser : await webkit.launch();
       const ctx = await b.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
       const p = await ctx.newPage();
       watch(p);
-      const KEY = 'orbit.starAsk.fixtures';
       await ctx.addInitScript(() => {
         window.__opened = [];
         window.open = (url) => (window.__opened.push(url), null);
+        window.__orbitFixtureAbout = { version: '0.13.0', user: 'dev', spaces: ['Northwind'], system: { os: 'macos', version: '15.6', arch: 'arm64' }, agents: [{ agent: 'claude', version: '2.1.300' }] };
       });
-      const seed = (v) => p.evaluate(([k, v]) => (v ? localStorage.setItem(k, JSON.stringify(v)) : localStorage.removeItem(k)), [KEY, v]);
-      const saved = () => p.evaluate((k) => JSON.parse(localStorage.getItem(k) || '{}'), KEY);
-      const gets = () => p.evaluate(() => globalThis.__orbitFixtureStarGets || 0);
-      const gh = (x) => p.evaluate((x) => { globalThis.__orbitFixtureStar = x; }, x);
-      const line = '.whats-new .wn-star';
-      const notes = ['### New', '- **Home.** What needs you.', '', '### Fixed', '- A finished chat no longer shows as working.'].join('\n');
-      // What's New opens from Settings → About (Esc closes it alone); it asks GET /api/star once per opening, unless
-      // Real is starred or the user said Don't ask again (then it does not ask at all).
-      const open = async (asks = 1) => {
-        const n = await gets();
-        await p.click('.sp-update .btn:has-text("What\'s new")');
-        await p.waitForSelector('.whats-new h3');
-        await wait(300);
-        const got = (await gets()) - n;
-        expect(got === asks, `GET /api/star ${got} times, not ${asks}`);
-      };
-      const close = async () => {
-        await p.keyboard.press('Escape');
-        await p.waitForSelector('.whats-new', { state: 'detached' });
-      };
+      const box = '.modal.feedback';
+      const answer = (how) => p.evaluate((how) => { globalThis.__orbitFixtureFeedback = how; }, how);
+      const sent = () => p.evaluate(() => globalThis.__orbitFixtureSent || []);
+      const words = () => p.inputValue(`${box} textarea`);
+      const gone = () => p.waitForSelector(box, { state: 'detached' });
+      const ABOUT = 'Real 0.13.0, macOS 15.6, arm64';
       try {
         await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
         await p.waitForSelector('.home');
-        await p.evaluate((notes) => {
-          window.webkit = { messageHandlers: { orbit: { postMessage: () => {} } } };
-          window.orbitApp.updateState({ current: '0.3.0', canInstall: true, announce: false, phase: 'available', version: '9.9.0', notes });
-        }, notes);
+        // ⌘K finds it by the old names too, and the old items are not next to it.
+        await p.keyboard.press('Meta+k');
+        await p.waitForSelector('.palette input');
+        await p.keyboard.type('>report a problem');
+        await p.waitForSelector('.palette .pal-item:has-text("Send Feedback…")');
+        expect((await p.locator('.pal-item:has-text("Report a Problem…"), .pal-item:has-text("Report by Email…")').count()) === 0, 'the old items stayed in ⌘K');
+        await wait(200);
+        await p.keyboard.press('Enter');
+        await p.waitForSelector(box);
+        await p.waitForSelector(`${box} .feedback-about:has-text("Also sent: ${ABOUT}. Nothing else.")`);
+        expect(await p.locator(`${box} .btn.primary`).isDisabled(), 'Send without a word');
+
+        // Offline: the text stays, Esc and a new load keep it, and Try again is the same message.
+        await answer('offline');
+        await p.keyboard.type('The Map is great.');
+        await p.keyboard.press('Tab');
+        await p.keyboard.type('dev@northwind');
+        await p.keyboard.press('Meta+Enter');
+        await p.waitForSelector(`${box} .ns-error`);
+        expect(!(await sent()).length, 'a wrong email was sent');
+        await p.keyboard.type('.example');
+        await p.keyboard.press('Meta+Enter');
+        await p.waitForSelector(`${box} .ns-error:has-text("Not sent: no connection. Your text is saved here.")`);
+        await p.click(`${box} .ns-error .link`);
+        expect((await p.evaluate(() => window.__opened.at(-1))) === 'https://real-agents.dev/support/', 'the way to write an email');
+        const first = await p.evaluate(() => JSON.parse(localStorage.getItem('orbit.feedbackDraft')).id);
+        await p.keyboard.press('Escape');
+        await gone();
+        await p.reload();
+        await p.waitForSelector('.home');
         await p.keyboard.press('Meta+Comma');
         await p.click('.sp-nav button:has-text("About")');
-        const calls = await gets();
-        expect(calls === 0, `GET /api/star before What's New: ${calls}`);
+        expect((await p.locator('.sp-about-btns .btn:has-text("Report")').count()) === 0, 'the old buttons stayed in Settings');
+        await p.click('.sp-about-btns .btn:has-text("Send Feedback…")');
+        await p.waitForSelector(box);
+        expect((await words()) === 'The Map is great.' && (await p.inputValue('#fb-email')) === 'dev@northwind.example', 'the text was lost');
+        await answer('refused');
+        await p.click(`${box} .btn.primary`);
+        await p.waitForSelector(`${box} .ns-error:has-text("Your text is saved here.")`);
+        await answer(null);
+        await p.click(`${box} .btn.primary`);
+        await gone();
+        await p.waitForSelector('.toast:has-text("Thank you. A person will read it.")');
+        const got = await sent();
+        expect(got.length === 1 && JSON.stringify(got[0]) === JSON.stringify({ id: first, text: 'The Map is great.', email: 'dev@northwind.example', about: ABOUT }), `sent: ${JSON.stringify(got)}, first id ${first}`);
+        expect((await p.evaluate(() => localStorage.getItem('orbit.feedbackDraft'))) === null, 'the sent text stayed on this computer');
 
-        // Not starred, gh signed in: the line, reached with the keyboard; Enter stars it and says thanks.
-        await open();
-        await p.waitForSelector(`${line}:has-text("Enjoying Real? A star on GitHub helps the project grow.") .wn-star-btn:has-text("Star on GitHub")`);
-        for (let i = 0; i < 8 && !(await p.evaluate(() => document.activeElement?.matches('.wn-star-btn'))); i++) await p.keyboard.press('Shift+Tab');
-        expect(await p.evaluate(() => document.activeElement?.matches('.wn-star-btn')), 'Tab does not reach Star on GitHub');
-        await p.keyboard.press('Enter');
-        await p.waitForSelector(`${line} .wn-star-thanks:has-text("Thanks!")`);
-        expect((await p.locator(`${line} .wn-star-btn`).count()) === 0, 'the button stayed');
-        expect((await p.evaluate(() => globalThis.__orbitFixtureCalls)).includes('POST /api/star'), 'no POST /api/star');
-        expect(await p.evaluate(() => !!document.activeElement?.closest('.whats-new')), 'the keyboard left What\'s New');
-        expect((await saved()).done === true, 'starred but not done');
-        await close();
-        await open(0); // starred: no line, nothing asked
-        expect((await p.locator(line).count()) === 0, 'the line after starring');
-        await close();
+        // Help; a text too long stays; the public way is a link inside.
+        await p.click('.titlebar .help-btn');
+        expect((await p.locator('.guide-modal-foot .btn:has-text("Report")').count()) === 0, 'the old buttons stayed in Help');
+        await p.click('.guide-modal-foot .btn:has-text("Send Feedback…")');
+        await p.waitForSelector(box);
+        expect((await words()) === '', 'the sent text came back');
+        await p.fill(`${box} textarea`, 'x'.repeat(5001));
+        await p.waitForSelector(`${box} .ns-hint:has-text("1 characters too long")`);
+        await p.click(`${box} .btn.primary`);
+        await p.waitForSelector(`${box} .ns-error`);
+        expect((await sent()).length === 1, 'a text too long was sent');
+        await p.click(`${box} .feedback-public`);
+        const form = await p.evaluate(() => window.__opened.at(-1));
+        expect(form.startsWith('https://github.com/RazinAleksandr/real-app/issues/new?template=bug_report.yml&version=0.13.0') && !form.includes('xxx'), `the public form: ${form.slice(0, 200)}`);
+        await p.click(`${box} .btn:has-text("Cancel")`);
+        await gone();
 
-        // Already starred (gh says so): no line, and the card never asks.
-        await seed(null);
-        await gh({ starred: true });
-        await open();
-        expect((await p.locator(line).count()) === 0, 'the line although starred');
-        expect((await saved()).done === true, 'already starred but not done');
-        await close();
-
-        // Don't ask again: no line (not even asked).
-        await seed({ v: 2, turns: 9, firstAt: 1, next: 0, until: 0, asks: 1, done: true, never: true });
-        await gh({ starred: false });
-        await open(0);
-        expect((await p.locator(line).count()) === 0, 'the line after Don\'t ask again');
-        await close();
-
-        // gh cannot star: the button turns into Open GitHub, which opens the repository.
-        await seed(null);
-        await gh({ starred: false, ok: false });
-        await open();
-        await p.click(`${line} .wn-star-btn:has-text("Star on GitHub")`);
-        await p.waitForSelector(`${line} .wn-star-btn:has-text("Open GitHub")`);
-        await p.click(`${line} .wn-star-btn`);
-        await p.waitForSelector(`${line} .wn-star-thanks`);
-        // gh missing or signed out: Open GitHub at once.
-        await close();
-        await seed(null);
-        await gh({ starred: null });
-        await open();
-        await p.click(`${line} .wn-star-btn:has-text("Open GitHub")`);
-        await p.waitForSelector(`${line} .wn-star-thanks`);
-        const opened = await p.evaluate(() => window.__opened);
-        expect(opened.length === 2 && opened.every((u) => u === 'https://github.com/RazinAleksandr/real-app'), `opened: ${JSON.stringify(opened)}`);
-        await close();
+        // The Mac's Help menu asks the page.
+        expect(await p.evaluate(() => window.orbitApp.openFeedback()), 'orbitApp.openFeedback() said no');
+        await p.waitForSelector(box);
       } finally {
         await ctx.close();
         if (b !== browser) await b.close();
+      }
+    }
+  });
+
+  await check('Send Feedback on the phone; the app hears whether the page can send it', async () => {
+    for (const on of [true, false]) {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: 'light' });
+      const p = await ctx.newPage();
+      watch(p);
+      try {
+        await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1${on ? '' : '&feedback=0'}`);
+        await p.waitForSelector('.m-device', { state: 'attached' });
+        const row = p.locator('.m-about-row:has-text("Send Feedback…")');
+        expect((await row.count()) === (on ? 1 : 0), `Send Feedback rows: ${await row.count()}, the page can send: ${on}`);
+        if (on) {
+          await row.click();
+          await p.waitForSelector('.modal.feedback');
+          const size = await p.locator('.modal.feedback').boundingBox();
+          expect(size.x >= 0 && size.x + size.width <= 390, `wider than the phone: ${JSON.stringify(size)}`);
+          expect((await p.evaluate(() => getComputedStyle(document.querySelector('.feedback-text')).fontSize)) === '16px', 'the phone zooms into the text field');
+        }
+      } finally {
+        await ctx.close();
+      }
+      const mac = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      const m = await mac.newPage();
+      watch(m);
+      await mac.addInitScript(() => {
+        window.__posted = [];
+        window.webkit = { messageHandlers: { orbit: { postMessage: (x) => window.__posted.push(x) } } };
+      });
+      try {
+        await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1${on ? '' : '&feedback=0'}`);
+        await m.waitForFunction(() => window.__posted.some((x) => x.type === 'ready'));
+        const said = await m.evaluate(() => window.__posted.filter((x) => x.type === 'feedback'));
+        expect(said.length === 1 && said[0].on === on, `posted: ${JSON.stringify(said)}`);
+        expect((await m.evaluate(() => window.orbitApp.openFeedback())) === on, 'orbitApp.openFeedback()');
+      } finally {
+        await mac.close();
+      }
+    }
+  });
+
+  await check("What's New ends with Send Feedback, reached with the keyboard, and no longer asks for a star", async () => {
+    for (const on of [true, false]) {
+      const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+      const p = await ctx.newPage();
+      watch(p);
+      try {
+        await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1${on ? '' : '&feedback=0'}`);
+        await p.waitForSelector('.home');
+        await p.evaluate(() => {
+          window.webkit = { messageHandlers: { orbit: { postMessage: () => {} } } };
+          window.orbitApp.updateState({ current: '0.3.0', canInstall: true, announce: false, phase: 'available', version: '9.9.0', notes: '### New\n- **Home.** What needs you.' });
+        });
+        await p.keyboard.press('Meta+Comma');
+        await p.click('.sp-nav button:has-text("About")');
+        await p.click('.sp-update .btn:has-text("What\'s new")');
+        await p.waitForSelector('.whats-new h3');
+        await wait(300);
+        expect(!/star/i.test(await p.locator('.whats-new').innerText()) && !(await p.evaluate(() => globalThis.__orbitFixtureStarGets)), 'What\'s New asks about a star');
+        expect((await p.locator('.wn-feedback').count()) === (on ? 1 : 0), 'the feedback row');
+        if (!on) continue;
+        const there = () => p.evaluate(() => !!document.activeElement?.closest('.wn-feedback'));
+        for (let i = 0; i < 8 && !(await there()); i++) await p.keyboard.press('Shift+Tab');
+        expect(await there(), 'Tab does not reach Send Feedback');
+        await p.keyboard.press('Enter');
+        await p.waitForSelector('.modal.feedback');
+        expect((await p.locator('.whats-new').count()) === 0, 'What\'s New stayed behind the window');
+      } finally {
+        await ctx.close();
       }
     }
   });
@@ -11992,6 +12260,7 @@ try {
         await p.locator('.new-form .nf-permissions').selectOption('full');
         await press(p, '.new-form .btn.primary');
       }, '.modal.accept', { back: '.new-form' }],
+      ['Tidy Up Chats', command('tidy up chats', 'Tidy Up Chats…'), '.td-review'],
       ['Open a Space Beside', command('space beside', 'Open a Space Beside…'), '.quick-pick'],
       ['the palette', (p) => p.keyboard.press('Meta+k'), '.palette', { keys: false }],
       ['Accounts', async (p) => {
@@ -12006,6 +12275,7 @@ try {
         await help(p);
         await press(p, '.guide-modal .guide-demo');
       }, '.demo-player', { back: '.guide-modal' }],
+      ['Send Feedback', command('send feedback', 'Send Feedback…'), '.modal.feedback'],
       ["What's New", async (p) => {
         await p.evaluate(() => window.orbitApp.updateState({ current: '0.3.0', canInstall: true, announce: false, phase: 'available', version: '9.9.0',
           notesUrl: 'https://github.example/r/v9.9.0', notes: '### New\n\n- **Home.** The Spaces as cards.' }));

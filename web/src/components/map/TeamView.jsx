@@ -1,28 +1,30 @@
 // The Map's Team view: one lead chat and every piece of work it gave out, in the order a person needs them (what waits
-// for you first), each with its time line: when the lead asked, when the chat reported, what goes on now.
+// for you first, what nobody touched for a day behind one row), each with its time line: when the lead asked, when the
+// chat reported, what goes on now. Rows and lead chats keep their places while it is open (`settle`).
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../../icons.jsx';
 import { cx, relTime, projectTitle, spaceAccent, stateOf } from '../../lib.js';
 import { openAgent, openContextMenu } from '../../state.js';
 import { agentMenuItems } from '../../menus.js';
 import { StatusDot } from '../common.jsx';
-import { WORK, WORK_LABEL, teamSummary, lastOf } from './team.js';
+import { GROUPS, GROUP_LABEL, groupOf, teamSummary, lastOf, settle, idsOf } from './team.js';
 import { Pulse } from './TeamLines.jsx';
 
 const TRUNK = 22; // x of the trunk, and how far its branches reach
 const REACH = 44;
 const HEAD_H = 30;
-const MORE = 5; // reported ones beyond these fold into one row
 const MIN = 60000;
 const HOUR = 60 * MIN;
 const TEAMS = 8; // lead chats beyond these fold into one button
 const TICKS = [[10 * MIN, '10m'], [HOUR, '1h'], [3 * HOUR, '3h'], [12 * HOUR, '12h'], [48 * HOUR, '2d'], [168 * HOUR, '1w']];
 
-// teams: map/team.js, the largest first; lead: the one shown (null: the first)
-export function TeamView({ teams, lead, setLead, agents, spaces, theme, picked, setPicked, pulses, small, mobile }) {
+// teams: map/team.js; lead: the one the person picked (null: the first one when the view opened)
+export function TeamView({ teams, lead, setLead, agents, spaces, theme, picked, setPicked, pulses, small, mobile, visible }) {
   const ref = useRef(null);
   const [width, setWidth] = useState(1000);
-  const [all, setAll] = useState(false);
+  const [older, setOlder] = useState({}); // lead id -> whether its old chats show
+  const kept = useRef({}); // the order on the screen: { teams, lead, rows }
+  const first = useRef(null);
   const [allTeams, setAllTeams] = useState(false);
   const [now, setNow] = useState(Date.now);
   useEffect(() => { // the times on the rows stay fresh
@@ -35,41 +37,58 @@ export function TeamView({ teams, lead, setLead, agents, spaces, theme, picked, 
     ro.observe(ref.current);
     return () => ro.disconnect();
   }, []);
-  const list = [...teams.values()].sort((a, b) => b.helpers.length - a.helpers.length);
-  const team = teams.get(lead) || list[0];
+  useEffect(() => { if (!visible) kept.current = {}; }, [visible]); // back on the Map tab: a fresh order
+  // the lead chats: first the teams where someone waits or works, then by their last activity
+  const list = useMemo(() => {
+    const groups = settle([...teams.values()], {
+      id: (t) => t.lead,
+      group: (t) => (t.counts.needs || t.counts.working || ['needs_input', 'working'].includes(byId(agents, t.lead)?.status) ? 'now' : 'rest'),
+      time: (t) => Math.max(byId(agents, t.lead)?.lastActive || 0, ...t.helpers.map(lastOf)),
+    }, kept.current.teams);
+    kept.current.teams = idsOf(groups, (t) => t.lead);
+    return [...(groups.get('now') || []), ...(groups.get('rest') || [])];
+  }, [teams, agents]);
+  if (!teams.has(first.current)) first.current = list[0].lead;
+  const team = teams.get(lead) || teams.get(first.current);
   const boss = team && agents.find((a) => a.id === team.lead);
   const compact = width - (picked && !small ? 340 : 0) < 760;
   const rowH = compact ? 48 : 34;
   const mid = compact ? 15 : rowH / 2; // where a branch meets its row: the status dot
 
   // rows with their y, so the tree is plain geometry
-  const { items, height } = useMemo(() => {
+  const { items, height, open } = useMemo(() => {
+    const groups = settle(team.helpers, { id: (h) => h.id, group: (h) => groupOf(h, now), time: lastOf }, kept.current.lead === team.lead ? kept.current.rows : null);
+    Object.assign(kept.current, { lead: team.lead, rows: idsOf(groups, (h) => h.id) });
+    // old chats show at once when the team had nothing else: one folded row would be an empty screen
+    const alone = (kept.current.alone ||= {});
+    alone[team.lead] ??= groups.size === 1 && groups.has('older');
+    const open = older[team.lead] ?? alone[team.lead];
     const out = [];
     let y = 10;
-    for (const w of WORK) {
-      const work = team.helpers.filter((h) => h.work === w);
-      if (!work.length) continue;
-      out.push({ head: w, n: work.length, y });
-      y += HEAD_H;
-      const fold = !all && w === 'reported' && work.length > MORE + 1;
-      for (const h of fold ? work.slice(0, MORE) : work) {
-        out.push({ h, y });
+    for (const g of GROUPS) {
+      const work = groups.get(g);
+      if (!work) continue;
+      if (g === 'older') {
+        out.push({ older: work.length, y });
         y += rowH;
+      } else {
+        out.push({ head: g, n: work.length, y });
+        y += HEAD_H;
       }
-      if (fold) {
-        out.push({ more: work.length - MORE, y });
+      for (const h of g === 'older' && !open ? [] : work) {
+        out.push({ h, y });
         y += rowH;
       }
       y += 8;
     }
-    return { items: out, height: y };
-  }, [team, all, rowH]);
+    return { items: out, height: y, open };
+  }, [team, older, rowH, now, visible]);
 
-  const oldest = Math.min(...team.helpers.map((h) => Math.min(h.asked || now, h.replied || now, h.agent.lastActive || now)));
+  const rows = items.filter((i) => i.h || i.older);
+  const oldest = Math.min(now, ...items.filter((i) => i.h).map(({ h }) => Math.min(h.asked || now, h.replied || now, h.agent.lastActive || now)));
   const span = Math.max(30 * MIN, now - oldest);
   // recent minutes get more room than old days
   const at = (t) => 100 * (1 - Math.log1p(Math.max(0, now - t) / (8 * MIN)) / Math.log1p(span / (8 * MIN)));
-  const rows = items.filter((i) => i.h || i.more);
   const branch = (y) => `M${TRUNK} 0V${y - 8}Q${TRUNK} ${y} ${TRUNK + 8} ${y}H${REACH}`;
   const move = (e) => {
     const d = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
@@ -105,7 +124,7 @@ export function TeamView({ teams, lead, setLead, agents, spaces, theme, picked, 
       <div className="tv-body" style={{ height }}>
         <svg className="tv-tree" width={REACH + 4} height={height} aria-hidden="true">
           {rows.length > 0 && <path className="tl-line" d={`M${TRUNK} 0V${rows[rows.length - 1].y + mid - 8}`} />}
-          {rows.map((r) => <path key={r.h?.id || 'more'} className="tl-line" d={`M${TRUNK} ${r.y + mid - 8}Q${TRUNK} ${r.y + mid} ${TRUNK + 8} ${r.y + mid}H${REACH}`} />)}
+          {rows.map((r) => <path key={r.h?.id || 'older'} className="tl-line" d={`M${TRUNK} ${r.y + mid - 8}Q${TRUNK} ${r.y + mid} ${TRUNK + 8} ${r.y + mid}H${REACH}`} />)}
           {pulses.map((p) => {
             const other = p.source === team.lead ? p.target : p.target === team.lead ? p.source : null;
             const r = other && rows.find((i) => i.h?.id === other);
@@ -127,9 +146,11 @@ export function TeamView({ teams, lead, setLead, agents, spaces, theme, picked, 
         )}
         {items.map((i) =>
           i.head ? (
-            <div key={i.head} className={cx('tv-head', i.head)} style={{ top: i.y }}>{WORK_LABEL[i.head]} <span>{i.n}</span></div>
-          ) : i.more ? (
-            <button key="more" type="button" className="tv-row tv-more" style={{ top: i.y, height: rowH }} onClick={() => setAll(true)}>Show {i.more} more</button>
+            <div key={i.head} className={cx('tv-head', i.head)} style={{ top: i.y }}>{GROUP_LABEL[i.head]} <span>{i.n}</span></div>
+          ) : i.older ? (
+            <button key="older" type="button" className="tv-row tv-more" aria-expanded={open} style={{ top: i.y, height: rowH }} onClick={() => setOlder({ ...older, [team.lead]: !open })}>
+              {open ? 'Show fewer' : `Show ${i.older} older`}
+            </button>
           ) : (
             <Row key={i.h.id} h={i.h} y={i.y} height={rowH} at={at} now={now} spaces={spaces} theme={theme} compact={compact} picked={picked === i.h.id} setPicked={setPicked} />
           ),
@@ -138,6 +159,8 @@ export function TeamView({ teams, lead, setLead, agents, spaces, theme, picked, 
     </div>
   );
 }
+
+const byId = (agents, id) => agents.find((a) => a.id === id);
 
 function when(h, now) {
   const t = (x) => relTime(x, now) || 'now';

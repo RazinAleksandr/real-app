@@ -665,7 +665,13 @@ export default function MapView({ visible, mobile = false }) {
 
     // Wheel: vertical wheel and pinch zoom around the pointer; horizontal swipe pans. Capture phase, so
     // cytoscape's own wheel handler (and its sensitivity warning) never runs.
+    // Over a panel that covers the map (the Team view, a chat's card) the wheel scrolls the panel; a pinch there does
+    // nothing (left alone, it would zoom the whole page).
     const onWheel = (e) => {
+      if (live.current.mode === 'team' || e.target.closest?.('.map-card')) {
+        if (e.ctrlKey) e.preventDefault();
+        return;
+      }
       e.preventDefault();
       e.stopPropagation();
       userMovedRef.current = true;
@@ -680,6 +686,8 @@ export default function MapView({ visible, mobile = false }) {
       cy.zoom({ level, renderedPosition: { x: e.clientX - r.left, y: e.clientY - r.top } });
     };
     wrap.addEventListener('wheel', onWheel, { passive: false, capture: true });
+    const noPageZoom = (e) => e.preventDefault(); // Safari's trackpad pinch is an event of its own
+    wrap.addEventListener('gesturestart', noPageZoom);
     const onDown = () => {
       userMovedRef.current = true;
     };
@@ -888,6 +896,7 @@ export default function MapView({ visible, mobile = false }) {
     return () => {
       ro.disconnect();
       wrap.removeEventListener('wheel', onWheel, { capture: true });
+      wrap.removeEventListener('gesturestart', noPageZoom);
       el.removeEventListener('pointerdown', onDown);
       el.removeEventListener('mouseleave', leave);
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
@@ -1099,7 +1108,7 @@ export default function MapView({ visible, mobile = false }) {
   // Team opens on the team of the picked chat
   const showMode = (k) => {
     if (k === mode) return;
-    if (k === 'team' && team && picked) setLead(team.lead);
+    if (k === 'team') setLead(team && picked ? team.lead : null);
     setPicked(null);
     setAsked(k);
   };
@@ -1183,7 +1192,7 @@ export default function MapView({ visible, mobile = false }) {
       </div>
 
       {mode === 'team' && (
-        <TeamView teams={teams} lead={lead} setLead={setLead} agents={agents} spaces={spaces} theme={theme} picked={picked} setPicked={setPicked} pulses={pulses} small={small} mobile={mobile} />
+        <TeamView teams={teams} lead={lead} setLead={setLead} agents={agents} spaces={spaces} theme={theme} picked={picked} setPicked={setPicked} pulses={pulses} small={small} mobile={mobile} visible={visible} />
       )}
 
       <div className="map-top">

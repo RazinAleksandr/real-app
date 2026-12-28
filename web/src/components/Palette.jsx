@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { REPORT_LABEL, BY_EMAIL_LABEL, loadAbout, openReport, openSupport } from '../report.js';
+import { contactCommands } from '../feedback.js';
+import { loadAbout } from '../report.js';
 import Icon from '../icons.jsx';
 import { api, RELAY_MODE } from '../api.js';
 import {
@@ -251,8 +252,7 @@ function buildCommands(s) {
     { id: 'archive', label: 'Open Archive', run: () => openArchive() },
     { id: 'usage', label: 'Open Usage (Limits and Cost)', run: () => openUsage() },
     { id: 'add-account', label: 'Add Account… (Claude, Codex or Antigravity)', run: () => openAddAccount('claude') },
-    { id: 'report', label: REPORT_LABEL, run: openReport },
-    { id: 'support', label: BY_EMAIL_LABEL, run: openSupport },
+    ...contactCommands(),
     { id: 'refresh', label: 'Reload Chats', run: () => refresh().catch((e) => errorToast(e)) },
   );
   return cmds;
@@ -265,6 +265,9 @@ function isNamed(item, words) {
   const name = (item?.cmd?.label || item?.project?.title || item?.space?.title || item?.agent?.name || '').toLowerCase();
   return words.length > 0 && words.every((w) => name.includes(w.toLowerCase()));
 }
+
+// By its name, or by another word for it (`also`).
+const commandScore = (query, c) => bestScore(query, [c.label, ...(c.also || [])]);
 
 // The whole name of a command, its "…" or not.
 const isWholeName = (query, label) => label.toLowerCase().replace(/…$/, '') === query.toLowerCase().replace(/(…|\.{3})$/, '');
@@ -447,7 +450,7 @@ function PaletteInner({ initial, panel = false, onDone }) {
 
     if (isCommand) {
       const cmds = commandsNow()
-        .map((c) => ({ c, s: query ? fuzzyScore(query, c.label) : 0 }))
+        .map((c) => ({ c, s: query ? commandScore(query, c) : 0 }))
         .filter((x) => x.s >= 0)
         .sort((a, b) => b.s - a.s)
         .map(({ c }) => ({ type: 'command', cmd: c, key: `c:${c.id}` }));
@@ -516,7 +519,7 @@ function PaletteInner({ initial, panel = false, onDone }) {
     if (sps.length && !routeEligible) out.push({ title: 'Spaces', items: spaceItems(sps.slice(0, 3).map(({ sp }) => sp)) });
 
     const cmds = commandsNow()
-      .map((c) => ({ c, s: fuzzyScore(query, c.label) }))
+      .map((c) => ({ c, s: commandScore(query, c) }))
       .filter((x) => x.s >= 0)
       .sort((a, b) => isWholeName(query, b.c.label) - isWholeName(query, a.c.label) || b.s - a.s)
       .slice(0, routeEligible ? 2 : 4)

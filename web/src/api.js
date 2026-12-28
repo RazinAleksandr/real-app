@@ -204,6 +204,7 @@ export async function fileBlob(path, machine) {
 export const api = {
   health: () => request('GET', '/api/health'),
   about: () => request('GET', '/api/about'),
+  sendFeedback: (body) => request('POST', '/api/feedback', body),
   // Tidy Up and the archive (server lib/tidy.js). `look`: also after Not Now. The changes answer { agents, tidy, … }.
   tidy: (look) => request('GET', '/api/tidy' + (look ? '?look=1' : '')),
   held: (report) => request('PUT', '/api/tidy/held', report),

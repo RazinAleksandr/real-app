@@ -15,7 +15,7 @@
   if (new URLSearchParams(location.search).has('poster')) return;
 
   // ---------------------------------------------------------------- send this page to the computer that runs Real
-  const link = ($('link[rel="canonical"]') || location).href;
+  const link = ($('link[rel="canonical"]') || location).href + (window.realFrom ? `?from=${window.realFrom}` : '');
   for (const b of $$('[data-share]')) {
     const was = b.textContent;
     let t = 0;

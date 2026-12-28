@@ -44,6 +44,7 @@ services:
   real:
     environment:
       ORBIT_PUBLIC_URL: ${BASE}
+      ORBIT_FEEDBACK_URL: 'off'
       ORBIT_CODEX_BIN: /opt/real/server/test/fake-codex.mjs
       FAKE_CODEX_TURN_MS: "800"
     volumes:

@@ -258,7 +258,7 @@ itself. Both while remote or the relay is on, if nobody has touched the Mac for 
 `remote.pushWhen: "always"` sends regardless.
 
 | Method | Path | Body / query | Result |
-| GET | `/api/health` | | public: `{ok, version, scanMs, authed, capabilities: {host: "mac"\|"windows"\|"server", windows, vscode, lan}}`. `windows`/`vscode`: ctx is here (Space windows, Open in VS Code; never on Windows or a server); `lan`: the local network mode. The page hides what is false |
+| GET | `/api/health` | | public: `{ok, version, scanMs, authed, capabilities: {host: "mac"\|"windows"\|"server", windows, vscode, lan, feedback}}`. `windows`/`vscode`: ctx is here (Space windows, Open in VS Code; never on Windows or a server); `lan`: the local network mode; `feedback`: the server knows where to send feedback (the author's Worker, or `ORBIT_FEEDBACK_URL`; `off` turns it off). The page hides what is false |
 |---|---|---|---|
 | GET | `/api/spaces` | | `Space[]` |
 | GET | `/api/dirs?path=&hidden=1` | | `{path, home, parent, dirs, truncated}`: the folder picker of a page without Real.app. The names of the folders in `path` (empty: the home folder; `~/…` or a full path), never files; hidden ones only with `hidden=1`; at most 2000. Only the home folder of the user Real runs as and the Spaces' folders: the path is resolved to its real path first, so `..` and links cannot lead outside, and a link inside that points outside is left out. `parent` is null at the top of what may be shown. 400 `bad_path` (relative), `not_a_folder`; 403 `outside_home`, `unreadable`; 404 `not_found` With `&machine=<short>`: the same on that other computer, through it ([Machines](#machines)). |
@@ -375,9 +375,10 @@ itself. Both while remote or the relay is on, if nobody has touched the Mac for 
 | GET | `/api/archive` | | `{claudeDays, chats: [Agent & {canDelete, subs, why}]}`, also chats past the list's age. `subs`: its sub-agents' chats, which go with it; `why`: why it cannot be deleted now (null: its agent has no command) |
 | POST | `/api/archive/restore` | `{ids}` | Unarchive several. `{agents, tidy}` |
 | POST | `/api/archive/delete` | `{ids}` | Deletes archived chats with their agents' own commands. `{agents, tidy, deleted: [id], failed: [{id, name, message}]}` |
-| GET | `/api/about` | | `{version, system: {os: "macos"\|"windows"\|"linux", version, arch, distro?}, agents: [{agent, version\|null}]}` for Report a Problem: read from files (`lib/about.js`), no agent is started; an agent's version is null when its install does not show it |
-| GET | `/api/star` | | `{starred: true\|false\|null, url}`: `gh api user/starred/RazinAleksandr/real-app` with the user's own GitHub CLI (`ORBIT_GH_BIN`); null when gh is missing or signed out. The UI asks only right before it would show the "Enjoying Real?" card, and when What's New opens (for its star line) |
-| POST | `/api/star` | | `{ok, url}`: `gh api -X PUT user/starred/…`, only on the user's click (the card, What's New's star line, or Settings → About) |
+| GET | `/api/about` | | `{version, system: {os: "macos"\|"windows"\|"linux", version, arch, distro?}, agents: [{agent, version\|null}]}` for Send Feedback (version and system only) and Report a Problem: read from files (`lib/about.js`), no agent is started; an agent's version is null when its install does not show it |
+| POST | `/api/feedback` | `{id, text, email: string\|null, about}` | `{ok}` once the author's Worker has stored it. Sends exactly these four fields to the author's Worker, `https://feedback.real-agents.dev/` (`lib/feedback.js`; `ORBIT_FEEDBACK_URL` names another or `off`), only on the person's Send. 404 `feedback_off` (no address), 400 `feedback_empty` / `feedback_too_long` (over 5,000 characters) / `feedback_refused`, 429 `feedback_too_many`, 502 `feedback_unreachable`. The same `id` twice is one message |
+| GET | `/api/star` | | `{starred: true\|false\|null, url}`: `gh api user/starred/RazinAleksandr/real-app` with the user's own GitHub CLI (`ORBIT_GH_BIN`); null when gh is missing or signed out. The UI asks only right before it would show the "Enjoying Real?" card |
+| POST | `/api/star` | | `{ok, url}`: `gh api -X PUT user/starred/…`, only on the user's click (the card, or Settings → About) |
 | GET | `/api/accounts` | | `{accounts: Account[], loginChanges: LoginChange[]}`: Claude and Codex accounts plus the shared Google account when `agy` is installed. Claude and Codex use cached `claude auth status` / `codex login status` (refreshed in the background every 5 min, and as soon as the login named in a Claude folder's `.claude.json`, its `oauthAccount` e-mail and organization, is another one: a stat per folder, no `claude` run). `loginChanges`: Claude account folders now signed in to another login than the one Real knows (below) |
 | POST | `/api/accounts/login-changes/:id/keep` | | `{ok}`: the new login is that folder's login from now on (`account_login_resolved`); settled already → 404 `not_found` |
 | PUT | `/api/spaces/:id/account` | `{account: "default"\|"<accountId>"\|"new", agent?: "claude"\|"codex"}` | `{ok, account}`: Claude runs `ctx account` (without `ctx`, on Windows, the server writes `claude_config_dir` in contexts.json itself; `new`: `~/.claude-accounts/<space>` with the shared settings linked to `~/.claude`); Codex writes `codex_home` in contexts.json (`new`: `~/.codex-accounts/<space>`, with config.toml, AGENTS.md, skills, plugins, prompts and rules linked to `~/.codex`); broadcasts `{type:"spaces"}` |
@@ -1110,13 +1111,17 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   motion the line only shows for a moment). A branch's arrow from its source shows the same way, on hover or pick.
   The tooltip names the source and the card opens it through *Branched from*.
   **Map | Team** (`map/TeamView.jsx`; the switch shows once some chat leads others): Team is one lead chat and its
-  helpers as a list, grouped by needs you, failed, no report, working, reported back (5, then *Show more*), idle. A row has the
+  helpers as a list: needs you, failed, working, recent (reported or silent, active within the last day), then *Show N older*
+  for the rest, failed and unreported ones too; what needs you or works is never folded, and a team with old chats only
+  shows them. Newest first inside a group. While the view is open a row keeps its place until its chat changes group. A row has the
   chat, its project, its question or last reply, a time line from the request to now on a scale that gives the last hours
   the most room, and how long it waits, works or is silent; on the phone page and in a narrow window there is no time line. It opens on
-  the picked chat's team, else the largest; names above the list switch teams. Click = the chat's card, double-click or
+  the picked chat's team, else the first: teams where someone waits or works, then by last activity; names above the list
+  switch teams, and the team shown stays until the person picks another. The wheel, a trackpad and a finger scroll the list
+  and the chat's card, never the map under them; a pinch there does nothing. Click = the chat's card, double-click or
   Enter opens the chat, arrows walk the rows, Esc closes the card, then goes back to the Map.
   **The iPhone app** (`RealKit/Teams.swift`, `RealKit/MapRoutes.swift`, `MapView.swift`, `TeamList.swift`) has the same
-  leads, groups and words from the same `/api/graph` (read when the Map shows and when chats come or go) and `talk`
+  leads and words (its groups are still needs you, failed, no report, working, reported back) from the same `/api/graph` (read when the Map shows and when chats come or go) and `talk`
   events. A lead's chip has the mark with its number (no bar). A tap on the mark shows the team: its lines, everyone else
   back; the Map moves only when a part of the team is off screen. The mark again, or a tap beside the chats, shows the
   whole Map where it was. A tap on the chat itself opens its card as before. **Map | Team** is at the top left; a row opens
@@ -1262,19 +1267,26 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   replies and at least an hour after the first one. Each showing (and Later or ×) sets the next one at 15 more finished
   replies and 2 days; at most 5 showings in all. Star on GitHub stars through the user's `gh` (POST `/api/star`), else
   opens the repository; "Don't ask again", a star, an opened repository, or `gh` saying it is starred end it for good.
-  What's New ends with one row, "Enjoying Real? A star on GitHub helps the project grow." and a Star on GitHub button
-  (the same star, then "Thanks!"), shown while Real is not starred and "Don't ask again" was not chosen (it asks GET
-  `/api/star` when it opens). The counters are in localStorage `orbit.starAsk` (`{v: 2, turns, firstAt, next, until,
+  The counters are in localStorage `orbit.starAsk` (`{v: 2, turns, firstAt, next, until,
   asks, done, never}`); counters from before version 2 (`step`, doubled by each Later) move over: a Later pressed then
   counts as a showing and is followed by the new rhythm, `done` and `never` stay.
-- **Report a Problem** (`report.js`): Settings → About, ⌘K, Help (**?**) and Real.app's Help menu open GitHub's bug form
+- **Send Feedback…** (`feedback.js`, `Feedback.jsx`): the one way to write to the author, in Settings → About, ⌘K,
+  Help (**?**), Real.app's Help menu, the last row of What's New and the phone page, when `capabilities.feedback` is on.
+  A window with the text, an optional email and a line that shows the rest of what is sent: "Also sent: Real 0.13.0,
+  macOS 15.6, arm64. Nothing else." (from GET `/api/about`). Send is ⌘↩; the text stays in localStorage
+  `orbit.feedbackDraft` until it is sent, with its `id` after a failed try, so Try again cannot make two. An error
+  offers an email instead; "Report a bug on GitHub" is a link in the window. Nothing asks for feedback on its own. The
+  message goes through Real's server to a Worker (`feedback/`), which passes it to the author's Telegram chat, and
+  without the email to the team's group. When the
+  capability is off (no address, an older server, the demo) the same places have Report a Problem… and Report by Email….
+- **Report a Problem** (`report.js`): the link in Send Feedback, or the item in its place, opens GitHub's bug form
   (`.github/ISSUE_TEMPLATE/bug_report.yml`) in the browser, filled in through the address: `version` (Real's, and where
   the page runs: Mac app, Windows app, browser, phone browser, the demo; "on a server" for a headless one), `system` and
   `agents` of the computer the server runs on (GET `/api/about`, asked when Settings, ⌘K or Help opens). Real sends
   nothing. `report-url.js` puts only names from its own lists and numbers there, never a path, a name or a log, so the
   address stays under 1,000 characters. Without an answer the form opens with the version and system the page knows; the
   demo asks nothing and has them from its own address (`&version=`, `&host=`). The field ids are used by released
-  apps and do not change. **Report by Email…** next to it opens the support page, which has the email address.
+  apps and do not change. **Report by Email…** opens the support page, which has the email address.
 - **Orbit.app**: one native window; Spaces switch in place (an earlier per-Space window mode was removed at the user's request).
 - **Keys**: Cmd+K palette · Cmd+1..9 tabs (on the Wall: its tiles) · Cmd+W close tab · Cmd+N new chat in the current project · Cmd+G map · Cmd+E Wall · Cmd+Shift+I next chat that needs input · Cmd+I inbox.
 - **Mobile** (a phone's browser: under 768 px with touch and no mouse; a computer and a tablet have *The mobile layout*
@@ -1727,6 +1739,10 @@ archive (one Undo brings them back), and only the user deletes. Plain rules, no 
   also in Settings → Chats): once in 24 hours, from 10 minutes after the start, without a notification; the panel shows
   "Archived N chats · Undo" for a day. With `features.proactive` off there is no orb: the archive page says it at the
   top, while the batch can be undone (`last`, null once none of its chats is archived).
+- **Review** lists them by Space → project → chat in the sidebar's order (General last, the longest unused chat first), with
+  the reason in the chat's line. A tick at each level; a part of a group shows as "some". Unticking a group keeps the chats
+  suggested in it now (`keep` has their ids; the server knows no groups). With one Space there is no Space level. From 60
+  chats the projects start folded. The list is one stop for Tab: ↑ ↓ Home End go through the lines, → ← unfold and fold.
 - **A batch** checks every chat again right before; running ones are stopped first, and one that started to work stays. Each
   write to state.json has the archived chats and the batch together, so an Undo after a restart brings back exactly what was
   archived; the daily run goes on in its batch. Changes run one at a time.

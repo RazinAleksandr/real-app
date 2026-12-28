@@ -100,8 +100,6 @@ privacy and network, FAQ), [use cases](https://real-agents.dev/use-cases/), and
   you open or message them.
 - Real for Android (the phone page in Chrome, with notifications) isn't on Google Play yet; build it from source
   ([android/README.md](android/README.md)) or open Real in Chrome on the phone from the same QR code.
-- Building the Mac app from source needs `ctx`, whose sources aren't public yet. The server and the web UI build
-  without it ([CONTRIBUTING.md](CONTRIBUTING.md)).
 
 </details>
 

@@ -75,7 +75,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         NSApp.mainMenu = MainMenu.build(MainMenu.Actions(
             settings: #selector(openSettings(_:)), checkForUpdates: #selector(checkForUpdates(_:)), reload: #selector(reloadPage),
             zoomIn: #selector(zoomIn(_:)), zoomOut: #selector(zoomOut(_:)), actualSize: #selector(actualSize(_:)),
-            switchLayout: #selector(switchLayout(_:)), reportProblem: #selector(reportProblem(_:)),
+            switchLayout: #selector(switchLayout(_:)), sendFeedback: #selector(sendFeedback(_:)), reportProblem: #selector(reportProblem(_:)),
             openSupport: #selector(openSupport(_:))))
         wire()
         statusMenu = makeStatusMenu()
@@ -351,6 +351,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             if page == .main { mainWindow.barPressed() }
         case .theme(let dark):
             if page == .main { mainWindow.setTheme(dark: dark) }
+        case .feedback(let on):
+            if page == .main { MainMenu.showFeedback(on, in: NSApp.mainMenu?.items.last?.submenu) }
         case .paletteShortcut(let change):
             guard page == .main, let paletteShortcut else { return }
             sendPaletteShortcut(refused: paletteShortcut.apply(change))
@@ -486,6 +488,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         mainWindow.bridge.call(.switchLayout())
     }
 
+    /// The page's window; the support page, with an email address, when the page is not there (the server is down).
+    @objc private func sendFeedback(_ sender: Any?) {
+        showMainWindow()
+        Task {
+            if !(await mainWindow.bridge.openFeedback(timeout: 1.5)) { NSWorkspace.shared.open(ProblemReport.support) }
+        }
+    }
+
     @objc private func reportProblem(_ sender: Any?) {
         Task {
             let page = await mainWindow.bridge.problemReportURL(timeout: 1.5)
@@ -559,6 +569,7 @@ enum MainMenu {
         let zoomOut: Selector
         let actualSize: Selector
         let switchLayout: Selector
+        let sendFeedback: Selector
         let reportProblem: Selector
         let openSupport: Selector
     }
@@ -625,10 +636,19 @@ enum MainMenu {
             item("Bring All to Front", #selector(NSApplication.arrangeInFront(_:))),
         ])
         NSApp.windowsMenu = window
-        NSApp.helpMenu = submenu("Help", [
+        let help = submenu("Help", [
+            item("Send Feedback…", actions.sendFeedback),
             item("Report a Problem…", actions.reportProblem),
             item("Report by Email…", actions.openSupport),
         ])
+        NSApp.helpMenu = help
+        showFeedback(false, in: help)
         return main
+    }
+
+    /// Help has one way to write to the author, Send Feedback…, or the two others while the page cannot send it.
+    @MainActor
+    static func showFeedback(_ on: Bool, in help: NSMenu?) {
+        for (index, item) in (help?.items ?? []).prefix(3).enumerated() { item.isHidden = (index == 0) != on }
     }
 }

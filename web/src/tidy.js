@@ -4,6 +4,7 @@
 import { api } from './api.js';
 import { getState, setState, toast, dismissToast, errorToast, confirmDialog, openTab, refresh, agentById, visibleSpaces } from './state.js';
 import { reportHeld } from './held.js';
+import { projectTitle, sortProjects } from './lib.js';
 
 // Why a chat can go, in the user's words: the card and Review say it with the period, the archive about one chat.
 export const TIDY_REASONS = ['quiet', 'try', 'folder'];
@@ -25,6 +26,23 @@ export function loadTidy() {
 export function tidyItems(s = getState()) {
   const shown = new Set(visibleSpaces(s).map((sp) => sp.id));
   return (s.tidy?.items || []).filter((x) => { const a = agentById(x.id, s); return a && !a.archived && shown.has(a.spaceId); });
+}
+
+// Those chats as Review shows them, in the sidebar's order: [{space, ids, projects: [{id, title, ids, chats}]}], General
+// after the projects, the longest unused chat first.
+export function tidyTree(s = getState()) {
+  const why = new Map(tidyItems(s).map((x) => [x.id, x.reason]));
+  const old = [...why.keys()].map((id) => ({ ...agentById(id, s), why: why.get(id) })).sort((a, b) => a.lastActive - b.lastActive);
+  return visibleSpaces(s).flatMap((space) => {
+    const mine = old.filter((a) => a.spaceId === space.id);
+    if (!mine.length) return [];
+    const of = (list, id) => list.filter((a) => (a.projectId || null) === id);
+    const live = s.agents.filter((a) => a.spaceId === space.id && !a.archived);
+    const named = [...new Set(mine.map((a) => a.projectId).filter(Boolean))].map((id) => ({ id, title: projectTitle(space, id), items: of(live, id) }));
+    const projects = [...sortProjects(named, s.projectSort.sidebar), { id: null, title: projectTitle(space, null) }]
+      .map(({ id, title }) => ({ id, title, chats: of(mine, id) })).filter((p) => p.chats.length).map((p) => ({ ...p, ids: p.chats.map((a) => a.id) }));
+    return [{ space, projects, ids: mine.map((a) => a.id) }];
+  });
 }
 
 // Open Review: from the card, or "Tidy Up Chats…" in the palette (which looks again, also after Not Now).
@@ -146,7 +164,7 @@ const onScreen = (el) => {
 };
 
 // Where the chats leave from: their rows in Review when it is open, else the sidebar's rows; the ones folded under
-// "Show N older" come out of that line, a few for each.
+// "Show N older", or in a folded group of Review, come out of that line, a few for each.
 function starts(ids) {
   const want = new Set(ids);
   const out = [];
@@ -157,12 +175,10 @@ function starts(ids) {
     const r = onScreen(el);
     if (r) { out.push({ id: el.dataset.agent, r, el }); seen.add(el.dataset.agent); }
   }
-  if (!review) {
-    for (const el of document.querySelectorAll('.tree .row-more[data-older]')) {
-      const r = onScreen(el);
-      if (!r) continue;
-      for (const id of el.dataset.older.split(' ').filter((x) => want.has(x) && !seen.has(x)).slice(0, 5)) out.push({ id, r, fold: true });
-    }
+  for (const el of (review || document).querySelectorAll(review ? '.td-group[data-older]' : '.tree .row-more[data-older]')) {
+    const r = onScreen(el);
+    if (!r) continue;
+    for (const id of el.dataset.older.split(' ').filter((x) => want.has(x) && !seen.has(x)).slice(0, 5)) out.push({ id, r, fold: true });
   }
   out.sort((a, b) => a.r.top - b.r.top);
   const step = Math.max(1, out.length / FLY_MAX);

@@ -139,6 +139,7 @@ struct SettingsView: View {
           Link(destination: Links.privacy) { Label("Privacy Policy", systemImage: "hand.raised") }
         }
         Section {
+          FeedbackButton()
           Link(destination: Links.support) { Label("Support", systemImage: "questionmark.circle") }
           NavigationLink(value: Page.about) { Label("About Real", systemImage: "info.circle") }
         }

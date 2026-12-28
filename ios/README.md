@@ -62,9 +62,11 @@ SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the cont
   not on `AISharing`'s list of harmless ones, so add a new harmless call there, and call `model.sending { … }` or
   `maySend()` where the user sends something new. A change of the services listed raises `AIConsent.version`.
 - **Settings** (the gear at the top right of Spaces, `SettingsView.swift`): Theme (`AppTheme`, set on the windows),
-  Open Chats In, Notifications (iOS Settings), Computers, AI Services, privacy, support, About Real, and Leave the Demo.
+  Open Chats In, Notifications (iOS Settings), Computers, AI Services, privacy, Send Feedback…, support, About Real,
+  and Leave the Demo. Send Feedback… is a letter in the person's mail app (`FeedbackMail`), or the support page without
+  one: a form in the app would change the App Store's "Data Not Collected".
 - **About** (Settings, or ⓘ on the pairing screen): the version, AI Services (the permission
-  above), the privacy policy, support, the source code and SwiftTerm's license.
+  above), the privacy policy, Send Feedback…, support, the source code and SwiftTerm's license.
 
 - **Notifications**: when a chat needs an answer (or is done after a longer turn) while you are away from the Mac,
   as on the Mac's phone web app. The app asks once after pairing. The notification is sealed on the Mac with a key

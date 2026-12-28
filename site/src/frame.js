@@ -1,5 +1,5 @@
 // The frame of every page (src/bar.html, src/foot.html): the bar's line, the menu, the owner's uncounted download links,
-// and Google Analytics with consent.
+// the platform a reader came from (?from=), and Google Analytics with consent.
 // build.mjs adds this file to js/home.js and js/site.js.
 (() => {
   const d = document;
@@ -22,6 +22,16 @@
   // The owner's browser (?me, build.mjs): the download links say me=1, so the download counter skips them too.
   const DL = /^https:\/\/dl\.[^/]+\/(mac|windows|Real\.dmg|Real-Setup\.exe)\b/i;
   if (window.realMe) d.querySelectorAll('a[href^="https://dl."]').forEach((a) => DL.test(a.href) && (a.href += (a.href.includes('?') ? '&' : '?') + 'me=1'));
+
+  // The platform a post's reader came from (?from=, build.mjs) goes with them to the download links and the site's other
+  // pages, in the address only.
+  if (window.realFrom) for (const a of d.querySelectorAll('a[href]:not([href^="#"])')) {
+    const page = a.origin === location.origin && /(\/|\.html)$/.test(a.pathname);
+    if (!page && !DL.test(a.href)) continue;
+    const u = new URL(a.href);
+    u.searchParams.set('from', window.realFrom);
+    a.href = u.href;
+  }
 
   // Google Analytics, only when the build put it in (site.config.json gaMeasurementId). Nothing loads before Allow;
   // No thanks also removes the _ga cookies of an earlier Allow. The footer link reopens the choice.

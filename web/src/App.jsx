@@ -26,6 +26,7 @@ import { PhoneDialog } from './components/PhoneDialog.jsx';
 import { HelpLayer } from './components/Guide.jsx';
 import Tour from './components/Tour.jsx';
 import { WhatsNew } from './components/WhatsNew.jsx';
+import { Feedback } from './components/Feedback.jsx';
 import { Intro } from './components/Intro.jsx';
 import { ProactivePanel } from './components/Proactive.jsx';
 import { TidyReview } from './components/Tidy.jsx';
@@ -174,6 +175,7 @@ export default function App() {
       <HelpLayer />
       <Tour />
       <WhatsNew />
+      <Feedback />
       <Intro />
       <ZoomHud />
       {RELAY_MODE && <AboutReal />}
