@@ -174,7 +174,7 @@ function Pages({ page }) {
               <img src="./icon.svg" alt="" width="72" height="72" />
               <h2>Real</h2>
               <p>Version {version}{ready && mac && macVersion && macVersion !== version ? ` · ${mac} has ${macVersion}` : ''}</p>
-              <p>Your Mac’s Spaces, chats and AJournal on your phone. It works with Real on your Mac, through an end-to-end encrypted relay. No account, and nothing is collected.</p>
+              <p>Your Mac’s Spaces, chats and AJournal on your phone. It works with Real on your Mac, through an end-to-end encrypted relay. No account and no analytics.</p>
             </div>
             {ready && getState().isMobile && (
               <div className="m-card">

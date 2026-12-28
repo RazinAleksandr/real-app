@@ -386,7 +386,8 @@ export async function boot({ palette = false } = {}) {
       setHostCaps(probe.capabilities);
     }
   }
-  if (fixtures && !IN_DEMO) setHostCaps({ feedback: true }); // the demo sends nothing
+  // …&feedback=0: a Real that cannot send feedback; the demo sends nothing
+  if (fixtures && !IN_DEMO) setHostCaps({ feedback: params.get('feedback') !== '0' });
   // ?fixtures=1&host=server: the fixture world as a browser sees Real on a server
   if (fixtures && params.get('host') === 'server') setHostCaps(SERVER_CAPS);
   // ?fixtures=1&host=windows: the fixture world as Real for Windows shows it

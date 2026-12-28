@@ -11,6 +11,7 @@ import { jumpToAgent, dropPaths } from './terminals.js';
 import { setChatDraft } from './components/Chat.jsx';
 import { windowsOpen, releaseSummary, hostCaps, IN_DEMO } from './lib.js';
 import { problemReportUrl } from './report.js';
+import { canSendFeedback, openFeedbackFromApp } from './feedback.js';
 
 // Real.app on the Mac (WKWebView) or Real for Windows (WebView2, windows/): the same messages either way.
 const handler = () => window.webkit?.messageHandlers?.orbit || window.chrome?.webview || null;
@@ -425,6 +426,10 @@ export function initBridge({ page = 'main' } = {}) {
     problemReportUrl() {
       return problemReportUrl();
     },
+    // Help → Send Feedback…: true when its window opened.
+    openFeedback() {
+      return openFeedbackFromApp();
+    },
     openSettings() {
       whenBooted(() => openSettings());
     },
@@ -499,6 +504,7 @@ export function initBridge({ page = 'main' } = {}) {
     subscribeState(sendLayout);
   }
   whenBooted(() => {
+    if (appHost() === 'mac') post('feedback', { on: canSendFeedback() }); // which items its Help menu has
     post('ready');
     openFromUrl();
   });

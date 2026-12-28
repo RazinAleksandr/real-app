@@ -1835,18 +1835,18 @@ export async function fixtureRequest(method, rawPath, body, { keepalive = false 
     if (IN_DEMO) return { version: new URLSearchParams(location.search).get('version'), system: { os }, agents: [] };
     return { version: null, system: null, agents: [] };
   }
-  // Send Feedback: nothing leaves the page. __orbitFixtureFeedback: 'offline' or 'refused' plays a failure; the message
-  // is kept in __orbitFixtureSent.
+  // Send Feedback: nothing leaves the page. __orbitFixtureFeedback: 'offline' or 'refused' plays a failure; the
+  // messages are kept in __orbitFixtureSent.
   if (method === 'POST' && path === '/api/feedback') {
     const how = globalThis.__orbitFixtureFeedback;
     if (how === 'offline') throw new FixtureHttpError(0, { message: 'Network error: Failed to fetch' });
     if (how === 'refused') throw new FixtureHttpError(429, { error: 'too_many', message: 'Too many messages for now. Try again tomorrow.' });
-    globalThis.__orbitFixtureSent = body;
+    (globalThis.__orbitFixtureSent ||= []).push(body);
     return { ok: true };
   }
   if (path === '/api/proactive' || path.startsWith('/api/proactive/')) return proactiveRequest(method, path, body);
   // "Star Real on GitHub": the smoke test sets globalThis.__orbitFixtureStar = { starred, ok } to play gh's answers,
-  // and counts the GETs in __orbitFixtureStarGets (What's New asks once per opening)
+  // and counts the GETs in __orbitFixtureStarGets
   if (path === '/api/star') {
     const gh = globalThis.__orbitFixtureStar || {};
     if (method === 'GET') globalThis.__orbitFixtureStarGets = (globalThis.__orbitFixtureStarGets || 0) + 1;

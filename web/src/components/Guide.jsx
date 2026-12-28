@@ -7,7 +7,8 @@ import { takeTour, showChecklist } from '../tour.js';
 import { isApp } from '../app.js';
 import { MOD, cx, hostCaps } from '../lib.js';
 import { useFocusReturn } from '../focus.js';
-import { FEEDBACK_LABEL, canSendFeedback, openFeedback } from '../feedback.js';
+import { contactCommands } from '../feedback.js';
+import { loadAbout } from '../report.js';
 
 const BASE = import.meta.env.BASE_URL;
 const LANG_KEY = 'real.guideLang';
@@ -30,7 +31,6 @@ const TEXT = {
     secs: '40 s',
     help: 'Guide',
     close: 'Close',
-    feedback: FEEDBACK_LABEL,
     keysInBrowser: `In a browser: ${MOD}K instead of ⌥Space`,
     keysOnWindows: `${MOD}K anywhere in Real`,
   },
@@ -51,7 +51,7 @@ const TEXT = {
     secs: '40 с',
     help: 'Гайд',
     close: 'Закрыть',
-    feedback: 'Написать автору…',
+    contact: { feedback: 'Написать автору…', report: 'Сообщить о проблеме…', support: 'Сообщить по почте…' },
     keysInBrowser: `В браузере: ${MOD}K вместо ⌥Space`,
     keysOnWindows: `${MOD}K в любом месте Real`,
   },
@@ -188,6 +188,7 @@ export function HelpLayer() {
   useEsc(demo, closeDemo);
   useFocusReturn(box, guide && !demo);
   useFocusReturn(box, demo);
+  useEffect(() => { if (guide) loadAbout(); }, [guide]); // for Report a Problem
   useEffect(() => close.current?.focus({ preventScroll: true }), [guide, demo]);
   useEffect(() => {
     if (demo) video.current?.play?.().catch(() => { /* autoplay may be blocked: controls are shown */ });
@@ -199,7 +200,9 @@ export function HelpLayer() {
           <div ref={box} className="modal guide-modal" role="dialog" aria-label={TEXT[lang].title}>
             <GuideCard />
             <div className="guide-modal-foot">
-              {canSendFeedback() && <button type="button" className="btn" onClick={() => (closeGuide(), openFeedback())}>{TEXT[lang].feedback}</button>}
+              {contactCommands().map((c) => (
+                <button key={c.id} type="button" className="btn" onClick={() => (c.id === 'feedback' && closeGuide(), c.run())}>{TEXT[lang].contact?.[c.id] || c.label}</button>
+              ))}
               <span className="spacer" />
               <button type="button" className="btn" ref={close} onClick={closeGuide}>{TEXT[lang].close}</button>
             </div>

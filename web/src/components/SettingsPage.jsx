@@ -13,7 +13,8 @@ import { Kbd } from './common.jsx';
 import { PERMISSIONS, usePermissions } from './Permissions.jsx';
 import { AGENT_KINDS, AGENT_NAMES, cx, isMac, MOD, IN_DEMO } from '../lib.js';
 import { starNow, openRepo } from '../star.js';
-import { FEEDBACK_LABEL, canSendFeedback, openFeedback } from '../feedback.js';
+import { contactCommands } from '../feedback.js';
+import { loadAbout } from '../report.js';
 
 const SECTIONS = [
   ['general', 'General', 'settings'],
@@ -631,7 +632,7 @@ function useRows() {
               <button type="button" className="btn small" onClick={openDemo}>Watch the video</button>
               {canTryDemo() && <button type="button" className="btn small" onClick={tryDemo} title="A sample Real to look around in, without an agent signed in">Try the Demo</button>}
               {IN_DEMO && <button type="button" className="btn small" onClick={() => leaveDemo()}>Leave the Demo</button>}
-              {canSendFeedback() && <button type="button" className="btn small" onClick={openFeedback}>{FEEDBACK_LABEL}</button>}
+              {contactCommands().map((c) => <button key={c.id} type="button" className="btn small" onClick={c.run} title={c.title}>{c.label}</button>)}
               <button type="button" className="btn small sp-star" onClick={starFromSettings}>
                 <Icon name="star" size={12} /> Star on GitHub
               </button>
@@ -703,6 +704,8 @@ export default function SettingsPage() {
     rows: rows.filter((r) => r.section === id && matches(r, title, words)),
   })).filter((sec) => sec.rows.length);
   const anyModified = rows.some((r) => r.modified);
+
+  useEffect(() => void loadAbout(), []); // for Report a Problem
 
   useEffect(() => {
     if (!confirmReset) return undefined;

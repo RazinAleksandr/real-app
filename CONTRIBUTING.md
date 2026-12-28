@@ -26,6 +26,7 @@ under it too.
 | Android | [`android/`](android/) | A Trusted Web Activity around the relay's phone web app; no code of its own. See [android/README.md](android/README.md). |
 | Website | [`site/`](site/) | Static site for GitHub Pages, see [site/README.md](site/README.md). |
 | Download link | [`dl/`](dl/) | `dl.real-agents.dev`: counts downloads without cookies, then redirects to the GitHub release (Cloudflare Worker + D1), see [dl/README.md](dl/README.md). |
+| Feedback | [`feedback/`](feedback/) | Takes the messages of Send Feedback, keeps them for a limited time and passes them to the author (Cloudflare Worker + D1), see [feedback/README.md](feedback/README.md). |
 | Demo | [`demo/`](demo/) | The 40-second video guide (with a voice-over), see [demo/README.md](demo/README.md). |
 | Homebrew | [homebrew-real](https://github.com/RazinAleksandr/homebrew-real) | The cask behind `brew install --cask razinaleksandr/real/real`; `app/release.sh` updates it with every release. |
 

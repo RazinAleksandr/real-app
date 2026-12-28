@@ -135,30 +135,6 @@ export async function starNow() {
   return ok;
 }
 
-/** What's New's last line, asked when the dialog opens: null (hidden: starred or "Don't ask again"), 'gh' (star with
- * gh) or 'web' (gh is missing or signed out: open the repository). */
-export async function starLineMode() {
-  if (load().done) return null;
-  let starred = null;
-  try {
-    ({ starred } = await api.starStatus());
-  } catch { /* unknown: offer the browser */ }
-  if (starred === true) {
-    save({ done: true });
-    return null;
-  }
-  return load().done ? null : starred === false ? 'gh' : 'web';
-}
-
-/** The line's button, as the card's: true once starred (or the repository opened), else 'web' (gh could not). */
-export async function starFromLine(mode) {
-  if (mode === 'web') {
-    openRepo();
-    return true;
-  }
-  return (await starNow()) || 'web';
-}
-
 /** The repository in the browser (from a click: WebKit opens windows only on a user gesture). */
 export function openRepo() {
   window.open(REPO_URL, '_blank', 'noopener');

@@ -41,6 +41,8 @@ enum BridgeMessage: Equatable, Sendable {
     case theme(dark: Bool)
     /// Settings → Keyboard Shortcuts: change the palette's shortcut over any app, turn it off or back to ⌥Space.
     case paletteShortcut(ShortcutChange)
+    /// The page can send feedback (the server knows where to): Help has Send Feedback…, else the two ways to report.
+    case feedback(on: Bool)
     /// The page booted. The palette panel sends page = "palette", the main window none.
     case ready(page: String?)
 
@@ -89,6 +91,9 @@ enum BridgeMessage: Equatable, Sendable {
         case "theme":
             guard let dark = fields["dark"] as? Bool else { return nil }
             self = .theme(dark: dark)
+        case "feedback":
+            guard let on = fields["on"] as? Bool else { return nil }
+            self = .feedback(on: on)
         case "paletteShortcut":
             switch text("action") {
             case "set":
@@ -296,6 +301,11 @@ final class WebBridge {
     /// Help → Report a Problem…: the bug form's address from the page (`orbitApp.problemReportUrl()`), or nil.
     func problemReportURL(timeout: TimeInterval) async -> String? {
         await ask("problemReportUrl", timeout: timeout)
+    }
+
+    /// Help → Send Feedback…: the page opens its window (`orbitApp.openFeedback()`). False when it is not there or cannot.
+    func openFeedback(timeout: TimeInterval) async -> Bool {
+        await ask("openFeedback", timeout: timeout) ?? false
     }
 
     /// Calls a method of `orbitApp` that returns a value and waits for it, at most `timeout` seconds.

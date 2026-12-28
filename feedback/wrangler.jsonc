@@ -1,0 +1,15 @@
+// Send Feedback's Worker (README.md). Not deployed yet: it has no address and no database until the owner turns it on.
+{
+  "name": "real-feedback",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  // "routes": the address, when it is chosen
+  "triggers": { "crons": ["*/30 * * * *"] },
+  "d1_databases": [{ "binding": "DB", "database_name": "real-feedback", "database_id": "SET-WHEN-CREATED" }],
+  // three messages a minute from one address (per Cloudflare location, approximate); the day's limit is in the database
+  "ratelimits": [{ "name": "PER_ADDRESS", "namespace_id": "4701", "simple": { "limit": 3, "period": 60 } }],
+  // writes to the owner's private Telegram chat; deploy the stats Worker with this entrypoint first
+  "services": [{ "binding": "OWNER", "service": "stats", "entrypoint": "OwnerChat" }],
+  "observability": { "enabled": false }
+}
