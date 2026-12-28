@@ -177,7 +177,7 @@ let state = {
   myName: null,
   shares: [],
   sharedChats: [],
-  shareDialog: null, // Share…: { chat }
+  peopleDialog: null, // Share…: { chat }
   joinDialog: null, // Open Invitation…: { link, nonce }
   serverDialog: null, // Add Computer…: { nonce, back } (back: the New Space it came from, reopened after)
   phoneDialog: null, // Connect iPhone…: { nonce }

@@ -55,8 +55,8 @@ const Row = ({ face, title, sub, children }) => (
   </div>
 );
 
-export function ShareDialog() {
-  const d = useApp((s) => s.shareDialog);
+export function PeopleDialog() {
+  const d = useApp((s) => s.peopleDialog);
   return d ? <ShareWindow key={d.chat} chat={d.chat} /> : null;
 }
 

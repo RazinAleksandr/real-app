@@ -14,7 +14,7 @@ export const shareApi = {
   look: (link) => request('POST', '/api/people/look', { link }),
   join: (link, name) => request('POST', '/api/people/join', { link, name }),
   cancel: (person) => request('DELETE', `/api/people/${encodeURIComponent(person)}`),
-  shares: () => request('GET', '/api/shares'),
+  shares: () => request('GET', '/api/chat-shares'),
   shared: () => request('GET', '/api/shared'),
   of: (chat) => request('GET', at(chat)),
   keys: (chat, hide) => request('POST', `${at(chat)}/keys`, { hide }),
@@ -72,8 +72,8 @@ export function openShared(id) {
   openTab(`shared:${id}`);
 }
 
-export const openShareDialog = (chat) => setState({ shareDialog: { chat }, contextMenu: null });
-export const closeShareDialog = () => getState().shareDialog && setState({ shareDialog: null });
+export const openShareDialog = (chat) => setState({ peopleDialog: { chat }, contextMenu: null });
+export const closeShareDialog = () => getState().peopleDialog && setState({ peopleDialog: null });
 export const openJoinDialog = (link = '') => !RELAY_MODE && setState({ joinDialog: { link, nonce: Date.now() }, contextMenu: null, palette: null });
 export const closeJoinDialog = () => getState().joinDialog && setState({ joinDialog: null });
 export async function joinWith(link, name) {

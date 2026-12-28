@@ -1825,7 +1825,7 @@ export async function fixtureRequest(method, rawPath, body, { keepalive = false 
   }
 
   if (method === 'GET' && path === '/api/health') return { ok: true, version: 'fixtures', capabilities: { ...hostCaps, ...(PEOPLE && { people: true }) } };
-  if (PEOPLE && (/^\/api\/(people|shares|shared|share-policy)(\/|$)/.test(path) || /^\/api\/agents\/[^/]+\/share(\/|$)/.test(path))) {
+  if (PEOPLE && (/^\/api\/(people|chat-shares|shared|share-policy)(\/|$)/.test(path) || /^\/api\/agents\/[^/]+\/share(\/|$)/.test(path))) {
     const r = await shareRequest(method, path, q, body, { error: (status, b) => new FixtureHttpError(status, b), emit, agents: () => d.agents });
     if (r !== undefined) return r;
   }

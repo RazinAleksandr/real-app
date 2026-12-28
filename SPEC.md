@@ -303,7 +303,7 @@ regardless.
 | POST | `/api/agents/:id/share` | `{person, range?}` | shows it to a person or an unused invitation; 403 `sharing_off`, 409 `empty_chat`, `other_range`, `too_many_guests` (5) |
 | POST | `/api/agents/:id/share/keys` | `{hide?}` | `{count, list: [{who, part, step, ts, sample}]}`: what is hidden in its last 500 messages, with the words before it |
 | POST | `/api/agents/:id/share/hide` | `{text}` | hides these words from everyone who sees it (`hide: [text]` with the first share) |
-| GET | `/api/shares` | | `[{chat, paused, people: [name]}]`: the chats this Real shows to others |
+| GET | `/api/chat-shares` | | `[{chat, paused, people: [name]}]`: the chats this Real shows to others |
 | DELETE | `/api/agents/:id/share`, `/api/agents/:id/share/:person` | | ends it for all, or for one |
 | GET, PUT | `/api/share-policy/:space` | `{allowed}` | whether chats of a Space may be shared; changed on this computer only |
 | GET | `/api/shared` | | `[{id, person, owner, title, status, paused, state: live\|owner_offline\|you_offline, until, spaceId, muted}]`: other people's chats shown here. They are not in `/api/agents` |

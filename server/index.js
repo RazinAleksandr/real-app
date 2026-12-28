@@ -444,7 +444,7 @@ async function api(req, res, url, auth = {}) {
     if (m === 'PATCH') return agents.patch(id, await readBody(req));
   }
   // Sharing a chat, and the chats shared with this Real (lib/chat-share.js): with config.people only.
-  if (config.people === true && (/^\/api\/(shared|shares|share-policy)(\/|$)/.test(p) || /^\/api\/agents\/[^/]+\/share(\/|$)/.test(p))) return sharesApi(req, m, p, q, auth);
+  if (config.people === true && (/^\/api\/(shared|chat-shares|share-policy)(\/|$)/.test(p) || /^\/api\/agents\/[^/]+\/share(\/|$)/.test(p))) return sharesApi(req, m, p, q, auth);
   if (m === 'GET' && (mm = p.match(/^\/api\/agents\/([^/]+)\/commands$/))) {
     return listCommands(agents.require(decodeURIComponent(mm[1])));
   }
@@ -714,7 +714,7 @@ async function sharesApi(req, m, p, q, auth) {
     }
   }
   if (p === '/api/shared' && m === 'GET') return sharedChats.all();
-  if (p === '/api/shares' && m === 'GET') return chatShares.mine();
+  if (p === '/api/chat-shares' && m === 'GET') return chatShares.mine();
   if ((mm = /^\/api\/shared\/([\w.-]+)(?:\/(messages|leave))?$/.exec(p))) {
     if (m === 'GET' && mm[2] === 'messages') return sharedChats.messages(mm[1], { feed: q.get('feed'), rev: q.get('rev'), older: q.get('older') === '1' });
     if (m === 'POST' && mm[2] === 'leave') return sharedChats.leave(mm[1]), { ok: true };

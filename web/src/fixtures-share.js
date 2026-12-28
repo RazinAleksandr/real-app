@@ -78,7 +78,7 @@ export async function shareRequest(method, path, q, body, { error, emit, agents 
     d.people = d.people.filter((p) => p.id !== m[1]);
     return { ok: true };
   }
-  if (path === '/api/shares') return [...d.shares].map(([chat, s]) => ({ chat, paused: s.paused || null, people: s.people.map((id) => d.people.find((p) => p.id === id)?.name).filter(Boolean) }));
+  if (path === '/api/chat-shares') return [...d.shares].map(([chat, s]) => ({ chat, paused: s.paused || null, people: s.people.map((id) => d.people.find((p) => p.id === id)?.name).filter(Boolean) }));
   if (path === '/api/shared') return d.shared.map((v) => view(d, v));
   if ((m = /^\/api\/shared\/([\w.-]+)(?:\/(messages|leave))?$/.exec(path))) {
     const v = d.shared.find((x) => x.id === decodeURIComponent(m[1]));
