@@ -23,6 +23,7 @@ const TICK = 1000;
 const GAP = 10000; // without a look at the chats: what its terminal did meanwhile is not known
 const ENV_EVERY = 15000;
 const SETTLE = 10000;
+const AWAY = 120000; // a chat Real does not find: deleted, or its list is not read yet
 const PACKET = 300 * 1024;
 const WATCH = 30000; // a page asks at least this often while it shows the chat
 const VIEW_ITEMS = 4000;
@@ -52,11 +53,12 @@ export class ChatShares extends EventEmitter {
   // chat(id) → { id, title, status, spaceId, folderSpaceId, cwd, machine, kind, file, job, branchOf } or null. runs(job): the
   // session a terminal shows now. It changes with /clear, /branch and /resume, and the chat left behind loses its job:
   // so the share remembers it.
-  constructor({ people, policy, chat, runs = () => null, dir = ORBIT_HOME, now = Date.now, tick = TICK, settle = SETTLE, makeCleaner = cleaner }) {
+  constructor({ people, policy, chat, runs = () => null, dir = ORBIT_HOME, now = Date.now, tick = TICK, settle = SETTLE, away = AWAY, makeCleaner = cleaner }) {
     super();
-    Object.assign(this, { people, policy, chat, runs, now, every: tick, settle, makeCleaner, file: path.join(dir, 'chat-shares.json') });
+    Object.assign(this, { people, policy, chat, runs, now, every: tick, settle, away, makeCleaner, file: path.join(dir, 'chat-shares.json') });
     this.list = [];
     this.reports = [];
+    this.late = new Set(); // people whose list waits for a chat Real does not find yet
     this.live = new Map(); // share id → { feed, watchers: Map(person → { feed, rev, said }), seen }
   }
   start() {
@@ -168,13 +170,17 @@ export class ChatShares extends EventEmitter {
   // ---- what goes out ----
   // The rule has changed: what is open in a closed Space ends now.
   enforce() {
-    for (const s of [...this.list]) if (!this.allowed(s)) this.end(s, 'sharing_off');
+    for (const s of [...this.list]) if (this.chat(s.chat) && !this.allowed(s)) this.end(s, 'sharing_off');
   }
   allowed(s) {
     return this.policy.maySend(this.chat(s.chat));
   }
   offer(person) {
-    const chats = this.list.filter((s) => s.people.includes(person) && this.allowed(s)).map((s) => ({ id: s.id, title: this.title(s) }));
+    const all = this.list.filter((s) => s.people.includes(person));
+    // The guest forgets what is not in the list: so none while it is not known which chats there are.
+    if (all.some((s) => !this.chat(s.chat))) return void this.late.add(person);
+    this.late.delete(person);
+    const chats = all.filter((s) => this.allowed(s)).map((s) => ({ id: s.id, title: this.title(s) }));
     this.people.send(person, { k: 'chat.list', chats });
   }
   title(s) {
@@ -210,6 +216,7 @@ export class ChatShares extends EventEmitter {
       const since = this.last;
       this.last = t;
       for (const s of [...this.list]) await this.lookAt(s, watched ? since : null);
+      for (const id of [...this.late]) this.offer(id);
     } finally {
       this.looking = false;
     }
@@ -217,8 +224,13 @@ export class ChatShares extends EventEmitter {
   // since: when the terminals were last looked at; null: not for a while
   async lookAt(s, since) {
     const c = this.chat(s.chat);
-    if (!this.policy.maySend(c)) return this.end(s, 'sharing_off');
     const l = this.state(s);
+    if (!c) {
+      l.lost ||= this.now();
+      return void (this.now() - l.lost > this.away && this.end(s, 'gone'));
+    }
+    l.lost = null;
+    if (!this.policy.maySend(c)) return this.end(s, 'sharing_off');
     if (c.job && c.job !== s.job) {
       s.job = c.job; // it was resumed
       this.save();
@@ -268,7 +280,7 @@ export class ChatShares extends EventEmitter {
         some.push(items.shift());
         size += JSON.stringify(some.at(-1)).length * 2;
       }
-      if (!this.allowed(s)) return this.end(s, 'sharing_off');
+      if (!this.allowed(s)) return void (this.chat(s.chat) && this.end(s, 'sharing_off'));
       if (!this.people.send(person, { ...head, items: some })) return;
       if (some.length) w.rev = some.at(-1).rev;
     } while (items.length);

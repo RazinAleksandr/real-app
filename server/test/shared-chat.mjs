@@ -68,7 +68,7 @@ function real(name) {
   fs.mkdirSync(dir, { recursive: true });
   const people = new People({ file: path.join(dir, 'people.json'), name });
   const policy = new SharePolicy({ file: path.join(dir, 'policy.json'), space: (id) => spaces.get(id) });
-  const shares = new ChatShares({ people, policy, chat: (id) => chats.get(id) || null, runs: (job) => jobs.get(job) || null, dir, tick: 40, settle: 300 });
+  const shares = new ChatShares({ people, policy, chat: (id) => chats.get(id) || null, runs: (job) => jobs.get(job) || null, dir, tick: 40, settle: 300, away: 600 });
   const shared = new SharedChats({ people, dir });
   connect(people, shares, shared);
   people.start();
@@ -346,11 +346,27 @@ try {
   await maya.shares.share('long2', { person: benId });
   await until(() => items(ben, 'long2').length);
 
+  // Real starts, and its list of chats is not read yet
+  maya.stop();
+  const later = new Map(chats);
+  chats.clear();
+  maya = real('Maya');
+  await until(() => ben.people.online(up));
+  await sleep(300);
+  const meanwhile = [!!maya.shares.of('long2'), !!view(ben, 'long2')];
+  for (const [k, v] of later) chats.set(k, v);
+  more('long2', reply('after the start'));
+  await until(() => words(ben, 'long2').includes('after the start'));
+  check('1.7 Maya’s Real starts and does not know its chats yet: sharing waits, it does not end', meanwhile.every(Boolean) && words(ben, 'long2') === 'long2 words|after the start', `${meanwhile} ${words(ben, 'long2')}`);
+  chats.delete('p11');
+  await until(() => !maya.shares.of('p11'));
+  check('1.7 a chat that stays away is not shared any more', !maya.shares.of('p11') && await until(() => !view(ben, 'p11')));
+
   // whose computer is it
   maya.stop();
   await until(() => view(ben, 'long2').state === 'owner_offline');
   const theirs = view(ben, 'long2');
-  check('Maya’s computer is off: he is told so and keeps what he saw', theirs.state === 'owner_offline' && theirs.until && items(ben, 'long2').length === 1);
+  check('Maya’s computer is off: he is told so and keeps what he saw', theirs.state === 'owner_offline' && theirs.until && items(ben, 'long2').length === 2);
   maya = real('Maya');
   await until(() => view(ben, 'long2').state === 'live');
   await relay.close();
