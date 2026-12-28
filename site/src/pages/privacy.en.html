@@ -76,7 +76,7 @@
     <li><b>Why:</b> to read it, and to answer when you left an email. It is not used for anything else and not given to anyone else.</li>
     <li><b>Where it goes:</b> from the computer Real runs on to a Cloudflare Worker, which keeps it in a database at Cloudflare and passes it to the author’s private chat in Telegram. Telegram keeps that message under <a href="https://telegram.org/privacy" rel="noopener">its privacy policy</a>, and Cloudflare works under <a href="https://www.cloudflare.com/privacypolicy/" rel="noopener">its own</a>.</li>
     <li><b>Your IP address is not stored.</b> Cloudflare sees it, as with any request. The Worker makes a one-way hash of it with a secret key, only to let through no more than a few messages a minute, and stores neither. Request logs are turned off.</li>
-    <li><b>For how long:</b> the email is erased from the database after 90 days and the message after 12 months. The database’s own backups can hold them for up to 30 days more. The author deletes the Telegram message by the same terms.</li>
+    <li><b>For how long:</b> the email is erased from the database after 90 days and the message after 12 months. The database’s own backups can hold them for up to 30 days more. The Telegram message stays in the author’s chat until the author deletes it.</li>
     <li><b>Deleting it sooner:</b> write to <a href="mailto:{{supportEmail}}">{{supportEmail}}</a> from the email you left, or quote your message, and it is deleted in both places.</li>
     <li>The text you have not sent yet stays in the window’s own storage on your device.</li>
   </ul>
