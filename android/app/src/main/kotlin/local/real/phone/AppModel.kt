@@ -22,6 +22,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -118,7 +119,8 @@ class AppModel(private val app: Application) {
     /** A short message at the bottom (Archive with Undo, an error). */
     var notice by mutableStateOf<Notice?>(null)
 
-    class Notice(val text: String, val action: String? = null, val run: () -> Unit = {})
+    /** `long`: more than a line to read. */
+    class Notice(val text: String, val action: String? = null, val long: Boolean = false, val run: () -> Unit = {})
 
     // what the screens remember
     var tab by mutableStateOf(Tab.SPACES)
@@ -148,6 +150,8 @@ class AppModel(private val app: Application) {
         private set
 
     private var resting: Job? = null
+    /** Notifications from the computers. */
+    val push = Push(app)
 
     private val ownJournal by lazy { JournalStore(app, this) }
     private var demoJournal by mutableStateOf<JournalStore?>(null)
@@ -254,7 +258,14 @@ class AppModel(private val app: Application) {
 
     fun remove(m: Machine) {
         val first = machines.firstOrNull() === m
+        // the computer stops sending this phone notifications (it keeps it listed until it is removed there)
+        val last = m.relay?.takeIf { m.ready }
+        if (last != null) m.relay = null
         m.stop()
+        scope.launch {
+            withTimeoutOrNull(5_000) { push.drop(m.id, last?.let { RealApi(it) }) }
+            last?.stop()
+        }
         machines -= m
         save()
         if (first) ownJournal.forget()
@@ -282,18 +293,34 @@ class AppModel(private val app: Application) {
                         m.problem = null
                         listen(m, c)
                         launch { refresh(m) }
+                        registerPush(m)
                         launch { proactive.load(m) }
                         if (m === machines.firstOrNull()) launch { ownJournal.connected() }
                     }
                     State.FAILED -> if (s.error in RelayClient.FATAL) {
                         // removed there: with one computer back to pairing, with the reason; of several it stays listed
-                        if (machines.size == 1) { pairError = explain(s.error, false); remove(m) } else m.problem = "Removed on ${m.name} · pair again or remove it"
+                        if (machines.size == 1) { pairError = explain(s.error, false); remove(m) } else {
+                            m.problem = "Removed on ${m.name} · pair again or remove it"
+                            launch { push.drop(m.id, null) }
+                        }
                     }
                     else -> {}
                 }
             }
         }
         c.start()
+    }
+
+    /** Every computer that answers gets this phone's address; one that comes later gets it then. */
+    fun registerPush() { push.look(); if (demo == null) machines.filter { it.ready }.forEach { registerPush(it) } }
+
+    fun registerPush(m: Machine, fresh: Boolean = false) {
+        scope.launch {
+            val before = push.problems[m.id]
+            push.register(m.id, RealApi(m.relay ?: return@launch), fresh)
+            val why = push.problems[m.id] ?: return@launch
+            if (why != before || fresh) notice = Notice("Notifications from ${m.name} are off. $why", "Turn On", long = true) { registerPush(m, fresh = true) }
+        }
     }
 
     /** The computer's events: its list of chats as it changes, new Spaces, a chat's new id. */
@@ -374,6 +401,7 @@ class AppModel(private val app: Application) {
     fun foreground() {
         resting?.cancel()
         resting = null
+        if (push.state != Push.State.ON) registerPush()
         machines.forEach { m -> m.relay?.let { if (it.status.value.state == State.STOPPED) it.start() else it.kick() } }
     }
 
@@ -593,6 +621,7 @@ class AppModel(private val app: Application) {
     /** You looked at a chat. */
     fun open(id: String) {
         done -= id
+        if (demo == null) machine(id)?.let { Push.hide(app, it.id, MachineId.strip(id, it.suffix)) }
         openedRaw = (listOf(id) + opened.filter { it != id }).take(20).joinToString("\n")
     }
 

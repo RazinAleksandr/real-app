@@ -1,8 +1,7 @@
-// A note's reminders on this phone: an alarm at its time, a notification with Later and Done, both also without the
+// A note's reminders on this phone: an alarm at its time, a notification with Remind Me in 1 Hour and Done, both also without the
 // computer (what they change waits in the journal). The computer's own reminder event only refreshes the note.
 package local.real.phone
 
-import android.Manifest
 import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -10,15 +9,10 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.platform.LocalContext
 import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import realkit.Note
 
@@ -26,8 +20,6 @@ object Reminders {
     private const val CHANNEL = "reminders"
     private const val TIMES = "times"
     private var set: Map<String, Long>? = null
-
-    fun allowed(c: Context) = Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(c, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
     private fun prefs(c: Context) = c.getSharedPreferences("reminders", Context.MODE_PRIVATE)
 
@@ -65,25 +57,25 @@ object Reminders {
     fun hide(c: Context, id: String) = c.getSystemService(NotificationManager::class.java).cancel(id, 72)
 
     fun show(c: Context, n: Note, place: String?) {
-        if (!allowed(c)) return
         val m = c.getSystemService(NotificationManager::class.java)
+        if (!m.areNotificationsEnabled()) return
         m.createNotificationChannel(NotificationChannel(CHANNEL, "Reminders", NotificationManager.IMPORTANCE_HIGH))
         fun act(action: String) = PendingIntent.getBroadcast(c, 0, Intent(c, ReminderReceiver::class.java).setAction(action).setData(Uri.fromParts("note", n.id, null)), PendingIntent.FLAG_IMMUTABLE)
         val open = PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java).setAction(OPEN).setData(Uri.fromParts("note", n.id, null)), PendingIntent.FLAG_IMMUTABLE)
         m.notify(n.id, 72, NotificationCompat.Builder(c, CHANNEL).setSmallIcon(R.drawable.ic_notification).setContentTitle(n.headline).setContentText(place)
             .setCategory(NotificationCompat.CATEGORY_REMINDER).setPriority(NotificationCompat.PRIORITY_HIGH).setAutoCancel(true).setContentIntent(open)
-            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).addAction(0, "Later", act(ReminderReceiver.LATER)).addAction(0, "Done", act(ReminderReceiver.DONE)).build())
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).addAction(0, "Remind Me in 1 Hour", act(ReminderReceiver.LATER)).addAction(0, "Done", act(ReminderReceiver.DONE)).build())
     }
 
     const val OPEN = "local.real.phone.NOTE"
 }
 
-/** Asks to notify, the first time a reminder is set (Android 13 and later). */
+/** The first reminder asks to notify, if nothing has asked yet; after a No it does not ask again. */
 @Composable
-fun askToNotify(): () -> Unit {
-    val c = LocalContext.current
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    return { if (!Reminders.allowed(c)) launcher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+fun askToRemind(): () -> Unit {
+    val model = LocalModel.current
+    val ask = turnOnNotifications()
+    return { if (model.demo == null && model.push.state == Push.State.NOT_ASKED) ask() }
 }
 
 class ReminderReceiver : BroadcastReceiver() {

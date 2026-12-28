@@ -159,7 +159,7 @@ fun NoteMenu(n: Note, waiting: Boolean, open: Boolean, onClose: () -> Unit, onOp
     val copy = copyNote()
     var page by remember { mutableStateOf("") }
     var deleting by remember { mutableStateOf(false) }
-    val ask = askToNotify()
+    val ask = askToRemind()
     // a page of choices replaces the items of the open menu
     fun sub(label: String, icon: ImageVector, to: String) = MenuItem(label, icon) { page = to }
     fun remind(at: Double?) { if (at != null) ask(); store.remind(n.id, at) }

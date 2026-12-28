@@ -121,7 +121,7 @@ private fun Editor(route: Route.Note, note: Note, go: (Route) -> Unit, back: () 
     var micOff by remember { mutableStateOf(false) }
     var cancelling by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    val notify = askToNotify()
+    val notify = askToRemind()
     fun remind(at: Double?) { if (at != null) notify(); store.remind(id, at) }
 
     // the fields follow the note where nothing is typed: a change on another device, Split, Keep One Note

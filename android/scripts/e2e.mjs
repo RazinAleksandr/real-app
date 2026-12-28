@@ -27,7 +27,7 @@ const home = path.join(TMP, 'orbit');
 const WORK = path.join(TMP, 'work', 'acme', 'web');
 fs.mkdirSync(home);
 fs.mkdirSync(WORK, { recursive: true });
-fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ port: PORT, activeDays: 1, remote: { enabled: false }, classifyNotes: false }));
+fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ port: PORT, activeDays: 1, remote: { enabled: false, pushWhen: 'always' }, classifyNotes: false }));
 fs.writeFileSync(path.join(TMP, 'contexts.json'), JSON.stringify({ contexts: {} }));
 
 // One running chat with a transcript. `claude attach` prints its size, says what it was typed, and adds a typed line
