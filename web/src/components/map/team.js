@@ -3,8 +3,17 @@
 //   parent  the chat that created this one
 import { stateOf } from '../../lib.js';
 
-// In the order a person needs them: what waits for you, what is stuck, what runs, what is back.
-export const WORK = ['needs', 'failed', 'quiet', 'working', 'reported', 'idle'];
+// Where a piece of work stands, in the order a team is summed up.
+export const WORK = ['needs', 'failed', 'working', 'quiet', 'reported', 'idle'];
+
+// The groups of a team's list, in the order a person needs them: what waits for you, what broke, what runs, what stopped
+// (reported or not) within the last day, and the rest. Only what waits for you or runs stays up whatever its age.
+export const GROUPS = ['needs', 'failed', 'working', 'recent', 'older'];
+export const GROUP_LABEL = { needs: 'Needs you', failed: 'Failed', working: 'Working', recent: 'Recent' };
+const RECENT_MS = 24 * 3600e3;
+export const groupOf = (h, now) =>
+  (h.work === 'needs' || h.work === 'working' ? h.work : now - lastOf(h) > RECENT_MS ? 'older' : h.work === 'failed' ? 'failed' : 'recent');
+
 export const WORK_LABEL = {
   needs: 'Needs you', failed: 'Failed', quiet: 'No report', working: 'Working', reported: 'Reported back', idle: 'Idle',
 };
@@ -50,8 +59,9 @@ export function teamsOf(agents, links) {
     const agent = byId.get(id);
     teams.get(lead).helpers.push({ id, agent, asked, replied, work: workOf(agent, asked, replied) });
   }
+  const now = Date.now();
   for (const t of teams.values()) {
-    t.helpers.sort((x, y) => WORK.indexOf(x.work) - WORK.indexOf(y.work) || lastOf(y) - lastOf(x));
+    t.helpers.sort((x, y) => GROUPS.indexOf(groupOf(x, now)) - GROUPS.indexOf(groupOf(y, now)) || lastOf(y) - lastOf(x));
     for (const h of t.helpers) t.counts[h.work] = (t.counts[h.work] || 0) + 1;
   }
   return teams;
@@ -63,6 +73,24 @@ export function withTalk(links, { source, target, at }) {
   return [...links.filter((l) => l !== old), { source, target, since: old ? old.since : at, at }];
 }
 export const lastOf = (h) => Math.max(h.asked || 0, h.replied || 0, h.agent.lastActive || 0);
+
+// Lists that hold still while a person looks at them: an item keeps its place in its group, and one that is new to the
+// group goes where its time puts it. `before` is the last result (group -> ids), null for a fresh order.
+export function settle(items, { group, time, id }, before) {
+  const out = new Map();
+  for (const x of items) out.set(group(x), [...(out.get(group(x)) || []), x]);
+  for (const [g, list] of out) {
+    const old = before?.get(g) || [];
+    const kept = list.filter((x) => old.includes(id(x))).sort((a, b) => old.indexOf(id(a)) - old.indexOf(id(b)));
+    for (const x of list.filter((y) => !old.includes(id(y))).sort((a, b) => time(b) - time(a))) {
+      const at = kept.findIndex((y) => time(y) < time(x));
+      kept.splice(at < 0 ? kept.length : at, 0, x);
+    }
+    out.set(g, kept);
+  }
+  return out;
+}
+export const idsOf = (groups, id) => new Map([...groups].map(([g, list]) => [g, list.map(id)]));
 
 // "2 need you · 3 working · 6 reported"
 export const teamSummary = (counts) =>

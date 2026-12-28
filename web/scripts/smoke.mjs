@@ -2304,9 +2304,9 @@ try {
       await p.keyboard.press('Meta+g');
       await p.click('.map-mode button:text-is("Team")');
       await p.waitForSelector('.tv-lead:has-text("research-planning"):has-text("2 chats")');
-      await p.waitForSelector('.tv-head:has-text("Reported back")'); // the messages' times have come
+      await p.waitForSelector('.tv-row.reported'); // the messages' times have come
       const heads = await p.locator('.tv-head').allInnerTexts();
-      expect(heads.map((h) => h.replace(/\s*\d+$/, '')).join() === 'Needs you,Reported back', `groups: ${heads}`);
+      expect(heads.map((h) => h.replace(/\s*\d+$/, '')).join() === 'Needs you,Recent', `groups: ${heads}`);
       expect((await p.locator('.tv-row .tv-name').allInnerTexts()).join() === 'voice-latency,dash-gpu-usage', 'the order of the rows');
       expect(!(await p.locator('.map-legend, .map-tools, .map-crumbs').count()), 'the Map\'s own tools show over Team');
       expect((await p.locator('.tv-row.reported .tv-tick').count()) === 1 && (await p.locator('.tv-row.needs .tv-bar.needs').count()) === 1, 'the time lines');
@@ -2337,6 +2337,101 @@ try {
       const free = await m.evaluate(() => document.querySelector('.map-card.sheet').getBoundingClientRect().bottom <= document.querySelector('.m-tabbar').getBoundingClientRect().top);
       expect(free, 'the tab bar covers the card');
     } finally { await p.close(); await m.close(); }
+  });
+
+  await check('Map: Team of 44 chats: the wheel scrolls it and the card (WebKit, Chromium), a pinch zooms nothing; who works is on top, old ones wait behind one row, rows keep their places', async () => {
+    for (const engine of [chromium, webkit]) {
+      const which = engine === chromium ? 'Chromium' : 'WebKit';
+      const b = engine === chromium ? browser : await webkit.launch();
+      const p = await b.newPage({ viewport: { width: 1280, height: 620 } });
+      p.setDefaultTimeout(6000);
+      try {
+        await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&bigteam=1`);
+        await p.waitForSelector('.activity-bar');
+        await p.keyboard.press('Meta+g');
+        await p.waitForFunction(() => window.__orbitMap && !window.__orbitMap.busy());
+        await p.waitForTimeout(700);
+        const zoom = () => p.evaluate(() => window.__orbitMap.zoom());
+        const z0 = await zoom();
+        const at = async (sel) => { const r = await p.locator(sel).first().boundingBox(); await p.mouse.move(r.x + r.width / 2, r.y + r.height / 2); };
+        const top = (sel) => p.locator(sel).evaluate((e) => e.scrollTop);
+
+        await p.click('.map-mode button:text-is("Team")');
+        // the team at work opens, though the other one is larger and stands after it
+        await p.waitForSelector('.tv-lead:has-text("research-planning"):has-text("44 chats")');
+        const chips = await p.locator('.tv-teams .chip').allInnerTexts();
+        expect(/^research-planning/.test(chips[0]) && /^jira-triage\s*48/.test(chips[1]), `${which}: lead chats ${chips}`);
+        const heads = async () => (await p.locator('.tv-head').allInnerTexts()).map((h) => h.replace(/\s+/g, ' ')).join();
+        expect((await heads()) === 'Needs you 2,Failed 1,Working 3,Recent 7', `${which}: groups ${await heads()}`);
+        expect((await p.locator('.tv-row').last().innerText()).trim() === 'Show 31 older', `${which}: the last row`);
+        const names = () => p.locator('.tv-row .tv-name').allInnerTexts();
+        const before = await names();
+        expect(before.slice(0, 6).join() === 'voice-latency,pricing-question,nightly-import,speech-cache,usage-charts,search-titles', `${which}: the order ${before}`);
+
+        // the wheel, as a mouse sends it
+        await at('.tv-row.working');
+        await p.mouse.wheel(0, 240);
+        await p.waitForFunction(() => document.querySelector('.team-view').scrollTop > 100, null, { timeout: 2000 }).catch(() => { throw new Error(`${which}: the wheel does not scroll Team`); });
+        const covered = await p.evaluate(() => { const t = document.querySelector('.team-view'); const r = document.querySelector('.map-mode').getBoundingClientRect(); return t.getBoundingClientRect().top + t.clientTop < r.bottom; });
+        expect(!covered, `${which}: rows scroll under the Map | Team switch`);
+        await p.click('.tv-more');
+        await p.waitForSelector('.tv-more:has-text("Show fewer")');
+        expect((await names()).length === 44, `${which}: ${(await names()).length} rows with the old ones`);
+        await p.click('.tv-row:has-text("schema-sprint-1")');
+        await p.waitForSelector('.map-card');
+        await p.evaluate(() => { document.querySelector('.map-card').style.maxHeight = '160px'; });
+        const list = await top('.team-view');
+        await at('.map-card');
+        await p.mouse.wheel(0, 90);
+        await p.waitForFunction(() => document.querySelector('.map-card').scrollTop > 40, null, { timeout: 2000 }).catch(() => { throw new Error(`${which}: the wheel does not scroll the card`); });
+        expect((await top('.team-view')) === list, `${which}: the list moves under the card`);
+        // a pinch: the page must not zoom (a browser does it for a wheel with ctrl, Safari for a gesture)
+        const taken = await p.evaluate(() => ['.tv-lead', '.map-card', '.map-mode'].flatMap((s) => [
+          new WheelEvent('wheel', { deltaY: -40, ctrlKey: true, bubbles: true, cancelable: true }), new Event('gesturestart', { bubbles: true, cancelable: true }),
+        ].map((e) => !document.querySelector(s).dispatchEvent(e))));
+        expect(taken.every(Boolean), `${which}: a pinch is left to the page: ${taken}`);
+        expect((await zoom()) === z0, `${which}: the map zooms under Team`);
+        await p.keyboard.press('Escape');
+        await p.click('.tv-more');
+        await p.waitForSelector('.tv-more:has-text("Show 31 older")');
+
+        // a chat that writes in its own group stays where it is; one that goes to work moves there
+        await p.evaluate(() => window.__orbitFixtureTalk('page-links', 'research-planning', 'One more thing.'));
+        await p.waitForSelector('.tv-row:has-text("page-links"):has-text("just now")');
+        expect((await names()).join() === before.join(), `${which}: rows moved: ${await names()}`);
+        await p.click('.tv-teams .chip:has-text("jira-triage")');
+        await p.waitForSelector('.tv-lead:has-text("jira-triage")');
+        expect((await p.locator('.tv-row .tv-name').count()) === 48, `${which}: a team with old chats only shows them`);
+        await p.evaluate(() => window.__orbitFixtureTalk('research-planning', 'page-links', 'Check the time zones.'));
+        await p.waitForTimeout(600);
+        expect(await p.locator('.tv-lead:has-text("jira-triage")').count(), `${which}: the picked team was changed`);
+        await p.click('.tv-teams .chip:has-text("research-planning")');
+        await p.waitForSelector('.tv-row.working:has-text("page-links")');
+
+        // on the map itself the wheel still zooms it
+        await p.keyboard.press('Escape');
+        await p.waitForSelector('.team-view', { state: 'detached' });
+        await at('.map-canvas');
+        await p.mouse.wheel(0, -200);
+        await p.waitForTimeout(200);
+        expect((await zoom()) > z0, `${which}: the wheel no longer zooms the map`);
+      } finally { await p.close(); if (b !== browser) await b.close(); }
+    }
+    // fingers on the phone page
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 700 }, isMobile: true, hasTouch: true });
+    const m = await ctx.newPage();
+    m.setDefaultTimeout(6000);
+    try {
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1&bigteam=1`);
+      await m.locator('.m-tab[data-tab="map"]').tap();
+      await m.tap('.map-mode button:text-is("Team")');
+      await m.waitForSelector('.tv-row.working');
+      const cdp = await ctx.newCDPSession(m);
+      await cdp.send('Input.synthesizeScrollGesture', { x: 180, y: 420, yDistance: -300, gestureSourceType: 'touch', speed: 1200 });
+      expect((await m.locator('.team-view').evaluate((e) => e.scrollTop)) > 200, 'a finger does not scroll Team');
+      await cdp.send('Input.synthesizePinchGesture', { x: 180, y: 420, scaleFactor: 2, gestureSourceType: 'touch' });
+      expect((await m.evaluate(() => window.visualViewport.scale)) === 1, 'two fingers zoom the page');
+    } finally { await ctx.close(); }
   });
 
   await check('Map: double-click opens a chat; search highlights matches', async () => {
