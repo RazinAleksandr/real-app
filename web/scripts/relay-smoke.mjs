@@ -56,7 +56,7 @@ async function startServer(name, port) {
   servers.push(spawn(process.execPath, ['index.js'], {
     cwd: path.join(repo, 'server'),
     stdio: 'ignore',
-    env: { ...env, ORBIT_HOME: home, ORBIT_CONTEXTS_FILE: path.join(TMP, `${name}.json`), ORBIT_PORT: String(port), ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1', ORBIT_RELAY_URL: relay.url },
+    env: { ...env, ORBIT_HOME: home, ORBIT_CONTEXTS_FILE: path.join(TMP, `${name}.json`), ORBIT_FEEDBACK_URL: 'off', ORBIT_PORT: String(port), ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1', ORBIT_RELAY_URL: relay.url },
   }));
   for (let i = 0; i < 60; i++) {
     try {

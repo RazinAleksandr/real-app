@@ -78,7 +78,7 @@ async function main() {
   fs.writeFileSync(ctxFile, JSON.stringify({ contexts: {} }));
   server = spawn(process.execPath, ['index.js'], {
     cwd: SERVER_DIR, stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, ORBIT_HOME: HOME_DIR, ORBIT_CONTEXTS_FILE: ctxFile, ORBIT_PORT: String(PORT), ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1', ORBIT_PUSH_INSECURE_TLS: '1' },
+    env: { ...process.env, ORBIT_HOME: HOME_DIR, ORBIT_CONTEXTS_FILE: ctxFile, ORBIT_FEEDBACK_URL: 'off', ORBIT_PORT: String(PORT), ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1', ORBIT_PUSH_INSECURE_TLS: '1' },
   });
   let log = '';
   server.stdout.on('data', (d) => { log += d; });

@@ -95,7 +95,7 @@ async function startServer(ctxFile) {
   fs.writeFileSync(FAKE_GH, `#!/bin/sh\necho "$*" >> "${FAKE_GH}.log"\ncase "$*" in *"-X PUT"*) exit 0;; esac\necho "gh: Not Found (HTTP 404)" >&2\nexit 1\n`, { mode: 0o755 });
   fs.rmSync(`${FAKE_GH}.log`, { force: true });
   server = spawn('node', [path.join(SERVER_DIR, 'index.js')], {
-    env: { ...env, ORBIT_HOME: HOME_DIR, ORBIT_CONTEXTS_FILE: ctxFile, ORBIT_PORT: String(PORT), ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1', ORBIT_GH_BIN: FAKE_GH,
+    env: { ...env, ORBIT_HOME: HOME_DIR, ORBIT_CONTEXTS_FILE: ctxFile, ORBIT_FEEDBACK_URL: 'off', ORBIT_PORT: String(PORT), ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1', ORBIT_GH_BIN: FAKE_GH,
       CLAUDE_ACCOUNTS_DIR: path.join(HOME_DIR, 'accounts'), ORBIT_CODEX_ACCOUNTS_DIR: path.join(HOME_DIR, 'codex-accounts') },
     stdio: ['ignore', log, log],
   });
