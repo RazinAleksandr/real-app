@@ -77,11 +77,13 @@ try {
   const chat = await until(async () => (await M('GET', '/api/agents')).data.find((a) => a.name === 'zebra-chat' && !a.pending && a.userCount));
   check('Maya has a chat', made.status === 200 && chat, chat?.id);
   const at = `/api/agents/${chat.id}/share`;
-  const inv = (await M('POST', '/api/people/invite', {})).data;
+  const nameless = await M('POST', '/api/people/invite', {});
+  check('the first invitation asks for her name', nameless.status === 409 && nameless.data.error === 'name_needed' && !(await M('GET', '/api/people')).data.people.length);
+  const inv = (await M('POST', '/api/people/invite', { name: 'Maya' })).data;
   const shared = await until(async () => { const r = await M('POST', at, { person: inv.id }); return r.status === 200 && r; });
   check('she shares it with an invitation', shared?.data.shared && shared.data.people[0].invite, JSON.stringify(shared?.data));
   const look = await B('POST', '/api/people/look', { link: inv.link });
-  check('Ben looks at the link: who and which chat', look.data.what?.title === 'zebra-chat' && look.data.name, JSON.stringify(look.data));
+  check('Ben looks at the link: who and which chat', look.data.what?.title === 'zebra-chat' && look.data.name === 'Maya' && !JSON.stringify(look.data).includes(os.hostname().split('.')[0]), JSON.stringify(look.data));
   const events = [];
   const ws = new WebSocket(`ws://127.0.0.1:${ben.port}/ws/events`);
   ws.on('message', (d) => events.push(JSON.parse(d.toString())));

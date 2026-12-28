@@ -11,10 +11,14 @@ Code: `server/lib/chat-share.js` (both halves), `chat-feed.js` (what is shown), 
 Messages, steps (the command or file, and up to 600 characters of output) and the agent's questions, made from the
 transcript for the guest. Not the terminal, files, attachments, other chats, accounts, or ids that tell a size.
 
-Before titles and output are cut, every text of a record is cleaned: keys of known kinds, `NAME_TOKEN=…`, passwords in
-addresses, values of the `.env` files of the chat's folder and those above it up to the repository, and the words the
-owner adds become `••••`; the home folder becomes `~`. **Not found:** a password that looks like a word, a `.env` in a
-folder below, keys of kinds nobody listed, customers' data, a secret retold in words.
+Before titles and output are cut, every text of a record is cleaned, and these become `••••`: keys of known kinds; what
+stands by a name (`DB_PASS=…`, "the password is …", `пароль: …`, a field, a table's column); passwords in commands
+(`curl -u`, `mysql -p`), headers, cookies and addresses; random letters and digits with no name near; values of the
+`.env` files of the chat's folder and those above it up to the repository; the words the owner adds. The home folder becomes `~`.
+
+**It cannot find everything.** Of 20 examples by someone who had not seen the filter it hid 18 the first time; both misses are
+fixed, and other examples will find others. Most likely to pass: a password of ordinary words with no name near, a `.env` in a folder below,
+customers' data, a secret retold in words. In return some harmless text is hidden: about one line in 600 of this repository.
 
 ## From now on
 
@@ -22,7 +26,7 @@ The owner's Real remembers where the transcript was and every message in it. Not
 
 | What happens | The guest |
 |---|---|
-| rewind in Claude Code (the transcript only grows) | keeps what they saw, and sees what is new |
+| `/rewind` in Claude Code | **still sees the messages that were taken back**, also when they come later: Claude Code keeps them in the transcript. The Share window says so |
 | the transcript is written anew; a rewind in Codex | sees what is later than the start of sharing and was not there then |
 | `/clear` | goes on in the new transcript |
 | `/branch`, Branch… | stays with the first chat |
