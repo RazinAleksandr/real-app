@@ -1488,7 +1488,10 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     again when the sheet opens; a worktree that is gone stops being the choice, and a 400 `bad_checkout` at Start puts
     the default back and says so instead of starting elsewhere.
   - *Agent and account*: the agents the computer has; one with several accounts (`GET /api/accounts`) lists them, the
-    Space's own first. Another account goes as `account` of `POST /api/agents`, for that chat only; the Space keeps its
+    Space's own first. The route lists sign-in folders; the list has one row per login (agent, e-mail without case,
+    `orgId`: `identityOf`): the Space's folder for its own login, else the first folder that works, an expired one last.
+    A folder without an e-mail and another provider's key stay rows of their own. A draft that kept a folder without a
+    row starts on its login's row (`Space.account(of:picked:known:)`). Another account goes as `account` of `POST /api/agents`, for that chat only; the Space keeps its
     own. The agent is remembered per Space (`newChatAgent.<space>`). A Mac without the route, or a Space passed on by a
     hub, offers the Space's account.
   - *Signed out*: said on the button, in the list, and over the buttons with what to do. Claude Code, Codex and
