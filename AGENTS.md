@@ -95,8 +95,10 @@ or `git stash pop`.
 | server, live `/branch` | resume, job ids or names of Claude chats changed | `node test/branch-live.mjs` (a signed-in Claude; one haiku prompt in `.sandbox/`, cleaned up after) |
 | relay | `server/lib/relay.js`, `relay-client.js`, `noise*.js`, `relay-wire.js`, `relay/`, `web/src/relay.js` | `node test/noise.mjs`, `node test/relay.mjs`, `cd web && npm run relay-smoke` |
 | machines | `server/lib/machines.js`, `relay-client.js`, the routes of other machines' ids in `server/index.js` | `node test/machines.mjs` (a local relay, two servers, one headless; offline and back) |
+| download link | `dl/`, the site's `?from=` | `cd dl && npm test` (a stand-in D1; also in CI), `node site/tools/home-check.mjs <address> --only from` |
 | web | build always; smoke: the checks the change touches, the whole smoke when it is broad (below) | `cd web && npm run build`, then `SMOKE_ONLY='<words of the check names>' npm run smoke`, or `npm run smoke` for all (once: `npx playwright install chromium webkit`) |
 | app | always (it bundles the web UI) | `cd app && ./build.sh`, then `build/Real.app/Contents/MacOS/Real --self-test` |
+| ctx | `app/ctx/` | `python3 app/ctx/test_ctx.py` (fake windows: it opens nothing and asks no app; also in CI) |
 | Windows app | `windows/`, `server/lib/launch.js`, or a bridge message | the `windows` workflow (Windows units, the installer built, installed silently, its `--self-test`, an update over a running Real, the uninstaller); on a Windows machine `windows\build.ps1` and `Real.exe --self-test` |
 | iPhone | `ios/` changed | `cd ios/RealKit && swift run realkit-check && node scripts/e2e.mjs`, then `cd ios && xcodegen` and `xcodebuild -project Real.xcodeproj -scheme Real -destination 'generic/platform=iOS Simulator' build` |
 | Android | `android/` changed | `cd android && ./gradlew assembleDebug lint` (JDK 17+, Android SDK platform 37; `android/README.md`); store texts: `node android/play/check.mjs` |
@@ -115,8 +117,8 @@ or `git stash pop`.
   `server (units)`, `web (build, smoke)` (passed when every web job passed), `relay (phone through the relay)`, and
   the final required `checks` status stay stable for the rulesets. Every listed test is invoked explicitly and a
   failure fails its job; the Linux runner assertion prevents a silent move back to another platform. Mac-only work
-  remains local: the signed-in live-agent server smoke test, `deliver.mjs`, the private `ctx`, the Swift/app build and
-  its self-test, iPhone checks, and the Mac-only `codex`/`remote` unit integrations.
+  remains local: the signed-in live-agent server smoke test, `deliver.mjs`, the Swift/app build and its
+  self-test, iPhone checks, and the Mac-only `codex`/`remote` unit integrations.
 - **A bug gets a check that fails before the fix** and passes after it.
 - **The server smoke test passes live on Claude or on Codex**: `SMOKE_AGENT=claude|codex|auto` (default `auto`:
   Claude when it is signed in and answers, else Codex; a Claude that refuses during the run hands over to Codex).

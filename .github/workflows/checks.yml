@@ -1,6 +1,6 @@
 # Every pull request into deploy or main, and every push to deploy: the checks that run without a signed-in Claude
-# or the private ctx (AGENTS.md lists the rest, which run on the developer's Mac). Portable server and relay checks
-# run on Linux, and so do the web smoke's Chromium checks; its WebKit checks (Real.app's engine) run on macOS.
+# (AGENTS.md lists the rest, which run on the developer's Mac). Portable server, relay and ctx checks run on Linux,
+# and so do the web smoke's Chromium checks; its WebKit checks (Real.app's engine) run on macOS.
 # "checks" at the end is the one required status, so the jobs can change without touching the rulesets.
 name: checks
 on:
@@ -50,6 +50,11 @@ jobs:
             echo "::endgroup::"
           done
           if [ -n "$failed" ]; then echo "::error::failed:$failed"; exit 1; fi
+      - name: dl (the download link, on a stand-in D1)
+        run: node dl/test/worker.mjs
+      # Fake windows, no Mac needed: it fails if ctx tries to run a program.
+      - name: python3 app/ctx/test_ctx.py
+        run: python3 app/ctx/test_ctx.py
 
   # The web smoke (web/scripts/smoke-plan.mjs; together these jobs run every check once). Its checks that use WebKit,
   # the engine of Real.app, run here on macOS, with the Mac-only server units; the Chromium ones run on Linux below.
