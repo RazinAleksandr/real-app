@@ -191,7 +191,8 @@ Debug builds take launch arguments for design work and screenshots (Xcode → Sc
 - `-RealAuto <seconds>` then answers the opened chat's question with option `-RealAutoAnswer N`, or sends its draft;
   `-RealMapAfter <seconds>` delays `-RealMapFocus` (the app preview's moves, `ios/AppStore/preview.mjs`).
 - `-RealTeams fleet|many|none|old`: a lead chat with 12 helpers in three Spaces; 140 chats, a lead with 26 and a helper
-  that leads three; no teams; a Mac from before teams. `-RealMapTeam <chat id>` taps that lead's mark, `-RealMapList YES`
+  that leads three, and a lead with old chats only; no teams; a Mac from before teams. `-RealTeamsLater <seconds>`: then one chat
+  answers and one stops, to see that the rows hold still. `-RealMapTeam <chat id>` taps that lead's mark, `-RealMapList YES`
   opens Team.
 - `-RealProactive on|off|quiet|paused|looking|away|none` shows the proactive layer with four moments waiting (`a12`,
   `a8`, `a3` and an idea; the same without this argument), off in every Space, with nothing waiting, in its quiet hours,
