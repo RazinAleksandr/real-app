@@ -4,9 +4,10 @@
 // It has no bot token and no chat id: the stats Worker's internal method `sendText(text)` (service binding OWNER,
 // entrypoint OwnerChat) writes to the owner and to nobody else. A message it could not pass on goes with a later cron.
 // Never stored and never logged: the IP address, the user agent, the country. Logs are off (wrangler.jsonc).
-export const MAX_BODY = 32 * 1024;
-export const MAX_TEXT = 5000;
-export const PER_DAY = 100;
+// Nothing but the Worker is exported: the runtime takes no other value from this file.
+const MAX_BODY = 32 * 1024;
+const MAX_TEXT = 5000;
+const PER_DAY = 100;
 const TRIES = 48; // a day of half hours
 const FIELDS = ['id', 'text', 'email', 'about'];
 
@@ -27,7 +28,7 @@ async function readLimited(request) {
 }
 
 /** The message when every field is what Real sends, else null. */
-export function parse(raw) {
+function parse(raw) {
   let m;
   try {
     m = JSON.parse(raw);
@@ -52,7 +53,7 @@ async function addressKey(ip, secret) {
 }
 
 /** What the author reads. Plain text: nothing in it is read as markup. The number finds the message again. */
-export const letter = (row) => [`Real feedback #${row.n} · ${row.day}`, row.about, row.email ? `Email: ${row.email}` : 'No email', '', row.text]
+const letter = (row) => [`Real feedback #${row.n} · ${row.day}`, row.about, row.email ? `Email: ${row.email}` : 'No email', '', row.text]
   .filter((line, i) => line || i > 1).join('\n');
 
 // Tries once and writes down how it went: done 1 when the author has it, -1 when it is not tried again (the text will

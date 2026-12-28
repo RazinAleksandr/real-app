@@ -36,7 +36,7 @@ export async function sendFeedback(body) {
   }
   await res.body?.cancel().catch(() => {});
   if (res.ok) return { ok: true };
-  if (res.status === 429) throw fail(429, 'feedback_too_many', 'Too many messages for now. Try again tomorrow.');
+  if (res.status === 429) throw fail(429, 'feedback_too_many', 'Too many messages for now. Try again later.');
   if (res.status >= 500) throw later();
   throw fail(400, 'feedback_refused', 'The author’s server did not take the message.');
 }

@@ -1,10 +1,12 @@
 // The Worker on a real SQLite (node:sqlite as D1), with stand-ins for the rate limiter and Telegram: node test/worker.mjs
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import worker, { MAX_TEXT, PER_DAY } from '../src/worker.js';
+import * as entry from '../src/worker.js';
 import { forgetSql } from '../forget.mjs';
 
 globalThis.fetch = async (url) => { throw new Error(`the Worker called ${url}`); };
+const worker = entry.default;
+const MAX_TEXT = 5000, PER_DAY = 100; // what the README and the window say
 let passed = 0, failed = 0;
 const check = (name, ok, detail = '') => {
   ok ? passed++ : failed++;
@@ -41,6 +43,7 @@ function world({ limit = Infinity } = {}) {
   w.cron = () => worker.scheduled({}, w.env);
   return w;
 }
+check('the Worker exports nothing else: Cloudflare refuses to start one that does', Object.keys(entry).join() === 'default', Object.keys(entry).join());
 let next = 0;
 const message = (more = {}) => ({ id: `message-${String(next++).padStart(4, '0')}`, text: 'The Map is great.', email: 'dev@northwind.example', about: 'Real 0.13.0, macOS 15.6, arm64', ...more });
 
