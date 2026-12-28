@@ -9,7 +9,7 @@
   "d1_databases": [{ "binding": "DB", "database_name": "real-feedback", "database_id": "82a2603b-a276-4f3c-95ba-a5ca82bce01b" }],
   // three messages a minute from one address (per Cloudflare location, approximate); the day's limit is in the database
   "ratelimits": [{ "name": "PER_ADDRESS", "namespace_id": "4701", "simple": { "limit": 3, "period": 60 } }],
-  // writes to the owner's private Telegram chat; deploy the stats Worker with this entrypoint first
+  // writes to the owner's private Telegram chat and to the team's group; deploy the stats Worker with this entrypoint first
   "services": [{ "binding": "OWNER", "service": "stats", "entrypoint": "OwnerChat" }],
   "observability": { "enabled": false }
 }
