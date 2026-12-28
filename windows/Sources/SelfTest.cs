@@ -60,6 +60,7 @@ namespace Real
             }
             Environment.SetEnvironmentVariable("ORBIT_NO_AUTOSAVE", "1");
             Environment.SetEnvironmentVariable("ORBIT_PORT", null);
+            Environment.SetEnvironmentVariable("ORBIT_FEEDBACK_URL", "off"); // its server never writes to the author ("" would delete the variable)
             Environment.SetEnvironmentVariable("REAL_LOCAL_DATA", Path.Combine(scratch, "local"));
             Write($"Real {AppPaths.Version} self-test, port {port}, ORBIT_HOME {AppPaths.OrbitHome}");
 

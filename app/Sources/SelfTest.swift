@@ -39,6 +39,7 @@ final class SelfTest {
 
     func run() async -> Bool {
         print("Real self-test: \(Bundle.main.bundlePath)")
+        setenv("ORBIT_FEEDBACK_URL", "off", 1) // the servers it starts never write to the author
         testModels()
         testBridgeEncoding()
         testZoom()
@@ -1168,7 +1169,7 @@ final class SelfTest {
         let line = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         process.waitUntilExit()
         let expected = ["ORBIT_APP=1", "ORBIT_NO_OSNOTIFY=1", "ORBIT_CTX_BIN=\(paths.ctxBin.path)",
-                        "ORBIT_WEB_DIST=\(paths.webDist.path)", "/.local/bin"]
+                        "ORBIT_WEB_DIST=\(paths.webDist.path)", "ORBIT_FEEDBACK_URL=off", "/.local/bin"]
         let missing = expected.filter { !line.contains($0) }
         check("server started as Resources/node Resources/server/index.js with the app's environment",
               line.hasPrefix("\(paths.node.path) \(paths.serverEntry.path)") && missing.isEmpty && !line.contains("__CFBundleIdentifier"),

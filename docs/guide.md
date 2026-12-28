@@ -865,7 +865,7 @@ again in two days, five times at most; **Don't ask again** ends it, and so does 
 
 **Send Feedback…** is in Settings → About, in ⌘K (Ctrl+K on Windows), in Help (**?**), in the Mac's Help menu, at the end
 of What's new, and on the phone page. Write what works, what doesn't and what is missing; a person reads every message.
-Leave an email if you want a reply or a short call.
+Leave an email if you want a reply or a short call: only the author sees it, the team gets the message without it.
 
 The window shows everything that is sent: your text, the email if you gave one, and Real's version with your system.
 Nothing else goes, and nothing goes before you press Send. If it cannot be sent, your text stays for the next time.

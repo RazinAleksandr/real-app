@@ -40,8 +40,8 @@ flowchart LR
 - Real has no account and no analytics. Your sessions talk to each agent's own service (Anthropic for Claude Code,
   OpenAI for Codex, or the provider you set) exactly as the agent does on its own.
 - **Send Feedback** is the one thing that goes to Real's author, and only when you press Send: your text, your email if
-  you give one, and Real's version with your system. How long it is kept: the
-  [privacy policy](https://real-agents.dev/privacy/#feedback).
+  you give one, and Real's version with your system. The author gets all of it, the team's group
+  in Telegram gets it without the email. How long it is kept: the [privacy policy](https://real-agents.dev/privacy/#feedback).
 - The server listens on `127.0.0.1` only. When you turn on Remote, it also listens on your local network, and every
   device needs the token it gets by pairing. Remote is off by default.
 - **Use from anywhere** (off by default) goes through the Real relay, a small Cloudflare Worker. The phone and the

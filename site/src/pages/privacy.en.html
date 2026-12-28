@@ -73,14 +73,14 @@
   <p>The one thing Real can send to its author, and only when you write it and press Send. The window shows all of it before it goes.</p>
   <ul>
     <li><b>What is sent:</b> your text; your email, if you give one; and Real’s version with your system and processor, such as “Real 0.13.0, macOS 15.6, arm64”. No chats, notes, names, files or logs, unless you write them in the text.</li>
-    <li><b>Why:</b> to read it, and to answer when you left an email. It is not used for anything else and not given to anyone else.</li>
-    <li><b>Where it goes:</b> from the computer Real runs on to a Cloudflare Worker, which keeps it in a database at Cloudflare and passes it to the author’s private chat in Telegram. Telegram keeps that message under <a href="https://telegram.org/privacy" rel="noopener">its privacy policy</a>, and Cloudflare works under <a href="https://www.cloudflare.com/privacypolicy/" rel="noopener">its own</a>.</li>
+    <li><b>Why:</b> to read it, and to answer when you left an email. It is not used for anything else, and nobody outside the team gets it.</li>
+    <li><b>Where it goes:</b> from the computer Real runs on to a Cloudflare Worker, which keeps it in a database at Cloudflare and passes it on in Telegram: all of it to the author’s private chat, and without your email to a group of the team that makes Real. The group sees your text, the message’s number, the version and the system, and that an email was given or not. An email you write in the text itself is hidden there too, in the usual ways of writing one. Telegram keeps these messages under <a href="https://telegram.org/privacy" rel="noopener">its privacy policy</a>, and Cloudflare works under <a href="https://www.cloudflare.com/privacypolicy/" rel="noopener">its own</a>.</li>
     <li><b>Your IP address is not stored.</b> Cloudflare sees it, as with any request. The Worker makes a one-way hash of it with a secret key, only to let through no more than a few messages a minute, and stores neither. Request logs are turned off.</li>
-    <li><b>For how long:</b> the email is erased from the database after 90 days and the message after 12 months. The database’s own backups can hold them for up to 30 days more. The Telegram message stays in the author’s chat until the author deletes it.</li>
-    <li><b>Deleting it sooner:</b> write to <a href="mailto:{{supportEmail}}">{{supportEmail}}</a> from the email you left, or quote your message, and it is deleted in both places.</li>
+    <li><b>For how long:</b> the email is erased from the database after 90 days and the message after 12 months. The database’s own backups can hold them for up to 30 days more. The two Telegram messages, in the author’s chat and in the group, stay until they are deleted there.</li>
+    <li><b>Deleting it sooner:</b> write to <a href="mailto:{{supportEmail}}">{{supportEmail}}</a> from the email you left, or quote your message, and it is deleted in all three places: the database, the author’s chat and the group.</li>
     <li>The text you have not sent yet stays in the window’s own storage on your device.</li>
   </ul>
-  <p>Code: <a href="{{repo}}/tree/main/feedback" rel="noopener">feedback/</a>, <a href="{{repo}}/blob/main/server/lib/feedback.js" rel="noopener">server/lib/feedback.js</a>. The part that writes to Telegram is not public: it gets the finished text and only passes it on.</p>
+  <p>Code: <a href="{{repo}}/tree/main/feedback" rel="noopener">feedback/</a>, <a href="{{repo}}/blob/main/server/lib/feedback.js" rel="noopener">server/lib/feedback.js</a>. The part that writes to Telegram is not public: it gets the finished texts and only passes them on.</p>
 
   <h2 id="site">This website</h2>
   <ul>
