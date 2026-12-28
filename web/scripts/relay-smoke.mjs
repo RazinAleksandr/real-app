@@ -385,7 +385,7 @@ try {
     await next.goto(`${relay.url}/icon.svg`); // the storage before Real starts
     const kept = await next.evaluate(() => Object.entries(localStorage).filter(([k]) => k.includes('noteDraft')).map(([, v]) => JSON.parse(v).text));
     expect(kept.join() === 'Killed at the last letter', `kept on the phone: ${JSON.stringify(kept)}`);
-    await next.evaluate(() => localStorage.setItem('real.aiConsent', '1'));
+    await next.evaluate(() => localStorage.setItem('real.aiConsent', '2'));
     await next.goto(`${relay.url}/`);
     await next.waitForSelector('.toast:has-text("The note you were writing was saved")', { timeout: 15000 });
     expect((await api('GET', '/api/notes')).notes.some((n) => n.text === 'Killed at the last letter'), 'not saved at the next start');
@@ -474,7 +474,7 @@ try {
   await check('the computer is out of reach: notes closed meanwhile wait, with a file and a recording, and go when it is back, without a restart; an edit that waits is there when its note is opened again', async () => {
     const { ctx, pg } = await phone(undefined, { ...devices['Pixel 7'], viewport: { width: 1100, height: 800 }, isMobile: false }); // the wide layout: a note can be left for another
     await ctx.grantPermissions(['microphone'], { origin: relay.url });
-    await ctx.addInitScript(() => localStorage.setItem('real.aiConsent', '1'));
+    await ctx.addInitScript(() => localStorage.setItem('real.aiConsent', '2'));
     await pg.addLocatorHandler(pg.locator('.gs-close'), (x) => x.click());
     await pg.clock.install();
     await api('POST', '/api/notes', { text: 'Edited while away' });
