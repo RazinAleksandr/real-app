@@ -48,6 +48,8 @@ enum BridgeMessage: Equatable, Sendable {
     case theme(dark: Bool)
     /// Settings → Keyboard Shortcuts: change the palette's shortcut over any app, turn it off or back to ⌥Space.
     case paletteShortcut(ShortcutChange)
+    /// Settings → App Icon: wear this one (AppIcon.swift).
+    case appIcon(id: String)
     /// The page booted. The palette panel sends page = "palette", the main window none.
     case ready(page: String?)
     /// A window in the Space's Windows list: show it (switch to its desktop, raise it) or go to desktop n.
@@ -118,6 +120,9 @@ enum BridgeMessage: Equatable, Sendable {
             case "reset": self = .paletteShortcut(.reset)
             default: return nil
             }
+        case "appIcon":
+            guard let id = text("id") else { return nil }
+            self = .appIcon(id: id)
         case "ready":
             self = .ready(page: text("page"))
         case "showSpaceWindow":
@@ -229,6 +234,9 @@ struct BridgeCall: Equatable, Sendable {
         struct Shortcut: Encodable { let name: String?; let state: String; let message: String? }
         return BridgeCall("paletteShortcut", [json(Shortcut(name: name, state: state.rawValue, message: message))])
     }
+
+    /// The icon Real wears, for Settings → App Icon.
+    static func appIcon(_ id: String) -> BridgeCall { BridgeCall("appIcon", [json(id)]) }
 
     /// The user moved a window onto a Space's desktop: the page offers Undo.
     static func spaceWindowAdded(spaceId: String, wid: Int, title: String, app: String) -> BridgeCall {

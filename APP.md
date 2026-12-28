@@ -23,9 +23,10 @@ Real.app/Contents/
   MacOS/Real                        Swift executable
   Resources/node                    Node runtime (copied from the build machine, v22, links only system libs)
   Resources/server/                 server/ incl. node_modules (node-pty built for the same Node ABI)
-  Resources/web/                    web/dist
+  Resources/web/                    web/dist (with app-icons/, the icons of Settings → App Icon)
   Resources/ctx/                    ctx.py, chrome_snss.py + `ctx` wrapper (runs /usr/bin/python3 or python3)
   Resources/Real.icns               the icon (app/Resources/AppIcon.png and small/icon-16/32.png, from app/tools/make-icon.mjs)
+  PlugIns/RealDockTile.docktileplugin   the chosen icon in the Dock while Real is closed (app/DockTile)
   Info.plist                        LSUIElement=false, local.orbit.app, OrbitVersion
 ```
 
@@ -71,6 +72,7 @@ messages; see [Real for Windows](#real-for-windows-windows)).
 | `{type:'ready', page?}` | Page finished booting (lets native flush queued calls). The palette panel sends `page:'palette'`; the main window sends no `page`. |
 | `{type:'theme', dark}` | The page's theme, sent before `ready` and on each change. Windows: the title bar follows it. Mac: the window's buttons are drawn for it. |
 | `{type:'paletteShortcut', action, code?, meta?, alt?, ctrl?, shift?}` | Mac only, main window: Settings changes the palette's shortcut over any app ([Palette shortcut](#palette-shortcut-hotkeyswift)). `action`: `set` (a KeyboardEvent's `code` and its modifier keys), `off` or `reset` (⌥Space). The answer is `orbitApp.paletteShortcut`. |
+| `{type:'appIcon', id}` | Settings → App Icon: wear this one ([App icon](#app-icon)). An unknown id changes nothing. The answer is `orbitApp.appIcon`. |
 | `{type:'windowDrag'}` | Mac only: an empty place in the page's top bar was pressed (also over a dialog's shade or an open picture). The window moves with the mouse; on a double click it does what System Settings says (zoom, minimise or nothing). |
 
 **Native → web**: `webView.evaluateJavaScript("window.orbitApp && window.orbitApp.X(...)")`. The web registers
@@ -91,6 +93,7 @@ messages; see [Real for Windows](#real-for-windows-windows)).
 | `updateState({phase, current, version, notesUrl, notes, message, canInstall, announce})` | Where Real's own update is: `phase` is `idle` \| `checking` \| `upToDate` \| `available` \| `downloading` \| `ready` \| `failed`. Sent on each change and when the main page is ready. `notes`: the release text (markdown, its CHANGELOG.md section); the page shows its New / Improved / Fixed lists in What's New. `announce`: the user asked (a "Check for Updates…" says "up to date" or why not). The page shows toasts and the Settings → About row. |
 | `dropFiles(paths, {x, y})` | Files dragged onto the main window (`FileDrop.swift`), by their own paths, with the drop point in page pixels; the page pastes them into the chat there. A file that lives only for the drag (the screenshot thumbnail's `…/T/TemporaryItems/NSIRD_screencaptureui_*/Screenshot ….png`, which macOS removes when the drop ends) is copied to a new folder under `ORBIT_HOME/uploads` during the drop; a drag that only promises its files (Photos, Mail) has them written there, one call per file as each is written; bare image data (PNG or TIFF from another app) is saved there as a PNG. Each drop's pasteboard types are logged (`log stream --predicate 'subsystem == "local.orbit.app" AND category == "drop"'`). |
 | `paletteShortcut({name?, state, message?})` | The palette's shortcut over any app: `name` as the Mac writes it (`⌥Space`, `⌥⌘P`; none when off), `state` `registered` \| `off` \| `taken`, `message` why a change was refused or that another app holds it ("Another app uses ⌥⌘P. Pick another."). Sent when the main page is ready and after each `paletteShortcut` message. Settings, the tour and the menu-bar item show it. |
+| `appIcon(id)` | The icon Real wears, when the main page is ready and after each `appIcon` message. Settings shows App Icon only after it: the Store version for Windows never sends it. |
 | `spaceWindowAdded({spaceId, wid, title, app})` | The user moved a window (Chrome, VS Code, Cursor, Finder) onto a desktop of the Space; not sent during Enter or Close. The page shows "X is now in Space" with Undo (→ `removeSpaceWindow`). |
 | `spaceEvent({spaceId, phase, message, action?})` | `action` (only with `entered`): `accessibility` or `ownDesktops`, the button the message shows; the main window comes forward with it. `phase`: `entering` \| `entered` \| `closing` \| `closed` \| `failed`; the UI shows a toast or status. Sent to both pages, on every path (including "already open, just focus"). The page re-fetches `/api/spaces` after a final phase. |
 | `problemReportUrl()` → `Promise<string>` | Help → Report a Problem…: the address of GitHub's bug form with the versions filled in, for the app to open in the browser. The app waits 1.5 s at most (`WebBridge.problemReportURL`) and opens nothing but that form; when the page is not there or does not answer, it fills in its own version and macOS (`ProblemReport.swift`). Help → Report by Email… opens the support page and asks the page nothing. Real for Windows has no menu bar: Help (**?**), ⌘K and Settings open the form from the page. |
@@ -248,6 +251,27 @@ listed, for its name), and `/ws/events`.
 
 Closing the main window keeps the app running in the menu bar, with no Dock icon while no window is shown.
 
+## App icon
+
+Settings → Appearance → **App Icon**: Classic (the app's own, the default) and nine others. All sizes come from one place,
+the SVG drawings in `app/tools/app-icons/drawings.mjs`; `node app/tools/app-icons/make.mjs` writes the pictures of every
+client, which are committed. 16 to 32 px are drawn for their size.
+
+- **Mac** (`AppIcon.swift`): the choice is `appIcon` in the app's defaults. While Real runs it sets
+  `NSApp.applicationIconImage` (Dock, ⌘Tab), again after each change of the activation policy. While Real is
+  closed and kept in the Dock, `RealDockTile.docktileplugin` (`NSDockTilePlugIn`, loaded by the Dock's own process) draws
+  it: it reads the same default and hears of a change from the notification `<bundle id>.appIcon`. For Classic both
+  show nothing of their own. **Nothing is written into Real.app**: an icon set on the bundle
+  (`NSWorkspace.setIcon`) makes `codesign --verify --strict` refuse it, and updates and permissions depend on the
+  signature. So Finder, Spotlight and a closed Real that is not kept in the Dock show Classic; Settings says so.
+- **Windows** (`AppIcons.cs`): the choice is `appIcon` in `settings.json`, the pictures are `icons\<id>.ico` beside
+  Real.exe. The window, the taskbar button and the notification-area icon change at once. The user's shortcuts that start
+  this Real.exe (Start menu, desktop, pinned to the taskbar) get the picture as their icon; no shortcut is made and no
+  administrator is needed. The installer makes its shortcuts again at each update, so each start puts the icon back.
+  Real.exe, the installer and Installed apps keep Classic. The Store version has no choice: its icons belong to the package.
+- **iPhone** (`AppIcons.swift`): alternate icons in the asset catalog, light, dark and tinted, set with
+  `setAlternateIconName`; iOS says so in its own message.
+
 ## Updates (`Updater.swift`)
 
 Real updates itself from its GitHub releases: `Real-update.dmg`, the same bytes as the `Real.dmg` the website links
@@ -281,7 +305,7 @@ signs with a stable identity kept in Real's own keychain, `~/.config/orbit/signi
 keychain is created on the first build and never touches the login keychain.
 
 - **Developer ID** (releases, the owner's Mac): when the keychain holds a "Developer ID Application" identity,
-  `build.sh` signs with it, inside out (node-pty's addon and helper, `node`, the app), every piece with the hardened
+  `build.sh` signs with it, inside out (node-pty's addon and helper, `node`, the Dock tile plugin, the app), every piece with the hardened
   runtime. `node` gets `node.entitlements` (JIT and executable memory for V8, other libraries and `DYLD_*`
   variables); the app gets `Real.entitlements` (the microphone for Journal voice notes, Apple Events for ctx). The
   signatures carry Apple's secure timestamp only in `build.sh dmg`, so a test build works offline. The image is
@@ -403,7 +427,7 @@ point at Real.exe, and keeps the PNGs as the `icons` artifact.
 **Self-test** (`Real.exe --self-test [--port 47803] [--out file]`, a scratch home unless `ORBIT_HOME` is set): version
 order, release parsing (a draft, a pre-release, no installer, no SHA-256 digest), update checks against feed files,
 the downloaded-installer checks (digest and version), the file-opening rules, the icon (every size in `Real.ico`, the
-window's at the system's size, Real.exe's own resource), Launch at Login (under a test name),
+window's at the system's size, Real.exe's own resource), the other app icons and the shortcuts that get them (in a scratch folder), Launch at Login (under a test name),
 the instance pipe, the zoom steps, the Store version's rules (below), then the bundled server (started, healthy, a Windows host, the app's version), the
 event stream, the web UI in WebView2 (`ready` through the bridge, `orbitApp`, zoom both ways, a message from the page,
 `saveAll` answering, a page that never answers holding Quit only until the timeout, the demo opened and left) and Quit stopping the server

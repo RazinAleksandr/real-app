@@ -3400,7 +3400,7 @@ try {
       await check('app: registers window.orbitApp and posts ready after boot', async () => {
         await a.waitForFunction(() => window.__posted.some((m) => m.type === 'ready'));
         const api = await a.evaluate(() => Object.keys(window.orbitApp || {}).sort().join(','));
-        expect(api === 'dropFiles,folderPicked,openAgent,openMap,openNote,openPalette,openSettings,openShareLink,openSuggestion,paletteShortcut,problemReportUrl,saveAll,selectSpace,spaceEvent,spaceWindowAdded,switchLayout,updateState,zoomChanged', `orbitApp: ${api}`);
+        expect(api === 'appIcon,dropFiles,folderPicked,openAgent,openMap,openNote,openPalette,openSettings,openShareLink,openSuggestion,paletteShortcut,problemReportUrl,saveAll,selectSpace,spaceEvent,spaceWindowAdded,switchLayout,updateState,zoomChanged', `orbitApp: ${api}`);
       });
 
       await check('app: Spaces switch in place (no Space windows)', async () => {
@@ -5556,6 +5556,52 @@ try {
       await p.waitForSelector('.new-form', { state: 'detached' });
     } finally {
       await p.close();
+    }
+  });
+
+  await check('App Icon: only in an app that has the choice; a click and the arrows change it, Try It of its window opens it; each picture is there', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 }, colorScheme: 'dark', reducedMotion: 'reduce' });
+    await ctx.addInitScript(() => {
+      window.__posted = [];
+      window.webkit = { messageHandlers: { orbit: { postMessage: (m) => {
+        window.__posted.push(m);
+        if (m.type === 'appIcon') setTimeout(() => window.orbitApp.appIcon(m.id)); // as the app answers
+      } } } };
+    });
+    const p = await ctx.newPage();
+    watch(p);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.home');
+      await p.keyboard.press('Meta+,');
+      await p.waitForSelector('[data-setting="theme"]');
+      expect(!(await p.locator('[data-setting="appIcon"]').count()), 'offered by an app without the choice');
+      await p.evaluate(() => window.orbitApp.appIcon('classic'));
+      const icons = p.locator('[data-setting="appIcon"] [role="radio"]');
+      await icons.first().waitFor();
+      expect((await icons.count()) === 10, `${await icons.count()} icons`);
+      const on = () => p.locator('[data-setting="appIcon"] [aria-checked="true"]').innerText();
+      await icons.nth(3).click();
+      await p.waitForFunction(() => document.querySelector('[data-setting="appIcon"] [aria-checked="true"]').innerText === 'Blocks');
+      await p.keyboard.press('ArrowRight');
+      await p.waitForFunction(() => document.querySelector('[data-setting="appIcon"] [aria-checked="true"]').innerText === 'Sunrise');
+      expect(await p.evaluate(() => document.activeElement?.getAttribute('aria-checked') === 'true'), 'the keyboard stayed behind');
+      const sent = await p.evaluate(() => window.__posted.filter((m) => m.type === 'appIcon').map((m) => m.id).join());
+      expect(sent === 'blocks,sunrise', `sent: ${sent}`);
+      await p.evaluate(() => window.orbitApp.appIcon('nope'));
+      expect((await on()) === 'Sunrise', 'an unknown icon was taken');
+      await p.evaluate(async () => {
+        const imgs = [...document.querySelectorAll('.sp-icons img')];
+        imgs.forEach((i) => { i.loading = 'eager'; });
+        await Promise.all(imgs.map((i) => i.decode()));
+      });
+      await p.keyboard.press('Meta+1');
+      await p.evaluate(() => window.__orbitOpenIntro({ id: 'app-icon', title: 'T', text: 'S', image: 'app-icon.png', button: 'Try It', action: 'app-icon' }));
+      await p.waitForFunction(() => document.querySelector('.intro-art img')?.naturalWidth > 0);
+      await p.click('.modal.intro .btn.primary');
+      await p.waitForFunction(() => document.activeElement?.closest('[data-setting="appIcon"]') && document.activeElement.innerText === 'Sunrise');
+    } finally {
+      await ctx.close();
     }
   });
 

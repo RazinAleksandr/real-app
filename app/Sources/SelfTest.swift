@@ -44,6 +44,7 @@ final class SelfTest {
         testZoom()
         testProblemReport()
         await testPageZoom()
+        testAppIcon()
         await testWindowBar()
         await testBridgeRoundTrip()
         await testBridgeRejectsForeignPages()
@@ -219,6 +220,9 @@ final class SelfTest {
               && BridgeMessage(body: ["type": "zoom", "action": "reset"]) == .zoom(.reset))
         check("zoom message with a bad action rejected", BridgeMessage(body: ["type": "zoom", "action": "200%"]) == nil
               && BridgeMessage(body: ["type": "zoom"]) == nil)
+        check("appIcon message and call", BridgeMessage(body: ["type": "appIcon", "id": "ink"]) == .appIcon(id: "ink")
+              && BridgeMessage(body: ["type": "appIcon"]) == nil
+              && BridgeCall.appIcon("ink").script == #"window.orbitApp && window.orbitApp.appIcon("ink")"#)
         check("zoomChanged call shape", BridgeCall.zoomChanged(1.1, announce: true).script
               == #"window.orbitApp && window.orbitApp.zoomChanged(1.1, {"announce":true})"#,
               BridgeCall.zoomChanged(1.1, announce: true).script)
@@ -249,6 +253,40 @@ final class SelfTest {
               && defaults.object(forKey: InterfaceZoom.defaultsKey) == nil)
         for _ in 0..<20 { zoom.apply(.zoomOut) }
         check("stops at 50 %; menu state", zoom.level == 0.5 && !zoom.canZoomOut && zoom.canZoomIn && !zoom.isActualSize)
+    }
+
+    /// Settings → App Icon: the choice in scratch defaults, the ten pictures, and the Dock's plugin, loaded here as the
+    /// Dock loads it.
+    private func testAppIcon() {
+        section("App icon")
+        let ids = ["classic", "ink", "pixel", "blocks", "sunrise", "keycap", "neon", "ribbon", "poster", "glass"]
+        let missing = ids.filter { AppIcon.picture($0) == nil }
+        check("the ten pictures are in the bundle", missing.isEmpty, missing.joined(separator: ", "))
+        let suite = "local.orbit.selftest.icon.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suite) else { return check("scratch defaults", false) }
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let icon = AppIcon(defaults: defaults)
+        check("Classic at first; an unknown or odd name is refused", icon.current == "classic" && !icon.choose("nope") && !icon.choose("../ink")
+              && icon.current == "classic")
+        check("a choice is remembered", icon.choose("ink") && AppIcon(defaults: defaults).current == "ink")
+        icon.apply()
+        let worn = NSApp.applicationIconImage.size
+        check("Classic again stores nothing", icon.choose("classic") && defaults.object(forKey: AppIcon.defaultsKey) == nil, "\(worn)")
+        icon.apply()
+
+        let url = Bundle.main.builtInPlugInsURL?.appendingPathComponent("RealDockTile.docktileplugin")
+        let plugin = url.flatMap(Bundle.init(url:))
+        let type = plugin?.principalClass as? (NSObject & NSDockTilePlugIn).Type
+        check("the Dock's plugin loads", type != nil && Bundle.main.object(forInfoDictionaryKey: "NSDockTilePlugIn") as? String == url?.lastPathComponent)
+        guard let type else { return }
+        let instance = type.init()
+        let tile = NSApp.dockTile
+        instance.setDockTile(tile)
+        check("… and draws the icon chosen in this app, nothing for Classic",
+              (tile.contentView == nil) == (AppIcon().current == AppIcon.classic))
+        instance.setDockTile(nil)
+        tile.contentView = nil
+        tile.display()
     }
 
     /// WebKit's page zoom is what ⌘+ changes: at 125 % an 800 px wide view lays out a 640 px CSS viewport.

@@ -184,6 +184,8 @@ let state = {
   projectForm: null, // New Project, the name field at the top of a Space's Projects: { spaceId, nonce }
   quickPick: null, // { title, placeholder, items: [{ id, label, detail, current }], onPick }
   permissionsRev: 0, // the default permissions of new chats changed (components/Permissions.jsx reads them again)
+  settingsRow: null, // the setting Settings opens at
+  appIcon: null, // the Mac and Windows apps: the icon Real wears (an id of app-icons.js); null: no choice here
   paletteShortcut: null, // Real.app on the Mac: the palette's shortcut over any app, { name, state: registered | off | taken, message } (app.js)
   appUpdate: null, // Real.app's own update: { phase, current, version, notesUrl, notes, message, canInstall, store } (app.js)
   whatsNew: false, // What's New: the notes of the update on offer (WhatsNew.jsx)
@@ -2345,9 +2347,10 @@ export function resetSettings(keys = Object.keys(SETTING_DEFAULTS)) {
 }
 
 /** The Settings tab (⌘, · the gear · the app menu). */
-export function openSettings() {
+export function openSettings(row = null) { // row: a setting's id, to show it (SettingsPage)
   if (state.isMobile) return;
   openTab('settings');
+  setState({ settingsRow: row }); // after the tab is in front: a hidden page cannot take the keyboard
 }
 
 /** The Usage tab: plan limits and what the chats used, per account. */

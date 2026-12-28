@@ -13,6 +13,7 @@ namespace Real
         public int[] WindowBounds; // x, y, width, height in screen pixels, or null for the default place
         public bool WindowMaximized;
         public bool TrayHintShown;
+        public string AppIcon; // AppIcons.cs; null: Classic
 
         public static Settings Load()
         {
@@ -31,6 +32,7 @@ namespace Real
                 }
                 s.WindowMaximized = o.Bool("maximized");
                 s.TrayHintShown = o.Bool("trayHintShown");
+                s.AppIcon = o.Str("appIcon");
             }
             catch
             {
@@ -49,6 +51,7 @@ namespace Real
                     ["maximized"] = WindowMaximized,
                     ["trayHintShown"] = TrayHintShown,
                 };
+                if (AppIcon != null) o["appIcon"] = AppIcon;
                 if (WindowBounds != null) o["window"] = WindowBounds;
                 Directory.CreateDirectory(AppPaths.LocalData);
                 var tmp = AppPaths.SettingsFile + ".tmp";

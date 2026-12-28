@@ -1194,11 +1194,15 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
 - **Status bar**: "N open · N working · N need input", remote on/off, current Space, Map. Remote is on when the local
   network or Use from anywhere (the relay) is; the activity bar's Remote icon says the same in its tooltip and dot.
 - **Space header**: "Windows: … · saved 12s ago" from `savedAt` (nothing when the field is missing).
+- **App Icon** (Settings → Appearance, `app-icons.js`; only in the Mac and Windows apps, once the app has said which icon
+  it wears): ten pictures in a grid, a radio group: one stop for Tab, arrows move the choice. A click changes it at once.
+  The iPhone has the same ten in Settings → App Icon, three in a row (two with the accessibility text sizes). What
+  shows the icon on each system is in APP.md, "App icon".
 - **New feature** (`intro.js`, `components/Intro.jsx`; iPhone: `ios/Real/Intros.swift`): one window for a large new
   feature: a picture, a title, a sentence, Try It (opens the feature's place) and Not Now; Esc and a click outside close
   it. The entries are one file for every client, `web/src/intros.json`: `id`, `version`, `title`, `text`, `image`
   (`web/public/intros/`; on the iPhone `Intro-<id>` in the asset catalog), `button`, `action`, `clients` (`mac`,
-  `windows`, `web`, `phone`, `iphone`) and `needs` (a server capability; web only so far). Only the newest entry a client
+  `windows`, `web`, `phone`, `iphone`) and `needs` (what the server's capabilities or the app itself must have; `appIcon`: an app that can change its icon). Only the newest entry a client
   has is shown by itself, once per device (`orbit.introsSeen`; it counts when the window opens), at most one per launch,
   from 20 s after the start and after 4 s without keys and clicks, never over a window, a menu, the tour, a recording,
   text being written, a chat that waits for an answer, or Needs you on screen (Home, the Inbox, the phone's list). Someone new gets the tour, and all entries count as seen.

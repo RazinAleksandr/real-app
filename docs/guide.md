@@ -70,6 +70,10 @@ chats together. Pick one to open it or click **Done**.
   it, the row says so and the old one stays. **Turn Off** removes it; the reset button next to the name brings ⌥Space
   back. ⌘K inside Real stays as it is.
 - **Zoom**: ⌘+ / ⌘− / ⌘0 make the whole interface larger or smaller (in a browser: the browser's zoom).
+- **App icon**: Settings → Appearance → **App Icon** has ten, Classic is the usual one. On the Mac the Dock shows it;
+  Finder and Spotlight, and the Dock when Real is closed and not kept there, show Classic. On Windows the window, the
+  taskbar, the notification area and your shortcuts show it (not in Real from the Microsoft Store). On the iPhone it is
+  in Settings → **App Icon**, for the Home Screen. Each device has its own; Android and the phone page have none.
 
 ## Map
 

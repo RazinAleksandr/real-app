@@ -15,7 +15,7 @@ struct Intro: Decodable, Identifiable {
   let needs: String?
 
   /// What this app has of the entries' `needs`.
-  private static let has: Set<String> = []
+  private static let has: Set<String> = ["appIcon"]
 
   /// This app's entries, the newest first.
   static let all: [Intro] = {

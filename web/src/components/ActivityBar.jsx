@@ -76,7 +76,7 @@ export default function ActivityBar() {
     openContextMenu(r.right - 180, r.top - 110, [
       { label: 'Remote', run: () => showSidebarView('remote') },
       { label: 'Usage', run: openUsage },
-      { label: 'Settings', kbd: `${MOD},`, run: openSettings },
+      { label: 'Settings', kbd: `${MOD},`, run: () => openSettings() },
     ]);
   };
 
@@ -224,7 +224,7 @@ export default function ActivityBar() {
           <Icon name="gauge" size={22} strokeWidth={1.1} />
           {name('Usage')}
         </button>
-        <button type="button" className={cx('ab-item ab-settings', on(settingsActive) && 'active-tab')} title={`Settings (${MOD},)`} onClick={openSettings}>
+        <button type="button" className={cx('ab-item ab-settings', on(settingsActive) && 'active-tab')} title={`Settings (${MOD},)`} onClick={() => openSettings()}>
           <Icon name="settings" size={22} strokeWidth={1.1} />
           {name('Settings')}
         </button>

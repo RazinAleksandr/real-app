@@ -118,6 +118,7 @@ struct MainView: View {
     #if DEBUG
       .onAppear {
         if let t = AppTab.launch { model.tab = t }
+        if Fixtures.route == "intro", let i = Intro.all.first { intros.show(i) }
         if let p = Fixtures.push { _ = PushInbox.shared.tapped(chat: p == "idea" ? nil : .init(id: p, host: nil), kind: "moment") }
       }
       .task { await Fixtures.notify() }
