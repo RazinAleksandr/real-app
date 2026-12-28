@@ -305,7 +305,7 @@ function tables(t, out) {
   }
 }
 
-const RANDOM = /(?<![\w+=-])[A-Za-z0-9_+=-]{10,}/g;
+const RANDOM = /(?<![\w+-])[A-Za-z0-9_+-]{10,}={0,2}/g;
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 function random16(t, m) {
   const v = m[0];
@@ -354,11 +354,29 @@ function inserted(t, m) {
   return cuts;
 }
 
-const PLACES = [[CALL, quotedNext], [TYPED, typed], [LIST, listed], [INSERT, inserted], [/:\/\//g, userinfo], [HEADER, header], [FLAG, flagged], [STDIN, piped], [NAME, named], [COMMON, common], [RANDOM, random16]];
+// "The password did not work, Maya changed it to Kashtan_45": something typed like a password, soon after the word.
+const NEAR = /(?<!\p{L})(?:passwords?|passphrase|credentials|creds|парол\p{L}{0,3}|пасс|密码)(?!\p{L})/giu;
+const TYPED_LIKE = /(?<![\p{L}\d_./@:=#$-])(?=[^\s\d]{0,40}\d)(?=[\d_!#$%^&*+~-]{0,40}\p{L})[\p{L}\d][\p{L}\d_!#$%^&*+~-]{6,40}[\p{L}\d!](?![\p{L}\d_/@(=:-]|\.\p{L})/gu;
+const seen = { t: '', to: 0 }; // where the last look ended: what it did not find, the next need not look for again
+function near(t, m) {
+  const after = m.index + m[0].length;
+  const from = seen.t === t && seen.to > after ? Math.max(after, seen.to - 60) : after;
+  const w = t.slice(from, after + 200);
+  Object.assign(seen, { t, to: after + 200 });
+  for (const x of w.matchAll(TYPED_LIKE)) {
+    const v = x[0];
+    if (!/[\p{Lu}!#$%^&*+~]/u.test(v) || /^[A-Z][A-Z0-9_]*$/.test(v) || UUID.test(v) || /^\d+[-_]/.test(v) || x.index + v.length === w.length && w.length > 199) continue;
+    return [from + x.index, from + x.index + v.length];
+  }
+  return null;
+}
+
+const PLACES = [[CALL, quotedNext], [TYPED, typed], [LIST, listed], [INSERT, inserted], [/:\/\//g, userinfo], [HEADER, header], [FLAG, flagged], [STDIN, piped], [NAME, named], [COMMON, common], [RANDOM, random16], [NEAR, near]];
 
 // Replaces what the places point at. A place inside what is already taken is passed over, so a long value is read once.
-function hideAt(t, count) {
-  for (const [re, fn] of [...PLACES, [null, null]]) {
+function hideAt(t, count, places = [...PLACES, [null, null]]) {
+  seen.t = '';
+  for (const [re, fn] of places) {
     const cuts = [];
     if (!re) tables(t, cuts);
     else {
@@ -451,6 +469,14 @@ export function cleaner({ cwd = null, hide = [], secrets = envSecrets(cwd) } = {
     found: 0,
     text(s) {
       const whole = String(s);
+      // JSON as text (a command's arguments, an API's answer): by its parts, where a line break is a line break.
+      if (/^\s{0,20}[{[]/.test(whole) && whole.includes('\\') && whole.length <= STRING_MAX) {
+        let o;
+        try {
+          o = JSON.parse(whole);
+        } catch {}
+        if (o) return JSON.stringify(me.record(o));
+      }
       let t = whole.length > STRING_MAX ? whole.slice(0, STRING_MAX) : whole;
       for (const w of list) if (t.includes(w)) {
         me.found += 1;
@@ -461,13 +487,24 @@ export function cleaner({ cwd = null, hide = [], secrets = envSecrets(cwd) } = {
       for (const [from, to] of folders) if (t.includes(from)) t = t.split(from).join(to);
       return whole.length > STRING_MAX ? `${t.slice(0, -TAIL)}…` : t;
     },
+    // A value by its name: alone it may look like nothing.
+    field(k, v) {
+      if (v.length > 4000 || k.length > 100 || !/^[\p{L}\w .-]+$/u.test(k)) return me.text(v);
+      const lead = `${k}: "`;
+      const all = lead + JSON.stringify(v).slice(1, -1) + '"';
+      const n = me.found;
+      const hit = hideAt(all, () => {}, [[NAME, named], [HEADER, header]]);
+      if (hit === `${lead}${MASK}"`) return (me.found = n + 1), MASK;
+      return me.text(v);
+    },
     record(o, key) {
       if (typeof o === 'string') return IDS.has(key) && /^[\w:.+-]{0,80}$/.test(o) ? o : me.text(o);
       if (Array.isArray(o)) return o.map((x) => me.record(x));
       if (!o || typeof o !== 'object') return o;
       const out = {};
+      const by = [o.name, o.key, o.Name, o.Key].find((x) => typeof x === 'string'); // { name: 'DB_PASSWORD', value: '…' }
       // A Codex file change names its files in the keys.
-      for (const [k, v] of Object.entries(o)) out[/[/\\]/.test(k) ? me.text(k) : k] = me.record(v, k);
+      for (const [k, v] of Object.entries(o)) out[/[/\\]/.test(k) ? me.text(k) : k] = typeof v === 'string' && !IDS.has(k) ? me.field(by && /^value$/i.test(k) ? by : k, v) : me.record(v, k);
       return out;
     },
   };
