@@ -37,8 +37,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
@@ -60,13 +62,17 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import realkit.ChatMessage
 import realkit.ChatText
+import realkit.FileLink
+import realkit.FileLinks
 import realkit.MessageAttachments
 
 /** A message with its menu on a long press: Copy, Select Text, Share. */
 @Composable
-fun Message(text: String, mine: Boolean, content: @Composable () -> Unit) {
+fun Message(text: String, mine: Boolean, note: (() -> Unit)? = null, content: @Composable () -> Unit) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     var menu by remember { mutableStateOf(false) }
@@ -81,10 +87,11 @@ fun Message(text: String, mine: Boolean, content: @Composable () -> Unit) {
             content()
             Menu(
                 menu, { menu = false },
-                listOf(
+                listOfNotNull(
                     MenuItem("Copy", Icons.copy) { context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Message", text)) },
                     MenuItem("Select Text", Icons.select) { selecting = true },
                     MenuItem("Share", Icons.share) { context.share(text) },
+                    note?.let { MenuItem("Remember This…", Icons.bookmark, run = it) },
                 ),
             )
         }
@@ -106,6 +113,17 @@ private fun SelectText(text: String, onClose: () -> Unit) = ModalBottomSheet(onC
     }
 }
 
+/** A message whose paths open: the computer says which of them are files there. */
+@Composable
+fun WithFiles(chat: String, text: String, open: (FileLink) -> Unit, content: @Composable () -> Unit) {
+    val model = LocalModel.current
+    val found by produceState(emptyMap<String, FileLink>(), text, model.readyFor(chat)) {
+        val asked = withContext(Dispatchers.Default) { FileLinks.request(text) }
+        if (asked.paths.isNotEmpty() && model.readyFor(chat)) value = model.fileLinks.links(chat, asked)
+    }
+    CompositionLocalProvider(LocalFileLinks provides remember(found) { FileLinksHere(found, open) }, content = content)
+}
+
 /** What you wrote: a grey bubble on the right (colour means a status), dim until the chat has it. What it carries shows
  * as chips, not as the paths the chat was given. */
 @Composable
@@ -124,7 +142,7 @@ fun UserBubble(text: String, pending: Boolean = false) {
             }
         }
         val words = parts.joinToString("") { p -> when (p) { is MessageAttachments.Part.Text -> p.text; is MessageAttachments.Part.Note -> "“Journal note”" } }
-        if (words.isNotEmpty() || chips.isEmpty()) Words(words, Type.body)
+        if (words.isNotEmpty() || chips.isEmpty()) Words(plainLinks(words), Type.body)
     }
 }
 

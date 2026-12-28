@@ -83,8 +83,10 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import realkit.Note
 import realkit.NotePlace
 
@@ -330,7 +332,12 @@ private fun Attachments(note: Note, from: Double?, go: (Route) -> Unit, addText:
             }
         }
     }
-    viewing?.let { a -> NoteFileView(note.id, a) { viewing = null } }
+    viewing?.let { a ->
+        FileSheet(a.name, null, null, {
+            val f = store.files.file(note.id, a.name) ?: throw realkit.RelayException.NotReachable(null)
+            withContext(Dispatchers.IO) { ChatAttachment.mime(a.name) to f.readBytes() }
+        }) { viewing = null }
+    }
 }
 
 /** What a file is called, its kind and size. */
@@ -417,6 +424,3 @@ private fun DateAndTime(current: Double?, onClose: () -> Unit, set: (Double) -> 
         )
     }
 }
-
-@Composable
-private fun NoteFileView(noteId: String, a: Note.Attachment, onClose: () -> Unit) { LaunchedEffect(a) { onClose() } }

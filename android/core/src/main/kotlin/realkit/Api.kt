@@ -96,6 +96,50 @@ class RealApi(val relay: RelayClient, val suffix: String? = null) {
         }
     }
 
+    /** A chat the search found: the words that matched in its name, and the passage that matched ([start, end) in UTF-16 units). */
+    @Serializable
+    data class Hit(val agent: Agent, val nameRanges: List<List<Int>>? = null, val snippet: Passage? = null) {
+        @Serializable data class Passage(val text: String, val ranges: List<List<Int>> = emptyList(), val role: String = "assistant")
+    }
+
+    @Serializable private data class Results(val results: List<Hit> = emptyList())
+
+    /** Names and conversations of every chat on the computer, older ones too, best first; the last word may be the start of one. */
+    suspend fun search(q: String): List<Hit> =
+        post<Results>("/api/agents/search", json("q" to q, "includeOther" to true, "prefix" to true)).results.map { it.copy(agent = it.agent.onMachine(suffix)) }
+
+    @Serializable private data class Accounts(val accounts: List<Account> = emptyList())
+    @Serializable private data class NewSpaceOut(val space: Space)
+    @Serializable private data class NewProjectOut(val project: Project)
+    @Serializable private data class Links(val links: List<FileLink> = emptyList())
+
+    /** The computer's accounts of every agent: a new chat can start on another one than its Space's. */
+    suspend fun accounts(): List<Account> = get<Accounts>("/api/accounts").accounts
+    /** What new chats may do without asking on a Space's computer. */
+    suspend fun permissions(spaceId: String): ChatPermissions = get("/api/permissions?space=${escape(local(spaceId))}")
+
+    suspend fun createSpace(title: String, root: String): Space = post<NewSpaceOut>("/api/spaces", json("title" to title, "root" to root)).space.onMachine(suffix)
+    suspend fun createProject(spaceId: String, name: String): Project = post<NewProjectOut>("/api/spaces/${escape(local(spaceId))}/projects", json("name" to name)).project
+
+    /** A new chat: its Space and folder (`RunFolder.body`), the agent, its first message and a name (both optional). */
+    suspend fun createAgent(spaceId: String, fields: Map<String, String>): Agent =
+        post<Agent>("/api/agents", json(*(fields + ("spaceId" to local(spaceId))).toList().toTypedArray())).onMachine(suffix)
+
+    /** A new chat with this one's conversation so far; this one goes on. */
+    suspend fun branch(agentId: String, name: String): Agent =
+        post<Agent>("${agent(agentId)}/branch", if (name.isEmpty()) json() else json("name" to name)).onMachine(suffix)
+
+    /** Which of the texts found in a chat's messages are files or folders on the computer. */
+    suspend fun filePaths(agentId: String, paths: List<String>, bases: List<String>): List<FileLink> =
+        post<Links>("${agent(agentId)}/paths", json("paths" to paths, "bases" to bases)).links
+
+    /** A file from a chat's link, read-only, inside a Space's folders only: its type and bytes. */
+    suspend fun file(path: String): Pair<String, ByteArray> {
+        val r = relay.request("GET", "/api/files?path=${escape(path)}")
+        if (r.status !in 200..299) throw ApiException.decode(r.status, r.body)
+        return r.contentType to r.body
+    }
+
     @Serializable private data class Commands(val commands: List<SlashCommand> = emptyList())
 
     suspend fun commands(agentId: String): List<SlashCommand> = get<Commands>("${agent(agentId)}/commands").commands

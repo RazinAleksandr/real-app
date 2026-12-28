@@ -58,16 +58,21 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import realkit.Agent
 import realkit.ChatOrder
 import realkit.ChatState
+import realkit.RealApi
 import realkit.Space
 
 /** A list screen: the bar whose title appears as the large one scrolls away, pull to refresh, the rows held still under
  * a finger. */
 @Composable
-fun ListScreen(title: String, subtitle: String?, onBack: (() -> Unit)?, actions: @Composable RowScope.() -> Unit = {}, bottom: Dp = 32.dp, refresh: (suspend () -> Unit)? = null, rows: LazyListScope.() -> Unit) {
+fun ListScreen(title: String, subtitle: String?, onBack: (() -> Unit)?, actions: @Composable RowScope.() -> Unit = {}, leading: (@Composable () -> Unit)? = null, bottom: Dp = 32.dp, refresh: (suspend () -> Unit)? = null, rows: LazyListScope.() -> Unit) {
     val model = LocalModel.current
     val scope = rememberCoroutineScope()
     val list = rememberLazyListState()
@@ -75,7 +80,7 @@ fun ListScreen(title: String, subtitle: String?, onBack: (() -> Unit)?, actions:
     val scrolled by remember { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 90 } }
     LaunchedEffect(list.isScrollInProgress) { model.holdOrder(list.isScrollInProgress) }
     Column(Modifier.fillMaxSize().background(palette.ground)) {
-        TopBar(if (scrolled) title else null, onBack, actions = actions)
+        TopBar(if (scrolled) title else null, onBack, leading = leading, actions = actions)
         ConnectionBanner()
         PullToRefreshBox(refreshing, { scope.launch { refreshing = true; refresh?.invoke() ?: model.refresh(); refreshing = false } }, Modifier.weight(1f)) {
             LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(bottom = bottom)) {
@@ -116,30 +121,45 @@ fun HomeScreen(go: (Route) -> Unit, actions: @Composable RowScope.() -> Unit) {
     val spaces = model.visibleSpaces
     val space = spaces.firstOrNull { it.id == model.homeSpace }?.id
     val home = ChatOrder.home(model.ordering.filter { space == null || it.spaceId == space })
+    val due = model.journal.due(LocalNow.current).filter { space == null || it.spaceId == space }
     var open by rememberSaveable { mutableStateOf("") }
-    ListScreen("Real", homeSubtitle(model), null, actions) {
+    ListScreen("Real", homeSubtitle(model), null, { actions(); NewChatButton(space) }, if (model.proactive.picture == null) null else ({ OrbButton() })) {
         if (spaces.size > 1) item("chips") { SpaceChips(spaces, space) }
-        fun group(name: String, chats: List<Agent>, amber: Boolean = false) {
-            if (chats.isEmpty()) return
+        // notes whose reminder came wait here too, before the chats
+        fun group(name: String, chats: List<Agent>, amber: Boolean = false, reminders: List<realkit.Note> = emptyList()) {
+            if (chats.isEmpty() && reminders.isEmpty()) return
             title(name) { if (amber) palette.needsTitle else palette.text }
             val all = name in open || chats.size <= ROWS
-            card(if (all) chats else chats.take(ROWS), { it.id }, more = if (all) null else ({ More("Show ${chats.size - ROWS} more") { open += name } })) { a ->
+            card(reminders + if (all) chats else chats.take(ROWS), { if (it is Agent) it.id else "note:" + (it as realkit.Note).id }, more = if (all) null else ({ More("Show ${chats.size - ROWS} more") { open += name } })) { a ->
+                if (a !is Agent) return@card ReminderRow(a as realkit.Note, inSpace = space != null)
                 val now = model.current(a)
                 ChatItem(now, { go(Route.Chat(a.id)) }) { ChatRow(now, if (space == null) PlaceText.FULL else PlaceText.PROJECT, RowText.EVENT) }
             }
         }
-        group("Needs you", home.needs, amber = true)
+        group("Needs you", home.needs, amber = true, due)
         group("Working", home.working)
         group("Open", home.open)
         group("Recent", home.recent)
         if (spaces.isNotEmpty()) {
-            title("Spaces")
+            item("section:Spaces") {
+                Row(Modifier.animateItem().padding(start = 16.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SectionTitle("Spaces", modifier = Modifier.weight(1f))
+                    IconButton(Icons.plus, "New Space", enabled = model.ready) { go(Route.NewSpace) }
+                }
+            }
             itemsIndexed(spaces, { _, s -> "space:" + s.id }) { _, s -> SpaceCard(s) { go(Route.Space(s.id)) } }
         } else item("empty") {
-            if (model.loaded) Empty(Icons.layers, "No Spaces yet", "A Space is a folder on your computer; its folders are its projects. Make one in Real there.", Modifier.padding(top = 80.dp))
+            if (model.loaded) Empty(Icons.layers, "No Spaces yet", "A Space is a folder on your computer; its folders are its projects.", Modifier.padding(top = 80.dp)) { MainButton("New Space", icon = Icons.plus, enabled = model.ready) { go(Route.NewSpace) } }
             else Busy(Modifier.padding(top = 160.dp))
         }
     }
+}
+
+/** The pencil of a list: a new chat in its Space (and project). Off while no computer answers or there is no Space. */
+@Composable
+private fun NewChatButton(spaceId: String?, projectId: String? = null, exact: Boolean = false) {
+    val model = LocalModel.current
+    IconButton(Icons.compose, "New Chat", enabled = model.ready && model.spaces.any { !it.isOther }) { model.newChat = NewChat(spaceId, projectId, exact) }
 }
 
 private fun homeSubtitle(model: AppModel): String {
@@ -161,21 +181,10 @@ private fun SpaceChips(spaces: List<Space>, current: String?) {
     val model = LocalModel.current
     @Composable
     fun chip(title: String, id: String, accent: Color?) {
-        val on = current.orEmpty() == id
         val needs = if (id.isEmpty()) 0 else model.live.count { it.spaceId == id && it.state == ChatState.NEEDS }
-        val ink = if (on) palette.ground else palette.text
-        // the chip is 36 high in a 48 dp target
-        Box(
-            Modifier.heightIn(min = 48.dp).clip(CircleShape).clickable(role = Role.Tab) { model.homeSpace = id }
-                .semantics { selected = on; if (needs > 0) stateDescription = "$needs need you" },
-            contentAlignment = Alignment.Center,
-        ) {
-            Row(Modifier.heightIn(min = 36.dp).background(if (on) palette.text else palette.card, CircleShape).padding(horizontal = 14.dp, vertical = 6.dp), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
-                if (accent != null) Dot(accent, 8.dp)
-                Words(title, Type.sub.copy(fontWeight = FontWeight.SemiBold), color = ink, lines = 1)
-                if (needs > 0) Words("$needs", Type.small.copy(fontWeight = FontWeight.Bold), Modifier.clearAndSetSemantics {}.background(palette.needs, CircleShape).padding(horizontal = 7.dp, vertical = 1.dp), Color.Black)
-            }
-        }
+        SpaceChip(title, accent, current.orEmpty() == id, Modifier.semantics { if (needs > 0) stateDescription = "$needs need you" }, {
+            if (needs > 0) Words("$needs", Type.small.copy(fontWeight = FontWeight.Bold), Modifier.clearAndSetSemantics {}.background(palette.needs, CircleShape).padding(horizontal = 7.dp, vertical = 1.dp), Color.Black)
+        }) { model.homeSpace = id }
     }
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
         chip("All", "", null)
@@ -262,8 +271,13 @@ fun SpaceScreen(spaceId: String, go: (Route) -> Unit, onBack: () -> Unit) {
     val archived = ChatOrder.archived(model.agents, spaceId)
     val byProject = chats.groupBy { it.projectId }
     val sort = ChatOrder.ProjectSort.entries.firstOrNull { it.name == model.projectSort } ?: ChatOrder.ProjectSort.RECENT
+    /** Projects made on this screen: they stay in view though they have no chats yet. */
+    var made by rememberSaveable { mutableStateOf("") }
+    var adding by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val own = space != null && !space.isOther && space.root != null
     val projects = ChatOrder.spaceProjects(space?.projects.orEmpty().map { it.id }, chats, sort) { space?.projectTitle(it) ?: it }
-    val rows = ChatOrder.spaceRows(projects, chats, LocalNow.current.toDouble())
+    val rows = ChatOrder.spaceRows(projects, chats, LocalNow.current.toDouble(), made.lines().filter { it.isNotEmpty() }.toSet())
     val home = ChatOrder.home(chats)
     val live = home.needs + home.working
     var showsArchived by rememberSaveable { mutableStateOf(false) }
@@ -273,8 +287,20 @@ fun SpaceScreen(spaceId: String, go: (Route) -> Unit, onBack: () -> Unit) {
     fun toggle(key: String) { model.spaceFolds = "$spaceId/$key".let { if (it in folds) folds - it else folds + it }.sorted().joinToString("\n") }
 
     val place = listOfNotNull(model.placeName(spaceId)?.let { if (model.readyFor(spaceId)) it else "$it · offline" }, shortPath(space?.root)).joinToString(" · ")
-    ListScreen(space?.title ?: "Space", place, onBack) {
-        if (chats.isEmpty() && archived.isEmpty()) item("none") { Note("No chats here yet.") }
+    // searching: every project whose name has each word, in the list's order (General last), with no sections
+    val q = query.trim()
+    val hits = if (q.isEmpty()) emptyList() else (rows.shown + rows.older + if (rows.general) listOf(null) else emptyList()).filter { ChatOrder.match(q, listOf(space?.projectTitle(it) ?: it ?: "General"), emptyList()) > 0 }
+    ListScreen(space?.title ?: "Space", place, onBack, { if (space?.isOther == false) NewChatButton(spaceId) }) {
+        fun projectRows(ids: List<String?>) = card(ids, { "project:" + (it ?: "") }, 56.dp) { id ->
+            val title = space?.projectTitle(id) ?: id ?: "General"
+            ProjectRow(title, id == null, byProject[id].orEmpty().map(model::current), if (space?.isOther != false) null else ({ model.newChat = NewChat(spaceId, id, exact = true) }), model.readyFor(spaceId)) { go(Route.Project(spaceId, id)) }
+        }
+        if (projects.size > 1) item("find") { SearchField(query, { query = it }, Modifier.padding(horizontal = 16.dp).padding(bottom = 4.dp), "Find a project") }
+        if (q.isNotEmpty()) {
+            if (hits.isEmpty()) item("no match") { Empty(Icons.search, "No projects match", "No project in ${space?.title ?: "this Space"} has “$q” in its name.", Modifier.padding(top = 40.dp)) }
+            else { item("gap") { Spacer(Modifier.size(12.dp)) }; projectRows(hits) }
+            return@ListScreen
+        }
         if (live.isNotEmpty()) {
             section("now", "Now", null, isOpen("now"), { toggle("now") })
             if (isOpen("now")) card(live, { it.id }) { a ->
@@ -282,12 +308,26 @@ fun SpaceScreen(spaceId: String, go: (Route) -> Unit, onBack: () -> Unit) {
                 ChatItem(now, { go(Route.Chat(a.id)) }) { ChatRow(now, PlaceText.INLINE, lines = 1, chevron = true) }
             }
         }
-        fun projectRows(ids: List<String?>) = card(ids, { "project:" + (it ?: "") }, 56.dp) { id ->
-            ProjectRow(space?.projectTitle(id) ?: id ?: "General", id == null, byProject[id].orEmpty().map(model::current)) { go(Route.Project(spaceId, id)) }
-        }
-        if (rows.shown.isNotEmpty()) {
-            section("active", if (rows.quiet) "Recent" else "Active", rows.shown.size, isOpen("active"), { toggle("active") }) { SortButton(sort) { model.projectSort = it.name } }
-            if (isOpen("active")) projectRows(rows.shown)
+        if (own || rows.shown.isNotEmpty()) {
+            // a Space without projects has a New project row: no second button for it
+            val none = own && projects.all { it == null }
+            section("active", if (rows.quiet) "Recent" else "Active", rows.shown.size, isOpen("active"), { toggle("active") }) {
+                Row {
+                    SortButton(sort) { model.projectSort = it.name }
+                    if (own && !none) IconButton(Icons.plus, "New Project", enabled = !adding && model.readyFor(spaceId)) { adding = true; if (!isOpen("active")) toggle("active") }
+                }
+            }
+            if (isOpen("active")) {
+                if (adding) item("new project") { Card(Modifier.animateItem().padding(horizontal = 16.dp).padding(bottom = 10.dp)) { NewProjectField(spaceId) { id -> if (id != null) made += "\n$id"; adding = false } } }
+                else if (none) item("first project") {
+                    Card(Modifier.animateItem().padding(horizontal = 16.dp)) {
+                        Row(Modifier.fillMaxWidth().clickable(model.readyFor(spaceId), role = Role.Button) { adding = true }.heightIn(min = 56.dp).padding(horizontal = 14.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+                            Glyph(Icons.plus, 24.dp, palette.link); Words("New project", Type.body, color = palette.link)
+                        }
+                    }
+                }
+                projectRows(rows.shown)
+            }
         }
         if (rows.older.isNotEmpty()) {
             section("older", "Older", rows.older.size, isOpen("older"), { toggle("older") })
@@ -337,13 +377,13 @@ private fun SortButton(sort: ChatOrder.ProjectSort, pick: (ChatOrder.ProjectSort
 
 /** A project, as a folder: its name and newest chat with when; who waits and who works, how many chats. */
 @Composable
-private fun ProjectRow(title: String, general: Boolean, chats: List<Agent>, onOpen: () -> Unit) {
+private fun ProjectRow(title: String, general: Boolean, chats: List<Agent>, newChat: (() -> Unit)?, ready: Boolean, onOpen: () -> Unit) {
     val newest = ChatOrder.newestFirst(chats).firstOrNull()
     val now = LocalNow.current
     val busy = chats.any { it.state == ChatState.NEEDS || it.state == ChatState.WORKING }
     Row(
         Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onOpen).semantics(mergeDescendants = true) { if (chats.isEmpty()) stateDescription = "No chats" }
-            .heightIn(min = 60.dp).padding(horizontal = 14.dp, vertical = 10.dp),
+            .heightIn(min = 60.dp).padding(start = 14.dp, end = if (newChat != null) 4.dp else 14.dp, top = 6.dp, bottom = 6.dp),
         Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
     ) {
         if (!largeText) Glyph(if (general) Icons.inbox else Icons.folder, 24.dp, if (chats.isEmpty()) palette.faint else palette.secondary)
@@ -356,7 +396,8 @@ private fun ProjectRow(title: String, general: Boolean, chats: List<Agent>, onOp
             if (largeText) Counts(chats, total = true)
         }
         if (!largeText) Counts(chats, total = true)
-        Glyph(Icons.chevronRight, 16.dp, palette.faint)
+        // + starts a chat there without opening the project
+        if (newChat != null) IconButton(Icons.plus, "New Chat in $title", enabled = ready, onClick = newChat) else Glyph(Icons.chevronRight, 16.dp, palette.faint)
     }
 }
 
@@ -367,7 +408,7 @@ fun ProjectScreen(spaceId: String, projectId: String?, go: (Route) -> Unit, onBa
     val space = model.space(spaceId)
     val (shown, older) = ChatOrder.project(model.ordering.filter { it.spaceId == spaceId && it.projectId == projectId }, LocalNow.current.toDouble())
     var all by rememberSaveable { mutableStateOf(false) }
-    ListScreen(space?.projectTitle(projectId) ?: "Project", space?.title, onBack) {
+    ListScreen(space?.projectTitle(projectId) ?: "Project", space?.title, onBack, { if (space?.isOther == false) NewChatButton(spaceId, projectId, exact = true) }) {
         if (shown.isEmpty()) item("none") { Note("No chats here yet.") }
         card(if (all) shown + older else shown, { it.id }, more = if (all || older.isEmpty()) null else ({ More("Show ${older.size} older") { all = true } })) { a ->
             val now = model.current(a)
@@ -380,7 +421,7 @@ fun ProjectScreen(spaceId: String, projectId: String?, go: (Route) -> Unit, onBa
 
 @Composable
 fun SearchField(text: String, onText: (String) -> Unit, modifier: Modifier = Modifier, hint: String = "Search chats") = BasicTextField(
-    text, onText, modifier.fillMaxWidth(), textStyle = Type.body.copy(color = palette.text), singleLine = true, cursorBrush = SolidColor(palette.link),
+    text, onText, modifier.fillMaxWidth().semantics { contentDescription = hint }, textStyle = Type.body.copy(color = palette.text), singleLine = true, cursorBrush = SolidColor(palette.link),
     decorationBox = { field ->
         Row(Modifier.clip(CircleShape).background(palette.fill).heightIn(min = 48.dp).padding(start = 14.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
             Glyph(Icons.search)
@@ -404,6 +445,14 @@ fun SearchScreen(go: (Route) -> Unit) {
     }
 }
 
+/** The passage that matched, its words in bold; "You:" before your own. */
+private fun passage(s: RealApi.Hit.Passage) = buildAnnotatedString {
+    if (s.role == "user") append("You: ")
+    val at = length
+    append(s.text)
+    for (r in s.ranges) if (r.size == 2 && r[0] in 0..r[1] && r[1] <= s.text.length) addStyle(SpanStyle(fontWeight = FontWeight.Bold), at + r[0], at + r[1])
+}
+
 /** Before typing: Back to the chat before, this chat's project, Needs you, Recent. Typing: every word in the Space,
  * project or chat name first, then in a prompt or reply. */
 @Composable
@@ -412,15 +461,32 @@ fun ChatFinder(current: String?, query: String, modifier: Modifier = Modifier, p
     val q = query.trim()
     val me = current?.let(model::agent)
     val live = model.live
+    // the computers' own search: conversations and older chats too, each with the passage that matched
+    var deep by remember { mutableStateOf("" to emptyList<RealApi.Hit>()) }
+    var asking by remember { mutableStateOf(false) }
+    LaunchedEffect(q) {
+        if (q.isEmpty()) return@LaunchedEffect
+        asking = true
+        delay(150)
+        deep = q to model.search(q)
+        asking = false
+    }
+    val hits = if (deep.first == q) deep.second.associateBy { it.agent.id } else emptyMap()
+    val found = if (q.isEmpty()) emptyList() else {
+        fun rank(a: Agent) = model.space(a.spaceId).let { s -> ChatOrder.match(q, listOfNotNull(s?.title, s?.projectTitle(a.projectId), a.title), listOfNotNull(a.lastPrompt, a.lastReply)) }
+        val here = ChatOrder.newestFirst(model.agents).map { it to rank(it) }.filter { it.second > 0 }.sortedWith(compareBy({ it.first.archived == true }, { -it.second })).map { it.first }
+        (hits.values.map { model.agent(it.agent.id) ?: it.agent } + here).distinctBy { it.id }.take(50)
+    }
     fun LazyListScope.chats(name: String?, list: List<Agent>, place: PlaceText?) {
         if (list.isEmpty()) return
         if (name != null) item("title:$name") { Words(name, Type.sub.copy(fontWeight = FontWeight.SemiBold), Modifier.padding(start = 20.dp, top = 20.dp, bottom = 8.dp, end = 20.dp).semantics { heading() }, palette.secondary) }
-        card(list, { "$name:${it.id}" }) { a -> ChatItem(a, { pick(a.id) }, swipes = false) { ChatRow(a, place, lines = 1) } }
+        card(list, { "$name:${it.id}" }) { a ->
+            // the chat you are in cannot be picked
+            if (a.id == current) return@card Box(Modifier.alpha(0.45f)) { ChatRow(a, place, lines = 1) }
+            ChatItem(a, { hits[a.id]?.let { model.remember(it.agent) }; pick(a.id) }, swipes = false) { ChatRow(a, place, lines = 1, passage = hits[a.id]?.snippet?.let(::passage)) }
+        }
     }
-    val found = if (q.isEmpty()) emptyList() else {
-        fun rank(a: Agent) = model.space(a.spaceId).let { s -> ChatOrder.match(q, listOfNotNull(s?.title, s?.projectTitle(a.projectId), a.title), listOfNotNull(a.lastPrompt, a.lastReply)) }
-        ChatOrder.newestFirst(model.agents).map { it to rank(it) }.filter { it.second > 0 }.sortedWith(compareBy({ it.first.archived == true }, { -it.second })).map { it.first }
-    }
+    if (q.isNotEmpty() && found.isEmpty() && asking) return Busy(modifier)
     if (q.isNotEmpty() && found.isEmpty()) return Empty(Icons.search, "No results for “$q”", "Check the spelling or try other words.", modifier.imePadding())
     LazyColumn(modifier.fillMaxWidth().imePadding(), contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp)) {
         if (q.isNotEmpty()) return@LazyColumn chats(null, found, PlaceText.FULL)

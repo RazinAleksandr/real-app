@@ -48,6 +48,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -102,7 +107,7 @@ fun MainButton(text: String, modifier: Modifier = Modifier, icon: ImageVector? =
     val ground = if (quiet) palette.fill else palette.button
     val ink = if (quiet) palette.text else Color.White
     Row(
-        modifier.clip(CircleShape).background(ground).clickable(enabled && !busy, role = Role.Button, onClick = onClick).alpha(if (enabled) 1f else 0.5f)
+        modifier.alpha(if (enabled) 1f else 0.5f).clip(CircleShape).background(ground).clickable(enabled && !busy, role = Role.Button, onClick = onClick)
             .defaultMinSize(minHeight = 52.dp, minWidth = 120.dp).padding(horizontal = 24.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -143,9 +148,9 @@ fun SectionTitle(text: String, color: Color = palette.text, modifier: Modifier =
 
 /** A pushed screen's bar: Back, and its buttons. The large title is the list's first row, which scrolls away. */
 @Composable
-fun TopBar(title: String?, onBack: (() -> Unit)?, ground: Color = palette.ground, actions: @Composable RowScope.() -> Unit = {}) =
+fun TopBar(title: String?, onBack: (() -> Unit)?, ground: Color = palette.ground, leading: (@Composable () -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) =
     Row(Modifier.fillMaxWidth().background(ground).statusBarsPadding().padding(horizontal = 6.dp).heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (onBack != null) IconButton(Icons.back, "Back", tint = palette.text, onClick = onBack) else Spacer(Modifier.size(12.dp))
+        if (onBack != null) IconButton(Icons.back, "Back", tint = palette.text, onClick = onBack) else if (leading != null) leading() else Spacer(Modifier.size(12.dp))
         Words(title.orEmpty(), Type.headline, Modifier.weight(1f).padding(horizontal = 4.dp), lines = 1)
         actions()
     }
@@ -235,11 +240,14 @@ fun ChatRow(agent: Agent, place: PlaceText? = null, text: RowText = RowText.PROM
     val now = LocalNow.current
     val finished = text == RowText.EVENT && agent.id in model.done
     val words = if (text == RowText.EVENT) agent.lastReply ?: agent.lastPrompt else agent.lastPrompt
+    val moment = model.proactive.moment(agent.id)
     val spoken = listOfNotNull(
         agent.title, statusLabel(agent.dot), if (agent.pinned == true) "Pinned" else null, agent.mark, model.space(agent.spaceId)?.let { "${it.title}, ${it.projectTitle(agent.projectId)}" }.takeIf { place != null },
-        spokenAgo(agent.lastActive, now), words?.let { preview(it).text },
+        moment?.let { "Real noticed: ${it.kindName}" }, spokenAgo(agent.lastActive, now), words?.let { preview(it).text },
     ).joinToString(", ")
-    Row(Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = spoken }.padding(horizontal = 14.dp, vertical = 12.dp), Arrangement.spacedBy(12.dp)) {
+    // Proactive sent it a message: a thin ring in the orb's violet until the chat is looked at after that turn
+    val ring = if (agent.proactiveAt == null) Modifier else palette.orb[2].let { c -> Modifier.drawBehind { val o = 4.dp.toPx(); drawRoundRect(c, Offset(o, o), Size(size.width - 2 * o, size.height - 2 * o), CornerRadius(14.dp.toPx()), Stroke(1.dp.toPx())) } }
+    Row(Modifier.fillMaxWidth().then(ring).clearAndSetSemantics { contentDescription = spoken }.padding(horizontal = 14.dp, vertical = 12.dp), Arrangement.spacedBy(12.dp)) {
         StatusDot(agent.dot, modifier = Modifier.padding(top = 7.dp))
         Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -248,6 +256,7 @@ fun ChatRow(agent: Agent, place: PlaceText? = null, text: RowText = RowText.PROM
                 if (agent.branchOf != null) Glyph(Icons.branch, 14.dp)
                 Words(agent.title, Type.headline, Modifier.weight(1f, fill = false), lines = 1)
                 if (place == PlaceText.INLINE && !largeText) Words(model.space(agent.spaceId)?.projectTitle(agent.projectId).orEmpty(), Type.sub, Modifier.weight(0.6f, fill = false), palette.secondary, 1)
+                if (moment != null) Orb(size = 11.dp)
                 agent.mark?.let { Words(it, Type.small.copy(fontWeight = FontWeight.SemiBold), Modifier.background(palette.fill, CircleShape).border(0.7.dp, palette.line, CircleShape).padding(horizontal = 6.dp), palette.secondary, 1) }
               }
               Words(ago(agent.lastActive, now), Type.sub, color = palette.quiet, lines = 1)

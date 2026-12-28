@@ -107,6 +107,91 @@
    ]
   }
  ],
+ "accounts": [
+  {
+   "id": "northwind",
+   "agent": "claude",
+   "loggedIn": true,
+   "email": "dev@northwind.example",
+   "orgName": "Northwind",
+   "label": "Northwind"
+  },
+  {
+   "id": "default",
+   "agent": "claude",
+   "loggedIn": true,
+   "email": "dev@personal.example",
+   "label": "dev@personal.example"
+  },
+  {
+   "id": "fabrikam",
+   "agent": "claude",
+   "loggedIn": false,
+   "label": "fabrikam"
+  },
+  {
+   "id": "codex",
+   "agent": "codex",
+   "loggedIn": true,
+   "email": "dev@northwind.example",
+   "plan": "team",
+   "label": "dev@northwind.example"
+  }
+ ],
+ "permissions": {
+  "mode": "auto",
+  "agents": {
+   "claude": {
+    "modes": [
+     "ask",
+     "auto",
+     "full"
+    ],
+    "mode": "auto"
+   },
+   "codex": {
+    "modes": [
+     "ask",
+     "auto",
+     "full"
+    ],
+    "mode": "auto"
+   },
+   "antigravity": {
+    "modes": [
+     "ask",
+     "auto",
+     "full"
+    ],
+    "mode": "auto"
+   },
+   "qwen": {
+    "modes": [
+     "ask",
+     "auto",
+     "full"
+    ],
+    "mode": "auto"
+   },
+   "kimi": {
+    "modes": [
+     "ask",
+     "auto",
+     "full"
+    ],
+    "mode": "auto"
+   },
+   "opencode": {
+    "modes": [],
+    "mode": null
+   }
+  }
+ },
+ "files": {
+  "docs/streaming.md": "# Streaming replies\n\nThe server sends a reply as it is written, one chunk at a time, over a single HTTP response.\n\n## How a reply ends\n\n1. The model's last token arrives and goes into the **write buffer**\n2. `flush()` sends what the buffer holds\n3. Only then does the reader close the stream\n\nBefore the fix, step 3 could run before step 2 on a slow connection, so the last token was lost.\n\n## Settings\n\n| Setting | Default | What it does |\n|---|---|---|\n| `chunkSize` | 512 | Bytes per chunk |\n| `flushAfter` | 50 ms | Longest wait before a partial chunk goes out |\n\n> Keep `flushAfter` short: a reply that stalls looks broken to the user.\n\n```ts\nawait reader.flush()\nreader.close()\n```",
+  "src/stream/flush.ts": "// Streaming a reply: chunks go out as the model writes them; the stream ends only after the last one is sent.\nimport type { Socket } from './socket'\n\nexport interface StreamOptions {\n  chunkSize: number\n  flushAfter: number\n}\n\nconst defaults: StreamOptions = { chunkSize: 512, flushAfter: 50 }\n\nexport class ReplyWriter {\n  private buffer: string[] = []\n  private size = 0\n  private timer: ReturnType<typeof setTimeout> | null = null\n\n  constructor(private socket: Socket, private options: StreamOptions = defaults) {}\n\n  write(token: string) {\n    this.buffer.push(token)\n    this.size += token.length\n    if (this.size >= this.options.chunkSize) return this.flush()\n    this.timer ??= setTimeout(() => this.flush(), this.options.flushAfter)\n  }\n\n  async flush() {\n    if (this.timer) clearTimeout(this.timer)\n    this.timer = null\n    if (!this.buffer.length) return\n    const chunk = this.buffer.join('')\n    this.buffer = []\n    this.size = 0\n    await this.socket.send(chunk)\n  }\n\n  // The reply is over: what is still buffered goes out first, then the stream ends.\n  async end() {\n    // A slow socket used to be closed here while the last chunk was still waiting in the buffer.\n    if (this.socket.closed) return\n    await this.socket.drain()\n    // Now the buffer, and only then the end of the stream.\n\n    await this.flush()\n    await this.socket.close()\n  }\n}\n\nexport async function streamReply(socket: Socket, tokens: Iterable<string>, options?: StreamOptions) {\n  const writer = new ReplyWriter(socket, options)\n  for (const t of tokens) writer.write(t)\n  await writer.end()\n}\n",
+  "test/stream.test.ts": "import { describe, expect, it } from 'vitest'\nimport { slowSocket } from './helpers/sockets'\nimport { streamReply } from '../src/stream/flush'\n\ndescribe('streamReply', () => {\n  it('keeps the last token on a slow connection', async () => {\n    const socket = slowSocket({ bytesPerSecond: 400 })\n    await streamReply(socket, ['Hello', ', ', 'world', '.'])\n    expect(socket.received()).toBe('Hello, world.')\n  })\n})"
+ },
  "agents": [
   {
    "id": "a1",

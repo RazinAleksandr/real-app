@@ -69,6 +69,9 @@ sealed interface Route : NavKey {
     @Serializable data class Space(val id: String) : Route
     @Serializable data class Project(val spaceId: String, val projectId: String?) : Route
     @Serializable data class Chat(val id: String) : Route
+    /** Its page opens with `AppModel.newChat`. */
+    @Serializable data object NewChat : Route
+    @Serializable data object NewSpace : Route
 }
 
 class MainActivity : ComponentActivity() {
@@ -78,6 +81,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) clearFiles()
         if (savedInstanceState == null) take(intent)
         setContent {
             RealTheme(model.theme) {
@@ -125,6 +129,10 @@ class MainActivity : ComponentActivity() {
         }
         // --ez actions true: what the computer turns on; --es note n2; --es tab JOURNAL
         if (intent.hasExtra("actions")) model.journal.actions = intent.getBooleanExtra("actions", false)
+        // --es proactive off|quiet|paused|looking|away|none; --es moment a1: a notification about that chat's moment was tapped
+        intent.getStringExtra("proactive")?.let { s -> model.demo?.let { model.proactive.demo(it.proactive, s) } }
+        if (intent.getBooleanExtra("orb", false)) model.proactive.showing = true
+        intent.getStringExtra("moment")?.let { model.proactive.ask(it) }
         intent.getStringExtra("tab")?.let { model.tab = Tab.valueOf(it) }
         intent.getStringExtra("note")?.let { model.openingNote = it }
         intent.getStringExtra("clip")?.let { getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("link", it)) }
@@ -142,9 +150,11 @@ private fun App(offer: Offer?, took: () -> Unit) {
         if (model.notice === n) model.notice = null
     }
     Box(Modifier.fillMaxSize().background(palette.ground).semantics { testTagsAsResourceId = true }) {
-        if (model.paired) Tabs() else PairScreen()
+        if (model.paired) Tabs() else PairScreen(linked = offer != null)
         SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 72.dp))
     }
+    ProactiveSheet()
+    AddToChatSheet()
     model.asking?.let { ConsentDialog(model::answer) }
     if (offer != null) Ask("Pair with this computer?", "Real opened a pairing link. Pair this phone only with your own computer.", "Pair", took) { took(); model.pair(offer) }
 }
@@ -189,9 +199,10 @@ private fun Tabs() {
         val (from, to) = model.renamed ?: return@LaunchedEffect
         for (s in stacks.values) s.forEachIndexed { i, r -> if (r == Route.Chat(from)) s[i] = Route.Chat(to) }
     }
+    LaunchedEffect(model.newChat) { if (model.newChat != null) stack.open(Route.NewChat) }
     // from another tab's first screen Back goes to Spaces, then out of the app
     BackHandler(model.tab != Tab.SPACES && stack.size == 1) { model.tab = Tab.SPACES }
-    val back: () -> Unit = { if (stack.size > 1) stack.removeAt(stack.size - 1) }
+    val back: () -> Unit = { if (stack.last() == Route.NewChat) model.newChat = null; if (stack.size > 1) stack.removeAt(stack.size - 1) }
     Column(Modifier.fillMaxSize()) {
         NavDisplay(
             stack, Modifier.weight(1f), onBack = back,
@@ -204,10 +215,12 @@ private fun Tabs() {
                 entry<Route.JournalPlace> { JournalPlaceScreen(it.scope, stack::open, back) }
                 entry<Route.Note> { NoteScreen(it, stack::open, back) }
                 entry<Route.Map> { MapScreen(it.spaceId, stack::open, back) }
+                entry<Route.NewChat> { NewChatScreen { model.newChat = null; stack.remove(Route.NewChat) } }
+                entry<Route.NewSpace> { NewSpaceScreen(back) { stack.open(Route.Space(it)) } }
                 entry<Route.Chat> { ChatScreen(it.id, stack::open, back) }
             },
         )
-        if (stack.last().let { it !is Route.Chat && it !is Route.Note }) TabBar { tab ->
+        if (stack.last().let { it !is Route.Chat && it !is Route.Note && it != Route.NewChat && it != Route.NewSpace }) TabBar { tab ->
             // a second tap on the open tab goes to its first screen
             if (model.tab == tab) while (stack.size > 1) stack.removeAt(stack.size - 1) else model.tab = tab
         }
