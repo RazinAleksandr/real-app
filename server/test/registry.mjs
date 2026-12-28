@@ -154,6 +154,31 @@ cases.push(
     { marked: true, early: t0, working: t0, after: null, never: `${t0}/null` }]);
 }
 
+// Messages between chats, for the Map's teams: when, never what; a chat that gets its real id keeps them.
+{
+  const B = '4444dddd-0000-4000-8000-000000000004';
+  const two = [idle, { ...idle, pid: LIVE1, id: '4444dddd', sessionId: B }];
+  const reg = new Registry({ config: {}, state: { agents: { [B]: { parent: SID } }, links: { [`${B}>${SID}`]: 500 } } });
+  reg.build(two, [], new Map());
+  const talks = [];
+  reg.on('talk', (t) => talks.push(t));
+  cases.push(['links: a file from an older Real has the last time only', reg.links()[0], { from: B, to: SID, first: null, last: 500 }]);
+  reg.addLink(SID, B, 1000);
+  reg.addLink(SID, B, 2000);
+  reg.addLink(B, SID, 3000);
+  reg.addLink(SID, 'nobody', 4000);
+  reg.addLink(SID, SID, 4000);
+  const of = (from, to) => reg.links().find((l) => l.from === from && l.to === to);
+  cases.push(
+    ['links: the first and the last message', of(SID, B), { first: 1000, last: 2000 }],
+    ['links: an old one stays without a first time', of(B, SID), { first: null, last: 3000 }],
+    ['links: one event per message, none for an unknown chat or itself', { n: talks.length, last: JSON.stringify(talks.at(-1)) }, { n: 3, last: JSON.stringify({ source: B, target: SID, at: 3000 }) }],
+  );
+  reg.moveFlags(SID, 'real-id');
+  cases.push(['a chat with a new id keeps its messages and the chats it made', { links: reg.links().map((l) => `${l.from}>${l.to}`).sort().join(), last: of('real-id', B)?.last, parent: reg.state.agents[B].parent },
+    { links: [`${B}>real-id`, `real-id>${B}`].sort().join(), last: 2000, parent: 'real-id' }]);
+}
+
 let failed = 0;
 for (const [name, got, want] of cases) {
   const bad = Object.entries(want).filter(([k, v]) => got?.[k] !== v);

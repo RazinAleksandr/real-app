@@ -134,7 +134,7 @@ const AGENT_DEFS = [
   // Research
   ['research', null, 'research-planning', 'needs_input', 3, 'Coordinate the voice latency work and the dashboard alerts', { uc: 24, reply: 'voice-latency is blocked on a GPU choice; dash-gpu-usage is done. Approve moving latency tests to the A100 node?' }],
   ['research', 'voice-agents', 'voice-wakeword', 'working', 1, 'Retrain the wake-word model on the new 48 kHz recordings', { uc: 38, reply: 'Epoch 4/10, false accepts at 0.8% and falling.' }],
-  ['research', 'voice-agents', 'voice-latency', 'needs_input', 7, 'Get end-to-end latency under 400 ms: measure each stage first', { run: 'root', parent: 'research-planning', uc: 20, reply: 'TTS is 180 ms of the 520. Try the streaming vocoder (needs a GPU with 24 GB)?' }],
+  ['research', 'voice-agents', 'voice-latency', 'needs_input', 7, 'Get end-to-end latency under 400 ms: measure each stage first', { run: 'root', parent: 'research-planning', asked: 95, uc: 20, reply: 'TTS is 180 ms of the 520. Try the streaming vocoder (needs a GPU with 24 GB)?' }],
   ['research', 'voice-agents', 'streaming-vocoder', 'working', 2, 'Try the streaming vocoder on the A100 node', { run: 'root', branch: 'voice-latency', uc: 22, reply: 'Streaming vocoder runs; TTS is down to 70 ms, measuring the whole chain now.' }],
   // a branch whose background job still has its source's id (/branch in it): resuming voice-dataset-clean asks first
   ['research', 'voice-agents', 'vad-threshold-sweep', 'idle', 4 * H, 'Sweep VAD thresholds on the noisy set', { run: 'root', branch: 'voice-dataset-clean', holds: true, uc: 9 }],
@@ -143,7 +143,7 @@ const AGENT_DEFS = [
   ['research', 'proposals', 'proposal-eu-grant', 'live_elsewhere', 35, 'Tighten section 2.3 (methodology) to two pages', { pid: 51022, uc: 22 }],
   ['research', 'proposals', 'proposal-budget', 'dormant', 5 * D, 'Recompute the budget table with the new GPU-hour rates', { run: 'root', uc: 7 }],
   ['research', 'proposals', 'proposal-related-work', 'dormant', 9 * D, 'Related work for the speech section', { run: 'root', uc: 12 }],
-  ['research', 'lab-dashboard', 'dash-gpu-usage', 'idle', 50, 'Add a per-team GPU usage panel with a 7-day trend', { parent: 'research-planning', uc: 11, reply: 'Panel added with a 7-day trend per team; deployed to staging.' }],
+  ['research', 'lab-dashboard', 'dash-gpu-usage', 'idle', 50, 'Add a per-team GPU usage panel with a 7-day trend', { parent: 'research-planning', asked: 160, replied: 50, uc: 11, reply: 'Panel added with a 7-day trend per team; deployed to staging.' }],
   ['research', 'lab-dashboard', 'dash-alerts', 'failed', 130, 'Route node-down alerts to the on-call channel', { run: 'root', uc: 6 }],
   ['research', 'wiki', 'wiki-cleanup', 'dormant', 9 * D, 'Merge the duplicate onboarding pages and fix broken links', { run: 'root', src: 'manual', uc: 5 }],
   ['research', null, 'research-inbox-triage', 'idle', 7 * H, 'Triage the shared inbox and draft replies for the urgent ones', { uc: 10 }],
@@ -306,7 +306,16 @@ function buildState() {
   // OpenCode works without a sign-in (its free models): the model in its settings names the account.
   const opencode = { id: 'opencode', agent: 'opencode', configDir: null, path: '~/.config/opencode', loggedIn: true, email: null, label: 'opencode/big-pickle',
     authMethod: null, signIn: 'terminal' };
+  // who wrote to whom and when (state.links on the server), from the minutes in the chats' definitions
+  const links = [];
+  const defs = NEW_USER ? NEW_USER_AGENT_DEFS : DEMO ? DEMO_AGENT_DEFS : AGENT_DEFS;
+  for (const [, , name, , , , x] of defs) {
+    const pair = x?.asked && [byName[x.parent].id, byName[name].id];
+    if (pair) links.push({ from: pair[0], to: pair[1], first: now - x.asked * 60000, last: now - x.asked * 60000 });
+    if (pair && x.replied) links.push({ from: pair[1], to: pair[0], first: now - x.replied * 60000, last: now - x.replied * 60000 });
+  }
   return {
+    links,
     spaces,
     agents,
     remote: {
@@ -640,12 +649,25 @@ function spacesView() {
   return out;
 }
 
+function addLink(d, from, to) {
+  const at = Date.now();
+  const old = d.links.find((l) => l.from === from && l.to === to);
+  if (old) old.last = at;
+  else d.links.push({ from, to, first: at, last: at });
+  emit({ type: 'talk', source: from, target: to, at });
+}
+
 function graphView(spaceId) {
   const d = getDb();
   const nodes = [];
   const edges = [];
   const spaces = d.spaces.filter((s) => !spaceId || s.id === spaceId);
   const ids = new Set(d.agents.filter(a => !a.archived && spaces.some(s => s.id === a.spaceId)).map(a => a.id));
+  const delegate = (source, target) => {
+    if (!ids.has(source) || !ids.has(target) || edges.some((e) => e.type === 'delegates' && e.source === source && e.target === target)) return;
+    const l = d.links.find((x) => x.from === source && x.to === target);
+    edges.push({ source, target, type: 'delegates', since: l?.first || null, at: l?.last || null });
+  };
   for (const s of spaces) {
     nodes.push({ id: `space:${s.id}`, type: 'space', label: s.title, spaceId: s.id, projectId: null, status: null });
     for (const p of s.projects) {
@@ -655,10 +677,11 @@ function graphView(spaceId) {
     for (const a of d.agents.filter((x) => x.spaceId === s.id && !x.archived)) {
       nodes.push({ id: a.id, type: 'agent', label: a.name, spaceId: s.id, projectId: a.projectId, status: a.status, runsIn: a.runsIn, projectSource: a.projectSource });
       edges.push({ source: a.projectId ? `project:${s.id}/${a.projectId}` : `space:${s.id}`, target: a.id, type: 'contains' });
-      if (ids.has(a.parent)) edges.push({ source: a.parent, target: a.id, type: 'delegates' });
+      if (ids.has(a.parent)) delegate(a.parent, a.id);
       if (a.branchOf !== a.id && ids.has(a.branchOf)) edges.push({ source: a.branchOf, target: a.id, type: 'branches' });
     }
   }
+  for (const l of d.links) delegate(l.from, l.to);
   return { nodes, edges };
 }
 
@@ -2422,6 +2445,7 @@ export async function fixtureRequest(method, rawPath, body, { keepalive = false 
         replyLater(a, DEMO ? 'On it.' : 'Got it. In a live session Claude would now work on this.');
         finishLater(a);
       } else answerQuestion(a, body?.text);
+      if (body?.from) addLink(d, body.from, a.id);
       return { ok: true, via };
     }
   }
@@ -2858,6 +2882,12 @@ globalThis.__orbitFixtureWork = (name) => {
 globalThis.__orbitFixtureWhere = (name) => {
   const a = getDb().agents.find((x) => x.name === name);
   return a ? { spaceId: a.spaceId, projectId: a.projectId || null } : null;
+};
+
+// Test hook: one chat writes to another, as `orbit send` does from inside a chat.
+globalThis.__orbitFixtureTalk = (from, to, text) => {
+  const id = (name) => getDb().agents.find((x) => x.name === name).id;
+  return fixtureRequest('POST', `/api/agents/${id(to)}/send`, { text, submit: true, from: id(from) });
 };
 
 // The server sends the new list before the native terminal switch.
