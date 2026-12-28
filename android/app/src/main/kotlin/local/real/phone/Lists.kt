@@ -233,9 +233,11 @@ private fun SpaceCard(space: Space, onOpen: () -> Unit) {
 private fun Counts(chats: List<Agent>, modifier: Modifier = Modifier, total: Boolean = false) {
     val needs = chats.count { it.state == ChatState.NEEDS }
     val working = chats.count { it.state == ChatState.WORKING }
-    if (needs + working == 0 && !(total && chats.isNotEmpty())) return
+    // a Space also counts its open chats; a project says how many it has in all
+    val open = if (total) 0 else chats.count { it.state == ChatState.OPEN }
+    if (needs + working + open == 0 && !(total && chats.isNotEmpty())) return
     Row(
-        modifier.clearAndSetSemantics { contentDescription = listOfNotNull("$needs need you".takeIf { needs > 0 }, "$working working".takeIf { working > 0 }, plural(chats.size, "chat").takeIf { total }).joinToString(", ") },
+        modifier.clearAndSetSemantics { contentDescription = listOfNotNull("$needs need you".takeIf { needs > 0 }, "$working working".takeIf { working > 0 }, "$open open".takeIf { open > 0 }, plural(chats.size, "chat").takeIf { total }).joinToString(", ") },
         Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
     ) {
         @Composable
@@ -243,8 +245,9 @@ private fun Counts(chats: List<Agent>, modifier: Modifier = Modifier, total: Boo
             Dot(dot, 8.dp)
             Words("$n", Type.sub.copy(fontWeight = FontWeight.SemiBold), color = ink)
         }
-        if (needs > 0) count(needs, palette.needs, palette.needsText)
-        if (working > 0) count(working, palette.accent, palette.link)
+        if (needs > 0) count(needs, palette.needs, if (total) palette.needsText else palette.text)
+        if (working > 0) count(working, palette.accent, if (total) palette.link else palette.text)
+        if (open > 0) count(open, palette.open, palette.text)
         if (total) Words("${chats.size}", Type.sub, color = palette.secondary)
     }
 }

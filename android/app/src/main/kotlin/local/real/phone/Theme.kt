@@ -90,11 +90,11 @@ fun Raised(content: @Composable () -> Unit) {
 
 /** The iPhone's text styles at Android's usual body size; all of them grow with the system's font size. */
 object Type {
-    val largeTitle = TextStyle(fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold)
-    val title = TextStyle(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold)
-    val headline = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
-    val body = TextStyle(fontSize = 16.sp, lineHeight = 23.sp)
-    val sub = TextStyle(fontSize = 14.sp, lineHeight = 19.sp)
+    val largeTitle = TextStyle(fontSize = 34.sp, lineHeight = 41.sp, fontWeight = FontWeight.Bold)
+    val title = TextStyle(fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold)
+    val headline = TextStyle(fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
+    val body = TextStyle(fontSize = 17.sp, lineHeight = 23.sp)
+    val sub = TextStyle(fontSize = 15.sp, lineHeight = 20.sp)
     val note = TextStyle(fontSize = 13.sp, lineHeight = 18.sp)
     val small = TextStyle(fontSize = 12.sp, lineHeight = 16.sp)
 }

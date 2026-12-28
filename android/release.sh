@@ -34,7 +34,7 @@ export ANDROID_HOME="$sdk" REAL_ANDROID_RELEASE="$PROPS"
 id="$(prop "$PROPS" real.applicationId)"
 version="$(prop gradle.properties real.versionName)" code="$(prop gradle.properties real.versionCode)"
 
-./gradlew -q :core:test lintRelease bundleRelease assembleRelease
+./gradlew --max-workers=4 -q :core:test lintRelease bundleRelease assembleRelease
 mkdir -p "$OUT"
 name="Real-Android-$version-$code"
 cp app/build/outputs/bundle/release/app-release.aab "$OUT/$name.aab"
