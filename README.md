@@ -17,10 +17,11 @@ All three are open source, run several coding agents side by side and can be use
 is different:
 
 - **Checking what the agent did.** In Orca each task gets its own copy of the repository (a Git worktree), so
-  parallel tasks don't touch each other's files. You read the diff, comment on lines and open a pull request. T3 Code can
-  do this too; it shows the changes after each turn, and a separate copy is optional. Real has no diff view and no pull
+  parallel tasks don't touch each other's files. You read the diff, comment on lines and open a pull request. T3 Code also
+  has diffs, line comments and pull requests; a separate copy is optional there. Real has no diff view and no pull
   request screen. You ask the agent about its work and try the result, and when you want to read the code, you open it in
-  VS Code. A chat runs in the folder you pick: Real shows your worktrees but does not make them.
+  VS Code. A chat runs in the folder you pick, and two chats in one folder change the same files. Real shows your
+  worktrees but does not make them.
 - **Working for several clients.** In Real each client or company is a Space with its own folder, chats, and Claude and
   Codex accounts. A new chat starts on the account of its Space. In Orca you switch the active account, and new
   sessions use it. In T3 Code you add each account as a provider and pick one for the thread.
