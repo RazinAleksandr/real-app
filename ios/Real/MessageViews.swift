@@ -371,7 +371,7 @@ struct MessageMenu: ViewModifier {
   let text: String
   let bubble: Bool
   @Binding var selecting: SelectableMessage?
-  /// Remember This…: an AJournal note from the message
+  /// Remember This… (an AJournal entry from the message), where the Mac has it on
   var remember: (() -> Void)? = nil
 
   func body(content: Content) -> some View {

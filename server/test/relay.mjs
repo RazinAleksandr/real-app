@@ -81,7 +81,7 @@ async function startServer() {
       ...envWithoutParent,
       ORBIT_HOME: HOME_DIR,
       ORBIT_CONTEXTS_FILE: path.join(TMP, 'contexts.json'),
-      ORBIT_PORT: String(PORT),
+      ORBIT_FEEDBACK_URL: 'off', ORBIT_PORT: String(PORT),
       ORBIT_NO_OSNOTIFY: '1',
       ORBIT_NO_AUTOSAVE: '1',
       ORBIT_RELAY_URL: relay.url,

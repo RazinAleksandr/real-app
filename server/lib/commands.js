@@ -5,6 +5,7 @@
 //   codex:  its skills, which a message names as $<name> (<repo>/.agents/skills up to the git root, ~/.agents/skills,
 //           <CODEX_HOME>/skills and its .system folder), custom prompts (<CODEX_HOME>/prompts → prompts:<name>) and its
 //           built-in commands. A Codex skill carries trigger "$": the phone puts "$name" in the message, not "/name".
+//   orbit:  its built-in commands.
 // Names only, with the description and argument hint from each file's front matter; nothing is run. Read-only, cached
 // for a few seconds per account and folder.
 import fs from 'node:fs';
@@ -50,12 +51,33 @@ const CODEX_BUILTINS = [
   ['mcp', 'List the MCP tools'],
 ];
 
+// Orbit's (its lib/tui.js), without the ones that only leave the terminal.
+const ORBIT_BUILTINS = [
+  ['help', 'Show what you can do'],
+  ['new', 'Start a new chat in this folder'],
+  ['resume', 'List the chats of this folder, or open one', '[number]'],
+  ['model', 'Show or change the model', '[model]'],
+  ['effort', 'Show or change the effort', 'low|medium|high|xhigh'],
+  ['mode', 'Show or change what it may do without asking', 'ask|auto|full'],
+  ['compact', 'Shorten the context now'],
+  ['lessons', 'Show what it learned about you'],
+  ['remember', 'Give it a rule for every chat', '<rule>'],
+  ['forget', 'Drop a rule', '<id>'],
+  ['remind', 'Do something at a time', '15:00|20m <what>'],
+  ['every', 'Do something each day', '9:00 <what>'],
+  ['tasks', 'Show what is scheduled'],
+  ['proactive', 'Speak up when something needs you', 'off|on|prepare'],
+  ['critic', 'Take a second look at finished work', 'on|off'],
+  ['usage', 'Show the tokens of this chat'],
+];
+
 const MAX = 400;
 const TTL_MS = 5000;
 const cache = new Map();
 
 // `home`: the user's home folder (~/.agents/skills); the tests give their sandbox.
 export function listCommands(agent, { home = HOME } = {}) {
+  if (agent.agentKind === 'orbit') return { commands: ORBIT_BUILTINS.map(([name, description, args]) => ({ name, description, kind: 'builtin', source: 'builtin', args: args || null })) };
   // Antigravity and Qwen Code show their own command list in the terminal.
   if (agent.agentKind !== 'claude' && agent.agentKind !== 'codex' && agent.agentKind) return { commands: [] };
   const kind = agent.agentKind === 'codex' ? 'codex' : 'claude';

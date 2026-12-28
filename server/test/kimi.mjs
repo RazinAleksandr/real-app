@@ -75,7 +75,7 @@ async function type(id, data) {
 async function start() {
   const { ORBIT_PARENT_PID, ORBIT_LIFELINE, ORBIT_WEB_DIST, ORBIT_APP, KIMI_CODE_HOME, ...env } = process.env;
   server = spawn(process.execPath, [path.join(import.meta.dirname, '..', 'index.js')], {
-    env: { ...env, HOME: home, ORBIT_HOME: orbit, ORBIT_PORT: String(port), ORBIT_CONTEXTS_FILE: contexts, ORBIT_KIMI_BIN: bin,
+    env: { ...env, HOME: home, ORBIT_HOME: orbit, ORBIT_FEEDBACK_URL: 'off', ORBIT_PORT: String(port), ORBIT_CONTEXTS_FILE: contexts, ORBIT_KIMI_BIN: bin,
       ORBIT_QWEN_BIN: path.join(home, 'no-qwen'), ORBIT_OPENCODE_BIN: path.join(home, 'no-opencode'), ORBIT_AGY_BIN: '/usr/bin/false', ORBIT_CLAUDE_BIN: '/usr/bin/false', ORBIT_CODEX_BIN: '/usr/bin/false',
       ORBIT_NO_AUTOSAVE: '1', ORBIT_NO_OSNOTIFY: '1' },
     stdio: ['ignore', 'ignore', 'inherit'],
@@ -231,6 +231,14 @@ process.stdin.on('data', (data) => {
   await waitFor(() => other.exitCode !== null || other.signalCode !== null, 'the other terminal to close');
   console.log('PASS Kimi Code: a chat open in another terminal, and Move here');
 
+  // made from another chat with a first message (`orbit new`): the graph has when, also once it has its real id
+  const helper = await request('agents', { ...options, parent: id, prompt: 'Check the totals', name: 'Totals' });
+  await waitFor(() => renames.find((r) => r.from === helper.id), 'the helper\'s session id');
+  const helperId = renames.at(-1).to;
+  const asked = (await request('graph')).edges.find((e) => e.type === 'delegates' && e.target === helperId);
+  assert.equal(asked?.source, id);
+  assert.ok(asked.since && asked.since === asked.at, JSON.stringify(asked));
+  await request('agents/' + helperId + '/stop', {});
   const blank = await request('agents', { ...options, name: 'Empty' });
   assert.ok(blank.attachable && blank.pending);
   await request('agents/' + blank.id + '/stop', {});

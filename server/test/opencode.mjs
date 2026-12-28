@@ -67,7 +67,7 @@ async function type(id, data) {
 async function start() {
   const { ORBIT_PARENT_PID, ORBIT_LIFELINE, ORBIT_WEB_DIST, ORBIT_APP, XDG_DATA_HOME, XDG_STATE_HOME, XDG_CONFIG_HOME, OPENCODE_DB, OPENCODE_CONFIG_DIR, ...env } = process.env;
   server = spawn(process.execPath, [path.join(import.meta.dirname, '..', 'index.js')], {
-    env: { ...env, HOME: home, ORBIT_HOME: orbit, ORBIT_PORT: String(port), ORBIT_CONTEXTS_FILE: contexts, ORBIT_OPENCODE_BIN: bin,
+    env: { ...env, HOME: home, ORBIT_HOME: orbit, ORBIT_FEEDBACK_URL: 'off', ORBIT_PORT: String(port), ORBIT_CONTEXTS_FILE: contexts, ORBIT_OPENCODE_BIN: bin,
       ORBIT_QWEN_BIN: path.join(home, 'no-qwen'), ORBIT_KIMI_BIN: path.join(home, 'no-kimi'), ORBIT_AGY_BIN: '/usr/bin/false',
       ORBIT_CLAUDE_BIN: '/usr/bin/false', ORBIT_CODEX_BIN: '/usr/bin/false', ORBIT_NO_AUTOSAVE: '1', ORBIT_NO_OSNOTIFY: '1' },
     stdio: ['ignore', 'ignore', 'inherit'],

@@ -6,8 +6,9 @@ import { loadPairing, savePairing, forgetPairing, readOffer, moveOfferToQuery, c
 import { maySend, whenAllowed } from './consent.js';
 import { deviceLabel } from './push.js';
 import { noteFinishedTurn } from './star.js';
+import { holdIntros, introShown } from './intro.js';
 import { dropTake, eachLeftTake, fileKey } from './takes.js';
-import { ALT_CLICK, setHostCaps, hostCaps, MOD, store as ls, PROJECT_SORTS, runsInOf, projectTitle, stateOf, isOpenState, STATUS_ORDER, accountLabel, accountWho, isSignedOut, notInstalled, spaceAccount, AGENT_KINDS, AGENT_SHORT, shortPath, IN_DEMO, relTime } from './lib.js';
+import { ALT_CLICK, setHostCaps, MOD, store as ls, PROJECT_SORTS, runsInOf, projectTitle, stateOf, isOpenState, STATUS_ORDER, accountLabel, accountWho, isSignedOut, notInstalled, spaceAccount, AGENT_KINDS, AGENT_SHORT, shortPath, relTime, hostCaps, IN_DEMO } from './lib.js';
 import { DEFAULTS as SETTING_DEFAULTS } from './settings.js';
 import { markStep, createdChat, inProjectFolder } from './tour.js';
 
@@ -127,10 +128,15 @@ let state = {
   fixtures: false,
   fixturesReason: '',
   version: '',
+  // The features on hold that the server has on (GET /api/health → features; config.json "features"); off until it says.
+  features: {},
   // The proactive layer as the server sees it: {spaces: {id: level}, projects: {"space/project": level}, muted, quiet,
   // moments, today: {spaces: {id: {looks, costUsd}}}, looking: [spaceId]}; null until loaded or when the server has it
   // off. proactivePanel: the orb's panel is open (proactiveFocus: the moment to show first).
   proactive: null,
+  // Tidy Up (tidy.js): {days, auto, snoozedUntil, items: [{id, reason}], last}; null when the server has none
+  tidy: null,
+  tidyReview: false,
   proactivePanel: false,
   proactiveFocus: null,
   proactiveSpace: null,
@@ -172,13 +178,24 @@ let state = {
   startingDrafts: {},
   newForm: null, // { spaceId, projectId, role }
   spaceDialog: null, // New Space: { root, title, machine, nonce } (machine: Where, another computer's short id); Rename Space also has id
+  // people to share chats with, the chats shown to them, and theirs here (share.js); empty while the server has it off
+  people: [],
+  myName: null,
+  shares: [],
+  sharedChats: [],
+  peopleDialog: null, // Share…: { chat }
+  joinDialog: null, // Open Invitation…: { link, nonce }
   serverDialog: null, // Add Computer…: { nonce, back } (back: the New Space it came from, reopened after)
   phoneDialog: null, // Connect iPhone…: { nonce }
+  windowForm: null, // the field in a Space's Windows list (openWindowForm)
   projectForm: null, // New Project, the name field at the top of a Space's Projects: { spaceId, nonce }
   quickPick: null, // { title, placeholder, items: [{ id, label, detail, current }], onPick }
   permissionsRev: 0, // the default permissions of new chats changed (components/Permissions.jsx reads them again)
+  settingsRow: null, // the setting Settings opens at
+  appIcon: null, // the Mac and Windows apps: the icon Real wears (an id of app-icons.js); null: no choice here
   paletteShortcut: null, // Real.app on the Mac: the palette's shortcut over any app, { name, state: registered | off | taken, message } (app.js)
   appUpdate: null, // Real.app's own update: { phase, current, version, notesUrl, notes, message, canInstall, store } (app.js)
+  feedback: null, // Send Feedback is open ({ nonce }; feedback.js)
   whatsNew: false, // What's New: the notes of the update on offer (WhatsNew.jsx)
   dialog: null, // { kind: 'trust', path, message, resolve } | { kind: 'confirm', title, body, ok, resolve }
   moving: {}, // chat id -> true while Move here closes it in its other terminal
@@ -187,6 +204,7 @@ let state = {
   signIn: null, // { spaceId (null: no Space), accountId ('new': add one), agent, nonce }: sign-in dialog
   contextMenu: null, // { x, y, items }
   fileView: null, // { path, line, space, code, nonce }: the file viewer (components/FileViewer.jsx)
+  talks: [], // the last messages from one chat to another, { source, target, at } (the Map's teams)
   done: {}, // agentId -> ts of the last "done" notify
   toasts: [],
   remote: null,
@@ -194,6 +212,7 @@ let state = {
   relay: null, // the Mac: GET /api/relay. The relay web app: { state, error, mac } of its connection (relay.js)
   theme: ls.get('theme', 'system'),
   resolvedTheme: 'dark',
+  look: 'computer', // or 'phone': whose colours the page has
   settings: { ...SETTING_DEFAULTS, ...ls.get('settings', {}) },
   zoom: null, // interface zoom reported by Real.app (null in a browser)
   zoomHud: null, // { level, at }: the level shown for a moment after the user zoomed
@@ -248,6 +267,10 @@ export function subscribeState(fn) {
 export function visibleSpaces(s = state) {
   return s.spaces.filter((sp) => sp.id !== 'other' || s.settings.showOther);
 }
+// A feature on hold (journalActions, sessionSearch, proactive): only when the server has it on.
+export function featureOn(name, s = state) {
+  return s.features?.[name] === true;
+}
 // A branch's first chat (Branch…, Claude's /branch, Codex's fork), by its id: null when it is not listed (gone).
 export function branchSource(a, s = state) {
   return a?.branchOf ? s.agents.find((x) => x.id === a.branchOf) || null : null;
@@ -282,9 +305,13 @@ export function inboxItems(s = state, now = Date.now()) {
   for (const n of s.notes || []) if (isDue(n, now)) items.push({ note: n, kind: 'reminder', ts: n.remindAt });
   return items.sort((x, y) => y.ts - x.ts);
 }
-// A note's reminder has come: it is back in Needs you.
-// A reminder that came: its time has passed, or the server said so (reminded): pages that tick every 30 s show it at once.
-export const isDue = (n, now = Date.now()) => !!n.remindAt && (n.reminded === n.remindAt || n.remindAt <= now);
+// A note's reminder has come: it is back in Needs you. Reminders are on hold (features.journalActions). Come: its time
+// has passed, or the server said so (reminded), so pages that tick every 30 s show it at once.
+export const isDue = (n, now = Date.now()) => featureOn('journalActions') && !!n.remindAt && (n.reminded === n.remindAt || n.remindAt <= now);
+// The notes whose reminders can count, for a component's selector: none while reminders are on hold (journalActions),
+// so the Inbox counts and Needs you redraw when the server's features arrive after the notes.
+const NO_NOTES = [];
+export const reminderNotes = (s) => (featureOn('journalActions', s) ? s.notes : NO_NOTES);
 // open = the process runs and waits (idle background session, or another terminal); see stateOf()
 export function counts(list) {
   const c = { working: 0, needs_input: 0, idle: 0, failed: 0, live_elsewhere: 0, dormant: 0, unknown: 0, open: 0, total: 0 };
@@ -327,11 +354,21 @@ export function errorToast(e, title) {
 
 // ------------------------------------------------------------------ theme
 
+// The phone's page, the narrow window and the mobile layout have the iPhone app's colours (styles.css data-look). Set
+// before the layout is drawn: the Map reads its colours from the page.
+const LOOK_BARS = { phone: { dark: '#000000', light: '#f2f2f7' }, computer: { dark: '#181818', light: '#eee8d5' } };
+/** The colour of the phone's status bar (and of a browser's bar): the screen's own under it (Mobile.jsx). */
+export const paintBar = (colour) => document.querySelector('meta[name="theme-color"]')?.setAttribute('content', colour);
+function applyLook({ isMobile, simple }, theme = state.resolvedTheme) {
+  const look = (isMobile || simple) && !state.paletteMode ? 'phone' : 'computer';
+  document.documentElement.dataset.look = look;
+  paintBar(LOOK_BARS[look][theme]);
+  if (look !== state.look) setState({ look });
+}
 function applyTheme() {
   const resolved = state.theme === 'system' ? (darkMq.matches ? 'dark' : 'light') : state.theme;
   document.documentElement.dataset.theme = resolved;
-  const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', resolved === 'dark' ? '#181818' : '#eee8d5');
+  applyLook(state, resolved);
   if (resolved !== state.resolvedTheme) setState({ resolvedTheme: resolved });
 }
 export function setTheme(theme) {
@@ -349,8 +386,8 @@ export function syncTheme() {
 // ------------------------------------------------------------------ boot
 
 let stopEvents = null;
-const SERVER_CAPS = { host: 'server', windows: false, vscode: false, lan: false };
 const WINDOWS_CAPS = { host: 'windows', windows: false, vscode: false, lan: true };
+const SERVER_CAPS = { host: 'server', windows: false, vscode: false, lan: false };
 
 // palette: the palette panel page loads only Spaces and chats (no events socket, no remote, never mobile);
 // it refreshes them each time the panel is shown.
@@ -368,6 +405,7 @@ export async function boot({ palette = false } = {}) {
   let fixtures = params.get('fixtures') === '1';
   let reason = fixtures ? (IN_DEMO ? 'the demo' : 'requested with ?fixtures=1') : '';
   let version = '';
+  let features;
   if (!fixtures) {
     let probe = await probeServer();
     // This page came from Real's server, so a server that is slow to answer (a busy computer, a sleeping one, a phone on
@@ -382,15 +420,19 @@ export async function boot({ palette = false } = {}) {
       reason = `server unreachable (${probe.reason})`;
     } else {
       version = probe.version || '';
+      features = probe.features;
       setHostCaps(probe.capabilities);
     }
   }
-  // ?fixtures=1&host=server: the fixture world as a browser sees Real on a server
+  // …&feedback=0: a Real that cannot send feedback; the demo sends nothing
+  if (fixtures && !IN_DEMO) setHostCaps({ feedback: params.get('feedback') !== '0' });
+  // ?fixtures=1&host=server: the fixture world as a browser sees Real on a server; host=windows: as Real for Windows
+  if (fixtures && params.get('people')) setHostCaps({ people: true });
   if (fixtures && params.get('host') === 'server') setHostCaps(SERVER_CAPS);
-  // ?fixtures=1&host=windows: the fixture world as Real for Windows shows it
   if (fixtures && params.get('host') === 'windows') setHostCaps(WINDOWS_CAPS);
   setFixtures(fixtures);
-  setState({ fixtures, fixturesReason: reason, version: fixtures ? 'fixtures' : version });
+  if (fixtures) features = (await api.health().catch(() => null))?.features;
+  setState({ fixtures, fixturesReason: reason, version: fixtures ? 'fixtures' : version, features: features || {} });
   await loadAll(palette);
 }
 
@@ -409,7 +451,7 @@ export async function bootRelay({ inBrowser = false, scanned = null } = {}) {
   const offer = scanned || readOffer();
   const saved = loadPairing();
   if (saved && ls.get('noteDraft', null)) {
-    ls.set(noteDraftKey(saved.hostId), ls.get('noteDraft', null)); // kept before drafts were one per computer
+    ls.set(`noteDraft@${saved.hostId}`, ls.get('noteDraft', null)); // kept before drafts were one per computer
     ls.remove('noteDraft');
   }
   let fresh = offer && !(saved && saved.hostId === offer.hostId);
@@ -456,7 +498,8 @@ function onRelayState(st, error) {
       relayLoaded = true;
       api.health().then((h) => {
         setHostCaps(h?.capabilities);
-        setState({ version: h?.version || '' });
+        setState({ version: h?.version || '', features: h?.features || {} });
+        onSharing();
       }, () => {});
       loadAll(false);
     }
@@ -657,8 +700,10 @@ async function loadAll(palette) {
   setState({ boot: 'ready', pairError: null });
   if (palette) return;
   loadProactive();
+  if (!state.isMobile) api.tidy().then((tidy) => setState({ tidy }), () => {});
   loadRemote();
   loadMachines();
+  onSharing();
   if (!RELAY_MODE) loadRelay();
   startEvents();
   openLastChat();
@@ -735,6 +780,8 @@ async function updateAgentList(agents) {
   setState(changed ? { agents, done } : { agents });
 }
 
+let onSharing = () => {}; // share.js, which needs this module
+export function setOnSharing(fn) { onSharing = fn; }
 let onServerBack = (list) => list.catch(() => {}); // the events socket is open again; `list`: the chats are read anew (terminals.js)
 export function setOnServerBack(fn) { onServerBack = fn; }
 function startEvents() {
@@ -743,6 +790,7 @@ function startEvents() {
     onState: (st, info) => {
       setState({ events: st });
       if (st !== 'open') return;
+      onSharing();
       if (info?.reconnected) onServerBack(refresh());
       else refreshAccounts(); // a sign-in check that ended while the page loaded was told before this socket was open
     },
@@ -753,6 +801,8 @@ function startEvents() {
         renameAgent(msg.from, msg.to, msg.reuse);
       } else if (msg.type === 'notify') {
         onNotify(msg);
+      } else if (msg.type === 'talk') {
+        setState((s) => ({ talks: [...s.talks.slice(-19), msg] }));
       } else if (msg.type === 'permissions') {
         setState((s) => ({ permissionsRev: s.permissionsRev + 1 }));
       } else if (msg.type === 'spaces') {
@@ -765,13 +815,19 @@ function startEvents() {
       } else if (msg.type === 'note') {
         if (msg.deleted) dropNote(msg.id);
         else if (msg.note) upsertNote(msg.note);
-      } else if (msg.type === 'machines') {
-        loadMachines(); // another machine came online, went offline, was added or removed
+      } else if ((msg.type === 'shared' && !msg.id) || msg.type === 'people') {
+        onSharing();
+      } else if (msg.type === 'shared') {
+        window.dispatchEvent(new CustomEvent('real-shared', { detail: msg.id }));
       } else if (msg.type === 'reminder' && msg.note) {
         upsertNote(msg.note);
         onReminder(msg.note);
+      } else if (msg.type === 'machines') {
+        loadMachines(); // another machine came online, went offline, was added or removed
       } else if (msg.type === 'proactive' && msg.proactive) {
         setState({ proactive: msg.proactive });
+      } else if (msg.type === 'tidy') {
+        api.tidy().then((tidy) => setState({ tidy }), () => {});
       } else if (msg.type === 'suggestion' && msg.suggestion) {
         onSuggestion(msg.suggestion);
       } else if (msg.type === 'board') {
@@ -1007,7 +1063,7 @@ function onNotify(msg) {
   const name = msg.name || a?.name || 'Agent';
   if (msg.kind === 'done') setState((s) => ({ done: { ...s.done, [msg.agentId]: Date.now() } }));
   if (msg.kind === 'done' && !state.paletteMode) {
-    noteFinishedTurn(() => !state.isMobile && !state.dialog && !state.accountDialog && !state.signIn && !state.palette);
+    noteFinishedTurn(() => !introShown() && !state.isMobile && !state.dialog && !state.accountDialog && !state.signIn && !state.palette);
   }
   // no toast for a chat you are looking at: its tab, or a tile (or a chip, zoomed) of the Wall in front
   const key = activeTabKey();
@@ -1059,69 +1115,148 @@ function onReminder(note) {
 
 // Notes live on the server (lib/journal.js); every page keeps all of them, newest first, and the 'note' events keep
 // them in step across the Mac and the phone.
+let notesOf; // the computer the notes in `state` came from (relayHost; undefined: none yet)
 export async function loadNotes() {
+  const host = relayHost();
   try {
     const r = await api.notes({ limit: 5000 });
+    if (host !== relayHost()) return; // paired with another computer meanwhile
+    notesOf = host;
     setState({ notes: Array.isArray(r?.notes) ? r.notes : [], notesLoaded: true });
-    restoreNoteDraft().then(restoreTakes);
+    sendKept();
   } catch {
     setState({ notesLoaded: true }); // an older server without the journal
   }
 }
 
-// The note being written is kept on this device as it is typed, so a reload, a closed window or Quit loses nothing:
-// the next start saves it (Open shows it). Its words only; its files have copies of their own (takes.js).
-// Through the relay each computer has its own: a phone paired with another one neither sends it there nor loses it.
-const noteDraftKey = (host = relayHost()) => (host ? `noteDraft@${host}` : 'noteDraft');
-export function keepNoteDraft(draft) {
-  if (draft) ls.set(noteDraftKey(), { ...draft, at: Date.now() });
-  else ls.remove(noteDraftKey());
+// A note being written is kept on this device as it is typed, so a reload, a closed window or Quit loses nothing. Its
+// words only; its files have copies of their own (takes.js). Each note has its own copy, by its id, so one that could
+// not be sent waits there while others are written. Through the relay the name has the computer too: a phone paired
+// with another one neither sends it there nor loses it.
+const draftStart = (host) => `noteDraft${host ? `@${host}` : ''}/`;
+export const noteDraftName = (id) => draftStart(relayHost()) + id;
+export const noteDraft = (name) => ls.get(name, null);
+export function keepNoteDraft(name, draft) {
+  if (draft) ls.set(name, { ...draft, at: Date.now() });
+  else ls.remove(name);
 }
-let draftRestored = false;
-async function restoreNoteDraft() {
-  if (draftRestored || state.noteSheet || !maySend()) return; // once a start, never under the note being written, nor before it may be sent
-  draftRestored = true;
-  const d = ls.get(noteDraftKey(), null);
-  if (d && !d.id && d.newId && state.notes.some((n) => n.id === d.newId)) d.id = d.newId; // made; the page went before the answer
-  if (!d || (!d.title?.trim() && !d.text?.trim()) || (d.id && !state.notes.some((n) => n.id === d.id))) return keepNoteDraft(null);
-  // The server got the words already (saved as they were typed; the page went before it heard back): nothing to say.
-  // A new note set to Auto is placed by them, as Done would have.
-  const there = d.id && state.notes.find((n) => n.id === d.id);
-  if (there && (there.title || '') === (d.title || '').trim() && (there.text || '') === (d.text || '')) {
-    keepNoteDraft(null);
-    if (d.place === 'auto' || d.place?.within) await saveNote({ id: d.id, title: d.title || '', text: d.text || '', place: d.place });
+// The note open in an editor is that editor's to send, in this window or another (its lock). Where a browser has no
+// locks, in this window. → the end of it; unsent: the editor could not send it, so it goes with the kept ones
+const openDrafts = new Map(); // name → how many editors
+const draftLock = (name) => `orbit-draft:${name}`;
+export function holdNoteDraft(name) {
+  let over = false;
+  let unlock = null;
+  openDrafts.set(name, (openDrafts.get(name) || 0) + 1);
+  navigator.locks?.request(draftLock(name), () => over || new Promise((done) => (unlock = done))).catch(() => {});
+  return (unsent = false) => {
+    if (over) return;
+    over = true;
+    unlock?.();
+    const left = openDrafts.get(name) - 1;
+    if (left) openDrafts.set(name, left);
+    else openDrafts.delete(name);
+    if (unsent && state.events === 'open') sendKept();
+  };
+}
+
+// What waits on this device goes to its computer: at a start, when the connection is back, and once it may be sent
+// (consent.js). The notes first, then the recordings and files, which look for their notes.
+let sending = false;
+let sendAgain = false;
+async function sendKept() {
+  if (!maySend() || notesOf === undefined || notesOf !== relayHost()) return;
+  if (sending) {
+    sendAgain = true;
     return;
   }
-  const note = await saveNote({ id: d.id || undefined, newId: d.newId || undefined, title: d.title || '', text: d.text || '', place: d.place || undefined, source: d.source || null, remindAt: d.remindAt || undefined });
-  if (!note) return; // kept for the next start
-  keepNoteDraft(null);
-  toast({
-    title: d.id && !d.fresh ? 'Your changes to a note were saved' : 'The note you were writing was saved',
-    body: (note.title || note.text || '').slice(0, 80),
-    timeout: 8000,
-    actions: [{ label: 'Open', run: () => { openNote(note.id); openNoteSheet({ id: note.id }); } }],
-  });
+  sending = true;
+  try {
+    await sendDrafts();
+    await restoreTakes();
+  } catch {
+    /* it stays on this device */
+  }
+  sending = false;
+  if (!sendAgain) return;
+  sendAgain = false;
+  sendKept();
+}
+whenAllowed(() => sendKept());
+
+async function sendDrafts() {
+  const host = relayHost();
+  // one copy for all notes, as it was kept before
+  for (const old of ['noteDraft', ...(host ? [`noteDraft@${host}`] : [])]) {
+    const d = noteDraft(old);
+    if (d) keepNoteDraft(draftStart(host) + (d.id || d.newId || 'old'), d);
+    ls.remove(old);
+  }
+  const names = ls.keys(draftStart(host)).sort((x, y) => (noteDraft(x)?.at || 0) - (noteDraft(y)?.at || 0));
+  const saved = [];
+  let failed = 0;
+  for (const name of names) {
+    if (host !== relayHost()) return;
+    if (openDrafts.has(name)) continue;
+    const send = async () => {
+      const r = await sendDraft(name);
+      if (r?.note) saved.push(r);
+      else if (r?.failed) failed++;
+    };
+    if (navigator.locks) await navigator.locks.request(draftLock(name), { ifAvailable: true }, (lock) => lock && send());
+    else await send();
+  }
+  if (saved.length === 1) {
+    const { note, edited } = saved[0];
+    toast({
+      title: edited ? 'Your changes to a note were saved' : 'The note you were writing was saved',
+      body: (note.title || note.text || '').slice(0, 80),
+      timeout: 8000,
+      actions: [{ label: 'Open', run: () => { openNote(note.id); openNoteSheet({ id: note.id }); } }],
+    });
+  } else if (saved.length) {
+    toast({ title: `${saved.length} notes kept on this device were saved`, body: saved.map(({ note }) => (note.title || note.text || '').slice(0, 30)).join(' · '), timeout: 8000 });
+  }
+  if (failed) toast({ key: 'kept-notes', kind: 'warn', title: failed === 1 ? 'A note is not saved yet' : `${failed} notes are not saved yet`, body: 'Real did not answer. What you wrote stays on this device and is saved when it does.', timeout: 12000 });
+}
+// → { note, edited } saved, { failed }, or null when there was nothing to say
+async function sendDraft(name) {
+  const d = noteDraft(name);
+  const was = JSON.stringify(d);
+  // gone, unless an editor opened meanwhile wrote more
+  const drop = () => JSON.stringify(noteDraft(name)) === was && keepNoteDraft(name, null);
+  const id = d?.id || (state.notes.some((n) => n.id === d?.newId) ? d.newId : null); // made; the page went before the answer
+  const there = id && state.notes.find((n) => n.id === id);
+  if (!d || (!d.title?.trim() && !d.text?.trim()) || (id && !there)) return drop(), null;
+  // The server got the words already (saved as they were typed; the page went before it heard back): nothing to say.
+  // A new note set to Auto is placed by them, as Done would have.
+  if (there && (there.title || '') === (d.title || '').trim() && (there.text || '') === (d.text || '')) {
+    drop();
+    if (d.place === 'auto' || d.place?.within) await saveNote({ id, title: d.title || '', text: d.text || '', place: d.place }, { quiet: true });
+    return null;
+  }
+  const note = await saveNote({ id: id || undefined, newId: d.newId || undefined, title: d.title || '', text: d.text || '', place: d.place || undefined, source: d.source || null, remindAt: d.remindAt || undefined }, { quiet: true });
+  if (!note) return { failed: true };
+  drop();
+  return { note, edited: !!id && !d.fresh };
 }
 // A recording or a file a page left without its note (a reload, a crash, Quit with no answer in time): in its note now,
 // or in a note of its own when that one is gone. The server transcribes a recording as any other.
-// Allowed to send again (consent.js): what waited on this device goes, but not from under an open note, which sends its own.
-whenAllowed(() => {
-  if (!state.notesLoaded || state.noteSheet) return;
-  draftRestored = false;
-  restoreNoteDraft().then(restoreTakes);
-});
 function restoreTakes() {
   if (!maySend()) return Promise.resolve();
   return eachLeftTake(async ({ file, about }) => {
+    if (notesOf !== relayHost()) return false;
     const there = about.id && state.notes.find((n) => n.id === about.id);
     if (there?.attachments.some((f) => f.key === fileKey(file) || (!about.file && f.name === file.name))) return true; // it got there; the page went before the answer
     const note = await saveNote(there
       ? { id: there.id, files: [file] }
       : { ...(about.fresh ? { newId: about.id || undefined, source: about.source, remindAt: about.remindAt || undefined } : {}), place: about.place || 'auto', files: [file] }, { quiet: true });
     if (!note) {
-      toast({ kind: 'warn', title: `${about.file ? file.name : 'A recording'} is not in its note yet`, body: 'Real did not take it. It stays on this device and is saved at the next start.', timeout: 12000 });
+      toast({ kind: 'warn', title: `${about.file ? file.name : 'A recording'} is not in its note yet`, body: 'Real did not take it. It stays on this device and is saved when it does.', timeout: 12000 });
       return false;
     }
+    const told = about.id && state.toasts.find((t) => t.key === `unsent:${about.id}`); // Journal.jsx said it was not there
+    if (told) dismissToast(told.id);
     toast({
       ...(about.file ? { key: `files:${note.id}` } : {}), // several files of one note: one message
       title: about.file ? 'What you were adding to a note was saved' : 'The recording you were making was saved',
@@ -1461,6 +1596,7 @@ function applyLayout() {
   layoutTurning = true;
   setTimeout(() => (layoutTurning = false)); // a timer runs after React has shown the new layout and its effects
   const next = layoutOf(state.settings.layout);
+  applyLook(next);
   if (next.isMobile === state.isMobile) {
     if (next.simple === state.simple && next.narrow === state.narrow && next.touch === state.touch) return;
     setState({ ...next, listOver: false }); // what is open stays on view
@@ -2246,9 +2382,10 @@ export function resetSettings(keys = Object.keys(SETTING_DEFAULTS)) {
 }
 
 /** The Settings tab (⌘, · the gear · the app menu). */
-export function openSettings() {
+export function openSettings(row = null) { // row: a setting's id, to show it (SettingsPage)
   if (state.isMobile) return;
   openTab('settings');
+  setState({ settingsRow: row }); // after the tab is in front: a hidden page cannot take the keyboard
 }
 
 /** The Usage tab: plan limits and what the chats used, per account. */
@@ -2377,6 +2514,16 @@ export function openNewProject(spaceId = state.selectedSpaceId) {
     palette: null,
     ...(state.simple ? { mobile: { ...state.mobile, screen: 'space', spaceId, projectId: null } } : {}),
   });
+}
+// Windows list: a field for a web page, a tab or (in a browser, which has no folder picker) a folder.
+// form: { kind: 'chrome'|'tab'|'code'|'cursor'|'finder', desktop, key? }
+export function openWindowForm(spaceId, form) {
+  toggleCollapsed(`sec:${spaceId}:windows`, false);
+  toggleCollapsed(`desk:${spaceId}:${form.desktop}`, false);
+  setState({ windowForm: { ...form, spaceId, nonce: Date.now() }, contextMenu: null });
+}
+export function closeWindowForm() {
+  if (state.windowForm) setState({ windowForm: null });
 }
 export function closeNewProject() {
   if (state.projectForm) setState({ projectForm: null });
@@ -2509,9 +2656,10 @@ export function setDefaultPermissions(mode) {
   api.setPermissions(mode).catch((e) => errorToast(e, 'Could not save'));
 }
 
-// A yes/no question in the modal. → true when the user confirms.
-export async function confirmDialog({ title, body, ok }) {
-  const yes = await new Promise((resolve) => setState({ dialog: { kind: 'confirm', title, body, ok, resolve }, contextMenu: null, quickPick: null }));
+// A yes/no question in the modal. → true when the user confirms. body: text, or several paragraphs. danger: it cannot be
+// undone, so the keyboard starts on Cancel.
+export async function confirmDialog({ title, body, ok, danger = false }) {
+  const yes = await new Promise((resolve) => setState({ dialog: { kind: 'confirm', title, body, ok, danger, resolve }, contextMenu: null, quickPick: null }));
   setState({ dialog: null });
   return yes;
 }
@@ -2820,10 +2968,10 @@ export async function windowAction(spaceId, action) {
 }
 
 // Remote access by either way, the local network or Use from anywhere (the relay): 'on', 'off', or '?' before the
-// server has said. In the relay web app `relay` is its own connection, without `devices`.
+// server has said. In the relay web app `relay` is its own connection, without `devices`. On a server the network is
+// always on (the only way in), so there it says whether the relay is.
 export function remoteAccess(s = state) {
   const relayOn = !!s.relay?.enabled && Array.isArray(s.relay.devices);
-  // On a server remote access is always on (it is the only way in): only the phone relay counts there.
   if ((hostCaps.lan && s.remote?.enabled) || relayOn) return 'on';
   return s.remote ? 'off' : '?';
 }
@@ -2893,7 +3041,7 @@ export function refreshAccounts() {
 export function accountById(id, s = state) {
   if (!id) return null;
   const fromSpace = (kind) => s.spaces.map((sp) => spaceAccount(sp, kind)).find((a) => a?.id === id);
-  return s.accounts?.find((a) => a.id === id) || fromSpace('claude') || fromSpace('codex') || fromSpace('antigravity') || fromSpace('qwen') || fromSpace('kimi') || fromSpace('opencode') || null;
+  return s.accounts?.find((a) => a.id === id) || fromSpace('claude') || fromSpace('codex') || fromSpace('antigravity') || fromSpace('qwen') || fromSpace('kimi') || fromSpace('opencode') || fromSpace('orbit') || null;
 }
 export function accountNameOf(id, s = state) {
   const acc = accountById(id, s);
@@ -2907,6 +3055,7 @@ export function openAccountDialog(spaceId = state.selectedSpaceId, agent = 'clau
 }
 // What's New: the release notes of the update on offer (state.appUpdate.notes).
 export function openWhatsNew() {
+  holdIntros();
   if (state.appUpdate?.notes) setState({ whatsNew: true, contextMenu: null, palette: null, quickPick: null });
 }
 export function closeWhatsNew() {
