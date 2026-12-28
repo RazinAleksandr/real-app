@@ -39,6 +39,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
@@ -50,17 +51,15 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.SpanStyle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import realkit.Agent
@@ -68,6 +67,7 @@ import realkit.ChatOrder
 import realkit.ChatState
 import realkit.RealApi
 import realkit.Space
+import realkit.TourStep
 
 /** A list screen: the bar whose title appears as the large one scrolls away, pull to refresh, the rows held still under
  * a finger. */
@@ -122,8 +122,10 @@ fun HomeScreen(go: (Route) -> Unit, actions: @Composable RowScope.() -> Unit) {
     val space = spaces.firstOrNull { it.id == model.homeSpace }?.id
     val home = ChatOrder.home(model.ordering.filter { space == null || it.spaceId == space })
     val due = model.journal.due(LocalNow.current).filter { space == null || it.spaceId == space }
+    // the chat on top, which the tour points at
+    val first = (home.needs + home.working + home.open + home.recent).firstOrNull()?.id
     var open by rememberSaveable { mutableStateOf("") }
-    ListScreen("Real", homeSubtitle(model), null, { actions(); NewChatButton(space) }, if (model.proactive.picture == null) null else ({ OrbButton() })) {
+    ListScreen("Real", homeSubtitle(model), null, { NewChatButton(space); actions() }, if (model.proactive.picture == null) null else ({ OrbButton() })) {
         if (spaces.size > 1) item("chips") { SpaceChips(spaces, space) }
         // notes whose reminder came wait here too, before the chats
         fun group(name: String, chats: List<Agent>, amber: Boolean = false, reminders: List<realkit.Note> = emptyList()) {
@@ -133,7 +135,9 @@ fun HomeScreen(go: (Route) -> Unit, actions: @Composable RowScope.() -> Unit) {
             card(reminders + if (all) chats else chats.take(ROWS), { if (it is Agent) it.id else "note:" + (it as realkit.Note).id }, more = if (all) null else ({ More("Show ${chats.size - ROWS} more") { open += name } })) { a ->
                 if (a !is Agent) return@card ReminderRow(a as realkit.Note, inSpace = space != null)
                 val now = model.current(a)
-                ChatItem(now, { go(Route.Chat(a.id)) }) { ChatRow(now, if (space == null) PlaceText.FULL else PlaceText.PROJECT, RowText.EVENT) }
+                ChatItem(now, { go(Route.Chat(a.id)) }, Modifier.tourTarget(TourStep.CHAT, a.id == first)) {
+                    Box(Modifier.dimmed(a.id)) { ChatRow(now, if (space == null) PlaceText.FULL else PlaceText.PROJECT, RowText.EVENT) }
+                }
             }
         }
         group("Needs you", home.needs, amber = true, due)
@@ -163,12 +167,8 @@ private fun NewChatButton(spaceId: String?, projectId: String? = null, exact: Bo
 }
 
 private fun homeSubtitle(model: AppModel): String {
-    val on = model.machines.count { it.ready }
-    val name = when {
-        model.demo != null || model.machines.size < 2 -> model.computerName
-        on == model.machines.size -> "$on computers"
-        else -> "$on of ${model.machines.size} computers online"
-    }
+    val (all, on) = model.machineCount
+    val name = if (!model.manyMachines) model.computerName else if (on == all) "$all computers" else "$on of $all computers online"
     if (!model.ready) return name
     val working = model.live.count { it.status == "working" }
     val needs = model.live.count { it.status == "needs_input" }
@@ -208,14 +208,17 @@ private fun SpaceCard(space: Space, onOpen: () -> Unit) {
     val projects = (chats.mapNotNull { it.projectId } + space.projects.orEmpty().map { it.id }).toSet().size
     val big = largeText
     Column(
-        Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(palette.card).clickable(role = Role.Button, onClick = onOpen)
+        Modifier.dimmed(space.id).padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(palette.card).clickable(role = Role.Button, onClick = onOpen)
             .semantics(mergeDescendants = true) {}.padding(16.dp),
         Arrangement.spacedBy(12.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
             if (!big) SpaceMark(space)
             Column(Modifier.weight(1f)) {
-                Words(space.title + (model.placeName(space.id)?.let { "  $it" } ?: ""), Type.headline, lines = if (big) 2 else 1)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Words(space.title, Type.headline, Modifier.alignByBaseline(), lines = if (big) 2 else 1)
+                    model.placeName(space.id)?.let { Words(it, Type.sub, Modifier.weight(1f, fill = false).alignByBaseline(), palette.secondary, 1) }
+                }
                 Words(plural(chats.size, "chat") + if (projects > 0) " · " + plural(projects, "project") else "", Type.sub, color = palette.quiet)
                 if (big) Counts(chats, Modifier.padding(top = 4.dp))
             }

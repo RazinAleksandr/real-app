@@ -32,7 +32,6 @@ import realkit.AISharing
 import realkit.Account
 import realkit.Agent
 import realkit.ApiException
-import realkit.Base64Url
 import realkit.ChatOrder
 import realkit.ChatPermissions
 import realkit.FileLink
@@ -62,16 +61,24 @@ import realkit.json
 
 class RealApplication : Application() {
     val model by lazy { AppModel(this) }
+    val tour by lazy { GettingStarted(model) }
 }
 
 /** One paired computer: its pairing, the relay session, and its chats and Spaces as its Real lists them. */
-class Machine(pairing: Pairing, val nickname: String?) {
+class Machine(pairing: Pairing, nickname: String?) {
     val id = pairing.hostId
     var pairing by mutableStateOf(pairing)
+    /** Its name on this phone; null: its own. */
+    var nickname by mutableStateOf(nickname)
     /** "~" and 8 characters of the hostId; null for the first one. */
     var suffix: String? = null
     var relay: RelayClient? = null
-    var status by mutableStateOf(RelayStatus())
+    private var now by mutableStateOf(RelayStatus())
+    var status: RelayStatus
+        get() = now
+        set(v) { if (now.ready) lastSeen = System.currentTimeMillis(); now = v }
+    /** When it last answered: one that is offline says how long ago. */
+    var lastSeen: Long? = null; private set
     var agents: List<Agent> = emptyList()
     var spaces: List<Space> = emptyList()
     /** Who gave work to whom, with its own ids; null until it says (or from an older Real). */
@@ -98,6 +105,7 @@ class Machine(pairing: Pairing, val nickname: String?) {
 enum class Tab(val title: String) { SPACES("Spaces"), JOURNAL("AJournal"), MAP("Map"), SEARCH("Search") }
 
 class AppModel(private val app: Application) {
+    val context: Context get() = app
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val prefs = app.getSharedPreferences("app", Context.MODE_PRIVATE)
     private val store = PairingStore(app)
@@ -112,6 +120,8 @@ class AppModel(private val app: Application) {
     var demo by mutableStateOf<Demo?>(null); private set
     /** The demo's banner (off for screenshots). */
     var demoBadge by mutableStateOf(true)
+    /** Its other computers (screenshots of debug builds). */
+    var demoMachines by mutableStateOf(emptyList<DemoMachine>()); private set
     var pairing by mutableStateOf(false); private set
     var pairError by mutableStateOf<String?>(null)
     /** Chats that finished a turn since you last looked. */
@@ -219,10 +229,10 @@ class AppModel(private val app: Application) {
 
     fun machine(id: String?): Machine? = MachineId.machine(id.orEmpty())?.let { m -> machines.drop(1).firstOrNull { it.suffix == "~$m" } } ?: machines.firstOrNull()
     fun api(id: String?): RealApi? = if (demo != null) null else machine(id)?.api
-    fun readyFor(id: String?) = demo != null || machine(id)?.ready == true
-    fun nameFor(id: String?) = if (demo != null) computerName else machine(id)?.name ?: "your computer"
+    fun readyFor(id: String?) = if (demo != null) machineInfo(id)?.online != false else machine(id)?.ready == true
+    fun nameFor(id: String?) = if (demo != null) machineInfo(id)?.name ?: computerName else machine(id)?.name ?: "your computer"
     /** With several computers: the name of the one an id is on. */
-    fun placeName(id: String?) = if (demo == null && machines.size > 1) machine(id)?.name else null
+    fun placeName(id: String?) = machineInfo(id)?.name
 
     private fun client(m: Machine) = RelayClient(m.pairing) { allowed }
 
@@ -256,6 +266,12 @@ class AppModel(private val app: Application) {
         }
     }
 
+    /** An empty name brings its own back. */
+    fun rename(m: Machine, to: String) {
+        m.nickname = to.trim().ifEmpty { null }
+        save()
+    }
+
     fun remove(m: Machine) {
         val first = machines.firstOrNull() === m
         // the computer stops sending this phone notifications (it keeps it listed until it is removed there)
@@ -267,6 +283,7 @@ class AppModel(private val app: Application) {
             last?.stop()
         }
         machines -= m
+        drafts.remove(m.id)
         save()
         if (first) ownJournal.forget()
         if (machines.isEmpty()) {
@@ -568,10 +585,11 @@ class AppModel(private val app: Application) {
 
     // the demo
 
-    /** `team`: one of the larger teams of debug builds. */
-    fun startDemo(team: String? = null) {
+    /** `team`: one of the larger teams of debug builds; `more`: its other computers. */
+    fun startDemo(team: String? = null, more: List<DemoMachine> = emptyList()) {
         machines.forEach { it.stop() }
-        val d = Demo(app, team)
+        val d = Demo(app, team, more.associate { it.space to it.suffix })
+        demoMachines = more
         demo = d
         demoBadge = true
         demoJournal = JournalStore(app, this, d)
@@ -588,6 +606,7 @@ class AppModel(private val app: Application) {
 
     fun leaveDemo() {
         demo = null
+        demoMachines = emptyList()
         demoJournal = null
         proactive.reset()
         attachments.clear()

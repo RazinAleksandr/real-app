@@ -9,6 +9,7 @@ import realkit.Agent
 import realkit.ChatMessage
 import realkit.ChatPermissions
 import realkit.FileLink
+import realkit.MachineId
 import realkit.Note
 import realkit.Proactive
 import realkit.RealJson
@@ -16,8 +17,9 @@ import realkit.SlashCommand
 import realkit.Space
 import realkit.TeamLink
 
-/** `team`: the debug builds' larger world of chats, assets/teams-<team>.json. */
-class Demo(context: Context, team: String? = null) {
+/** `team`: the debug builds' larger world of chats, assets/teams-<team>.json; `places`: the Spaces on other computers,
+ * with what their ids end with. */
+class Demo(context: Context, team: String? = null, places: Map<String, String> = emptyMap()) {
     @Serializable
     private data class World(
         val spaces: List<Space>, val accounts: List<Account>, val permissions: ChatPermissions, val files: Map<String, String>, val agents: List<Agent>, val plan: List<ChatMessage>, val notes: List<Note>, val proactive: Proactive, val streamingReply: String,
@@ -37,8 +39,9 @@ class Demo(context: Context, team: String? = null) {
     /** A time in demo.json is minutes ago, negative. */
     private fun at(minutes: Double?) = minutes?.let { start + it * 60_000 }
 
-    val spaces get() = world.spaces
-    val agents = world.agents.map { it.copy(lastActive = at(it.lastActive), branchedAt = at(it.branchedAt)) }
+    val spaces = world.spaces.map { it.onMachine(places[it.id]) }
+    private val homes = world.agents.associate { it.id to places[it.spaceId] }
+    val agents = world.agents.map { it.copy(lastActive = at(it.lastActive), branchedAt = at(it.branchedAt)).onMachine(places[it.spaceId]) }
 
     /** A reminder to come is tomorrow at 9. */
     val notes = world.notes.map { n ->
@@ -52,7 +55,7 @@ class Demo(context: Context, team: String? = null) {
         p.copy(moments = p.moments.map { it.copy(createdAt = at(it.createdAt)!!, shownAt = at(it.shownAt), snoozedUntil = at(it.snoozedUntil), answeredAt = at(it.answeredAt)) })
     }
 
-    val links = world.links.map { it.copy(since = at(it.since), at = at(it.at)) }
+    val links = world.links.map { it.copy(source = MachineId.add(it.source, homes[it.source])!!, target = MachineId.add(it.target, homes[it.target])!!, since = at(it.since), at = at(it.at)) }
     val accounts get() = world.accounts
     val permissions get() = world.permissions
 

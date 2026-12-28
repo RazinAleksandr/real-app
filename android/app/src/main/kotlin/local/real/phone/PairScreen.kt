@@ -3,7 +3,6 @@ package local.real.phone
 
 import android.Manifest
 import android.content.ClipboardManager
-import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -49,6 +48,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,6 +72,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -88,10 +89,16 @@ import realkit.Offer
 object Links {
     const val SITE = "https://real-agents.dev/"
     const val PRIVACY = "https://real-agents.dev/privacy/"
+    const val SUPPORT = "https://real-agents.dev/support/"
+    const val SOURCE = "https://github.com/RazinAleksandr/real-app"
+    const val LICENSE = "https://github.com/RazinAleksandr/real-app/blob/main/LICENSE"
 }
 
+/** `onClose`: Add Computer…, one more computer (also Real on a server, whose `orbit pair` prints the code and its link). */
 @Composable
-fun PairScreen(linked: Boolean = false) {
+fun PairScreen(linked: Boolean = false, onClose: (() -> Unit)? = null) {
+    val adding = onClose != null
+    var about by rememberSaveable { mutableStateOf(false) }
     val model = LocalModel.current
     val context = LocalContext.current
     val uri = LocalUriHandler.current
@@ -131,17 +138,21 @@ fun PairScreen(linked: Boolean = false) {
             Spacer(Modifier.size(24.dp))
             Column(Modifier.widthIn(max = 460.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Mark()
-                Words("Pair with your computer", Type.largeTitle, Modifier.padding(top = 28.dp).semantics { heading() }, align = TextAlign.Center)
+                Words(if (adding) "Add a Computer" else "Pair with your computer", Type.largeTitle, Modifier.padding(top = 28.dp).semantics { heading() }, align = TextAlign.Center)
                 val how = if (model.movedFromWeb) "Real is a new app now, so pair this phone once more. " else ""
                 Words(
                     buildAnnotatedString {
-                        append(how + "On your computer: ")
+                        append(if (adding) "On a Mac or a PC: " else how + "On your computer: ")
                         withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("+ → Connect iPhone…") }
-                        append(", then scan the code.")
+                        if (adding) {
+                            append(" On a server: run ")
+                            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("orbit pair") }
+                            append(" there. Scan the code, or copy the link under it and tap Paste Link.")
+                        } else append(", then scan the code.")
                     },
                     Type.body.copy(textAlign = TextAlign.Center), Modifier.padding(top = 10.dp), p.secondary,
                 )
-                Words(
+                if (!adding) Words(
                     buildAnnotatedString { append("No Real on your computer yet? It’s free: "); withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("Get Real") } },
                     Type.note.copy(textAlign = TextAlign.Center), Modifier.clickable(role = Role.Button) { uri.openUri(Links.SITE) }.padding(14.dp), p.link,
                 )
@@ -150,7 +161,7 @@ fun PairScreen(linked: Boolean = false) {
                 if (model.pairing) {
                     Row(Modifier.heightIn(min = 56.dp).semantics { liveRegion = LiveRegionMode.Polite }, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(20.dp), p.secondary, 2.dp)
-                        Words("Pairing with your computer…", Type.body, color = p.secondary)
+                        Words(if (adding) "Pairing…" else "Pairing with your computer…", Type.body, color = p.secondary)
                     }
                 } else {
                     if (error != null) Words(error, Type.sub, Modifier.semantics { liveRegion = LiveRegionMode.Assertive }, p.failed, align = TextAlign.Center)
@@ -159,7 +170,7 @@ fun PairScreen(linked: Boolean = false) {
                         val clip = context.getSystemService(ClipboardManager::class.java).primaryClip
                         use(clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty())
                     }
-                    Words(
+                    if (!adding) Words(
                         "Try the Demo", Type.sub.copy(fontWeight = FontWeight.SemiBold),
                         Modifier.clip(CircleShape).clickable(onClickLabel = "Open sample Spaces, chats and notes. Nothing is sent anywhere.", role = Role.Button) { model.startDemo() }.padding(horizontal = 24.dp, vertical = 14.dp), p.link,
                     )
@@ -170,7 +181,10 @@ fun PairScreen(linked: Boolean = false) {
                 }
             }
         }
+        if (adding) IconButton(Icons.close, "Close", Modifier.align(Alignment.TopStart).padding(4.dp), onClick = onClose)
+        else IconButton(Icons.info, "About Real", Modifier.align(Alignment.TopEnd).padding(4.dp)) { about = true }
     }
+    if (about) AboutBeforePairing { about = false }
     if (scanning) Scanner(model.movedFromWeb, onClose = { scanning = false }) { code -> scanning = false; haptic.performHapticFeedback(HapticFeedbackType.Confirm); use(code) }
     if (cameraOff) AlertDialog(
         { cameraOff = false },
@@ -184,11 +198,11 @@ fun PairScreen(linked: Boolean = false) {
 
 /** The app's mark, as on its icon. */
 @Composable
-fun Mark() = Box(Modifier.size(96.dp).clip(RoundedCornerShape(22.dp))) {
+fun Mark(size: Dp = 96.dp) = Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.23f))) {
     // the icon's layers are 108 of which 72 show
     Box(Modifier.matchParentSize()) {
-        Image(painterResource(R.drawable.ic_launcher_background), null, Modifier.requiredSize(144.dp).align(Alignment.Center))
-        Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.requiredSize(144.dp).align(Alignment.Center))
+        Image(painterResource(R.drawable.ic_launcher_background), null, Modifier.requiredSize(size * 1.5f).align(Alignment.Center))
+        Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.requiredSize(size * 1.5f).align(Alignment.Center))
     }
 }
 
