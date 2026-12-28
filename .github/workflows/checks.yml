@@ -50,6 +50,8 @@ jobs:
             echo "::endgroup::"
           done
           if [ -n "$failed" ]; then echo "::error::failed:$failed"; exit 1; fi
+      - name: dl (the download link, on a stand-in D1)
+        run: node dl/test/worker.mjs
 
   # The web smoke (web/scripts/smoke-plan.mjs; together these jobs run every check once). Its checks that use WebKit,
   # the engine of Real.app, run here on macOS, with the Mac-only server units; the Chromium ones run on Linux below.
