@@ -17,7 +17,7 @@ const schema = fs.readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'
 function world({ limit = Infinity } = {}) {
   const db = new DatabaseSync(':memory:');
   db.exec(schema);
-  const w = { db, told: [], keys: [], broken: false };
+  const w = { db, told: [], group: [], keys: [], broken: false };
   const statement = (sql, args = []) => ({
     bind: (...a) => statement(sql, a),
     first: async () => db.prepare(sql).get(...args) ?? null,
@@ -28,7 +28,8 @@ function world({ limit = Infinity } = {}) {
     DB: { prepare: (sql) => statement(sql) },
     ADDRESS_SECRET: 'test-secret',
     PER_ADDRESS: { limit: async ({ key }) => { w.keys.push(key); return { success: w.keys.filter((k) => k === key).length <= limit }; } },
-    OWNER: { sendText: async (text) => { if (w.broken) return { ok: false, error: 'telegram_429' }; w.told.push(text); return { ok: true }; } },
+    OWNER: { sendText: async (text) => { if (w.broken) return { ok: false, error: 'telegram_429' }; w.told.push(text); return { ok: true }; },
+      sendToGroup: async (text) => { if (w.broken) return { ok: false, error: 'telegram_429' }; w.group.push(text); return { ok: true }; } },
   };
   w.rows = () => db.prepare('SELECT * FROM messages ORDER BY n').all();
   w.send = async (body, { headers = {}, method = 'POST', path = '/' } = {}) => {
@@ -53,8 +54,69 @@ const message = (more = {}) => ({ id: `message-${String(next++).padStart(4, '0')
   const [row] = w.rows();
   check('a message is stored and answered', r.status === 200 && r.body.ok && row.text === 'The Map is great.' && row.done === 1, JSON.stringify([r, row]));
   check('the author gets one text with all of it', w.told.length === 1 && ['#1', 'The Map is great.', 'dev@northwind.example', 'Real 0.13.0, macOS 15.6, arm64'].every((x) => w.told[0].includes(x)), w.told[0]);
-  const kept = JSON.stringify(w.rows()) + w.told.join() + w.keys.join();
+  const kept = JSON.stringify(w.rows()) + w.told.join() + w.group.join() + w.keys.join();
   check('no IP and no user agent is kept, passed on or given to the limiter', !/192\.0\.2\.7|secret-agent/.test(kept), kept);
+}
+{
+  const w = world();
+  await w.send(message());
+  check('the group gets it without the email, and where the email is', w.group.length === 1 && ['#1', 'The Map is great.', 'Real 0.13.0, macOS 15.6, arm64', "Email: yes, in the owner's chat"].every((x) => w.group[0].includes(x)) && !w.group[0].includes('@'), w.group[0]);
+  await w.send(message({ email: null }));
+  check('the group: No email when none was given', w.group[1].includes('No email'));
+}
+for (const [name, text, stays] of [
+  ['plain', 'Write to dev@northwind.example, please', ', please'], ['in brackets and with a sign after it', 'Me (Dev.One+real@mail.northwind.example).', 'Me ('],
+  ['mailto', 'mailto:dev@northwind.example?subject=x', ''], ['two', "o'dev@acme.example and second@acme.example!", ' and '],
+  ['with spaces', 'dev @ northwind.example', ''], ['(at)', 'dev (at) northwind.example', ''], ['[AT]', 'dev[AT]northwind.example', ''], ['%40', 'dev%40northwind.example', ''],
+  ['in other letters', 'почта: иван@пример.рф спасибо', 'спасибо'], ['full-width', 'dev＠northwind.example', ''], ['on two lines', 'one\ndev@northwind.example\ntwo', '\ntwo'],
+]) {
+  const w = world();
+  await w.send(message({ text, about: 'Real, about@northwind.example' }));
+  const g = w.group[0];
+  check(`the group sees no email written in the text: ${name}`, !/northwind|acme|пример|иван|Dev\.One/.test(g) && g.includes('[email hidden]') && g.includes(stays) && w.told[0].includes(text), g);
+}
+{
+  const w = world();
+  const text = 'Meet me @ 5pm. The Map (at) night is dark. 50%, $5, #17, https://real-agents.dev/privacy/';
+  await w.send(message({ text, email: null }));
+  check('the group: a text without an email stays as it is', w.group[0].endsWith(text), w.group[0]);
+  const started = performance.now();
+  await w.send(message({ text: 'x'.repeat(4990) + '@' }));
+  await w.send(message({ text: 'a@'.repeat(2500) }));
+  check('an awkward text takes no time', performance.now() - started < 200, String(performance.now() - started));
+}
+for (const [down, up, col, other] of [['sendToGroup', 'told', 'group_done', 'done'], ['sendText', 'group', 'done', 'group_done']]) {
+  const w = world();
+  const real = w.env.OWNER[down];
+  w.env.OWNER[down] = async () => ({ ok: false, error: 'telegram_403' });
+  await w.send(message());
+  w.db.exec('UPDATE messages SET at = at - 180000');
+  await w.cron();
+  await w.cron();
+  const [row] = w.rows();
+  check(`${down} fails: the other chat has it once and is not sent again`, w[up].length === 1 && row[col] === 0 && row[other] === 1 && row.tries + row.group_tries === 4, JSON.stringify(row));
+  w.env.OWNER[down] = real;
+  await w.cron();
+  await w.cron();
+  check(`${down} works again: sent once`, w.told.length === 1 && w.group.length === 1 && w.rows()[0][col] === 1);
+}
+{
+  const w = world();
+  delete w.env.OWNER.sendToGroup;
+  await w.send(message());
+  check('a stats Worker without sendToGroup yet: the author has it, the group waits', w.told.length === 1 && w.rows()[0].done === 1 && w.rows()[0].group_done === 0);
+}
+{
+  // the database as it was before the group, with a message in it
+  const w = world();
+  w.db.exec('DROP TABLE messages');
+  w.db.exec(schema.replace(/ {2}group_tries.*\n/, '').replace(/(done INTEGER NOT NULL DEFAULT 0),(.*)\n {2}group_done.*\n/, '$1$2\n'));
+  check('(the old table has no group columns)', !w.db.prepare("SELECT name FROM pragma_table_info('messages')").all().some((c) => c.name.startsWith('group')));
+  w.db.prepare("INSERT INTO messages (id, day, at, text, email, about, tries, done) VALUES ('old-message', date('now'), 1, 'old', NULL, '', 1, 1)").run();
+  w.db.exec(fs.readFileSync(new URL('../migrations/0001-group.sql', import.meta.url), 'utf8'));
+  await w.cron();
+  await w.send(message());
+  check('the migration: the old message does not go to the group, a new one does', w.group.length === 1 && w.group[0].includes('#2') && w.told.length === 1 && w.rows()[0].done === 1, JSON.stringify(w.rows()));
 }
 {
   const w = world();
@@ -106,6 +168,7 @@ const message = (more = {}) => ({ id: `message-${String(next++).padStart(4, '0')
   await w.cron();
   await w.cron();
   check('later the cron passes it on, once', w.told.length === 1 && w.rows()[0].done === 1);
+  w.env.OWNER.sendToGroup = async () => ({ ok: true });
   w.env.OWNER.sendText = async () => { throw new Error('the binding failed'); };
   await w.send(message());
   check('the binding throws: a failure, tried again', w.rows()[1].done === 0);

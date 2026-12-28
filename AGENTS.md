@@ -140,6 +140,8 @@ or `git stash pop`.
   write into the real `~/.codex`.
 - The live server smoke test starts its Claude sessions in `~/.config/orbit/smoke-tests/<checkout>/workspaces/`.
   Only the test server lists those chats. It removes its test sessions and transcripts after the run.
+- **Tests never write to the author's feedback address**: whatever starts a Real server in a test sets
+  `ORBIT_FEEDBACK_URL: 'off'` or a stand-in (`test/feedback.mjs` checks every file; the self-tests set it themselves).
 - **Tests never stop, resume, attach to or type into anyone's own sessions**, only the ones they started. Run the
   self-test against a scratch home and another port, not against the installed app:
   `env -u ORBIT_PARENT_PID ORBIT_HOME=<scratch> ORBIT_CONTEXTS_FILE=<scratch>/contexts.json ORBIT_NO_AUTOSAVE=1 build/Real.app/Contents/MacOS/Real --self-test --port 47803`

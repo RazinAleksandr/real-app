@@ -3,8 +3,9 @@
 // offers GitHub's form and the email instead (capabilities.feedback in GET /api/health).
 import { HttpError } from './util.js';
 
-// Set when the Worker is turned on (feedback/README.md). ORBIT_FEEDBACK_URL names another one; empty turns it off.
-const DEFAULT_URL = '';
+// The author's Worker (feedback/README.md). ORBIT_FEEDBACK_URL names another one; 'off' (anything that is no address)
+// turns it off. Every test that starts a server sets it: test/feedback.mjs fails when one does not.
+const DEFAULT_URL = 'https://feedback.real-agents.dev/';
 const MAX_TEXT = 5000;
 
 export function feedbackUrl(raw = process.env.ORBIT_FEEDBACK_URL ?? DEFAULT_URL) {

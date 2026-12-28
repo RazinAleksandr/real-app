@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 let passed = 0, failed = 0;
@@ -34,8 +34,26 @@ const code = (e) => e && `${e.status} ${e.body?.error}`;
 
 check('the address: https, or http on this computer only', feedbackUrl('https://feedback.example') === 'https://feedback.example/' && feedbackUrl(url) === url
   && [feedbackUrl('http://feedback.example'), feedbackUrl('file:///etc/hosts'), feedbackUrl('nothing'), feedbackUrl('')].every((x) => x === null));
-process.env.ORBIT_FEEDBACK_URL = '';
-check('no address: feedback_off', code(await refusal()) === '404 feedback_off');
+check("without a setting: the author's Worker", feedbackUrl() === 'https://feedback.real-agents.dev/');
+for (const off of ['', 'off']) {
+  process.env.ORBIT_FEEDBACK_URL = off;
+  check(`'${off}' turns it off`, code(await refusal()) === '404 feedback_off');
+}
+
+// No test may write to the author: each start of a server in the repository's tests and scripts has its own
+// ORBIT_FEEDBACK_URL, and so do the native self-tests, the container's test and CI.
+const root = fileURLToPath(new URL('../..', import.meta.url));
+const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
+const count = (text, re) => (text.match(re) || []).length;
+const scripts = execFileSync('git', ['ls-files', '*.mjs'], { cwd: root, encoding: 'utf8' }).split('\n').filter(Boolean);
+const starts = scripts.map((file) => [file, read(file)]).map(([file, text]) => [file,
+  count(text, /\b(?:spawn|fork|execFile|spawnSync|execFileSync)\([^\n]*(?:index\.js|\bINDEX\b)/g), count(text, /ORBIT_FEEDBACK_URL\b['"]?\]?\s*[:=]/g)]).filter(([, n]) => n);
+const open = starts.filter(([, n, set]) => set < n).map(([file]) => file);
+check(`every server a test starts (${starts.length} files) has ORBIT_FEEDBACK_URL`, starts.length > 15 && !open.length, `add ORBIT_FEEDBACK_URL: 'off' in ${open.join(', ')}`);
+const OFF = { 'app/Sources/SelfTest.swift': /setenv\("ORBIT_FEEDBACK_URL", "off", 1\)/, 'windows/Sources/SelfTest.cs': /SetEnvironmentVariable\("ORBIT_FEEDBACK_URL", "off"\)/,
+  'contrib/self-host/smoke.mjs': /ORBIT_FEEDBACK_URL: 'off'/, '.github/workflows/checks.yml': /^env:\n {2}ORBIT_FEEDBACK_URL: 'off'$/m, '.github/workflows/windows.yml': /^env:\n {2}ORBIT_FEEDBACK_URL: 'off'$/m };
+const loose = Object.keys(OFF).filter((file) => !OFF[file].test(read(file)));
+check('so have the self-tests, the container and CI', !loose.length, loose.join(', '));
 
 process.env.ORBIT_FEEDBACK_URL = url;
 const sent = await sendFeedback({ ...m, path: '/Users/dev/northwind', chats: ['secret'] });
@@ -73,7 +91,7 @@ check('health: the server says it can send feedback', on.health?.capabilities?.f
 const ok = await post(m);
 check('POST /api/feedback passes it on', ok.status === 200 && (await ok.json()).ok && got.length === 1);
 await on.stop();
-const off = await start('');
+const off = await start('off');
 check('without an address: not offered, and refused', off.health?.capabilities?.feedback === false && (await post(m)).status === 404 && got.length === 1);
 await off.stop();
 stand.close();

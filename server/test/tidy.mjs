@@ -295,7 +295,7 @@ async function start(extra = {}) {
   const { ORBIT_PARENT_PID: _p, CLAUDE_CONFIG_DIR: _c, CODEX_HOME: _x, ...env } = process.env;
   const none = path.join(HOME, 'bin', 'none');
   server = spawn(process.execPath, [path.join(SERVER_DIR, 'index.js')], {
-    env: { ...env, ORBIT_PORT: String(PORT), ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1', ORBIT_CLAUDE_BIN: none, ORBIT_CODEX_BIN: FAKE, ORBIT_AGY_BIN: none, ORBIT_QWEN_BIN: none, ORBIT_KIMI_BIN: none, ORBIT_OPENCODE_BIN: none,
+    env: { ...env, ORBIT_FEEDBACK_URL: 'off', ORBIT_PORT: String(PORT), ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1', ORBIT_CLAUDE_BIN: none, ORBIT_CODEX_BIN: FAKE, ORBIT_AGY_BIN: none, ORBIT_QWEN_BIN: none, ORBIT_KIMI_BIN: none, ORBIT_OPENCODE_BIN: none,
       ORBIT_CLAUDE_ACCOUNTS_DIR: path.join(HOME, '.claude-accounts'), ORBIT_CODEX_ACCOUNTS_DIR: path.join(HOME, '.codex-accounts'), ...extra },
     stdio: ['ignore', log, log],
   });

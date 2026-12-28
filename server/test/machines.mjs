@@ -90,7 +90,7 @@ async function start(name) {
     fs.writeFileSync(path.join(h.orbit, 'config.json'), JSON.stringify({ activeDays: 1 }));
   }
   const env = {
-    ...baseEnv, HOME: h.dir, ORBIT_HOME: h.orbit, ORBIT_CONTEXTS_FILE: h.ctx, ORBIT_NO_AUTOSAVE: '1', ORBIT_NO_OSNOTIFY: '1',
+    ...baseEnv, HOME: h.dir, ORBIT_HOME: h.orbit, ORBIT_CONTEXTS_FILE: h.ctx, ORBIT_FEEDBACK_URL: 'off', ORBIT_NO_AUTOSAVE: '1', ORBIT_NO_OSNOTIFY: '1',
     ORBIT_RELAY_URL: relay.url, ORBIT_CLAUDE_BIN: '/usr/bin/false', ORBIT_CTX_BIN: '/usr/bin/true', ORBIT_SSH_BIN: FAKE_SSH,
     ORBIT_CLAUDE_ACCOUNTS_DIR: path.join(h.dir, 'claude-accounts'), ORBIT_CODEX_ACCOUNTS_DIR: path.join(h.dir, 'codex-accounts'),
     ...(isB ? { ORBIT_HEADLESS: '1', ORBIT_HOST: '127.0.0.1', ORBIT_CODEX_BIN: FAKE_CODEX, FAKE_CODEX_TURN_MS: '600' } : { ORBIT_CODEX_BIN: path.join(TMP, 'no-codex') }),

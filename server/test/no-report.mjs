@@ -366,7 +366,7 @@ else if (argv[0] === 'attach') {
   await new Promise((r) => probe.close(r));
   const { ORBIT_PARENT_PID: _p, ORBIT_URL: _u, ORBIT_AGENT_ID: _a, CLAUDE_CODE_SESSION_ID: _s, CLAUDE_CONFIG_DIR: _c, ...base } = process.env;
   const env = {
-    ...base, ORBIT_HOME: path.join(tmp, 'orbit'), ORBIT_CONTEXTS_FILE: path.join(tmp, 'contexts.json'), ORBIT_PORT: String(port), ORBIT_NO_AUTOSAVE: '1', ORBIT_NO_OSNOTIFY: '1',
+    ...base, ORBIT_HOME: path.join(tmp, 'orbit'), ORBIT_CONTEXTS_FILE: path.join(tmp, 'contexts.json'), ORBIT_FEEDBACK_URL: 'off', ORBIT_PORT: String(port), ORBIT_NO_AUTOSAVE: '1', ORBIT_NO_OSNOTIFY: '1',
     ORBIT_CLAUDE_BIN: fake, ORBIT_CODEX_BIN: path.join(tmp, 'none'), ORBIT_CTX_BIN: path.join(tmp, 'none'), ORBIT_NO_REPORT_MS: '1500,3000',
   };
   const server = spawn(process.execPath, ['index.js'], { cwd: SERVER_DIR, stdio: ['ignore', 'pipe', 'pipe'], env });

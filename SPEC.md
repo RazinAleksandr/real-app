@@ -258,7 +258,7 @@ itself. Both while remote or the relay is on, if nobody has touched the Mac for 
 `remote.pushWhen: "always"` sends regardless.
 
 | Method | Path | Body / query | Result |
-| GET | `/api/health` | | public: `{ok, version, scanMs, authed, capabilities: {host: "mac"\|"windows"\|"server", windows, vscode, lan, feedback}}`. `windows`/`vscode`: ctx is here (Space windows, Open in VS Code; never on Windows or a server); `lan`: the local network mode; `feedback`: the server knows where to send feedback (`ORBIT_FEEDBACK_URL`). The page hides what is false |
+| GET | `/api/health` | | public: `{ok, version, scanMs, authed, capabilities: {host: "mac"\|"windows"\|"server", windows, vscode, lan, feedback}}`. `windows`/`vscode`: ctx is here (Space windows, Open in VS Code; never on Windows or a server); `lan`: the local network mode; `feedback`: the server knows where to send feedback (the author's Worker, or `ORBIT_FEEDBACK_URL`; `off` turns it off). The page hides what is false |
 |---|---|---|---|
 | GET | `/api/spaces` | | `Space[]` |
 | GET | `/api/dirs?path=&hidden=1` | | `{path, home, parent, dirs, truncated}`: the folder picker of a page without Real.app. The names of the folders in `path` (empty: the home folder; `~/…` or a full path), never files; hidden ones only with `hidden=1`; at most 2000. Only the home folder of the user Real runs as and the Spaces' folders: the path is resolved to its real path first, so `..` and links cannot lead outside, and a link inside that points outside is left out. `parent` is null at the top of what may be shown. 400 `bad_path` (relative), `not_a_folder`; 403 `outside_home`, `unreadable`; 404 `not_found` With `&machine=<short>`: the same on that other computer, through it ([Machines](#machines)). |
@@ -376,7 +376,7 @@ itself. Both while remote or the relay is on, if nobody has touched the Mac for 
 | POST | `/api/archive/restore` | `{ids}` | Unarchive several. `{agents, tidy}` |
 | POST | `/api/archive/delete` | `{ids}` | Deletes archived chats with their agents' own commands. `{agents, tidy, deleted: [id], failed: [{id, name, message}]}` |
 | GET | `/api/about` | | `{version, system: {os: "macos"\|"windows"\|"linux", version, arch, distro?}, agents: [{agent, version\|null}]}` for Send Feedback (version and system only) and Report a Problem: read from files (`lib/about.js`), no agent is started; an agent's version is null when its install does not show it |
-| POST | `/api/feedback` | `{id, text, email: string\|null, about}` | `{ok}` once the author's Worker has stored it. Sends exactly these four fields to `ORBIT_FEEDBACK_URL` (`lib/feedback.js`), only on the person's Send. 404 `feedback_off` (no address), 400 `feedback_empty` / `feedback_too_long` (over 5,000 characters) / `feedback_refused`, 429 `feedback_too_many`, 502 `feedback_unreachable`. The same `id` twice is one message |
+| POST | `/api/feedback` | `{id, text, email: string\|null, about}` | `{ok}` once the author's Worker has stored it. Sends exactly these four fields to the author's Worker, `https://feedback.real-agents.dev/` (`lib/feedback.js`; `ORBIT_FEEDBACK_URL` names another or `off`), only on the person's Send. 404 `feedback_off` (no address), 400 `feedback_empty` / `feedback_too_long` (over 5,000 characters) / `feedback_refused`, 429 `feedback_too_many`, 502 `feedback_unreachable`. The same `id` twice is one message |
 | GET | `/api/star` | | `{starred: true\|false\|null, url}`: `gh api user/starred/RazinAleksandr/real-app` with the user's own GitHub CLI (`ORBIT_GH_BIN`); null when gh is missing or signed out. The UI asks only right before it would show the "Enjoying Real?" card |
 | POST | `/api/star` | | `{ok, url}`: `gh api -X PUT user/starred/…`, only on the user's click (the card, or Settings → About) |
 | GET | `/api/accounts` | | `{accounts: Account[], loginChanges: LoginChange[]}`: Claude and Codex accounts plus the shared Google account when `agy` is installed. Claude and Codex use cached `claude auth status` / `codex login status` (refreshed in the background every 5 min, and as soon as the login named in a Claude folder's `.claude.json`, its `oauthAccount` e-mail and organization, is another one: a stat per folder, no `claude` run). `loginChanges`: Claude account folders now signed in to another login than the one Real knows (below) |
@@ -1272,7 +1272,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   macOS 15.6, arm64. Nothing else." (from GET `/api/about`). Send is ⌘↩; the text stays in localStorage
   `orbit.feedbackDraft` until it is sent, with its `id` after a failed try, so Try again cannot make two. An error
   offers an email instead; "Report a bug on GitHub" is a link in the window. Nothing asks for feedback on its own. The
-  message goes through Real's server to a Worker (`feedback/`), which passes it to the author's Telegram. When the
+  message goes through Real's server to a Worker (`feedback/`), which passes it to the author's Telegram chat, and
+  without the email to the team's group. When the
   capability is off (no address, an older server, the demo) the same places have Report a Problem… and Report by Email….
 - **Report a Problem** (`report.js`): the link in Send Feedback, or the item in its place, opens GitHub's bug form
   (`.github/ISSUE_TEMPLATE/bug_report.yml`) in the browser, filled in through the address: `version` (Real's, and where

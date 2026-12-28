@@ -141,7 +141,7 @@ const server = spawn(process.execPath, ['index.js'], {
   stdio: 'ignore',
   env: {
     ...env, ...(simulator ? { JOURNAL_TEST_TRANSCRIPT: targetFile } : {}), HOME: TMP, ORBIT_CLAUDE_BIN: FAKE, ORBIT_CODEX_BIN: path.join(TMP, 'no-codex'),
-    ORBIT_HOME: home, ORBIT_CONTEXTS_FILE: path.join(TMP, 'contexts.json'), ORBIT_PORT: String(PORT), ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1', ORBIT_RELAY_URL: relay.url,
+    ORBIT_HOME: home, ORBIT_CONTEXTS_FILE: path.join(TMP, 'contexts.json'), ORBIT_FEEDBACK_URL: 'off', ORBIT_PORT: String(PORT), ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1', ORBIT_RELAY_URL: relay.url,
   },
 });
 
@@ -158,7 +158,7 @@ const startServerB = () =>
     stdio: 'ignore',
     env: {
       ...env, HOME: homeB, ORBIT_HEADLESS: '1', ORBIT_HOST: '127.0.0.1', ORBIT_CLAUDE_BIN: FAKE, ORBIT_CODEX_BIN: path.join(TMP, 'no-codex'),
-      ORBIT_HOME: path.join(homeB, 'orbit'), ORBIT_CONTEXTS_FILE: path.join(homeB, 'contexts.json'), ORBIT_PORT: String(PORT_B),
+      ORBIT_HOME: path.join(homeB, 'orbit'), ORBIT_CONTEXTS_FILE: path.join(homeB, 'contexts.json'), ORBIT_FEEDBACK_URL: 'off', ORBIT_PORT: String(PORT_B),
       ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1', ORBIT_RELAY_URL: relay.url,
     },
   });

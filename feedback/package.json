@@ -9,6 +9,7 @@
     "test": "node test/worker.mjs",
     "deploy": "wrangler deploy",
     "db:init": "wrangler d1 execute real-feedback --remote --file schema.sql",
+    "db:migrate-group": "wrangler d1 execute real-feedback --remote --file migrations/0001-group.sql",
     "forget": "node forget.mjs"
   },
   "devDependencies": {

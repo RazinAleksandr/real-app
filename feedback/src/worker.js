@@ -1,8 +1,8 @@
 // Send Feedback: takes a message a person sent from Real, keeps it in D1 (schema.sql) and passes it to the author's own
-// Telegram chat. Real's server calls it (server/lib/feedback.js); a web page cannot (no CORS, an Origin is refused).
+// Telegram chat, and without the email to the team's group. Real's server calls it (server/lib/feedback.js); a web page cannot (no CORS, an Origin is refused).
 //   POST / {id, text, email|null, about}  → {ok: true} once the message is stored
-// It has no bot token and no chat id: the stats Worker's internal method `sendText(text)` (service binding OWNER,
-// entrypoint OwnerChat) writes to the owner and to nobody else. A message it could not pass on goes with a later cron.
+// It has no bot token and no chat id: the stats Worker (service binding OWNER, entrypoint OwnerChat) has a method for
+// each chat, `sendText(text)` and `sendToGroup(text)`. A message that did not get through goes with a later cron.
 // Never stored and never logged: the IP address, the user agent, the country. Logs are off (wrangler.jsonc).
 // Nothing but the Worker is exported: the runtime takes no other value from this file.
 const MAX_BODY = 32 * 1024;
@@ -52,24 +52,40 @@ async function addressKey(ip, secret) {
   return [...new Uint8Array(bytes).slice(0, 16)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-/** What the author reads. Plain text: nothing in it is read as markup. The number finds the message again. */
-const letter = (row) => [`Real feedback #${row.n} · ${row.day}`, row.about, row.email ? `Email: ${row.email}` : 'No email', '', row.text]
-  .filter((line, i) => line || i > 1).join('\n');
+// Plain text: nothing in it is read as markup. The number finds the message again.
+const letter = (row, email, text) => [`Real feedback #${row.n} · ${row.day}`, row.about, email, '', text].filter((line, i) => line || i > 1).join('\n');
 
-// Tries once and writes down how it went: done 1 when the author has it, -1 when it is not tried again (the text will
-// never be taken, or the tries are over). After no_answer the message may have come, so each more try can be a double:
-// such an answer counts as a third of the tries.
-async function passOn(env, row) {
+// What the author reads, in their own chat.
+const forOwner = (row) => letter(row, row.email ? `Email: ${row.email}` : 'No email', row.text);
+
+// What the team's group reads: no email, also not one the person wrote in the text ("dev@site.example", "dev (at)
+// site.example"). A thing that only looks like one ("npm@10.2") is hidden too: better than an address shown.
+const WORD = '[^\\s@＠<>()\\[\\]{}",;:|，。；：（）「」]';
+const ADDRESS = new RegExp(`${WORD}{1,64}[@＠]${WORD}+|${WORD}{1,64}[ \\t]{0,3}(?:[@＠]|%40|\\(at\\)|\\[at\\])[ \\t]{0,3}${WORD}{1,250}\\.${WORD}{2,}`, 'giu');
+const hideEmails = (s) => s.replace(ADDRESS, '[email hidden]');
+const forGroup = (row) => hideEmails(letter(row, row.email ? 'Email: yes, in the owner\'s chat' : 'No email', row.text));
+
+// Sends once and says how it went: done 1 when it is there, -1 when it is not tried again (the text will never be taken,
+// or the tries are over). After no_answer the message may have come, so each more try can be a double: such an answer
+// counts as a third of the tries.
+async function attempt(send, tries) {
   let r;
   try {
-    r = await env.OWNER.sendText(letter(row));
+    r = await send();
   } catch {
     r = { ok: false, error: 'binding' };
   }
-  const tries = row.tries + (r?.error === 'no_answer' ? TRIES / 3 : 1);
-  const done = r?.ok === true ? 1 : r?.error === 'bad_text' || tries >= TRIES ? -1 : 0;
-  await env.DB.prepare('UPDATE messages SET done = ?, tries = ? WHERE n = ?').bind(done, tries, row.n).run();
+  const now = tries + (r?.error === 'no_answer' ? TRIES / 3 : 1);
+  return { tries: now, done: r?.ok === true ? 1 : r?.error === 'bad_text' || now >= TRIES ? -1 : 0 };
 }
+
+// To the author and to the group, each with a count of its own: a failure of one never sends the other again.
+const passOn = (env, row) => Promise.all([
+  row.done === 0 && attempt(() => env.OWNER.sendText(forOwner(row)), row.tries)
+    .then((r) => env.DB.prepare('UPDATE messages SET done = ?, tries = ? WHERE n = ?').bind(r.done, r.tries, row.n).run()),
+  row.group_done === 0 && attempt(() => env.OWNER.sendToGroup(forGroup(row)), row.group_tries)
+    .then((r) => env.DB.prepare('UPDATE messages SET group_done = ?, group_tries = ? WHERE n = ?').bind(r.done, r.tries, row.n).run()),
+]);
 
 async function receive(request, env, ctx) {
   if (request.method !== 'POST' || new URL(request.url).pathname !== '/') return refuse(404, 'not_found');
@@ -111,7 +127,7 @@ export default {
   async scheduled(event, env) {
     await env.DB.prepare("UPDATE messages SET email = NULL WHERE email IS NOT NULL AND day <= date('now', '-90 days')").run();
     await env.DB.prepare("DELETE FROM messages WHERE day <= date('now', '-12 months')").run();
-    const { results } = await env.DB.prepare('SELECT * FROM messages WHERE done = 0 AND at < ? ORDER BY tries, n LIMIT 20').bind(Date.now() - 120000).all();
+    const { results } = await env.DB.prepare('SELECT * FROM messages WHERE (done = 0 OR group_done = 0) AND at < ? ORDER BY tries + group_tries, n LIMIT 20').bind(Date.now() - 120000).all();
     for (const row of results) await passOn(env, row);
   },
 };

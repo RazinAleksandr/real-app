@@ -21,7 +21,7 @@ export async function startServer({ env, log, port = 0, ms = 15000 }) {
     const from = fs.existsSync(log) ? fs.statSync(log).size : 0;
     const said = () => fs.readFileSync(log).subarray(from).toString();
     const fd = fs.openSync(log, 'a');
-    const child = spawn(process.execPath, [INDEX], { env: { ...env, ORBIT_PORT: String(port) }, stdio: ['ignore', fd, fd] });
+    const child = spawn(process.execPath, [INDEX], { env: { ORBIT_FEEDBACK_URL: 'off', ...env, ORBIT_PORT: String(port) }, stdio: ['ignore', fd, fd] });
     fs.closeSync(fd);
     let over = false;
     const closed = new Promise((r) => child.once('close', () => { over = true; r(); }));
