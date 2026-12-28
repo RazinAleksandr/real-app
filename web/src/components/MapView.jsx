@@ -150,6 +150,7 @@ export default function MapView({ visible, mobile = false }) {
   const agents = useApp((s) => s.agents);
   const spaces = useApp((s) => s.spaces);
   const theme = useApp((s) => s.resolvedTheme);
+  const look = useApp((s) => s.look);
   const showOther = useApp((s) => s.settings.showOther);
   const showAll = useApp((s) => s.settings.showAll);
   const mapFocus = useApp((s) => s.mapFocus);
@@ -930,7 +931,7 @@ export default function MapView({ visible, mobile = false }) {
     const sp = getState().spaces;
     cy.nodes('.region, .hub').forEach((n) => n.data('accent', spaceAccent(sp, n.data('spaceId'), theme)));
     syncRef.current('theme');
-  }, [theme]);
+  }, [theme, look]);
 
   // Who gave work to whom and when, read when the Map shows and when chats come or go; `talk` events keep it fresh.
   const idsKey = agents.map((a) => a.id).join(',');

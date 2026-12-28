@@ -178,7 +178,8 @@ or `git stash pop`.
 - `api.js` is the transport: HTTP and WebSocket to the server, or the in-memory fixture world (`fixtures.js`), which
   implements the same API.
 - One `styles.css` with theme tokens (`--fg`, `--fg-muted`, `--fg-faint`, `--bg-*`, `--status-*`, …) for the dark
-  theme and the light one (close to Solarized Light). No colours hard-coded in components.
+  theme and the light one (close to Solarized Light), and the phone look's (`data-look='phone'`: the iPhone's colours).
+  No colours hard-coded in components. A status or the accent as words uses its `-text` token.
 - **Colour means status**: working = blue, needs input = amber, open = green, failed = red, not running = grey. A
   Space has its accent colour. Everything else (agent marks, counts, hints) is grey.
 - Look and feel of VS Code: dense, quiet, keyboard first. An inline row or a menu item beats a new dialog. Icons are
