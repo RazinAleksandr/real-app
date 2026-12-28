@@ -4,10 +4,10 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { AGY_BIN, CLAUDE_BIN, CODEX_BIN, KIMI_BIN, OPENCODE_BIN, QWEN_BIN, VERSION } from './util.js';
+import { AGY_BIN, CLAUDE_BIN, CODEX_BIN, KIMI_BIN, OPENCODE_BIN, ORBIT_AGENT_BIN, QWEN_BIN, VERSION } from './util.js';
 import { IS_WINDOWS, resolveCommand } from './launch.js';
 
-const BINS = { claude: CLAUDE_BIN, codex: CODEX_BIN, antigravity: AGY_BIN, qwen: QWEN_BIN, kimi: KIMI_BIN, opencode: OPENCODE_BIN };
+const BINS = { claude: CLAUDE_BIN, codex: CODEX_BIN, antigravity: AGY_BIN, qwen: QWEN_BIN, kimi: KIMI_BIN, opencode: OPENCODE_BIN, orbit: ORBIT_AGENT_BIN };
 const NUMBERS = /^v?(\d+\.\d+\.\d+)(?![\d.])/;
 
 const read = (file) => {

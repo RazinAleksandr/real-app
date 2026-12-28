@@ -25,6 +25,7 @@ import {
 } from './lib/accounts.js';
 import { codexRuntime } from './lib/codex.js';
 import { antigravityRuntime } from './lib/antigravity.js';
+import { orbitHasHistory, orbitRuntime } from './lib/orbit-agent.js';
 import { qwenHasHistory, qwenRuntime } from './lib/qwen.js';
 import { kimiRuntime } from './lib/kimi.js';
 import { opencodeHasHistory, opencodeRuntime } from './lib/opencode.js';
@@ -920,6 +921,19 @@ qwenRuntime.on('exit', (proc) => {
 });
 qwenRuntime.on('notice', ev => registry.notifyNative(ev));
 qwenRuntime.on('activity', () => registry.rebuild());
+orbitRuntime.on('exit', (proc) => {
+  // a new chat closed before its first message is gone, its name with it
+  if (proc.fresh && !orbitHasHistory(proc)) registry.dropFlags(proc.id);
+  registry.refresh().catch(() => {});
+});
+orbitRuntime.on('notice', ev => registry.notifyNative(ev));
+orbitRuntime.on('activity', () => registry.rebuild());
+// /new or /resume in the terminal switched to another chat: the tab follows. An empty one leaves nothing behind.
+orbitRuntime.on('renamed', ({ from, to, empty }) => {
+  if (empty) registry.dropFlags(from);
+  broadcast({ type: 'agent_renamed', from, to, reuse: true });
+  registry.refresh(true).catch(() => {});
+});
 kimiRuntime.on('exit', (proc) => {
   // a chat closed before its first message is gone, its name with it
   if (proc.pending) registry.dropFlags(proc.id);
@@ -1231,6 +1245,7 @@ function shutdown() {
   qwenRuntime.stopAll();
   kimiRuntime.stopAll();
   opencodeRuntime.stopAll();
+  orbitRuntime.stopAll();
   for (const p of termPtys) { try { p.kill(); } catch {} }
   closeExternal();
   stopRelay();

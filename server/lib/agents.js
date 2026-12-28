@@ -1,5 +1,5 @@
 // Write-path actions on agents: create, resume, stop, send, patch, trust.
-// Claude Code uses its background service. Codex, Antigravity and Qwen Code share Real's terminal lifecycle.
+// Claude Code uses its background service. The other agents share Real's terminal lifecycle.
 import fs from 'node:fs';
 import path from 'node:path';
 import { claudeByHand, createBackground, forkBackground, jobActivity, jobArgs, removeSession, resumeBackground, stopSession } from './claude.js';
@@ -9,6 +9,7 @@ import { claudeProcess, codexHolder, endProcess } from './takeover.js';
 import { codexRuntime } from './codex.js';
 import { defaultMode, modeArgs, pickMode, startArgs } from './permissions.js';
 import { antigravityRuntime } from './antigravity.js';
+import { orbitElsewhere, orbitRuntime } from './orbit-agent.js';
 import { qwenElsewhere, qwenRuntime } from './qwen.js';
 import { kimiElsewhere, kimiRuntime } from './kimi.js';
 import { opencodeRuntime } from './opencode.js';
@@ -23,7 +24,7 @@ import { hasCtx } from './host.js';
 import { CLAUDE_BIN, CLAUDE_DIR, CLI_COMMAND, CODEX_DIR, CTX_BIN, HOME, HttpError, claudeEnv, isUnder, readJson, realPath, run, sleep, stripAnsi } from './util.js';
 
 export function terminalRuntime(kind) {
-  return { codex: codexRuntime, antigravity: antigravityRuntime, qwen: qwenRuntime, kimi: kimiRuntime, opencode: opencodeRuntime }[kind] || null;
+  return { codex: codexRuntime, antigravity: antigravityRuntime, qwen: qwenRuntime, kimi: kimiRuntime, opencode: opencodeRuntime, orbit: orbitRuntime }[kind] || null;
 }
 
 // Where Claude Code keeps a session's transcript: ~/.claude/projects/<cwd with non-alphanumerics as '-'>/<id>.jsonl
@@ -120,7 +121,7 @@ export class Agents {
       let r;
       if (agentKind === 'antigravity') {
         r = await antigravityRuntime.start({ cwd, prompt: String(prompt ?? ''), args: modeArgs(agentKind, mode) });
-      } else if (agentKind === 'qwen' || agentKind === 'kimi' || agentKind === 'opencode') {
+      } else if (agentKind === 'qwen' || agentKind === 'kimi' || agentKind === 'opencode' || agentKind === 'orbit') {
         r = await terminalRuntime(agentKind).start({ cwd, prompt: String(prompt ?? ''), args: modeArgs(agentKind, mode) });
       } else {
         const home = acc ? acc.configDir : space.codexHome;
@@ -201,7 +202,7 @@ export class Agents {
         await this.registry.refresh(true);
         return this.require(a.id);
       }
-      if (a.agentKind === 'qwen' || a.agentKind === 'kimi' || a.agentKind === 'opencode') {
+      if (a.agentKind === 'qwen' || a.agentKind === 'kimi' || a.agentKind === 'opencode' || a.agentKind === 'orbit') {
         await terminalRuntime(a.agentKind).start({ id: a.id, cwd: a.cwd, args: modeArgs(a.agentKind, this.madeWith(a.id)) });
         await this.registry.refresh(true);
         return this.require(a.id);
@@ -287,6 +288,7 @@ export class Agents {
   async externalProcess(a) {
     if (a.agentKind === 'antigravity' || a.agentKind === 'opencode') return null;
     if (a.agentKind === 'qwen') return qwenRuntime.get(a.id) ? null : qwenElsewhere().get(a.id) || null;
+    if (a.agentKind === 'orbit') return orbitRuntime.get(a.id) ? null : orbitElsewhere().get(a.id) || null;
     if (a.agentKind === 'kimi') return kimiRuntime.get(a.id) ? null : kimiElsewhere().get(a.id) || null;
     if (a.agentKind === 'codex') {
       if (codexRuntime.get(a.id)?.alive) return null;

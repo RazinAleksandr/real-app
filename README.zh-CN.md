@@ -2,7 +2,7 @@
 
 <p><a href="https://real-agents.dev/media/clip.mp4"><img width="100%" src="demo/assets/readme/demo.gif" alt="15 秒了解 Real（示例数据）：地图显示所有空间时，在手机上回复对话；智能体在白板上用便签讲解问题；Mac 和手机上的 AJournal；主动模式提出下一步，对话开始工作。点击观看视频。"></a></p>
 
-**Real** 是一款免费开源的 Mac 和 Windows 应用，适合同时运行许多编程智能体会话的人：Claude Code、Codex、Google Antigravity、Qwen Code、Kimi Code 和 OpenCode。这些会话都在一个窗口里，每个对话仍是普通的会话，也可以在终端里打开。
+**Real** 是一款免费开源的 Mac 和 Windows 应用，适合同时运行许多编程智能体会话的人：Claude Code、Codex、Google Antigravity、Qwen Code、Kimi Code、OpenCode 和 Orbit。这些会话都在一个窗口里，每个对话仍是普通的会话，也可以在终端里打开。
 
 [官网](https://real-agents.dev/) · [使用指南](docs/guide.md)（英文） · [版本发布](https://github.com/RazinAleksandr/real-app/releases) · [English](README.md) · [Русский](README.ru.md) · **简体中文**
 
@@ -25,7 +25,7 @@ brew install --cask razinaleksandr/real/real
 手边没有 Mac？Real 也能运行在 Linux 服务器上（Docker、家用服务器、Coder 工作区），通过浏览器和手机使用：
 [docs/self-hosting.md](docs/self-hosting.md)。
 
-至少需要安装一个智能体：[Claude Code](https://docs.anthropic.com/en/docs/claude-code)、[Codex](https://github.com/openai/codex)、[Google Antigravity](https://antigravity.google/docs/cli/)、[Qwen Code](https://github.com/QwenLM/qwen-code)、[Kimi Code](https://github.com/MoonshotAI/kimi-code) 或 [OpenCode](https://github.com/sst/opencode) 2。首次启动时，点击左栏的 **+**，选择你工作的文件夹，例如 `~/work/acme`：它会成为一个空间，里面的文件夹成为项目，在其中运行过的对话也会出现在对应项目里。
+至少需要安装一个智能体：[Claude Code](https://docs.anthropic.com/en/docs/claude-code)、[Codex](https://github.com/openai/codex)、[Google Antigravity](https://antigravity.google/docs/cli/)、[Qwen Code](https://github.com/QwenLM/qwen-code)、[Kimi Code](https://github.com/MoonshotAI/kimi-code)、[OpenCode](https://github.com/sst/opencode) 2 或 [Orbit](https://github.com/RazinAleksandr/orbit-agent)（与 Real 一起开发的小型新智能体）。首次启动时，点击左栏的 **+**，选择你工作的文件夹，例如 `~/work/acme`：它会成为一个空间，里面的文件夹成为项目，在其中运行过的对话也会出现在对应项目里。
 
 <p>
 <a href="docs/guide.md"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/zh-CN/task-phone.svg"><img align="top" width="100%" src="demo/assets/readme/zh-CN/task.svg" alt="09:20。写下任务。Real 知道该交给谁。⌘K 面板里输入了 “people get logged out”；蓝线绕过 Real 选出的对话：Acme / website 里的 fix-login-bug。"></picture></a>

@@ -3,7 +3,7 @@
 <p><a href="https://real-agents.dev/media/clip.mp4"><img width="100%" src="demo/assets/readme/demo.gif" alt="Real in 15 seconds, with sample data: answer a chat from the phone while the Map shows every Space; the agent explains a bug with sticky notes on the board; AJournal on the Mac and the phone; Proactive suggests the next step and the chat starts working. Click for the video."></a></p>
 
 **Real** is a free, open-source app for Mac and Windows, for people who run many coding-agent sessions at once:
-Claude Code, Codex, Google Antigravity, Qwen Code, Kimi Code and OpenCode. They are in one window, and every chat stays
+Claude Code, Codex, Google Antigravity, Qwen Code, Kimi Code, OpenCode and Orbit. They are in one window, and every chat stays
 a normal session that your terminal can open too.
 
 [Website](https://real-agents.dev/) · [Guide](docs/guide.md) · [Releases](https://github.com/RazinAleksandr/real-app/releases) · **English** · [Русский](README.ru.md) · [简体中文](README.zh-CN.md)
@@ -34,8 +34,9 @@ and the phone: [docs/self-hosting.md](docs/self-hosting.md).
 
 You need at least one agent installed: [Claude Code](https://docs.anthropic.com/en/docs/claude-code),
 [Codex](https://github.com/openai/codex), [Google Antigravity](https://antigravity.google/docs/cli/),
-[Qwen Code](https://github.com/QwenLM/qwen-code), [Kimi Code](https://github.com/MoonshotAI/kimi-code) or
-[OpenCode](https://github.com/sst/opencode) 2. On first launch press **+** in the left bar and pick a folder
+[Qwen Code](https://github.com/QwenLM/qwen-code), [Kimi Code](https://github.com/MoonshotAI/kimi-code),
+[OpenCode](https://github.com/sst/opencode) 2 or [Orbit](https://github.com/RazinAleksandr/orbit-agent), a small new one
+made alongside Real. On first launch press **+** in the left bar and pick a folder
 you work in, such as `~/work/acme`: it becomes a Space, its folders become projects, and the chats that ran there show
 up in them.
 

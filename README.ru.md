@@ -3,7 +3,7 @@
 <p><a href="https://real-agents.dev/media/clip.mp4"><img width="100%" src="demo/assets/readme/demo.gif" alt="Real за 15 секунд, на вымышленных данных: ответ чату с телефона, пока карта показывает все пространства; агент объясняет ошибку стикерами на доске; AJournal на Mac и телефоне; Proactive предлагает следующий шаг, и чат берётся за работу. Нажмите, чтобы открыть видео."></a></p>
 
 **Real** — бесплатное приложение с открытым кодом для Mac и Windows, для тех, кто ведёт много сессий
-coding-агентов сразу: Claude Code, Codex, Google Antigravity, Qwen Code, Kimi Code и OpenCode. Они собраны в одном окне, и каждый чат остаётся обычной сессией, которую можно открыть и из
+coding-агентов сразу: Claude Code, Codex, Google Antigravity, Qwen Code, Kimi Code, OpenCode и Orbit. Они собраны в одном окне, и каждый чат остаётся обычной сессией, которую можно открыть и из
 терминала.
 
 [Сайт](https://real-agents.dev/ru/) · [Руководство](docs/guide.md) (на английском) · [Релизы](https://github.com/RazinAleksandr/real-app/releases) · [English](README.md) · **Русский** · [简体中文](README.zh-CN.md)
@@ -31,8 +31,9 @@ brew install --cask razinaleksandr/real/real
 
 Нужен хотя бы один установленный агент: [Claude Code](https://docs.anthropic.com/en/docs/claude-code),
 [Codex](https://github.com/openai/codex), [Google Antigravity](https://antigravity.google/docs/cli/),
-[Qwen Code](https://github.com/QwenLM/qwen-code), [Kimi Code](https://github.com/MoonshotAI/kimi-code) или
-[OpenCode](https://github.com/sst/opencode) 2. При первом запуске нажмите **+** в левой панели и
+[Qwen Code](https://github.com/QwenLM/qwen-code), [Kimi Code](https://github.com/MoonshotAI/kimi-code),
+[OpenCode](https://github.com/sst/opencode) 2 или [Orbit](https://github.com/RazinAleksandr/orbit-agent), новый
+небольшой агент, который делается вместе с Real. При первом запуске нажмите **+** в левой панели и
 выберите папку, в которой работаете, например `~/work/acme`: она станет пространством, её папки — проектами, а чаты,
 которые в них запускались, появятся внутри.
 
