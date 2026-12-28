@@ -1020,11 +1020,15 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   the picked chat's team, else the largest; names above the list switch teams. Click = the chat's card, double-click or
   Enter opens the chat, arrows walk the rows, Esc closes the card, then goes back to the Map.
   **The iPhone app** (`RealKit/Teams.swift`, `RealKit/MapRoutes.swift`, `MapView.swift`, `TeamList.swift`) has the same
-  leads, groups and words from the same `/api/graph` (read when the Map shows and when chats come or go) and `talk`
+  leads and words from the same `/api/graph` (read when the Map shows and when chats come or go) and `talk`
   events. A lead's chip has the mark with its number (no bar). A tap on the mark shows the team: its lines, everyone else
   back; the Map moves only when a part of the team is off screen. The mark again, or a tap beside the chats, shows the
   whole Map where it was. A tap on the chat itself opens its card as before. **Map | Team** is at the top left; a row opens
-  the chat's card. A server whose `delegates` edges have no `at` field is from before teams: no marks, no Team.
+  the chat's card. Team is in the order of the web's `groupOf` and `settle` (`map/team.js`): needs you, failed, working,
+  recent (reported or silent, active within the last day), then *Show N older* for the rest; a team with old chats only
+  shows them. Lead chats: teams where someone waits or works, then by last activity; the first one shows until the person
+  picks another. Rows and lead chats keep their places until a chat changes group; leaving the screen makes a fresh order.
+  A server whose `delegates` edges have no `at` field is from before teams: no marks, no Team.
   One shared clock drives every blinking dot (sidebar, tabs, status bar, mobile, Map); it runs only while
   some chat works or waits for input, and stops while the page is hidden and with reduced motion. Click a region to zoom (breadcrumb, Esc
   steps out), hover for a tooltip, click a chat for a card (Open, Open to the Side, Open in VS Code, Move to project, Pin,

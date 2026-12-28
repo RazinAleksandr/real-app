@@ -663,8 +663,9 @@ Every Space starts at **Off**: nothing is looked at until you pick a level. `"fe
   glide; the Map springs back so it never leaves the screen, and pinching all the way out shows the whole Map.
   A chat that gives work to other chats has a mark with their number: tap it to see its team, with lines to its chats,
   while the others step back; tap it again, or an empty place, for the whole Map. **Map | Team** at the top left lists
-  that work: what waits for you first, then what failed, stopped without a report, works and is done. Tap a row for the
-  chat's card. Your Mac needs a Real that has Teams on its own Map.
+  that work: what waits for you first, then what failed, what is working and what stopped within the last day. Older
+  chats wait behind **Show N older**. The team at work opens first; the names above the list switch teams. Tap a row for
+  the chat's card. Your Mac needs a Real that has Teams on its own Map.
 - **AJournal**: the same notes as on the Mac, with photos and voice memos. A note written while the Mac is
   away waits on the iPhone and goes over when the Mac is back. Its photos and voice memos sit at the foot of the
   note, over the buttons that add them. In a chat, the book icon lists the notes of its project and its Space's

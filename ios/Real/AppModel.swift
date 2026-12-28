@@ -550,6 +550,15 @@ final class AppModel {
     pairError = nil
     (agents, spaces, done, loaded, isDemo) = (Fixtures.agents, Fixtures.spaces, [:], true, true)
     links = Fixtures.links
+    #if DEBUG
+      let later = UserDefaults.standard.double(forKey: "RealTeamsLater")
+      if later > 0 {
+        Task {
+          try? await Task.sleep(for: .seconds(later))
+          if let chats = Fixtures.teamChats(later: true) { agents = chats }
+        }
+      }
+    #endif
     demoMachines = []
     linkedChats = [:]
     #if DEBUG

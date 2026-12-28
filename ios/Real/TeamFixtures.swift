@@ -36,7 +36,8 @@ extension Fixtures {
 
   #if DEBUG
     /// `-RealTeams fleet | many | none | old`: a lead chat with 12 helpers in three Spaces (one more is archived); 140
-    /// chats, a lead with 26 helpers, one of which leads three more; no teams; a Mac from before teams.
+    /// chats, a lead with 26 helpers, one of which leads three more, and a lead with old chats only; no teams; a Mac from
+    /// before teams.
     static var teamWorld: String? { UserDefaults.standard.string(forKey: "RealTeams") }
 
     private struct Chat {
@@ -97,7 +98,11 @@ extension Fixtures {
       out.append(Chat(space: "research", project: "evals", name: "voice-lead", status: "idle", active: 50, task: "Bring the voice demo together", asked: 200, replied: 50, reply: "The mixer is still running."))
       out.append(Chat(space: "research", project: "evals", name: "voice-mixer", status: "working", active: 4, task: "Mix the two microphones into one track", asked: 44, lead: "voice-lead"))
       out.append(Chat(space: "research", project: "proposals", name: "voice-captions", status: "idle", active: 58, task: "Show captions while someone speaks", asked: 140, replied: 58, lead: "voice-lead"))
-      out.append(Chat(space: "personal", project: "site", name: "voice-guide", status: "dormant", active: 540, task: "Write the guide for the voice demo", asked: 660, replied: 540, lead: "voice-lead"))
+      out.append(Chat(space: "personal", project: "site", name: "voice-guide", status: "dormant", active: 1560, task: "Write the guide for the voice demo", asked: 1700, replied: 1560, lead: "voice-lead"))
+      out.append(Chat(space: "northwind", project: "docs", name: "tidy-lead", status: "dormant", active: 4000, task: "Tidy the old docs"))
+      for (i, n) in ["dead-links", "old-shots", "typos", "page-names"].enumerated() {
+        out.append(Chat(space: "northwind", project: "docs", name: n, status: "dormant", active: 4100 + Double(i) * 60, task: "Tidy the docs: \(n)", asked: 5000, replied: 4100 + Double(i) * 60, lead: "tidy-lead"))
+      }
       let words = ["cache", "flags", "retry", "schema", "metrics", "review", "export", "tests", "perf", "auth", "logs", "deploy"]
       for i in 0..<(140 - out.count + 1) {
         let (s, p) = places[(i * 7) % places.count]
@@ -111,11 +116,15 @@ extension Fixtures {
     }
 
     /// The chats of `-RealTeams fleet | many`; nil: the fixture world's.
-    static var teamChats: [Agent]? {
+    static var teamChats: [Agent]? { teamChats(later: false) }
+
+    /// `later` (`-RealTeamsLater <seconds>`): pricing-table was active just now and stream-fix stopped.
+    static func teamChats(later: Bool) -> [Agent]? {
       guard let world = teamWorld, world == "fleet" || world == "many" else { return nil }
       let list = (world == "many" ? many : fleet).map { c -> [String: Any] in
         var o: [String: Any] = [
-          "id": c.name, "name": c.name, "spaceId": c.space, "status": c.status, "agentKind": "claude", "attachable": c.status != "dormant", "lastActive": ago(c.active),
+          "id": c.name, "name": c.name, "spaceId": c.space, "status": later && c.name == "stream-fix" ? "idle" : c.status, "agentKind": "claude", "attachable": c.status != "dormant",
+          "lastActive": ago(later && c.name == "pricing-table" ? 0 : c.active),
           "lastPrompt": c.task, "archived": c.archived,
         ]
         if let p = c.project { o["projectId"] = p }

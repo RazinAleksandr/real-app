@@ -71,10 +71,9 @@ public enum TeamLinks {
   }
 }
 
-/// Where a helper's work stands, in the order a person needs them: what waits for you, what is stuck, what runs, what
-/// is back. `quiet`: asked, not working, and has not written back since.
+/// Where a helper's work stands, in the order a team is summed up. `quiet`: asked, not working, and has not written back since.
 public enum Work: Int, CaseIterable, Sendable {
-  case needs, failed, quiet, working, reported, idle
+  case needs, failed, working, quiet, reported, idle
 
   public var label: String {
     switch self {
@@ -109,6 +108,37 @@ public enum Work: Int, CaseIterable, Sendable {
   }
 }
 
+/// The groups of a team's list, in the order a person needs them: what waits for you, what broke, what runs, what stopped
+/// (reported or not) within the last day, and the rest. Only what waits for you or runs stays up whatever its age.
+public enum TeamGroup: Int, CaseIterable, Sendable {
+  case needs, failed, working, recent, older
+
+  public var label: String {
+    switch self {
+    case .needs: "Needs you"
+    case .failed: "Failed"
+    case .working: "Working"
+    case .recent: "Recent"
+    case .older: "Older"
+    }
+  }
+}
+
+/// Lists that hold still while a person looks at them: an item keeps its place in its group, and one that is new to the
+/// group goes where its time puts it. `before`: the last result (group -> ids), nil for a fresh order (the newest first).
+public func settle<Item: Identifiable, Group: Hashable>(
+  _ items: [Item], group: (Item) -> Group, time: (Item) -> Double, before: [Group: [Item.ID]]?
+) -> [Group: [Item]] {
+  Dictionary(grouping: items, by: group).reduce(into: [:]) { out, entry in
+    let old = Dictionary((before?[entry.key] ?? []).enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
+    var kept = entry.value.filter { old[$0.id] != nil }.sorted { old[$0.id]! < old[$1.id]! }
+    let new = entry.value.filter { old[$0.id] == nil }.enumerated()
+      .sorted { (-time($0.element), $0.offset) < (-time($1.element), $1.offset) }.map(\.element)
+    for x in new { kept.insert(x, at: kept.firstIndex { time($0) < time(x) } ?? kept.count) }
+    out[entry.key] = kept
+  }
+}
+
 public struct Team: Sendable, Equatable, Identifiable {
   public struct Helper: Sendable, Equatable, Identifiable {
     public let agent: Agent
@@ -117,7 +147,17 @@ public struct Team: Sendable, Equatable, Identifiable {
     public let asked, replied: Double?
     public var id: String { agent.id }
 
-    var last: Double { max(asked ?? 0, replied ?? 0, agent.lastActive ?? 0) }
+    /// Its last message or activity (ms).
+    public var last: Double { max(asked ?? 0, replied ?? 0, agent.lastActive ?? 0) }
+
+    /// Where it stands in the list at this time (ms).
+    public func group(now: Double) -> TeamGroup {
+      switch work {
+      case .needs: .needs
+      case .working: .working
+      default: now - last > 24 * 3_600_000 ? .older : work == .failed ? .failed : .recent
+      }
+    }
 
     /// "waits 7m", "for 34m", "silent 2h", "18m ago". `age`: how the phone writes a time's age ("now" under a minute).
     public func when(_ age: (Double) -> String) -> String {
@@ -147,11 +187,18 @@ public struct Team: Sendable, Equatable, Identifiable {
   }
 
   public let lead: Agent
-  /// By `Work`, then the newest first.
+  /// The newest first; `TeamGroup` and `settle` make the list of them.
   public let helpers: [Helper]
   public var id: String { lead.id }
   /// The lead and its helpers.
   public var ids: Set<String> { Set([lead.id] + helpers.map(\.id)) }
+
+  /// Someone in it waits for you or works: it stands before the others.
+  public var isActive: Bool {
+    ["needs_input", "working"].contains(lead.status) || helpers.contains { $0.work == .needs || $0.work == .working }
+  }
+  /// The last activity in it (ms).
+  public var last: Double { max(lead.lastActive ?? 0, helpers.map(\.last).max() ?? 0) }
 
   /// "2 need you · 3 working · 6 reported"
   public var summary: String {
@@ -193,18 +240,14 @@ public struct Team: Sendable, Equatable, Identifiable {
         let (asked, replied) = (link["\(lead)>\(id)"]?.at, link["\(id)>\(lead)"]?.at)
         return Helper(agent: byId[id]!, work: Work(byId[id]!, asked: asked, replied: replied), asked: asked, replied: replied)
       }
-      return Team(lead: byId[lead]!, helpers: list.sorted { ($0.work.rawValue, -$0.last, $0.id) < ($1.work.rawValue, -$1.last, $1.id) })
+      return Team(lead: byId[lead]!, helpers: list.sorted { (-$0.last, $0.id) < (-$1.last, $1.id) })
     }
   }
 
   /// The team a chat belongs to: its own when it leads one, else its largest lead's.
   public static func of(_ id: String?, in teams: [Team]) -> Team? {
     guard let id else { return nil }
-    return teams.first { $0.id == id } ?? bySize(teams.filter { t in t.helpers.contains { $0.id == id } }).first
-  }
-
-  /// The largest first; the same size: as they come.
-  public static func bySize(_ teams: [Team]) -> [Team] {
-    teams.enumerated().sorted { ($1.element.helpers.count, $0.offset) < ($0.element.helpers.count, $1.offset) }.map(\.element)
+    return teams.first { $0.id == id }
+      ?? teams.filter { t in t.helpers.contains { $0.id == id } }.max { $0.helpers.count < $1.helpers.count }
   }
 }
