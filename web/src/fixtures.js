@@ -1840,7 +1840,7 @@ export async function fixtureRequest(method, rawPath, body, { keepalive = false 
   if (method === 'POST' && path === '/api/feedback') {
     const how = globalThis.__orbitFixtureFeedback;
     if (how === 'offline') throw new FixtureHttpError(0, { message: 'Network error: Failed to fetch' });
-    if (how === 'refused') throw new FixtureHttpError(429, { error: 'too_many', message: 'Too many messages for now. Try again tomorrow.' });
+    if (how === 'refused') throw new FixtureHttpError(429, { error: 'too_many', message: 'Too many messages for now. Try again later.' });
     (globalThis.__orbitFixtureSent ||= []).push(body);
     return { ok: true };
   }
