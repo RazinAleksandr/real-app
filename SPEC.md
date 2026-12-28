@@ -1366,7 +1366,11 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   (a project left empty shows its 3 newest). A tap on a project's row folds it (`UserDefaults` `collapsedProjects`), and new
   activity does not unfold it. While a list is touched or
   scrolled and 2 s after (`onScrollPhaseChange`), its order is held: rows show the live status in place, and the new
-  order comes in animated. New Space (`NewSpaceSheet` in `ios/Real/NewSpaceView.swift`, folder rules in `NewSpace`),
+  order comes in animated. The Space's last row is **Archived** with the number of its archived chats (`ChatOrder.archived`;
+  none: no row), folded each time the Space opens; its chats are listed newest first, each with its project. A long press
+  on an archived chat, there or in the search, and its **…** menu have **Unarchive** (`PATCH` `archived:false`): the chat
+  goes back to its project and nothing starts. Other stays on the home while it has only archived chats. Cleaning up and
+  deleting are on the computer. New Space (`NewSpaceSheet` in `ios/Real/NewSpaceView.swift`, folder rules in `NewSpace`),
   New project (`NewProjectField`) and the projects' order and folding (`ChatOrder.spaceProjects`, `ChatOrder.folded`;
   `UserDefaults` `collapsedProjects` and `openedProjects`) as in "Phone navigation"; in the demo they change only the
   demo, with the server's messages (`AppModel.demoCheck`). New chat's *Runs in* for a project with `checkouts` lists
@@ -1402,7 +1406,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   through the relay, with `includeOther`, as the phone lists those chats) puts its chats first, conversations and older
   chats included, each with the passage that matched
   (its words in bold, "You:" before a prompt) in place of the last prompt; an older chat it found is kept
-  (`AppModel.remember`) so it opens like the others. The demo searches names and last messages only. The Search tab
+  (`AppModel.remember`) so it opens like the others. The demo searches names and last messages only. Archived chats
+  come after the others among the phone's own matches, and an archived row says so after its place. The Search tab
   is the same list. A pick opens on top of the current chat (`[Route].open`): one already on the way back
   is returned to instead, so Back, the edge swipe and touch-and-hold on Back lead through the chats before. Next to
   the Terminal | Chat switch a **Next** chip shows while another chat needs input (the longest waiting); a tap opens
