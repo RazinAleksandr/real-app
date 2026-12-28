@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,6 +36,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import realkit.FileLink
+import realkit.FileLinks
 import realkit.Inline
 import realkit.MarkdownBlock
 
@@ -53,12 +56,50 @@ private fun AnnotatedString.Builder.piece(i: Inline, codeGround: Color) {
 /** One line for a list's row: the marks stay, links are plain words (the row is the button). */
 fun preview(s: String): AnnotatedString = buildAnnotatedString { Inline.preview(s.take(400)).forEach { piece(it, Color.Transparent) } }
 
+/** The paths in a message that are files on its computer, and what opens one. */
+class FileLinksHere(val found: Map<String, FileLink> = emptyMap(), val open: (FileLink) -> Unit = {})
+val LocalFileLinks = compositionLocalOf { FileLinksHere() }
+
+private fun AnnotatedString.Builder.file(link: FileLink, here: FileLinksHere, ink: Color, body: AnnotatedString.Builder.() -> Unit) {
+    pushLink(LinkAnnotation.Clickable(link.path, TextLinkStyles(SpanStyle(color = ink))) { here.open(link) })
+    body()
+    pop()
+}
+
+/** Your own words, not Markdown; their paths are links too. */
+@Composable
+fun plainLinks(s: String): AnnotatedString = linked(s, false)
+
+/** Code as it is, its paths as links. */
+@Composable
+private fun linkedCode(s: String): AnnotatedString = linked(s, true)
+
+@Composable
+private fun linked(s: String, code: Boolean): AnnotatedString {
+    val here = LocalFileLinks.current
+    val ink = palette.link
+    return remember(s, here.found, ink) { buildAnnotatedString { for ((t, f) in FileLinks.split(s, here.found, code)) if (f == null) append(t) else file(f, here, ink) { append(t) } } }
+}
+
 @Composable
 fun inline(s: String): AnnotatedString {
     val p = palette
-    return remember(s, p) {
+    val here = LocalFileLinks.current
+    return remember(s, p, here.found) {
         buildAnnotatedString {
             for (i in Inline.parse(s)) {
+                val target = i.url
+                if (here.found.isNotEmpty()) {
+                    val f = target?.let(FileLinks::hrefPath)?.let(here.found::get)?.takeIf { !it.dir }
+                    if (f != null) { file(f, here, p.link) { piece(i, p.secondary.copy(alpha = 0.16f)) }; continue }
+                    if (target == null) {
+                        for ((t, l) in FileLinks.split(i.text, here.found, i.code)) {
+                            val part = i.copy(text = t)
+                            if (l == null) piece(part, p.secondary.copy(alpha = 0.16f)) else file(l, here, p.link) { piece(part, p.secondary.copy(alpha = 0.16f)) }
+                        }
+                        continue
+                    }
+                }
                 val url = i.url?.takeIf { it.startsWith("https://") || it.startsWith("http://") || it.startsWith("mailto:") }
                 if (url != null) pushLink(LinkAnnotation.Url(url, TextLinkStyles(SpanStyle(color = p.link))))
                 piece(i, p.secondary.copy(alpha = 0.16f))
@@ -92,5 +133,5 @@ fun Markdown(text: String, modifier: Modifier = Modifier) {
 
 @Composable
 private fun Mono(text: String) = Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(palette.fill).horizontalScroll(rememberScrollState()).padding(12.dp)) {
-    Text(text, color = palette.text, style = Type.note.copy(fontFamily = FontFamily.Monospace), softWrap = false)
+    Text(linkedCode(text), color = palette.text, style = Type.note.copy(fontFamily = FontFamily.Monospace), softWrap = false)
 }

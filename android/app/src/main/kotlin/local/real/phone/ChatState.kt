@@ -12,7 +12,9 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import realkit.ApiException
+import realkit.AttachmentSteps
 import realkit.ChatMessage
+import realkit.InputStep
 import realkit.Transcript
 
 class ChatState(private val model: AppModel, val agentId: String) {
@@ -73,15 +75,22 @@ class ChatState(private val model: AppModel, val agentId: String) {
     }
 
     /** True: it went. `trusted`: sent again after Trust and Start, so a second refusal shows as an error. */
-    suspend fun send(text: String, trusted: Boolean = false): Boolean {
+    suspend fun send(text: String, files: List<ChatAttachment> = emptyList(), codex: Boolean = false, trusted: Boolean = false): Boolean {
         val t = text.trim()
-        if (t.isEmpty()) return false
-        if (model.demo != null) { demo(t); return true }
-        val p = Pending(t)
+        val shown = ChatAttachment.label(t, files)
+        if (shown.isEmpty()) return false
+        if (model.demo != null) { demo(shown); return true }
+        val p = Pending(shown)
         pending += p
         error = null
         try {
-            (model.api(agentId) ?: error("Your computer is not reachable. Try again.")).send(agentId, t)
+            val api = model.api(agentId) ?: error("Your computer is not reachable. Try again.")
+            val (steps, spaced) = AttachmentSteps.of(files.map { it.item }, codex)
+            for (s in steps) when (s) {
+                is InputStep.Paste -> api.send(agentId, if (codex) s.word else "\u001B[200~${s.word}\u001B[201~", submit = false)
+                is InputStep.Type -> api.send(agentId, s.keys, submit = false)
+            }
+            api.send(agentId, AttachmentSteps.text(t, spaced, codex))
             return true
         } catch (e: CancellationException) {
             throw e

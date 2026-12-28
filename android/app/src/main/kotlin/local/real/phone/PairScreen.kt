@@ -91,7 +91,7 @@ object Links {
 }
 
 @Composable
-fun PairScreen() {
+fun PairScreen(linked: Boolean = false) {
     val model = LocalModel.current
     val context = LocalContext.current
     val uri = LocalUriHandler.current
@@ -114,7 +114,7 @@ fun PairScreen() {
         offer?.let(model::pair)
     }
     // after the update from the web version: straight to the camera, once
-    LaunchedEffect(Unit) { if (model.movedFromWeb && !model.pairing) scan() }
+    LaunchedEffect(Unit) { if (model.movedFromWeb && !model.pairing && !linked) scan() }
     val error = if (badCode) "That isn’t a Real pairing code." else model.pairError
     LaunchedEffect(error) { if (error != null) haptic.performHapticFeedback(HapticFeedbackType.Reject) }
 

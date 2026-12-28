@@ -66,6 +66,9 @@ sealed interface Route : NavKey {
     @Serializable data class Space(val id: String) : Route
     @Serializable data class Project(val spaceId: String, val projectId: String?) : Route
     @Serializable data class Chat(val id: String) : Route
+    /** Its page opens with `AppModel.newChat`. */
+    @Serializable data object NewChat : Route
+    @Serializable data object NewSpace : Route
 }
 
 class MainActivity : ComponentActivity() {
@@ -75,6 +78,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) clearFiles()
         if (savedInstanceState == null) take(intent)
         setContent {
             RealTheme(model.theme) {
@@ -134,7 +138,7 @@ private fun App(offer: Offer?, took: () -> Unit) {
         if (model.notice === n) model.notice = null
     }
     Box(Modifier.fillMaxSize().background(palette.ground).semantics { testTagsAsResourceId = true }) {
-        if (model.paired) Tabs() else PairScreen()
+        if (model.paired) Tabs() else PairScreen(linked = offer != null)
         SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 72.dp))
     }
     model.asking?.let { ConsentDialog(model::answer) }
@@ -180,9 +184,10 @@ private fun Tabs() {
         val (from, to) = model.renamed ?: return@LaunchedEffect
         for (s in stacks.values) s.forEachIndexed { i, r -> if (r == Route.Chat(from)) s[i] = Route.Chat(to) }
     }
+    LaunchedEffect(model.newChat) { if (model.newChat != null) stack.open(Route.NewChat) }
     // from another tab's first screen Back goes to Spaces, then out of the app
     BackHandler(model.tab != Tab.SPACES && stack.size == 1) { model.tab = Tab.SPACES }
-    val back: () -> Unit = { if (stack.size > 1) stack.removeAt(stack.size - 1) }
+    val back: () -> Unit = { if (stack.last() == Route.NewChat) model.newChat = null; if (stack.size > 1) stack.removeAt(stack.size - 1) }
     Column(Modifier.fillMaxSize()) {
         NavDisplay(
             stack, Modifier.weight(1f), onBack = back,
@@ -194,10 +199,12 @@ private fun Tabs() {
                 entry<Route.Journal> { JournalScreen(stack::open) }
                 entry<Route.Note> { NoteScreen(it.id, stack::open, back) }
                 entry<Route.Map> { MapScreen(stack::open) }
+                entry<Route.NewChat> { NewChatScreen { model.newChat = null; stack.remove(Route.NewChat) } }
+                entry<Route.NewSpace> { NewSpaceScreen(back) { stack.open(Route.Space(it)) } }
                 entry<Route.Chat> { ChatScreen(it.id, stack::open, back) }
             },
         )
-        if (stack.last() !is Route.Chat) TabBar { tab ->
+        if (stack.last() !is Route.Chat && stack.last() != Route.NewChat && stack.last() != Route.NewSpace) TabBar { tab ->
             // a second tap on the open tab goes to its first screen
             if (model.tab == tab) while (stack.size > 1) stack.removeAt(stack.size - 1) else model.tab = tab
         }

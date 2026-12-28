@@ -17,7 +17,7 @@ const ios = arg('--ios', path.join(android, '..', 'ios'));
 const web = arg('--web', path.join(android, '..', 'web'));
 
 const USED = ['settings', 'plus', 'sort', 'info', 'close', 'chevronRight', 'chevronDown', 'back', 'search', 'pin', 'folder', 'inbox', 'chat', 'archive', 'terminal', 'people',
-  'link', 'branch', 'journal', 'image', 'trash', 'copy', 'more', 'check', 'arrowUp', 'file', 'clock', 'pencil', 'globe', 'tool', 'layers', 'map', 'keyboard', 'text', 'send', 'compose', 'command', 'moon', 'lock', 'camera', 'qr', 'paste', 'play', 'window', 'share', 'select', 'bookmark', 'home', 'grid'];
+  'link', 'branch', 'journal', 'image', 'trash', 'copy', 'more', 'check', 'arrowUp', 'file', 'clock', 'pencil', 'globe', 'tool', 'layers', 'map', 'keyboard', 'text', 'send', 'compose', 'command', 'moon', 'lock', 'camera', 'qr', 'paste', 'play', 'window', 'share', 'select', 'bookmark', 'hand', 'box', 'warning', 'open', 'pause', 'home', 'grid'];
 const src = fs.readFileSync(path.join(web, 'src', 'icons.jsx'), 'utf8');
 // names of this app's own, drawn in the same way
 const OWN = {
@@ -29,6 +29,10 @@ const OWN = {
   share: '<path d="M8 10V2.500M5.500 4.800 8 2.300l2.500 2.500M4 8H3v5.500h10V8h-1" />',
   select: '<path d="M6 3h1.500M10 3H8.500M8 3v10M6 13h1.500M10 13H8.500M3 6v4M13 6v4" />',
   window: '<rect x="2" y="3" width="12" height="10" rx="1.200" /><path d="M2 6h12" />',
+  hand: '<path d="M4 9.500V5a1 1 0 0 1 2 0V3.500a1 1 0 0 1 2 0V3a1 1 0 0 1 2 0v1.500a1 1 0 0 1 2 0V10a4 4 0 0 1-4 4C5.500 14 4.500 12.500 2.700 10.200a.9.9 0 0 1 1.300-1.200M6 5v3M8 3.500V8M10 4.500V8" />',
+  box: '<path d="M2.500 5 8 2.200 13.500 5v6L8 13.800 2.500 11ZM2.500 5 8 7.800 13.500 5M8 7.800v6M5.200 3.600l5.500 2.800" />',
+  warning: '<path d="M8 2.500 14 13H2ZM8 6.500v3M8 11.200v.1" />',
+  open: '<path d="M7 3.500H3.500v9h9V9M9.500 2.500h4v4M13.500 2.500 7.500 8.500" />',
   bookmark: '<path d="M4.500 2.500h7v11L8 10.800l-3.500 2.700Z" />',
 };
 const draw = (body) => {
@@ -116,7 +120,16 @@ if (fs.existsSync(teamFile)) {
   fs.mkdirSync(debug, { recursive: true });
   for (const [name, chats] of Object.entries({ fleet, many })) fs.writeFileSync(path.join(debug, `teams-${name}.json`), JSON.stringify(world(chats), null, 1) + '\n');
 }
-const demo = { spaces: block('static var spaces:'), agents: block('static var agents:'), plan: block('guard agentId == "a1"', 1), streamingReply: reply, links };
+/** A demo file's text, without its indentation. */
+const words = (name) => {
+  const t = swift.slice(swift.indexOf(`let ${name} = """`)).split('"""')[1].replace(/^\n/, '').split('\n');
+  const pad = t.at(-1).length;
+  return t.slice(0, -1).map((l) => l.slice(pad)).join('\n').replace(/\\\\/g, '\\');
+};
+/** The same of a text built from a list of lines. */
+const lined = (name) => swift.slice(swift.indexOf(`let ${name}: String = {`)).split('.joined(')[0].match(/^ +"(.*)",?$/gm).map((l) => JSON.parse(l.trim().replace(/,$/, ''))).join('\n') + '\n';
+const files = { 'docs/streaming.md': words('streamingDoc'), 'src/stream/flush.ts': lined('flushSource'), 'test/stream.test.ts': words('streamTest') };
+const demo = { spaces: block('static var spaces:'), accounts: block('static var accounts:'), permissions: block('static let permissions:'), files, agents: block('static var agents:'), plan: block('guard agentId == "a1"', 1), streamingReply: reply, links };
 fs.mkdirSync(path.join(android, 'app/src/main/assets'), { recursive: true });
 fs.writeFileSync(demoFile, JSON.stringify(demo, null, 1) + '\n');
 

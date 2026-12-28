@@ -27,14 +27,21 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import realkit.AISharing
+import realkit.Account
 import realkit.Agent
 import realkit.ApiException
 import realkit.Base64Url
 import realkit.ChatOrder
+import realkit.ChatPermissions
+import realkit.FileLink
+import realkit.FileLinkCache
 import realkit.MachineId
 import realkit.MapRange
+import realkit.NewChatDrafts
+import realkit.NewSpace
 import realkit.Offer
 import realkit.Pairing
+import realkit.Project
 import realkit.RealApi
 import realkit.RealJson
 import realkit.RelayAuth
@@ -118,6 +125,8 @@ class AppModel(private val app: Application) {
     var mapRange by pref("mapRange", MapRange.ALL.name)
     var homeSpace by pref("homeSpace", "")
     var chatMode by pref("chatMode", "terminal")
+    /** A Markdown file as "preview" or "raw". */
+    var fileRaw by pref("fileRaw", "preview")
     var projectSort by pref("projectSort", ChatOrder.ProjectSort.RECENT.name)
     /** Sections whose folding differs from their default ("<space>/<section>", one a line). */
     var spaceFolds by pref("spaceFolds", "")
@@ -352,6 +361,122 @@ class AppModel(private val app: Application) {
         }
     }
 
+    // new chats, Spaces and projects
+
+    /** Asked for by any screen: New Chat opens with it. */
+    var newChat by mutableStateOf<NewChat?>(null)
+    val drafts = NewChatDrafts(prefs.getString("newChatDrafts", null)) { v -> prefs.edit { putString("newChatDrafts", v) } }
+
+    /** The Space of the chat opened last: where a new chat from the home starts. */
+    val lastSpace get() = opened.firstNotNullOfOrNull { agent(it)?.spaceId?.takeIf { s -> space(s)?.isOther == false } }
+
+    /** What New chat picked the last time, by the setting's name ("newChatAgent.<space>"). */
+    fun remembered(key: String): String? = prefs.getString(key, null)
+    fun remember(key: String, value: String) = prefs.edit { putString(key, value) }
+
+    /** A Space's computer as the drafts name it, and what the ids of its Spaces end with here. */
+    fun computer(spaceId: String?): Pair<String, String?> = if (demo != null) "demo" to null else machine(spaceId).let { (it?.id ?: "") to it?.suffix }
+
+    suspend fun accounts(spaceId: String): List<Account> = demo?.accounts ?: runCatching { api(spaceId)?.accounts() }.getOrNull().orEmpty()
+    /** Null from a computer without the choice. */
+    suspend fun permissions(spaceId: String): ChatPermissions? = demo?.permissions ?: runCatching { api(spaceId)?.permissions(spaceId) }.getOrNull()
+
+    /** One computer's Spaces again: its projects' worktrees and its logins as they are now. */
+    suspend fun reloadSpaces(spaceId: String) {
+        val m = machine(spaceId).takeIf { demo == null } ?: return
+        runCatching { m.relay?.let { RealApi(it).spaces() } }.getOrNull()?.let { m.spaces = it; rebuild() }
+    }
+
+    /** Starts a chat on the computer and returns its id; the demo makes one of its own. */
+    suspend fun createChat(spaceId: String, fields: Map<String, String>): String {
+        demo?.let { d ->
+            val a = d.newChat(space(spaceId), fields, agents.size + 1)
+            agents = agents + a
+            return a.id
+        }
+        val m = machine(spaceId)
+        return add(m?.api?.createAgent(spaceId, fields) ?: throw RelayException.NotReachable(null), m)
+    }
+
+    /** Branch…: a new chat with this one's conversation so far; its id. */
+    suspend fun branch(a: Agent, name: String): String {
+        if (demo != null) {
+            val now = System.currentTimeMillis().toDouble()
+            val copy = a.copy(
+                id = "branch-${agents.size + 1}", name = name.ifEmpty { a.name }, status = "idle", attachable = true, pinned = false, pinnedAt = null, branchOf = a.id, branchedAt = now, lastActive = now,
+            )
+            demo!!.branched[copy.id] = a.id
+            agents = agents + copy
+            return copy.id
+        }
+        val m = machine(a.id)
+        return add(m?.api?.branch(a.id, name) ?: throw RelayException.NotReachable(null), m)
+    }
+
+    /** A chat just made into its computer's list, before the computer's own list says so. */
+    private fun add(a: Agent, m: Machine): String {
+        val raw = a.offMachine(m.suffix)
+        if (m.agents.none { it.id == raw.id }) { m.agents += raw; rebuild() }
+        scope.launch { refresh(m) }
+        return a.id
+    }
+
+    /** The folder of a refusal (`untrusted`) trusted for its agent, on the computer that refused. */
+    suspend fun trust(e: ApiException, kind: String, account: String?, id: String?) {
+        if (demo == null) (api(id) ?: throw RelayException.NotReachable(null)).trust(e.path ?: throw e, e.agent ?: kind, account)
+    }
+
+    /** New Space on a computer (null: the first): its id. */
+    suspend fun createSpace(title: String, root: String, on: Machine?): String {
+        val (name, dir) = title.trim() to root.trim()
+        if (demo != null) {
+            NewSpace.check(name, dir, spaces)
+            val base = NewSpace.slug(name).ifEmpty { "space" }
+            val id = generateSequence(1) { it + 1 }.map { if (it == 1) base else "$base-$it" }.first { i -> i != "other" && spaces.none { it.id == i } }
+            spaces = spaces.filter { !it.isOther } + Space(id, name, NewSpace.tilde(dir), emptyList()) + spaces.filter { it.isOther }
+            return id
+        }
+        val m = on ?: machines.firstOrNull()
+        val made = (m?.api ?: throw RelayException.NotReachable(null)).createSpace(name, dir)
+        // chats in that folder move in from Other
+        refresh(m)
+        return made.id
+    }
+
+    /** New project: its id, once the Space's projects list it. */
+    suspend fun createProject(spaceId: String, name: String): String {
+        if (demo != null) {
+            val s = space(spaceId)
+            NewSpace.checkProject(name, s)
+            spaces = spaces.map { if (it.id == spaceId) it.copy(projects = it.projects.orEmpty() + Project(name)) else it }
+            return name
+        }
+        val p = (api(spaceId) ?: throw RelayException.NotReachable(null)).createProject(spaceId, name)
+        reloadSpaces(spaceId)
+        return p.id
+    }
+
+    /** How a new chat's first message names a note's file (POST /api/notes/:id/for-chat): AJournal gives it. */
+    var noteWord: suspend (ChatAttachment.NoteRef, Boolean) -> String = { note, _ -> note.word ?: throw RelayException.NotReachable(null) }
+    /** A chat made by New chat started: a note is handed to it, an idea answered. */
+    var chatStarted: suspend (NewChat, String) -> Unit = { _, _ -> }
+
+    // the search, and files
+
+    /** Chats too old for the computers' lists, known from the search only. */
+    private val found = mutableStateMapOf<String, Agent>()
+    fun remember(a: Agent) { if (agents.none { it.id == a.id }) found[a.id] = a }
+
+    /** The chat search of every computer that answers (none in the demo: its lists are searched here). */
+    suspend fun search(q: String): List<RealApi.Hit> =
+        if (demo != null) emptyList() else machines.filter { it.ready }.flatMap { m -> runCatching { m.api?.search(q) }.getOrNull().orEmpty() }
+
+    /** Which paths in a chat's messages are files on its computer. */
+    val fileLinks = FileLinkCache(scope) { id, paths, bases -> demo?.links(paths) ?: (api(id) ?: throw RelayException.NotReachable(null)).filePaths(id, paths, bases) }
+
+    /** A file from a chat's link: its type and bytes. */
+    suspend fun file(link: FileLink, chat: String): Pair<String, ByteArray> = demo?.file(link.path) ?: (api(chat) ?: throw RelayException.NotReachable(null)).file(link.path)
+
     // the demo
 
     /** `team`: one of the larger teams of debug builds. */
@@ -380,7 +505,7 @@ class AppModel(private val app: Application) {
     // lists
 
     val live get() = agents.filter { it.archived != true }
-    fun agent(id: String) = agents.firstOrNull { it.id == id }
+    fun agent(id: String) = agents.firstOrNull { it.id == id } ?: found[id]
     fun space(id: String?) = spaces.firstOrNull { it.id == id }
     val visibleSpaces get() = ChatOrder.visibleSpaces(spaces, agents)
     fun chats(spaceId: String) = ChatOrder.newestFirst(live.filter { it.spaceId == spaceId })
@@ -433,6 +558,8 @@ class AppModel(private val app: Application) {
         scope.launch {
             try {
                 m.api?.patch(a.id, body) ?: throw RelayException.NotReachable(null)
+                // a chat too old for the list is known from the search only: no new list brings its change
+                found[a.id]?.let { found[a.id] = it.copy(pinned = bool("pinned") ?: it.pinned, archived = bool("archived") ?: it.archived) }
                 refresh(m)
             } catch (e: Exception) {
                 notice = Notice(describe(e))

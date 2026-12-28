@@ -4,8 +4,11 @@ package local.real.phone
 
 import android.content.Context
 import kotlinx.serialization.Serializable
+import realkit.Account
 import realkit.Agent
 import realkit.ChatMessage
+import realkit.ChatPermissions
+import realkit.FileLink
 import realkit.RealJson
 import realkit.SlashCommand
 import realkit.Space
@@ -14,7 +17,10 @@ import realkit.TeamLink
 /** `team`: the debug builds' larger world of chats, assets/teams-<team>.json. */
 class Demo(context: Context, team: String? = null) {
     @Serializable
-    private data class World(val spaces: List<Space>, val agents: List<Agent>, val plan: List<ChatMessage>, val streamingReply: String, val links: List<TeamLink> = emptyList())
+    private data class World(
+        val spaces: List<Space>, val accounts: List<Account>, val permissions: ChatPermissions, val files: Map<String, String>, val agents: List<Agent>, val plan: List<ChatMessage>, val streamingReply: String,
+        val links: List<TeamLink> = emptyList(),
+    )
 
     @Serializable
     private data class TeamWorld(val agents: List<Agent>, val links: List<TeamLink>)
@@ -33,8 +39,40 @@ class Demo(context: Context, team: String? = null) {
     val agents = world.agents.map { it.copy(lastActive = at(it.lastActive), branchedAt = at(it.branchedAt)) }
 
     val links = world.links.map { it.copy(since = at(it.since), at = at(it.at)) }
+    val accounts get() = world.accounts
+    val permissions get() = world.permissions
+
+    /** A branch's messages are its first chat's; a chat made here has its first message, and waits. */
+    val branched = HashMap<String, String>()
+    private val made = HashMap<String, String?>()
+
+    /** A chat as the computer would start it. */
+    fun newChat(space: Space?, fields: Map<String, String>, n: Int): Agent {
+        val prompt = fields["prompt"].orEmpty()
+        val kind = fields["agentKind"] ?: "claude"
+        // a Codex chat without a message has a stand-in id until its first one
+        val id = if (kind == "codex" && prompt.isEmpty()) "codex-new-$n" else "new-$n"
+        val words = prompt.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
+        val project = space?.projects?.firstOrNull { it.id == fields["projectId"] }
+        val root = space?.root?.replace(Regex("^~"), "/Users/dev")
+        made[id] = prompt.ifEmpty { null }
+        return Agent(
+            id, name = fields["name"] ?: if (prompt.isEmpty()) id else words.take(4).joinToString("-"), spaceId = space?.id, projectId = project?.id, agentKind = kind,
+            cwd = fields["checkout"] ?: if (fields["runIn"] == "project" && project != null) project.path ?: "$root/${project.id}" else root,
+            status = if (prompt.isEmpty()) "idle" else "working", attachable = true, lastActive = System.currentTimeMillis().toDouble(), lastPrompt = prompt, runsIn = if (fields["runIn"] == "root") "root" else "project",
+        )
+    }
+
+    fun links(texts: List<String>): List<FileLink> = texts.mapNotNull { text ->
+        val m = Regex("^(.*?)(?::(\\d+))?(?::(\\d+))?$").matchEntire(text) ?: return@mapNotNull null
+        if (m.groupValues[1] in world.files) FileLink(text, ATLAS + m.groupValues[1], m.groupValues[2].toIntOrNull(), m.groupValues[3].toIntOrNull(), space = true) else null
+    }
+
+    fun file(path: String): Pair<String, ByteArray>? = world.files[path.removePrefix(ATLAS)]?.let { "text/plain; charset=utf-8" to it.toByteArray() }
 
     fun messages(id: String): List<ChatMessage> {
+        branched[id]?.let { return messages(it) }
+        if (id in made) return listOfNotNull(made[id]?.let { ChatMessage("m1", "user", System.currentTimeMillis().toDouble(), it) })
         val a = agents.firstOrNull { it.id == id }
         val last = a?.lastActive ?: start.toDouble()
         return when (id) {
@@ -60,7 +98,7 @@ class Demo(context: Context, team: String? = null) {
             listOf("$dim╭${"─".repeat(w - 2)}╮$off") +
                 lines.map { (style, text) -> text.take(w - 4).let { "$dim│$off $style$it$off${" ".repeat(w - 4 - it.length)} $dim│$off" } } +
                 "$dim╰${"─".repeat(w - 2)}╯$off"
-        val out = mutableListOf("", "$dim> ${agents.firstOrNull { it.id == id }?.lastPrompt ?: "Hello"}$off", "")
+        val out = mutableListOf("", "$dim> ${(if (id in made) made[id].orEmpty() else agents.firstOrNull { it.id == (branched[id] ?: id) }?.lastPrompt) ?: "Hello"}$off", "")
         if (id == "a1") {
             out += listOf(
                 "$bold⏺$off I’ll look at how sign-in works today, then add WebAuthn next to it.", "",
@@ -72,7 +110,7 @@ class Demo(context: Context, team: String? = null) {
             out += box(listOf(bold to "Recovery", "" to "Someone loses their only passkey:", cyan to "❯ 1. Fall back to password", "" to "  2. Email a one-time link", "" to "  3. Ask an admin"))
             out += "$dim  Enter to select · ↑/↓ to move · Esc to cancel$off"
         } else {
-            out += listOf("$bold⏺$off ${lastReply(id)}", "")
+            if (id !in made) out += listOf("$bold⏺$off ${lastReply(id)}", "") else if (made[id] != null) out += listOf("$bold⏺$off ${REPLY.chunked(w - 2).joinToString("\r\n  ")}", "")
             out += box(listOf("" to ">"))
             out += "$dim  ? for shortcuts$off"
         }
@@ -89,6 +127,7 @@ class Demo(context: Context, team: String? = null) {
     )
 
     companion object {
+        private const val ATLAS = "/Users/dev/work/northwind/atlas/"
         const val REPLY = "This is the demo, so nothing was sent. On a paired computer, your message goes into this chat’s session, as if you typed it there."
     }
 }

@@ -2,6 +2,10 @@
 // answers). The composer below types into the session either way (ios/Real/ChatView.swift).
 package local.real.phone
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -28,6 +32,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -40,6 +45,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -55,6 +61,13 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -69,6 +82,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
@@ -78,12 +92,13 @@ import kotlinx.coroutines.launch
 import realkit.AgentKind
 import realkit.ApiException
 import realkit.ChatOrder
+import realkit.FileLink
 import realkit.Slash
 import realkit.SlashCommand
 import realkit.Transcript
 
 private sealed interface AfterTrust {
-    class Send(val text: String) : AfterTrust
+    class Send(val text: String, val files: List<ChatAttachment>) : AfterTrust
     data object Resume : AfterTrust
 }
 
@@ -115,7 +130,11 @@ fun ChatScreen(agentId: String, go: (Route) -> Unit, onBack: () -> Unit) {
     /** Counts what you did, so the transcript goes back to its end. */
     var acted by remember { mutableStateOf(0) }
 
+    val attached = remember { mutableStateListOf<ChatAttachment>() }
+    var viewing by remember { mutableStateOf<FileLink?>(null) }
+
     val agent = model.agent(agentId)
+    val codex = AgentKind.typesPaths(agent?.kind ?: "claude")
     val ready = model.readyFor(agentId)
     val terminal = model.chatMode == "terminal"
     val state = when {
@@ -143,20 +162,57 @@ fun ChatScreen(agentId: String, go: (Route) -> Unit, onBack: () -> Unit) {
         scope.launch { commands = runCatching { model.api(agentId)?.commands(agentId) }.getOrNull() }
     }
 
-    suspend fun deliver(text: String, trusted: Boolean = false) {
-        if (chat.send(text, trusted)) return
+    suspend fun deliver(text: String, files: List<ChatAttachment>, trusted: Boolean = false) {
+        if (chat.send(text, files, codex, trusted)) return
         // refused: the message goes back in the field
         if (draft.text.isEmpty()) draft = TextFieldValue(text, TextRange(text.length))
-        chat.untrusted?.let { chat.untrusted = null; after = AfterTrust.Send(text); refusal = it }
+        if (attached.isEmpty()) attached += files
+        chat.untrusted?.let { chat.untrusted = null; after = AfterTrust.Send(text, files); refusal = it }
     }
+
+    /** Shown over the field, and on its way to the computer at once; its path comes when the computer has it. */
+    fun attach(p: Picked) {
+        if (attached.size >= ChatAttachment.MOST) return
+        val a = ChatAttachment(p.name, p.thumb, p.name.takeIf { model.demo != null })
+        attached += a
+        if (model.demo != null) return
+        fun change(f: (ChatAttachment) -> ChatAttachment) { val k = attached.indexOfFirst { it.id == a.id }; if (k >= 0) attached[k] = f(attached[k]) }
+        scope.launch {
+            try {
+                val path = (model.api(agentId) ?: throw realkit.RelayException.NotReachable(null)).upload(p.name, p.data, ChatAttachment.mime(p.name))
+                change { it.copy(path = path) }
+            } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                change { it.copy(failed = true) }
+                chat.error = "Couldn’t send ${if (a.isImage) "the photo" else a.name} to the computer. Remove it and try again."
+            }
+        }
+    }
+
+    fun take(uris: List<Uri>, photos: Boolean) = scope.launch {
+        val free = ChatAttachment.MOST - attached.size
+        if (uris.size > free) chat.error = "A message takes ${ChatAttachment.MOST} attachments at most."
+        uris.take(free).forEachIndexed { i, uri ->
+            try {
+                attach(if (photos) Pick.photo(context, uri, i + 1) else Pick.file(context, uri))
+            } catch (e: Pick.Refused) {
+                chat.error = e.message
+            }
+        }
+    }
+    val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(ChatAttachment.MOST)) { take(it, true) }
+    val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { take(it, false) }
 
     fun send() {
         val text = Slash.canonical(draft.text.trim(), commands)
-        if (text.isEmpty()) return
+        val sending = attached.toList()
+        if (text.isEmpty() && sending.isEmpty() || sending.any { it.path == null }) return
         draft = TextFieldValue()
+        attached.clear()
         acts()
-        if (termOpen && term.submit(text)) return
-        scope.launch { deliver(text) }
+        if (termOpen && term.submit(text, sending, codex)) return
+        scope.launch { deliver(text, sending) }
     }
 
     suspend fun resume(trusted: Boolean = false) {
@@ -180,7 +236,7 @@ fun ChatScreen(agentId: String, go: (Route) -> Unit, onBack: () -> Unit) {
         after = null
         busy = true
         try {
-            model.api(agentId)?.trust(e.path ?: agent?.cwd.orEmpty(), e.agent ?: agent?.kind ?: "claude", agent?.account)
+            model.trust(e, agent?.kind ?: "claude", agent?.account, agentId)
         } catch (x: Exception) {
             chat.error = AppModel.describe(x)
             return
@@ -188,7 +244,7 @@ fun ChatScreen(agentId: String, go: (Route) -> Unit, onBack: () -> Unit) {
             busy = false
         }
         when (then) {
-            is AfterTrust.Send -> { draft = TextFieldValue(); deliver(then.text, trusted = true) }
+            is AfterTrust.Send -> { draft = TextFieldValue(); attached.clear(); deliver(then.text, then.files, trusted = true) }
             AfterTrust.Resume -> resume(trusted = true)
             null -> {}
         }
@@ -243,10 +299,15 @@ fun ChatScreen(agentId: String, go: (Route) -> Unit, onBack: () -> Unit) {
         )
         // the keys a phone keyboard lacks are the terminal's; Chat answers with its own buttons
         if (showsTerminal || (terminal && chat.log.keysAllowed)) KeyRow(KEYS, ::key)
+        if (attached.isNotEmpty()) AttachmentStrip(attached) { attached -= it }
         val placeholder = if (chat.log.loaded && !canSend) chat.log.reason ?: "Read-only" else "Message"
         Composer(
             draft, { draft = it }, Modifier.focusRequester(field).onFocusChanged { focused = it.isFocused; if (it.isFocused) acted++ else browsing = false },
-            canSend, busy, placeholder, onSkills = {
+            canSend, attached.map { it.path != null }, busy, placeholder,
+            // a pick goes to the computer at once, so the permission comes before the picker
+            onPhotos = { model.sending { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) } },
+            onFiles = { model.sending { files.launch(arrayOf("*/*")) } },
+            onSkills = {
                 loadCommands()
                 if (draft.text.isBlank()) draft = TextFieldValue("/", TextRange(1)) else browsing = true
                 field.requestFocus()
@@ -257,7 +318,11 @@ fun ChatScreen(agentId: String, go: (Route) -> Unit, onBack: () -> Unit) {
     // the screen
 
     // the terminal's own ground from edge to edge, as on the iPhone
-    Column(Modifier.fillMaxSize().background(if (showsTerminal) termColors.background else palette.page).statusBarsPadding().navigationBarsPadding().imePadding()) {
+    Column(
+        Modifier.fillMaxSize().background(if (showsTerminal) termColors.background else palette.page).statusBarsPadding().navigationBarsPadding().imePadding()
+            // Ctrl K or ⌘K on a hardware keyboard: Go to Chat
+            .onPreviewKeyEvent { (it.type == KeyEventType.KeyDown && it.key == Key.K && (it.isMetaPressed || (it.isCtrlPressed && !term.typing))).also { hit -> if (hit) switching = true } },
+    ) {
         val place = model.space(agent?.spaceId)?.let { if (agent?.projectId == null) it.title else it.projectTitle(agent.projectId) }
         val via = when (chat.log.sendVia) {
             "attach" -> null
@@ -265,7 +330,7 @@ fun ChatScreen(agentId: String, go: (Route) -> Unit, onBack: () -> Unit) {
             "vscode" -> "in VS Code"
             else -> if (chat.log.loaded) "read-only" else null
         }
-        ChatBar(agentId, agent?.title ?: "Chat", listOfNotNull(agent?.let { statusLabel(it.status) }, place, via).joinToString(" · "), { focus.clearFocus(); switching = true }, onBack)
+        ChatBar(agentId, agent?.title ?: "Chat", listOfNotNull(agent?.let { statusLabel(it.status) }, place, via).joinToString(" · "), { focus.clearFocus(); switching = true }, go, onBack)
         ConnectionBanner()
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             Segments(listOf("terminal" to "Terminal", "chat" to "Chat"), model.chatMode, Modifier.widthIn(max = 280.dp).weight(1f, fill = false)) { model.chatMode = it }
@@ -282,7 +347,7 @@ fun ChatScreen(agentId: String, go: (Route) -> Unit, onBack: () -> Unit) {
                 }
             }
         }
-        Box(Modifier.weight(1f)) { if (terminal) terminalView() else TranscriptView(chat, acted, go) { m, n -> model.sending { acts(); chat.pick(m, n) } } }
+        Box(Modifier.weight(1f)) { if (terminal) terminalView() else TranscriptView(chat, acted, go, { viewing = it }) { m, n -> model.sending { acts(); chat.pick(m, n) } } }
         // typing straight into the terminal: its own keys are over the keyboard, the message field waits
         if (showsTerminal && term.typing) KeyRow(TERM_KEYS, { term.key(it) }, term) else bottomBar()
     }
@@ -295,23 +360,17 @@ fun ChatScreen(agentId: String, go: (Route) -> Unit, onBack: () -> Unit) {
             ChatFinder(agentId, q, Modifier.weight(1f)) { switching = false; go(Route.Chat(it)) }
         } }
     }
-    refusal?.let { e ->
-        val folder = e.path?.trimEnd('/')?.substringAfterLast('/')?.ifEmpty { null } ?: "this folder"
-        AlertDialog(
-            { refusal = null; after = null }, { TextButton({ refusal = null; scope.launch { trust(e) } }) { Words("Trust and Start", Type.headline, color = palette.link) } },
-            dismissButton = { TextButton({ refusal = null; after = null }) { Words("Cancel", Type.headline, color = palette.link) } },
-            title = { Words("Trust $folder?", Type.title) },
-            text = { Words("${e.path.orEmpty()}\n${AgentKind.name(e.agent ?: agent?.kind ?: "claude")} will be able to read and run code in this folder.", Type.sub) },
-            containerColor = palette.menu,
-        )
-    }
+    refusal?.let { e -> TrustDialog(e, agent?.kind ?: "claude", { refusal = null; after = null }) { refusal = null; scope.launch { trust(e) } } }
+    viewing?.let { f -> FileSheet(f.name, folderOf(f.path), f.line, if (f.space) ({ model.file(f, agentId) }) else null) { viewing = null } }
 }
 
 /** Back, the title that opens the switcher, and the chat's menu. */
 @Composable
-private fun ChatBar(agentId: String, title: String, subtitle: String, onTitle: () -> Unit, onBack: () -> Unit) {
+private fun ChatBar(agentId: String, title: String, subtitle: String, onTitle: () -> Unit, go: (Route) -> Unit, onBack: () -> Unit) {
     val model = LocalModel.current
     var menu by remember { mutableStateOf(false) }
+    var branching by remember { mutableStateOf(false) }
+    if (branching) model.agent(agentId)?.let { BranchDialog(it, { branching = false }) { id -> branching = false; go(Route.Chat(id)) } }
     Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(Icons.back, "Back", tint = palette.text, onClick = onBack)
         Column(
@@ -329,15 +388,62 @@ private fun ChatBar(agentId: String, title: String, subtitle: String, onTitle: (
                 IconButton(Icons.more, "More", tint = palette.text) { menu = true }
                 Menu(
                     menu, { menu = false },
-                    listOf(
+                    listOfNotNull(
                         MenuItem(if (a.pinned == true) "Unpin" else "Pin", Icons.pin) { model.pin(a) },
-                        MenuItem("Show on Map", Icons.map, enabled = a.spaceId != null) { model.mapFocus = a.spaceId }, null,
+                        // a chat with no message yet has nothing to copy
+                        if (a.canBranch) MenuItem("Branch…", Icons.branch, enabled = !a.lastPrompt.isNullOrEmpty() || !a.lastReply.isNullOrEmpty()) { branching = true } else null,
+                        MenuItem("Show on Map", Icons.map, enabled = a.spaceId != null) { model.mapFocus = a.spaceId },
+                    ) + listOf(
+                        null,
                         if (a.archived == true) MenuItem("Unarchive", Icons.archive) { model.unarchive(a) } else MenuItem("Archive", Icons.archive, danger = true) { model.archive(a); onBack() },
                     ),
                 )
             }
         }
     }
+}
+
+/** Branch…: a new chat with this one's conversation so far; this one goes on. A refusal stays in the dialog. */
+@Composable
+private fun BranchDialog(agent: realkit.Agent, onClose: () -> Unit, made: (String) -> Unit) {
+    val model = LocalModel.current
+    val scope = rememberCoroutineScope()
+    var name by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    fun branch() {
+        if (busy) return
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                // the name goes to the agent; without one nothing is sent
+                if (name.isBlank() || model.maySend()) made(model.branch(agent, name.trim()))
+            } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = "Could not branch. ${AppModel.describe(e)}"
+            }
+            busy = false
+        }
+    }
+    AlertDialog(
+        { if (!busy) onClose() }, { TextButton(::branch, enabled = !busy) { if (busy) CircularProgressIndicator(Modifier.size(20.dp), palette.secondary, 2.dp) else Words("Branch", Type.headline, color = palette.link) } },
+        dismissButton = { TextButton(onClose, enabled = !busy) { Words("Cancel", Type.headline, color = palette.link) } },
+        title = { Words("Branch Chat", Type.title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Words("A new chat with this conversation so far. This chat goes on by itself.", Type.sub)
+                BasicTextField(
+                    name, { name = it; error = null }, Modifier.fillMaxWidth().semantics { contentDescription = "Name, optional" }, !busy, textStyle = Type.body.copy(color = palette.text), singleLine = true, cursorBrush = SolidColor(palette.link),
+                    keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, imeAction = ImeAction.Done), keyboardActions = KeyboardActions { branch() },
+                    decorationBox = { inner -> Box(Modifier.clip(RoundedCornerShape(12.dp)).background(palette.fill).heightIn(min = 48.dp).padding(horizontal = 14.dp), Alignment.CenterStart) { if (name.isEmpty()) Words("Name (optional)", Type.body, color = palette.secondary, lines = 1); inner() } },
+                )
+                error?.let { Words(it, Type.sub, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, palette.failed) }
+            }
+        },
+        containerColor = palette.menu,
+    )
 }
 
 /** A switch of two or more views, as iOS's segmented control. */
@@ -352,7 +458,7 @@ fun Segments(items: List<Pair<String, String>>, selected: String, modifier: Modi
     }
 
 @Composable
-private fun TranscriptView(chat: ChatState, acted: Int, go: (Route) -> Unit, pick: (String, Int) -> Unit) {
+private fun TranscriptView(chat: ChatState, acted: Int, go: (Route) -> Unit, open: (FileLink) -> Unit, pick: (String, Int) -> Unit) {
     val model = LocalModel.current
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
@@ -395,7 +501,7 @@ private fun TranscriptView(chat: ChatState, acted: Int, go: (Route) -> Unit, pic
                 if (x.id == cut) branch()
                 when (x) {
                     is Transcript.Item.Message -> x.m.text.orEmpty().let { text ->
-                        Message(text, x.m.role == "user") { if (x.m.role == "user") UserBubble(text) else AgentText(text, chat.fresh == x.id) { if (chat.fresh == x.id) chat.fresh = null } }
+                        WithFiles(chat.agentId, text, open) { Message(text, x.m.role == "user") { if (x.m.role == "user") UserBubble(text) else AgentText(text, chat.fresh == x.id) { if (chat.fresh == x.id) chat.fresh = null } } }
                     }
                     is Transcript.Item.Steps -> StepsRow(x.list)
                     is Transcript.Item.Question -> QuestionCard(x.m, x.answered, chat.chosen[x.id], log.keysAllowed) { pick(x.id, it) }
@@ -414,19 +520,19 @@ private val Transcript.Item.time get() = when (this) {
     is Transcript.Item.Question -> m.ts
 }
 
-private class Key(val label: String, val name: String, val seq: String)
+private class PadKey(val label: String, val name: String, val seq: String)
 
-private val ESC = Key("Esc", "Escape", "\u001B")
-private val UP = Key("\u2191", "Up", "\u001B[A")
-private val DOWN = Key("\u2193", "Down", "\u001B[B")
-private val TAB = Key("Tab", "Tab", "\t")
-private val KEYS = listOf(ESC, UP, DOWN, Key("Enter", "Enter", "\r"), TAB, Key("\u21E7Tab", "Shift-Tab", "\u001B[Z"), Key("^C", "Control-C", "\u0003"))
+private val ESC = PadKey("Esc", "Escape", "\u001B")
+private val UP = PadKey("\u2191", "Up", "\u001B[A")
+private val DOWN = PadKey("\u2193", "Down", "\u001B[B")
+private val TAB = PadKey("Tab", "Tab", "\t")
+private val KEYS = listOf(ESC, UP, DOWN, PadKey("Enter", "Enter", "\r"), TAB, PadKey("\u21E7Tab", "Shift-Tab", "\u001B[Z"), PadKey("^C", "Control-C", "\u0003"))
 /** Over the keyboard while it types into the terminal; with Ctrl, which holds for the next key. */
-private val TERM_KEYS = listOf(ESC, TAB, UP, DOWN, Key("\u2190", "Left", "\u001B[D"), Key("\u2192", "Right", "\u001B[C"))
+private val TERM_KEYS = listOf(ESC, TAB, UP, DOWN, PadKey("\u2190", "Left", "\u001B[D"), PadKey("\u2192", "Right", "\u001B[C"))
 
 /** The keys a phone keyboard lacks, one tap each. */
 @Composable
-private fun KeyRow(keys: List<Key>, onKey: (String) -> Unit, term: TerminalSession? = null) =
+private fun KeyRow(keys: List<PadKey>, onKey: (String) -> Unit, term: TerminalSession? = null) =
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(48.dp), Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
         // seven keys in one row: a larger font would cut their names
         val d = androidx.compose.ui.platform.LocalDensity.current
@@ -444,14 +550,16 @@ private fun KeyRow(keys: List<Key>, onKey: (String) -> Unit, term: TerminalSessi
 
 @Composable
 private fun Composer(
-    text: TextFieldValue, onText: (TextFieldValue) -> Unit, modifier: Modifier, enabled: Boolean, busy: Boolean, placeholder: String, onSkills: () -> Unit, onSend: () -> Unit,
+    text: TextFieldValue, onText: (TextFieldValue) -> Unit, modifier: Modifier, enabled: Boolean, attached: List<Boolean>, busy: Boolean, placeholder: String,
+    onPhotos: () -> Unit, onFiles: () -> Unit, onSkills: () -> Unit, onSend: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
-    val can = enabled && text.text.isNotBlank()
+    val can = enabled && attached.all { it } && (attached.isNotEmpty() || text.text.isNotBlank())
+    val room = attached.size < ChatAttachment.MOST
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 8.dp).clip(RoundedCornerShape(24.dp)).background(palette.fill), verticalAlignment = Alignment.Bottom) {
         Box {
             IconButton(Icons.plus, "Attach", enabled = enabled) { menu = true }
-            Menu(menu, { menu = false }, listOf(MenuItem("Skills and commands", Icons.command, run = onSkills)))
+            Menu(menu, { menu = false }, listOf(MenuItem("Photos", Icons.image, enabled = room, run = onPhotos), MenuItem("Files", Icons.file, enabled = room, run = onFiles), MenuItem("Skills and commands", Icons.command, run = onSkills)))
         }
         BasicTextField(
             text, onText, modifier.weight(1f).semantics { contentDescription = placeholder }, enabled, textStyle = Type.body.copy(color = palette.text), maxLines = 6,
