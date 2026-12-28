@@ -11128,13 +11128,8 @@ try {
       }, '.fv', { narrow: true, closes: true }],
     ];
     // Sharing (?people=…, off otherwise)
-    const shareMenu = async (p) => {
-      await p.click('.row-agent:has-text("atlas-ui-polish")', { button: 'right' });
-      await p.click('.cm-item:has-text("Share…")');
-      await p.waitForSelector('.modal.sh [data-people]');
-    };
-    for (const [name, who, open] of [['Share Chat', 'maya', shareMenu], ['Share Chat, the first time', 'first', shareMenu], ['Open Invitation', 'maya', command('open invitation', 'Open Invitation…')]]) {
-      await check(`${name}: the window takes the keyboard, Tab and Shift+Tab stay in it, Esc gives it back (WebKit, Chromium)`, () => keepsKeyboard(`http://127.0.0.1:${PORT}/?fixtures=1&people=${who}`, open, '.modal.sh', {}));
+    for (const [name, who, open] of [['Share Chat', 'maya', chatMenu('Share…')], ['Share Chat, the first time', 'first', chatMenu('Share…')], ['Open Invitation', 'maya', command('open invitation', 'Open Invitation…')]]) {
+      await check(`${name}, sharing: the window takes the keyboard, Tab and Shift+Tab stay in it, Esc gives it back (WebKit, Chromium)`, () => keepsKeyboard(`http://127.0.0.1:${PORT}/?fixtures=1&people=${who}`, open, '.modal.sh', {}));
     }
     for (const [name, open, box, o] of windows) {
       await check(`${name}: the window takes the keyboard, Tab and Shift+Tab stay in it, Esc gives it back (WebKit, Chromium)`, () => keepsKeyboard(`http://127.0.0.1:${PORT}/?fixtures=1`, open, box, o));
