@@ -55,6 +55,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import realkit.ChatState as State
 import realkit.Offer
+import realkit.TourStep
 
 @Serializable
 sealed interface Route : NavKey {
@@ -76,6 +77,7 @@ sealed interface Route : NavKey {
 
 class MainActivity : ComponentActivity() {
     private val model get() = (application as RealApplication).model
+    private val tour get() = (application as RealApplication).tour
     private var offer by mutableStateOf<Offer?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -99,7 +101,7 @@ class MainActivity : ComponentActivity() {
                     model.foreground()
                     onStopOrDispose { model.background() }
                 }
-                CompositionLocalProvider(LocalModel provides model, LocalNow provides now) { App(offer) { offer = null } }
+                CompositionLocalProvider(LocalModel provides model, LocalNow provides now, LocalTour provides tour) { App(offer) { offer = null } }
             }
         }
     }
@@ -125,8 +127,9 @@ class MainActivity : ComponentActivity() {
         intent.getStringExtra("theme")?.let { model.theme = AppTheme.valueOf(it) }
         intent.getStringExtra("mode")?.let { model.chatMode = it }
         if (intent.getBooleanExtra("demo", false)) {
-            model.startDemo(intent.getStringExtra("teams"))
+            model.startDemo(intent.getStringExtra("teams"), if (intent.getBooleanExtra("computers", false)) DemoMachine.MORE else emptyList())
             model.demoBadge = false
+            tour.debug(intent.getStringExtra("tour"))
         }
         // --ez actions true: what the computer turns on; --es note n2; --es tab JOURNAL
         if (intent.hasExtra("actions")) model.journal.actions = intent.getBooleanExtra("actions", false)
@@ -144,6 +147,7 @@ class MainActivity : ComponentActivity() {
         // --ez deadpush true: the push service forgets this phone's addresses
         if (intent.getBooleanExtra("deadpush", false)) model.scope.launch { model.machines.forEach { model.push.kill(it.id) }; model.registerPush() }
         intent.getStringExtra("open")?.let { model.opening = it }
+        intent.getStringExtra("page")?.let { name -> tour.page = listOf(Page.Settings, Page.Computers, Page.Ai, Page.About).first { it.toString() == name } }
     }
 }
 
@@ -217,11 +221,12 @@ private fun Tabs() {
     // from another tab's first screen Back goes to Spaces, then out of the app
     BackHandler(model.tab != Tab.SPACES && stack.size == 1) { model.tab = Tab.SPACES }
     val back: () -> Unit = { if (stack.last() == Route.NewChat) model.newChat = null; if (stack.size > 1) stack.removeAt(stack.size - 1) }
+    val bar = stack.last().let { it !is Route.Chat && it !is Route.Note && it != Route.NewChat && it != Route.NewSpace && it !is Page }
     Column(Modifier.fillMaxSize()) {
         NavDisplay(
             stack, Modifier.weight(1f), onBack = back,
             entryProvider = entryProvider {
-                entry<Route.Home> { HomeScreen(stack::open) { HomeMenu() } }
+                entry<Route.Home> { HomeScreen(stack::open) { IconButton(Icons.settings, "Settings") { stack.open(Page.Settings) } } }
                 entry<Route.Search> { SearchScreen(stack::open) }
                 entry<Route.Space> { SpaceScreen(it.id, stack::open, back) }
                 entry<Route.Project> { ProjectScreen(it.spaceId, it.projectId, stack::open, back) }
@@ -232,13 +237,15 @@ private fun Tabs() {
                 entry<Route.NewChat> { NewChatScreen { model.newChat = null; stack.remove(Route.NewChat) } }
                 entry<Route.NewSpace> { NewSpaceScreen(back) { stack.open(Route.Space(it)) } }
                 entry<Route.Chat> { ChatScreen(it.id, stack::open, back) }
+                settingsPages(stack::open, back) { while (stack.last() is Page) stack.removeAt(stack.size - 1) }
             },
         )
-        if (stack.last().let { it !is Route.Chat && it !is Route.Note && it != Route.NewChat && it != Route.NewSpace }) TabBar { tab ->
+        if (bar) TabBar { tab ->
             // a second tap on the open tab goes to its first screen
             if (model.tab == tab) while (stack.size > 1) stack.removeAt(stack.size - 1) else model.tab = tab
         }
     }
+    GettingStartedLayer(stack, bar)
 }
 
 /** The tabs of the bar, in the iPhone's order. A tab joins when its screens are ready. */
@@ -251,7 +258,7 @@ private fun TabBar(pick: (Tab) -> Unit) {
     val due = model.journal.due(LocalNow.current).size
     NavigationBar(containerColor = palette.card, tonalElevation = 0.dp) {
         for ((tab, icon) in TABS) NavigationBarItem(
-            model.tab == tab, { pick(tab) },
+            model.tab == tab, { pick(tab) }, modifier = Modifier.tourTarget(TourStep.MAP, tab == Tab.MAP),
             icon = {
                 val (count, spoken) = when (tab) { Tab.SPACES -> needs to "$needs need you"; Tab.JOURNAL -> due to plural(due, "reminder"); else -> 0 to "" }
                 BadgedBox({ if (count > 0) Badge(Modifier.semantics { contentDescription = spoken }, palette.badge, Color.White) { Words("$count", Type.small.copy(fontWeight = FontWeight.Bold), color = Color.White) } }) { Glyph(icon, 24.dp, if (model.tab == tab) palette.accent else palette.text) }
@@ -260,21 +267,4 @@ private fun TabBar(pick: (Tab) -> Unit) {
             colors = NavigationBarItemDefaults.colors(indicatorColor = if (palette.dark) Color(0xFF3A3A3C) else Color(0xFFE8E8ED)),
         )
     }
-}
-
-/** Home's menu: the computer and the theme (all of Settings comes later). */
-@Composable
-private fun HomeMenu() {
-    val model = LocalModel.current
-    var open by remember { mutableStateOf(false) }
-    var removing by remember { mutableStateOf<Machine?>(null) }
-    Box {
-        IconButton(Icons.settings, "Settings") { open = true }
-        Menu(
-            open, { open = false },
-            AppTheme.entries.map { t -> MenuItem("${t.label} theme", if (model.theme == t) Icons.check else Icons.moon) { model.theme = t } } +
-                if (model.demo != null) emptyList() else listOf(null) + model.machines.map { m -> MenuItem("Unpair ${m.name}…", Icons.link, danger = true) { removing = m } },
-        )
-    }
-    removing?.let { m -> Ask("Unpair ${m.name}?", "Its chats leave this phone and stay on the computer. To come back, scan the code again.", "Unpair", { removing = null }, danger = true) { removing = null; model.remove(m) } }
 }

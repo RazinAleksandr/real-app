@@ -18,6 +18,7 @@ What it has and what the iPhone app has is one list, [docs/phone-parity.json](..
 | `core/` | the phone's logic without Android, the same as `ios/RealKit`: the encrypted relay session, the API, the order of the lists, the permission to send, the transcript, Markdown. Runs and is tested on a computer |
 | `app/` | the screens. `AppModel.kt` is the state (paired computers, chats, the demo), `MainActivity.kt` the tabs and their stacks, then one file per screen |
 | `app/…/Icons.kt`, `app/src/main/assets/demo.json` | written by `scripts/generate.mjs` from the web app's icons and the iPhone app's fixtures: change them there |
+| `assets/licenses` | the licences About Real shows: a new library adds its own |
 | `app/src/debug/assets`, `core/src/test/resources/map-layout.json` | also from `generate.mjs`: larger teams for screenshots of debug builds (`--es teams fleet` or `many`), and the web's Map layout that `MapTest` compares with |
 
 - **Libraries**: Compose, Navigation 3 and CameraX from AndroidX; kotlinx coroutines and serialization; OkHttp (the
@@ -98,3 +99,5 @@ Debug builds open a screen of the demo for screenshots:
 `adb shell am start -n local.real.phone/.MainActivity --ez demo true --es open a1 --es mode chat --es theme DARK`.
 `--ez deadpush true` makes the push service forget this phone, and the app must get a new address by itself.
 The Map: `--es tab MAP --es teams many`; `--ez reader true` shows it as TalkBack gets it.
+Settings: `--es page Settings` (or `Computers`, `Ai`, `About`); the demo with three computers: `--ez computers true`;
+what comes by itself: `--es tour tour` (or `map`, `list`), else the demo of these commands shows none of it.

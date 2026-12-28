@@ -180,9 +180,9 @@ private fun MapBar(state: MapState, subtitle: String) {
         if (teams) Modes(Modifier)
     }
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp).heightIn(min = 56.dp), Alignment.Center) {
-        val modes = 140.dp * scale
+        val modes = 128.dp * scale
         // in the middle when there is room, as on the iPhone, else in what the switch leaves
-        val middle = maxWidth >= modes * 2 + 120.dp * scale
+        val middle = maxWidth >= modes * 2 + 110.dp * scale
         if (teams) Modes(Modifier.align(Alignment.CenterStart).width(modes))
         Title(if (teams && !middle) Modifier.fillMaxWidth().padding(start = modes) else Modifier)
     }

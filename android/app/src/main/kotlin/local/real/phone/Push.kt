@@ -197,7 +197,8 @@ fun turnOnNotifications(): () -> Unit {
     val model = LocalModel.current
     val question = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { model.push.wasAsked(); model.registerPush() }
     return {
-        val may = android.os.Build.VERSION.SDK_INT >= 33 && (!model.push.asked || (c as? Activity)?.let { ActivityCompat.shouldShowRequestPermissionRationale(it, Manifest.permission.POST_NOTIFICATIONS) } == true)
+        // the demo asks for nothing
+        val may = model.demo == null && android.os.Build.VERSION.SDK_INT >= 33 && (!model.push.asked || (c as? Activity)?.let { ActivityCompat.shouldShowRequestPermissionRationale(it, Manifest.permission.POST_NOTIFICATIONS) } == true)
         if (model.push.state != Push.State.ON && may) question.launch(Manifest.permission.POST_NOTIFICATIONS)
         else c.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, c.packageName))
     }
