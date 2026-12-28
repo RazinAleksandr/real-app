@@ -1366,8 +1366,8 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   (a project left empty shows its 3 newest). In a Space a project shows about 6 (`limit`): past 8, the newest that fit
   plus every pinned, waiting and working one; the rest join the older ones, and **Show less** hides them again. A
   project's row starts with the chevron: a tap folds it (`UserDefaults` `collapsedProjects`), and new activity does not
-  unfold it. It ends with **+** (its own button, at least 44 pt), a new chat in that project, folded or open; an open
-  project starts with a **New Chat** row. General is listed also without chats. Other has neither. While a list is touched or
+  unfold it. It ends with **+** (its own button, at least 44 pt), a new chat in that project, folded or open, and the
+  only button for it there. An open project without chats says "No chats yet". General is listed also without chats. Other has neither. While a list is touched or
   scrolled and 2 s after (`onScrollPhaseChange`), its order is held: rows show the live status in place, and the new
   order comes in animated. New Space (`NewSpaceSheet` in `ios/Real/NewSpaceView.swift`, folder rules in `NewSpace`),
   New project (`NewProjectField`) and the projects' order and folding (`ChatOrder.spaceProjects`, `ChatOrder.folded`;

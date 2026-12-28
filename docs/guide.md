@@ -585,7 +585,7 @@ Every Space starts at **Off**: nothing is looked at until you pick a level. `"fe
   or **Skip** leaves a **Get started** list over the tab bar ("N of 3", the next step's button, **Show Me**); its
   title folds it, × closes it. **About Real** (in the computer menu) has **Take the Tour** and **Show Checklist**. An
   iPhone paired before this version never starts it on its own.
-- **New chat**: tap **+** at a project, **New Chat** at the top of its chats, or the pencil at the top. Write what it
+- **New chat**: tap **+** at a project, or the pencil at the top. Write what it
   should do and tap the arrow: the chat starts on the Mac and opens. You can also start without a message.
   - The title says where the chat goes. Tap it for another project or Space.
   - Over the keyboard is the **agent with its account**. Tap it for another agent. When the computer has several

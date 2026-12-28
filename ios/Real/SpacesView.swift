@@ -548,8 +548,8 @@ struct SpaceView: View {
     openedRaw = o.sorted().joined(separator: "\n")
   }
 
-  /// A project's row (nil: General), which opens and folds it, with + for a new chat; when open, New Chat and its
-  /// chats under it.
+  /// A project's row (nil: General), which opens and folds it, with + for a new chat (the only button for it
+  /// here); when open, its chats under it.
   @ViewBuilder private func projectRows(_ space: Space?, _ pid: String?, _ list: [Agent]) -> some View {
     let key = "\(spaceId)/\(pid ?? "general")"
     let folded = ChatOrder.folded(key, empty: list.isEmpty, collapsed: lines(collapsedRaw), opened: lines(openedRaw))
@@ -560,13 +560,8 @@ struct SpaceView: View {
       withAnimation(.snappy) { setFolded(key, !folded) }
     }
     if !folded {
-      if let new {
-        Button(action: new) {
-          Label("New Chat", systemImage: "square.and.pencil").frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
-        }
-        .padding(.leading, 14)
-        .disabled(!model.isReachable(spaceId))
-        .accessibilityHint("Starts a chat in \(title).")
+      if list.isEmpty {
+        Text("No chats yet").font(.subheadline).foregroundStyle(.secondary).padding(.leading, 14)
       }
       ForEach(order.shown) { a in row(a) }
       if !order.older.isEmpty {
