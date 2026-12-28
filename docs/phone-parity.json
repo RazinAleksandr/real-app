@@ -230,7 +230,7 @@
         { "id": "switcher.pick", "does": "Tap a chat: opens it over this one, so Back returns here", "ios": "SpacesView.swift", "iosMark": "openChat(id)", "android": "done", "androidFile": "android/app/src/main/kotlin/local/real/phone/ChatScreen.kt", "androidMark": "switching = false; go(Route.Chat(it))" },
         { "id": "switcher.search", "does": "Its search field finds every chat, as the Search tab does", "ios": "SpacesView.swift", "iosMark": "SwitcherList(current: current, query: query)", "android": "done", "androidFile": "android/app/src/main/kotlin/local/real/phone/ChatScreen.kt", "androidMark": "ChatFinder(agentId, q" },
         { "id": "switcher.current", "does": "The chat you are in cannot be picked", "ios": "SpacesView.swift", "iosMark": ".disabled(a.id == current)", "android": "done", "androidFile": "android/app/src/main/kotlin/local/real/phone/Lists.kt", "androidMark": "if (a.id == current) return@card" },
-        { "id": "switcher.close", "does": "Close, or drag the sheet down; it opens half height and grows", "ios": "SpacesView.swift", "iosMark": "Button(\"Close\", systemImage: \"xmark\") { dismiss() }", "android": "done", "androidFile": "android/app/src/main/kotlin/local/real/phone/ChatScreen.kt", "androidMark": "if (switching) ModalBottomSheet({ switching = false }" }
+        { "id": "switcher.close", "does": "Close, or drag the sheet down; it opens half height and grows", "ios": "SpacesView.swift", "iosMark": "Button(\"Close\", systemImage: \"xmark\") { dismiss() }", "android": "done", "androidFile": "android/app/src/main/kotlin/local/real/phone/ChatScreen.kt", "androidMark": "if (switching) Sheet(\"Go to Chat\", { switching = false }" }
       ]
     },
     {

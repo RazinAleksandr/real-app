@@ -70,17 +70,18 @@ if (serve) world();
 fs.chmodSync(FAKE, 0o755);
 
 /** --serve: a computer to try every screen on: a running chat, two asleep (one in a folder its agent does not trust yet),
- * a project in Git with a worktree, and files of each kind the chat names. */
+ * a project in Git with worktrees, and files of each kind the chat names. */
 function world() {
   fs.copyFileSync(path.join(android, 'scripts', 'fake-claude.cjs'), FAKE);
   const acme = path.dirname(WORK);
   const git = (cwd, ...a) => execFileSync('git', ['-c', 'user.name=Dev', '-c', 'user.email=dev@acme.example', ...a], { cwd, stdio: 'ignore' });
-  const api = path.join(acme, 'api', 'api-main');
+  const api = path.join(acme, 'api');
   const old = path.join(acme, 'old');
   for (const d of [api, old]) fs.mkdirSync(d, { recursive: true });
   git(api, 'init', '-q', '-b', 'main');
   git(api, 'commit', '-q', '--allow-empty', '-m', 'Start');
-  git(api, 'worktree', 'add', '-q', '../api-login', '-b', 'feat/login');
+  // more than six: the list gets a search
+  for (const w of ['login', 'docs', 'search', 'cache', 'limits', 'errors', 'dark']) git(api, 'worktree', 'add', '-q', `../api-${w}`, '-b', `feat/${w}`);
   fs.writeFileSync(path.join(TMP, '.claude.json'), JSON.stringify({ projects: Object.fromEntries([acme, WORK, api].map((p) => [p, { hasTrustDialogAccepted: true }])) }));
   fs.writeFileSync(path.join(TMP, 'sessions.json'), JSON.stringify([{ sessionId: SESSION, id: SESSION.slice(0, 8), cwd: WORK, name: 'e2e-term', startedAt: Date.now() }]));
   const chat = (cwd, id, ask, answer) => {
@@ -90,8 +91,8 @@ function world() {
     // a chat of one prompt is not listed
     fs.writeFileSync(f, row('user', 'Hello.', 1) + row('assistant', [{ type: 'text', text: 'Hello.' }], 2) + row('user', ask, 3) + row('assistant', [{ type: 'text', text: answer }], 4));
   };
-  chat(WORK, '0e2e0000-0000-4000-8000-000000000002', 'Where are the files?', 'A picture `chart.png`, a report report.pdf, a sound done.wav, a clip demo.mp4, an archive data.zip and code in src/app.ts:3. Outside: /etc/hosts.');
-  chat(old, '0e2e0000-0000-4000-8000-000000000003', 'Is anyone there?', 'Yes, in a folder that is not trusted yet.');
+  chat(WORK, '0e2e0002-0000-4000-8000-000000000002', 'Where are the files?', 'A picture `chart.png`, a report report.pdf, a sound done.wav, a clip demo.mp4, an archive data.zip and code in src/app.ts:3. Outside: /etc/hosts.');
+  chat(old, '0e2e0003-0000-4000-8000-000000000003', 'Is anyone there?', 'Yes, in a folder that is not trusted yet.');
   fs.mkdirSync(path.join(WORK, 'src'));
   fs.writeFileSync(path.join(WORK, 'src', 'app.ts'), 'const a = 1\nconst b = 2\nexport const c = a + b\n');
   fs.writeFileSync(path.join(WORK, 'data.zip'), Buffer.from('504b0506' + '00'.repeat(18), 'hex'));

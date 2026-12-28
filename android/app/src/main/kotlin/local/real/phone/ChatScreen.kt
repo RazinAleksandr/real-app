@@ -36,10 +36,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -106,7 +103,6 @@ private sealed interface AfterTrust {
  * cannot show. */
 private enum class TermState { LIVE, ASLEEP, ELSEWHERE }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatScreen(agentId: String, go: (Route) -> Unit, onBack: () -> Unit) {
     val model = LocalModel.current
@@ -352,13 +348,10 @@ fun ChatScreen(agentId: String, go: (Route) -> Unit, onBack: () -> Unit) {
         if (showsTerminal && term.typing) KeyRow(TERM_KEYS, { term.key(it) }, term) else bottomBar()
     }
 
-    if (switching) ModalBottomSheet({ switching = false }, sheetState = rememberModalBottomSheetState(), containerColor = if (palette.dark) palette.card else palette.ground) {
+    if (switching) Sheet("Go to Chat", { switching = false }, tall = true) {
         var q by remember { mutableStateOf("") }
-        Raised { Column(Modifier.fillMaxHeight()) {
-            Words("Go to Chat", Type.title, Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp))
-            SearchField(q, { q = it }, Modifier.padding(horizontal = 16.dp))
-            ChatFinder(agentId, q, Modifier.weight(1f)) { switching = false; go(Route.Chat(it)) }
-        } }
+        SearchField(q, { q = it }, Modifier.padding(horizontal = 16.dp))
+        ChatFinder(agentId, q, Modifier.weight(1f)) { switching = false; go(Route.Chat(it)) }
     }
     refusal?.let { e -> TrustDialog(e, agent?.kind ?: "claude", { refusal = null; after = null }) { refusal = null; scope.launch { trust(e) } } }
     viewing?.let { f -> FileSheet(f.name, folderOf(f.path), f.line, if (f.space) ({ model.file(f, agentId) }) else null) { viewing = null } }

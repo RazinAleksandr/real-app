@@ -86,7 +86,8 @@ cd android
 cd android
 ./gradlew :core:test assembleDebug lint       # the protocol runs on the vectors the server and the iPhone app use
 node scripts/e2e.mjs                          # pairs with a scratch server through a local relay: lists, chat, terminal
-node scripts/e2e.mjs --serve                  # the same server for the app in an emulator: it prints a pairing link
+node scripts/e2e.mjs --serve                  # a computer for the app in an emulator: it prints a pairing link. Its stand-in claude
+                                              # starts, resumes and branches chats, and asks to trust a folder
 node ../scripts/phone-parity.mjs              # the list of screens and actions
 node play/check.mjs                           # the Google Play texts
 ```
