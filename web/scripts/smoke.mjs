@@ -170,10 +170,10 @@ try {
       expect(await p.locator('.tab:has-text("streaming-vocoder")').count() === 1, 'duplicate target tab');
       expect(!await p.locator('.tab:has-text("voice-latency")').count(), 'old terminal tab');
       await p.keyboard.press('Meta+g');
-      await p.waitForFunction(() => window.__orbitMap?.connections().some(e => e.from === 'voice-latency' && e.to === 'streaming-vocoder'));
-      await p.waitForFunction(() => !window.__orbitMap.busy());
+      await p.waitForFunction(() => window.__orbitMap && !window.__orbitMap.busy());
       const pt = await p.evaluate(id => window.__orbitMap.point(id), ids[1]);
       await p.mouse.click(pt.x, pt.y);
+      await p.waitForSelector(`.tl-branch[data-from="${ids[0]}"][data-to="${ids[1]}"]`, { state: 'attached' });
       await p.click('.map-card button:has-text("voice-latency")');
       await p.waitForSelector('.tab.active:has-text("voice-latency")');
     } finally { await p.close(); }
@@ -377,17 +377,20 @@ try {
     await page.waitForSelector('.ml-root:has-text("northwind/")');
   });
 
-  await check('Map points from a chat to its branch, separately from delegation, and names the source', async () => {
-    const connections = () => page.evaluate(() => window.__orbitMap.connections());
-    const links = await connections();
-    const branches = links.filter(e => e.type === 'branches' && e.to === 'streaming-vocoder');
-    expect(branches.length === 1 && branches[0].from === 'voice-latency' && branches[0].arrow === 'triangle', JSON.stringify(links));
-    expect(links.some(e => e.type === 'delegates' && e.from === 'research-planning' && e.to === 'voice-latency'), 'missing delegation');
-    expect(!links.some(e => e.to === 'orbit-map-design'), 'link to a deleted source');
+  await check('Map points from a chat to its branch while the pointer is on it, and names the source', async () => {
+    const id = (name) => page.evaluate((n) => window.__orbitMap.idOf(n), name);
+    expect(!(await page.locator('.tl-branch').count()), 'a branch line with no chat pointed at');
+    const lost = await mapPoint('orbit-map-design');
+    await page.mouse.move(lost.x, lost.y);
+    await page.waitForSelector('.map-tip:has-text("orbit-map-design")', { timeout: 2500 });
+    await page.waitForTimeout(300);
+    expect(!(await page.locator('.tl-branch').count()), 'link to a deleted source');
     const pt = await mapPoint('streaming-vocoder');
     await page.mouse.move(pt.x, pt.y);
     await page.waitForSelector('.map-tip:has-text("Branched from voice-latency")', { timeout: 2500 });
-    expect((await connections()).some(e => e.to === 'streaming-vocoder' && e.highlighted), 'edge not highlighted');
+    const line = page.locator(`.tl-branch[data-from="${await id('voice-latency')}"][data-to="${await id('streaming-vocoder')}"]`);
+    await line.waitFor({ state: 'attached', timeout: 2500 });
+    expect((await line.getAttribute('marker-end')) === 'url(#tl-arrow)', 'the line has no arrow at the branch');
     await page.mouse.click(pt.x, pt.y);
     await page.waitForSelector('.map-card:has-text("Branched from") button:has-text("voice-latency")', { timeout: 2500 });
     await page.keyboard.press('Escape');
@@ -2538,6 +2541,103 @@ try {
     await page.waitForSelector('.tab.active:has-text("atlas-evals")');
   });
 
+  await check('Map: a lead chat has its count; its team\'s lines show only on hover or pick, and a report runs along its line once', async () => {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    p.setDefaultTimeout(5000);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.activity-bar');
+      await p.keyboard.press('Meta+g');
+      const idle = () => p.waitForFunction(() => window.__orbitMap && !window.__orbitMap.busy());
+      await idle();
+      const at = (name) => p.evaluate((n) => window.__orbitMap.point(window.__orbitMap.idOf(n)), name);
+      const lines = p.locator('.tl-team .tl-line');
+      await p.waitForSelector('.tl-lead text:text-is("2")', { state: 'attached' });
+      expect(!(await lines.count()), 'lines at rest');
+      const lead = await at('research-planning');
+      await p.mouse.move(lead.x, lead.y);
+      await p.waitForSelector('.map-tip:has-text("Leads 2 chats")');
+      await p.waitForFunction(() => document.querySelectorAll('.tl-team .tl-line').length === 2);
+      // the times of the messages come with the graph a moment later: one waits for you, one reported
+      await p.waitForFunction(() => /1\sneeds\syou · 1\sreported/.test(document.querySelector('.map-tip')?.innerText));
+      expect((await p.locator('.tl-mark.reported').count()) === 1, 'the helper that reported has no mark');
+      // the tooltip covers neither the team nor the names of the Spaces
+      const covers = await p.evaluate(() => {
+        const t = document.querySelector('.map-tip').getBoundingClientRect();
+        const chats = ['research-planning', 'voice-latency', 'dash-gpu-usage'].map((n) => window.__orbitMap.rect(window.__orbitMap.idOf(n)));
+        const names = [...document.querySelectorAll('.ml-space')].map((e) => e.getBoundingClientRect()).map((r) => ({ x1: r.left, y1: r.top, x2: r.right, y2: r.bottom }));
+        return [...chats, ...names].filter((r) => r.x1 < t.right && r.x2 > t.left && r.y1 < t.bottom && r.y2 > t.top).length;
+      });
+      expect(covers === 0, `the tooltip covers ${covers} of them`);
+      await p.mouse.move(700, 890);
+      await p.waitForFunction(() => !document.querySelector('.tl-team'));
+      // picked: the card lists the team, and a row goes to that chat
+      await p.mouse.click(lead.x, lead.y);
+      await p.waitForSelector('.map-card .mc-mate:has-text("dash-gpu-usage"):has-text("Reported back")');
+      expect((await lines.count()) === 2, 'no lines for the picked chat');
+      await p.click('.map-card .mc-mate:has-text("voice-latency")');
+      await p.waitForSelector('.map-card .mc-given:has-text("research-planning"):has-text("no report yet")');
+      await p.waitForSelector('.tl-own', { state: 'attached' });
+      await p.keyboard.press('Escape');
+      await p.mouse.move(700, 890);
+      await p.waitForFunction(() => !document.querySelector('.tl-team'));
+      // a report: one spark along the line, then nothing moves
+      await p.evaluate(() => window.__orbitFixtureTalk('voice-latency', 'research-planning', 'Under 400 ms now.'));
+      await p.waitForSelector('.tl-pulse', { state: 'attached' });
+      await p.waitForFunction(() => !document.querySelector('.tl-pulse'));
+      await idle();
+      const now = await at('voice-latency');
+      await p.mouse.click(now.x, now.y);
+      await p.waitForSelector('.map-card .mc-given:has-text("reported")');
+    } finally { await p.close(); }
+  });
+
+  await check('Map: Team lists a lead\'s work by what needs you first; arrows, Enter and Esc work; the phone has it too', async () => {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    p.setDefaultTimeout(5000);
+    const m = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    m.setDefaultTimeout(5000);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.activity-bar');
+      await p.keyboard.press('Meta+g');
+      await p.click('.map-mode button:text-is("Team")');
+      await p.waitForSelector('.tv-lead:has-text("research-planning"):has-text("2 chats")');
+      await p.waitForSelector('.tv-head:has-text("Reported back")'); // the messages' times have come
+      const heads = await p.locator('.tv-head').allInnerTexts();
+      expect(heads.map((h) => h.replace(/\s*\d+$/, '')).join() === 'Needs you,Reported back', `groups: ${heads}`);
+      expect((await p.locator('.tv-row .tv-name').allInnerTexts()).join() === 'voice-latency,dash-gpu-usage', 'the order of the rows');
+      expect(!(await p.locator('.map-legend, .map-tools, .map-crumbs').count()), 'the Map\'s own tools show over Team');
+      expect((await p.locator('.tv-row.reported .tv-tick').count()) === 1 && (await p.locator('.tv-row.needs .tv-bar.needs').count()) === 1, 'the time lines');
+      // a click shows the chat's card, Esc closes it, then goes back to the Map
+      await p.click('.tv-row:has-text("dash-gpu-usage")');
+      await p.waitForSelector('.map-card:has-text("dash-gpu-usage") .mc-given:has-text("research-planning")');
+      await p.keyboard.press('Escape');
+      await p.waitForSelector('.map-card', { state: 'detached' });
+      // a report moves its row while the view is open
+      await p.evaluate(() => window.__orbitFixtureTalk('research-planning', 'dash-gpu-usage', 'Add a weekly view.'));
+      await p.waitForSelector('.tv-row.working:has-text("dash-gpu-usage")');
+      await p.keyboard.press('Escape');
+      await p.waitForSelector('.team-view', { state: 'detached' });
+      await p.waitForSelector('.map-legend');
+      // keyboard: down to the first row, Enter opens it
+      await p.click('.map-mode button:text-is("Team")');
+      await p.locator('.tv-lead').focus();
+      await p.keyboard.press('ArrowDown');
+      expect((await p.evaluate(() => document.activeElement.querySelector('.tv-name')?.textContent)) === 'voice-latency', 'ArrowDown does not reach the first row');
+      await p.keyboard.press('Enter');
+      await p.waitForSelector('.tab.active:has-text("voice-latency")');
+
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await m.locator('.m-tab[data-tab="map"]').tap();
+      await m.tap('.map-mode button:text-is("Team")');
+      await m.tap('.tv-row:has-text("voice-latency")');
+      await m.waitForSelector('.map-card.sheet:has-text("voice-latency")');
+      const free = await m.evaluate(() => document.querySelector('.map-card.sheet').getBoundingClientRect().bottom <= document.querySelector('.m-tabbar').getBoundingClientRect().top);
+      expect(free, 'the tab bar covers the card');
+    } finally { await p.close(); await m.close(); }
+  });
+
   await check('Map: double-click opens a chat; search highlights matches', async () => {
     await page.keyboard.press('Meta+g');
     await mapIdle();
@@ -2847,7 +2947,9 @@ try {
     await m.touchscreen.tap(p.x, p.y);
     await m.waitForSelector('.map-card.sheet:has-text("atlas-main")');
     expect((await m.locator('.map-view.mobile .chips').count()) === 0, 'the narrow Map shows the time chips');
-    expect((await m.innerText('.map-range-menu')).trim() === 'All time', `time window: ${await m.innerText('.map-range-menu')}`);
+    // zoomed in, with no filter on, the button is its icon: the crumbs get the room
+    const range = await m.getAttribute('.map-range-menu', 'aria-label');
+    expect(range === 'Time window: All time' && !(await m.innerText('.map-range-menu')).trim(), `time window: ${range}`);
     await m.click('.map-range-menu');
     const items = (await m.locator('.context-menu .cm-item').allTextContents()).map((t) => t.replace('✓', '').trim());
     expect(items.join() === 'Today,7 days,30 days,All time', `menu: ${items}`);

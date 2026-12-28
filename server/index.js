@@ -278,17 +278,21 @@ function graphPayload(spaceFilter) {
       edges.push({ source: parentNode, target: a.id, type: 'contains' });
     }
   }
+  // `since` and `at`: the first and the last message this way, when known
+  const links = new Map(registry.links().map((l) => [`${l.from}>${l.to}`, l]));
   const seenEdge = new Set();
   const delegate = (from, to) => {
-    if (!ids.has(from) || !ids.has(to) || seenEdge.has(`${from}>${to}`)) return;
-    seenEdge.add(`${from}>${to}`);
-    edges.push({ source: from, target: to, type: 'delegates' });
+    const key = `${from}>${to}`;
+    if (!ids.has(from) || !ids.has(to) || seenEdge.has(key)) return;
+    seenEdge.add(key);
+    const l = links.get(key);
+    edges.push({ source: from, target: to, type: 'delegates', since: l?.first || null, at: l?.last || null });
   };
   for (const a of list) {
     if (a.parent) delegate(a.parent, a.id);
     if (a.branchOf !== a.id && ids.has(a.branchOf)) edges.push({ source: a.branchOf, target: a.id, type: 'branches' });
   }
-  for (const [from, to] of registry.links()) delegate(from, to);
+  for (const l of links.values()) delegate(l.from, l.to);
   return { nodes, edges };
 }
 
@@ -957,6 +961,7 @@ function broadcast(msg) {
 // This machine's chats and the other machines' (lib/machines.js), one list.
 const allAgents = (own = registry.list()) => [...own, ...machines.agents()];
 registry.on('agents', (list) => broadcast({ type: 'agents', agents: allAgents(list) }));
+registry.on('talk', (talk) => broadcast({ type: 'talk', ...talk })); // one chat wrote to another
 machines.on('agents', () => broadcast({ type: 'agents', agents: allAgents() }));
 machines.on('spaces', () => broadcast({ type: 'spaces' }));
 machines.on('machines', () => broadcast({ type: 'machines' }));

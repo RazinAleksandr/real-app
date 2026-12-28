@@ -143,6 +143,7 @@ export class Agents {
         projectSet: project ? (runIn === 'root' ? project.id : undefined) : GENERAL, // made in General: stays there, no guess
       });
       await this.registry.refresh(true);
+      if (String(prompt ?? '').trim()) this.registry.addLink(parentId, r.id);
       return this.require(r.id);
     }
     // New chats run on the Space's Claude account, or the one picked in the form.
@@ -156,6 +157,7 @@ export class Agents {
       projectSet: project ? (runIn === 'root' ? project.id : undefined) : GENERAL, // made in General: stays there, no guess
     });
     await this.registry.refresh(true);
+    if (String(prompt ?? '').trim()) this.registry.addLink(parentId, entry.sessionId);
     return this.require(entry.sessionId);
   }
 
