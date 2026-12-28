@@ -49,6 +49,9 @@ const relay = await startDevRelay({ staticDir: path.join(repo, 'relay', 'public'
 const { ORBIT_PARENT_PID: _parent, ...env } = process.env;
 const servers = [];
 async function startServer(name, port) {
+  // Only our own: something else on the port (a `vite preview` passes /api on to the installed Real) would be switched on
+  // at the relay and paired with instead of the scratch server.
+  if (await fetch(`http://127.0.0.1:${port}/`).then(() => true, () => false)) throw new Error(`port ${port} is taken: stop what runs there, or set RELAY_SMOKE_PORT`);
   const home = path.join(TMP, name);
   fs.mkdirSync(home, { recursive: true });
   fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ port, activeDays: 1, remote: { enabled: false } }));
