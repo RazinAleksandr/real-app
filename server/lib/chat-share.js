@@ -69,8 +69,8 @@ export class ChatShares extends EventEmitter {
     this.reports = d.reports || [];
     this.last = 0; // the terminals were not watched while Real was off
     const p = this.people;
-    this.off = [];
-    const on = (ev, fn) => { p.on(ev, fn); this.off.push([ev, fn]); };
+    this.heard = [];
+    const on = (ev, fn) => { p.on(ev, fn); this.heard.push([ev, fn]); };
     on('online', (id) => this.offer(id));
     on('offline', (id) => { for (const l of this.live.values()) l.watchers.delete(id); });
     on('gone', (id) => { for (const s of [...this.list]) if (s.people.includes(id)) this.drop(s, id, 'gone'); });
@@ -80,7 +80,7 @@ export class ChatShares extends EventEmitter {
   }
   stop() {
     clearInterval(this.timer);
-    for (const [ev, fn] of this.off || []) this.people.off(ev, fn);
+    for (const [ev, fn] of this.heard || []) this.people.off(ev, fn);
     this.live.clear();
   }
   save() {
@@ -351,8 +351,8 @@ export class SharedChats extends EventEmitter {
   start() {
     for (const v of load(this.file, [])) this.views.set(`${v.person}.${v.chat}`, this.blank(v));
     const p = this.people;
-    this.off = [];
-    const on = (ev, fn) => { p.on(ev, fn); this.off.push([ev, fn]); };
+    this.heard = [];
+    const on = (ev, fn) => { p.on(ev, fn); this.heard.push([ev, fn]); };
     on('online', (id) => { for (const v of this.of(id)) if (this.wanted(v)) this.watch(v); });
     on('offline', (id) => { for (const v of this.of(id)) Object.assign(v, { watching: false, until: this.now() }); this.emit('changed'); });
     on('gone', (id) => { for (const v of this.of(id)) this.forget(v); });
@@ -366,7 +366,7 @@ export class SharedChats extends EventEmitter {
   }
   stop() {
     clearInterval(this.timer);
-    for (const [ev, fn] of this.off || []) this.people.off(ev, fn);
+    for (const [ev, fn] of this.heard || []) this.people.off(ev, fn);
   }
   save() {
     store(this.file, [...this.views.values()].map(({ person, chat, title, spaceId, muted, left }) => ({ person, chat, title, spaceId, muted, ...(left && { left }) })));
