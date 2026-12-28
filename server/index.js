@@ -11,7 +11,7 @@ import {
   run, saveRemoteConfig, saveState, writeCliCommand,
 } from './lib/util.js';
 import { Registry } from './lib/registry.js';
-import { Agents, branchFlags, terminalRuntime, trustFolder } from './lib/agents.js';
+import { transcriptPath, Agents, branchFlags, terminalRuntime, trustFolder } from './lib/agents.js';
 import { searchChats, stopSearch } from './lib/history-search.js';
 import { Router } from './lib/router.js';
 import {
@@ -32,7 +32,7 @@ import { allIPv4, isLoopback, redeemPairCode, remoteInfo, requestToken } from '.
 import { addTerminalClient } from './lib/deliver.js';
 import { listCommands } from './lib/commands.js';
 import { hasSubscriptions, notifyPayload, pushInfo, reminderPayload, sendPush, subscribe, unsubscribe } from './lib/push.js';
-import { clearDevicePush, firstStartPairing, hasPushDevices, hostIdentity, internalOk, newOffer, onRelayChange, pushToDevices, relayEnabled, relayInfo, revokeDevice, setDevicePush, setRelayEnabled, startRelay, stopRelay } from './lib/relay.js';
+import { clearDevicePush, firstStartPairing, hasPushDevices, hostIdentity, internalOk, newOffer, onRelayChange, pushToDevices, relayEnabled, relayInfo, relayUrl, revokeDevice, setDevicePush, setRelayEnabled, startRelay, stopRelay } from './lib/relay.js';
 import { cleanUploads, saveUpload } from './lib/uploads.js';
 import { JournalVoice } from './lib/journal-voice.js';
 import { JournalWork } from './lib/journal-work.js';
@@ -45,6 +45,9 @@ import { starRepo, starStatus } from './lib/star.js';
 import { HEADLESS, LISTEN_HOST, PUBLIC_URL, capabilities, hasCtx } from './lib/host.js';
 import { Usage } from './lib/usage.js';
 import { machines } from './lib/machines.js';
+import { people } from './lib/people.js';
+import { ChatShares, SharedChats, connect as connectShares } from './lib/chat-share.js';
+import { SharePolicy } from './lib/share-policy.js';
 import { sshHosts, fetchInvite } from './lib/ssh.js';
 import { Brain } from './lib/brain.js';
 import { initPermissions, permissionsPayload, setDefaultMode } from './lib/permissions.js';
@@ -64,6 +67,17 @@ const state = loadState();
 const registry = new Registry({ config, state });
 const agents = new Agents({ registry, config });
 const router = new Router({ registry, config, state });
+// Chats shown to other people, and theirs here (lib/chat-share.js).
+const sharePolicy = new SharePolicy();
+const chatShares = new ChatShares({ people, policy: sharePolicy, chat: sharedChatOf, runs: (job) => registry.jobs?.get(job)?.sessionId || null });
+const sharedChats = new SharedChats({ people });
+connectShares(people, chatShares, sharedChats);
+function sharedChatOf(id) {
+  const a = registry.get(id);
+  if (!a) return null;
+  const file = registry.meta.get(a.id)?.transcript || (a.agentKind === 'claude' ? transcriptPath(a) : null);
+  return { id: a.id, title: a.name, status: a.status, spaceId: a.spaceId, folderSpaceId: a.folderSpaceId, cwd: a.cwd, machine: a.machine, kind: a.agentKind, file, job: a.job, branchOf: a.branchOf };
+}
 const journal = new Journal({ registry, config }).load();
 const journalWork = new JournalWork(journal);
 const journalVoice = new JournalVoice(journal);
@@ -337,7 +351,7 @@ async function api(req, res, url, auth = {}) {
   const q = url.searchParams;
   let mm;
 
-  if (m === 'GET' && p === '/api/health') return { ok: true, version: VERSION, scanMs: registry.lastScanMs, capabilities: capabilities() };
+  if (m === 'GET' && p === '/api/health') return { ok: true, version: VERSION, scanMs: registry.lastScanMs, capabilities: { ...capabilities(), people: config.people === true } };
   await ready;
 
   // A pasted image or a file dropped outside Real.app: the body is the file, ?name= its name. → { path }
@@ -352,6 +366,12 @@ async function api(req, res, url, auth = {}) {
   if (m === 'GET' && p === '/api/spaces') return [...spacesPayload(await getWindows().catch(() => null)), ...machines.spaces()];
   // Other machines (lib/machines.js): the list for every page; adding, renaming and removing for the owner only.
   if (p === '/api/machines' || p.startsWith('/api/machines/')) return machinesApi(req, m, p, auth);
+  // People to share with (lib/people.js): a probe, off unless config.people; no page uses it yet.
+  if (config.people === true && (p === '/api/people' || p.startsWith('/api/people/'))) {
+    if (!owner(auth) && !auth.relay) throw new HttpError(403, { error: 'local_only', message: 'People are managed in Real on this computer or on your paired phone.' });
+    const done = await people.route(m, p, m === 'POST' ? await readBody(req) : {}, { relay: relayUrl, local: owner(auth) });
+    if (done !== undefined) return done;
+  }
   // A chat or Space of another machine: to that machine, its ids rewritten both ways.
   if ((mm = p.match(/^\/api\/(agents|spaces)\/([^/]+)(\/.*)?$/))) {
     const r = machines.route(decodeURIComponent(mm[2]));
@@ -423,6 +443,8 @@ async function api(req, res, url, auth = {}) {
     if (m === 'GET') return agents.require(id);
     if (m === 'PATCH') return agents.patch(id, await readBody(req));
   }
+  // Sharing a chat, and the chats shared with this Real (lib/chat-share.js): with config.people only.
+  if (config.people === true && (/^\/api\/(shared|chat-shares|share-policy)(\/|$)/.test(p) || /^\/api\/agents\/[^/]+\/share(\/|$)/.test(p))) return sharesApi(req, m, p, q, auth);
   if (m === 'GET' && (mm = p.match(/^\/api\/agents\/([^/]+)\/commands$/))) {
     return listCommands(agents.require(decodeURIComponent(mm[1])));
   }
@@ -669,6 +691,38 @@ async function api(req, res, url, auth = {}) {
 
 // GET /api/machines → [{ id, short, name, status, error, lastSeen, version }]; POST { link, name? } pairs with a machine;
 // PATCH /api/machines/:id { name }; DELETE /api/machines/:id. Changing the list is the owner's (not a phone's).
+async function sharesApi(req, m, p, q, auth) {
+  if (!owner(auth) && !auth.relay) throw new HttpError(403, { error: 'local_only', message: 'Sharing is managed in Real on this computer or on your paired phone.' });
+  const body = m === 'GET' || m === 'DELETE' ? {} : await readBody(req);
+  let mm;
+  if ((mm = /^\/api\/agents\/([^/]+)\/share(?:\/(hide|keys|[\w-]{12}))?$/.exec(p))) {
+    const { id } = agents.require(decodeURIComponent(mm[1]));
+    if (m === 'GET' && !mm[2]) return chatShares.info(id);
+    if (m === 'POST' && !mm[2]) return chatShares.share(id, body);
+    if (m === 'POST' && mm[2] === 'keys') return chatShares.keys(id, body);
+    if (m === 'POST' && mm[2] === 'hide') return chatShares.hide(id, body.text);
+    if (m === 'DELETE') return mm[2] ? chatShares.remove(id, mm[2]) : chatShares.stopSharing(id);
+  }
+  if ((mm = /^\/api\/share-policy\/([^/]+)$/.exec(p))) {
+    const id = decodeURIComponent(mm[1]);
+    if (m === 'GET') return { spaceId: id, allowed: sharePolicy.allowed(id) };
+    if (m === 'PUT') {
+      if (!owner(auth)) throw new HttpError(403, { error: 'local_only', message: 'This is changed in Real on this computer.' });
+      sharePolicy.set(id, body.allowed === true);
+      chatShares.enforce();
+      return { spaceId: id, allowed: sharePolicy.allowed(id) };
+    }
+  }
+  if (p === '/api/shared' && m === 'GET') return sharedChats.all();
+  if (p === '/api/chat-shares' && m === 'GET') return chatShares.mine();
+  if ((mm = /^\/api\/shared\/([\w.-]+)(?:\/(messages|leave))?$/.exec(p))) {
+    if (m === 'GET' && mm[2] === 'messages') return sharedChats.messages(mm[1], { feed: q.get('feed'), rev: q.get('rev'), older: q.get('older') === '1' });
+    if (m === 'POST' && mm[2] === 'leave') return sharedChats.leave(mm[1]), { ok: true };
+    if (m === 'PATCH' && !mm[2]) return sharedChats.patch(mm[1], body);
+  }
+  throw new HttpError(404, { error: 'not_found', message: `${m} ${p}` });
+}
+
 async function machinesApi(req, m, p, auth) {
   const mm = p.match(/^\/api\/machines(?:\/([^/]+))?$/);
   if (!mm) throw new HttpError(404, { error: 'not_found', message: `${m} ${p}` });
@@ -841,6 +895,11 @@ function broadcast(msg) {
 // This machine's chats and the other machines' (lib/machines.js), one list.
 const allAgents = (own = registry.list()) => [...own, ...machines.agents()];
 registry.on('agents', (list) => broadcast({ type: 'agents', agents: allAgents(list) }));
+chatShares.on('changed', () => broadcast({ type: 'shared' }));
+sharedChats.on('changed', () => broadcast({ type: 'shared' }));
+sharedChats.on('items', (id) => broadcast({ type: 'shared', id }));
+people.on('people', () => config.people === true && broadcast({ type: 'people' }));
+agents.onReport = (from, _to, text) => config.people === true && !sharePolicy.maySend(from) && chatShares.report(text);
 machines.on('agents', () => broadcast({ type: 'agents', agents: allAgents() }));
 machines.on('spaces', () => broadcast({ type: 'spaces' }));
 machines.on('machines', () => broadcast({ type: 'machines' }));
@@ -1165,6 +1224,15 @@ local.listen(config.port, listenHost, () => {
   writeCliCommand(config.port, ['0.0.0.0', '::'].includes(listenHost) ? '127.0.0.1' : listenHost);
   startRelay(config.port);
   machines.start();
+  if (config.people === true) {
+    try {
+      people.start();
+      chatShares.start();
+      sharedChats.start();
+    } catch (e) {
+      console.error('[orbit] people.json was not read, nobody is connected:', e.message);
+    }
+  }
   if (HEADLESS) firstStartPairing().catch((e) => console.error('[orbit] pairing code:', e.message));
 });
 
@@ -1235,6 +1303,9 @@ function shutdown() {
   closeExternal();
   stopRelay();
   machines.stop();
+  chatShares.stop();
+  sharedChats.stop();
+  people.stop();
   local.close();
   setTimeout(() => process.exit(0), 200).unref();
 }

@@ -3,6 +3,8 @@
 // the place of the tabs. The editor, AJournal's pane and the activity bar are the desktop's own.
 import { useEffect } from 'react';
 import Icon from '../icons.jsx';
+import { sharedMenuItems } from '../share.js';
+import { sharedLine } from './Share.jsx';
 import {
   useApp, agentById, listBeside, listShown, setListWidth, showListOver, toggleSidebar, showSidebarView, activateTab, closeTab, closeOtherTabs,
   openContextMenu, toggleJournal, toggleChatNotes, setChatMode, openAgent, activeTabKey, getState, setState, realSpaces, newAgentHere, openPalette,
@@ -124,8 +126,8 @@ export function SimpleBar({ gi, group }) {
   const notesOpen = useApp((s) => s.journalOpen && (!agent || (s.journalAt?.kind === 'chat' && s.journalAt.id === agent.id)));
   const space = useApp((s) => (agent ? s.spaces.find((sp) => sp.id === agent.spaceId) : null));
   const next = useApp((s) => (agent ? nextWaiting(s.agents, agent.id) : null));
-  const sub = agent ? [STATUS_LABEL[agent.status], space?.title, agent.projectId && projectTitle(space, agent.projectId)].filter(Boolean).join(' · ') : '';
-  if (!/^(agent|draft):/.test(key)) return null;
+  const sub = agent ? [STATUS_LABEL[agent.status], space?.title, agent.projectId && projectTitle(space, agent.projectId)].filter(Boolean).join(' · ') : info.shared ? sharedLine(info.shared) : '';
+  if (!/^(agent|draft|shared):/.test(key)) return null;
   const openTabs = (e) => {
     const r = e.currentTarget.getBoundingClientRect();
     openContextMenu(r.left, r.bottom + 2, [
@@ -137,7 +139,7 @@ export function SimpleBar({ gi, group }) {
   };
   const actions = (e) => {
     const r = e.currentTarget.getBoundingClientRect();
-    openContextMenu(r.right - 200, r.bottom + 2, [
+    openContextMenu(r.right - 200, r.bottom + 2, info.shared ? sharedMenuItems(info.shared, { open: false }) : [
       ...(narrow && next ? [{ label: `Next: ${next.name}`, run: () => openAgent(next.id) }, { separator: true }] : []), // no room for its button
       ...agentMenuItems(agent).filter((i) => i.label !== 'Open'),
     ]);
@@ -173,7 +175,7 @@ export function SimpleBar({ gi, group }) {
       <button type="button" className="s-btn s-journal-btn" aria-label="AJournal" aria-pressed={notesOpen} title={agent ? 'Notes this chat can use' : `AJournal${isMac ? ` (${MOD}J)` : ''}`} onClick={() => (agent ? toggleChatNotes(agent.id) : toggleJournal())}>
         <Icon name="journal" size={16} />
       </button>
-      {agent && (
+      {(agent || info.shared) && (
         <button type="button" className="s-btn s-more" aria-label="Actions" title="Actions" onClick={actions}>
           <Icon name="more" size={16} />
         </button>

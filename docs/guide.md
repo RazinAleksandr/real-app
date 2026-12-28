@@ -355,6 +355,25 @@ computer running Real, Qwen Code, Kimi Code and OpenCode the setup made in their
   gets **+ Separate account for this Space** instead.)
 - The Space's VS Code window uses the same account (Contexts extension 0.1.5+).
 
+## Share a chat with people
+
+Off for now: add `"people": true` to `~/.config/orbit/config.json` and start Real again, on both computers.
+
+Someone you choose sees a chat live in their own Real, and cannot write in it. It works while your computer is on.
+
+- **Share:** right-click a chat, **Share…**. The first time, write your name: the others see it. Choose **The whole chat** or
+  **Only what comes from now on**. **Copy Invitation** makes a link for one person; it works once, for 24 hours, and both
+  computers have to be on when they open it. People who joined before have a **Share** button, no link needed.
+- **Keys and passwords** Real finds show as ••••. **Show** lists them and lets you hide more. Real can miss some, so look
+  through the chat first.
+- **They see** messages, commands and up to 600 characters of their output, also messages you undo with `/rewind` and reports
+  your other chats sent here. They do not see the terminal, your files, other chats or your account.
+- **Stop:** the people mark by the chat's tab opens the same window: **Remove**, or **Stop Sharing** for everyone. What they
+  have read stays with them.
+- **A Space that is never shared:** its **…** menu, **Sharing…**, **Not allowed**. Its shared chats stop at once.
+- **Someone invited you:** the Space's **…** menu, **Open Invitation…**, paste the link. The chat is under **Shared with me**;
+  its menu has **Move to Space…**, **Mute** and **Leave Chat**. Your phone shows it too, through your computer.
+
 ## Files in a chat
 
 A file or folder path in a chat, in the terminal or in the Chat view, is a link when it exists (absolute paths, `~/…`,

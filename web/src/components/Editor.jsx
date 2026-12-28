@@ -16,6 +16,8 @@ import { getSession } from '../terminals.js';
 import { cx, STATUS_LABEL, relTime, shortPath, MOD, ALT_CLICK, CLOSE_ALL_KBD, runsInLabel, projectTitle, projectSourceOf, spaceAccent, SPACE_DND, AGENT_NAMES, AGENT_SHORT, agentKindOf, resumeCommand, WALL_KBD } from '../lib.js';
 import { agentMenuItems, copy } from '../menus.js';
 import { StatusDot, Spinner, IconButton } from './common.jsx';
+import { SharedChat, ShareChip, sharedTab } from './Share.jsx';
+import { sharedMenuItems } from '../share.js';
 import { SimpleBar, SimpleChat, SimpleEmpty, TouchKeys } from './Simple.jsx';
 
 const MapView = lazy(() => import('./MapView.jsx'));
@@ -236,6 +238,7 @@ function EditorGroup({ gi, group, active, count, pair, accent, flex, foldedPeer 
             {group.active.startsWith('draft:') && <FirstMessage tab={group.active} active={active} />}
             {group.active.startsWith('agent:') ? simple && chatMode === 'chat' ? <SimpleChat id={group.active.slice(6)} active={active} /> : <AgentView id={group.active.slice(6)} active={active} mobile={simple && touch} /> : null}
             {simple && touch && chatMode !== 'chat' && group.active.startsWith('agent:') && <TouchKeys id={group.active.slice(6)} />}
+            {group.active.startsWith('shared:') && <SharedChat key={group.active} id={group.active.slice(7)} bare={simple} />}
             {group.active === 'settings' && <SettingsPage />}
             {group.active === 'usage' && <UsagePage />}
             {group.active === 'home' && <Home />}
@@ -287,6 +290,7 @@ export function tabInfo(key, agents, historyAgents, spaceId) {
   if (key === 'settings') return { label: 'Settings', icon: <Icon name="settings" size={14} className="tab-icon" /> };
   if (key === 'usage') return { label: 'Usage', icon: <Icon name="gauge" size={14} className="tab-icon" /> };
   if (key === 'home') return { label: 'Home', icon: <Icon name="home" size={14} className="tab-icon" /> };
+  if (key.startsWith('shared:')) return sharedTab(key.slice(7));
   const id = key.slice(6);
   const a = agentById(id, { agents, historyAgents });
   return {
@@ -376,6 +380,7 @@ function TabStrip({ gi, group, count, pair, foldedPeer }) {
   const agents = useApp((s) => s.agents);
   const historyAgents = useApp((s) => s.historyAgents);
   const spaceId = useApp((s) => (pair ? group.space : s.selectedSpaceId));
+  useApp((s) => s.sharedChats);
   useApp((s) => s.walls); // the Wall's tab counts its chats that need input
   const onWall = useApp((s) => activeTabKey(s) === 'wall'); // ⌘1–9 go to its tiles then, so the tabs show no numbers
   // Alone on screen and folded: only the chat on view keeps its tab; the rest are counted on the Space's name.
@@ -412,6 +417,7 @@ function TabStrip({ gi, group, count, pair, foldedPeer }) {
       items.push({ separator: true });
       items.push(...agentMenuItems(info.agent).filter((i) => !['Open', 'Open to the Side'].includes(i.label)));
     }
+    if (info.shared) items.push({ separator: true }, ...sharedMenuItems(info.shared, { open: false }));
     openContextMenu(x, y, items);
   };
 
@@ -494,6 +500,7 @@ function TabStrip({ gi, group, count, pair, foldedPeer }) {
         />
       </div>
       <div className="tabs-actions">
+        {group.active?.startsWith('agent:') && <ShareChip chat={group.active.slice(6)} />}
         {group.tabs.length > 0 && (
           <IconButton
             className="tabs-more"

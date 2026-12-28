@@ -160,7 +160,7 @@ function groupItems(messages) {
   return items;
 }
 
-function timeLabel(ts, now = Date.now()) {
+export function timeLabel(ts, now = Date.now()) {
   const d = new Date(ts);
   const t = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const day = (x) => new Date(x).toDateString();
@@ -204,7 +204,7 @@ function Step({ m, running }) {
 }
 
 // `tail`: the chat's last item, where a step without a result is still running while the agent works
-function Steps({ list, open, onToggle, working, tail }) {
+export function Steps({ list, open, onToggle, working, tail }) {
   const last = list[list.length - 1];
   const running = (m) => working && tail && m === last && !m.tool?.status;
   if (list.length === 1) return <Step m={last} running={running(last)} />;

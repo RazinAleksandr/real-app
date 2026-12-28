@@ -3,6 +3,7 @@
 // stable cursor and a record's offset is a stable message id ("m<offset>" or "m<offset>.<block>").
 // Codex rollouts (<CODEX_HOME>/sessions/…/rollout-*.jsonl) are append-only too and use the same cursor; their
 // records go through fromCodexRecord (format: 'codex').
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -327,7 +328,7 @@ async function readSlice(file, start, end) {
 
 // Parse the complete lines of [start, end). If start is mid-line, the partial first line is skipped.
 // Returns messages, tool updates, and the offset just past the last complete line.
-async function parseRange(file, start, end, { alignStart, format }) {
+async function parseRange(file, start, end, { alignStart, format, clean, index = indexFor(file) }) {
   const parse = { codex: fromCodexRecord, antigravity: fromAntigravityRecord, qwen: fromQwenRecord, kimi: fromKimiRecord, opencode: fromOpenCodeRecord }[format] || fromRecord;
   const buf = await readSlice(file, start, end);
   let pos = 0;
@@ -336,7 +337,6 @@ async function parseRange(file, start, end, { alignStart, format }) {
     if (nl < 0) return { messages: [], updated: new Set(), endOffset: start, firstOffset: start };
     pos = nl + 1;
   }
-  const index = indexFor(file);
   const out = { messages: [], updated: new Set() };
   const firstOffset = start + pos;
   let lastEnd = start + pos;
@@ -350,7 +350,7 @@ async function parseRange(file, start, end, { alignStart, format }) {
     if (!line.trim()) continue;
     let o;
     try { o = JSON.parse(line); } catch { continue; }
-    parse(o, offset, index, out);
+    parse(clean ? clean(o) : o, offset, index, out);
   }
   return { ...out, endOffset: lastEnd, firstOffset };
 }
@@ -364,7 +364,9 @@ const offsetOf = (id) => {
 //   {limit}          → the newest `limit` messages
 //   {after: cursor}  → messages after the cursor, plus tool messages whose result just arrived
 //   {before: msgId}  → `limit` messages older than that message
-export async function readMessages(file, { after, before, at, findUser, limit = 150, format = 'claude' } = {}) {
+// clean: what a guest may see of a record (lib/chat-feed.js), applied before titles and output are cut; with an index of
+// its own, or the cleaned messages would be the owner's too.
+export async function readMessages(file, { after, before, at, findUser, limit = 150, format = 'claude', clean, index } = {}) {
   limit = Math.max(1, Math.min(500, Number(limit) || 150));
   let size = 0;
   try { size = (await fs.promises.stat(file)).size; } catch { return { messages: [], cursor: '0', hasMore: false }; }
@@ -387,7 +389,7 @@ export async function readMessages(file, { after, before, at, findUser, limit = 
         end += nl < 0 ? chunk.length : nl + 1;
         if (nl >= 0) break;
       }
-      const page = await parseRange(file, start, end, { alignStart: false, format });
+      const page = await parseRange(file, start, end, { alignStart: false, format, clean, index });
       return { messages: page.messages.filter((m) => m.id === at), cursor: null, hasMore: false };
     }
     return { messages: [], cursor: null, hasMore: false };
@@ -396,13 +398,13 @@ export async function readMessages(file, { after, before, at, findUser, limit = 
     let from = String(after) === '0' ? 0 : String(after).startsWith(tag) ? Number(String(after).slice(tag.length)) : NaN;
     // A Journal link can outlive a rewind. Search the kept conversation for its message digest.
     if (findUser && !Number.isSafeInteger(from)) from = 0;
-    if (!Number.isSafeInteger(from) || from < 0 || from > size) return { ...(await readMessages(file, { limit, format })), reset: true };
+    if (!Number.isSafeInteger(from) || from < 0 || from > size) return { ...(await readMessages(file, { limit, format, clean, index })), reset: true };
     if (findUser) {
       // A Journal link may first be opened weeks after Send. Stop at its turn without loading all later messages.
       let start = from;
       let end = Math.min(size, start + WINDOW);
       while (start < size) {
-        const page = await parseRange(file, start, end, { alignStart: false, format });
+        const page = await parseRange(file, start, end, { alignStart: false, format, clean, index });
         const match = page.messages.find(findUser);
         if (match || end === size) return { messages: match ? [match] : [], cursor: null, hasMore: false };
         if (page.endOffset === start) end = Math.min(size, start + (end - start) * 2);
@@ -410,7 +412,7 @@ export async function readMessages(file, { after, before, at, findUser, limit = 
       }
     }
     if (from === size) return { messages: [], cursor: cursorAt(size), hasMore: false };
-    const r = await parseRange(file, from, size, { alignStart: false, format });
+    const r = await parseRange(file, from, size, { alignStart: false, format, clean, index });
     const ids = new Set(r.messages.map((m) => m.id));
     const updated = [...r.updated].filter((m) => !ids.has(m.id));
     return { messages: [...updated, ...r.messages], cursor: cursorAt(r.endOffset), hasMore: false };
@@ -423,7 +425,7 @@ export async function readMessages(file, { after, before, at, findUser, limit = 
   let cursor = null;
   while (start > 0 && messages.length < limit) {
     const s = Math.max(0, start - WINDOW);
-    const r = await parseRange(file, s, start, { alignStart: s > 0, format });
+    const r = await parseRange(file, s, start, { alignStart: s > 0, format, clean, index });
     if (cursor === null) cursor = r.endOffset;
     messages = [...r.messages, ...messages];
     // Continue from the first complete line; a line longer than the window is skipped.
@@ -433,6 +435,34 @@ export async function readMessages(file, { after, before, at, findUser, limit = 
   if (messages.length > limit) messages = messages.slice(-limit);
   // A page of older messages leaves the caller's live cursor alone.
   return { messages, cursor: before ? null : cursorAt(cursor ?? size), hasMore };
+}
+
+// For lib/chat-feed.js, which must know that what it has read is still there. The bytes just before a cursor, hashed:
+// another file, or one written anew, does not have them. null: the file does not reach that far.
+export async function markAt(file, cursor) {
+  const at = Number(String(cursor).split(':').pop());
+  try {
+    const size = (await fs.promises.stat(file)).size + (rolloutPrefix(file)?.size || 0);
+    if (!Number.isSafeInteger(at) || at > size) return null;
+    const from = Math.max(0, at - 2048);
+    const buf = await readSlice(file, from, at);
+    return buf.length === at - from ? crypto.createHash('sha256').update(buf).digest('base64url').slice(0, 22) : null;
+  } catch {
+    return null;
+  }
+}
+// Every message up to a cursor, from the start, a window at a time.
+export async function eachMessage(file, { to, format = 'claude' }, fn) {
+  const end = Number(String(to).split(':').pop());
+  const index = new Map();
+  for (let start = 0, stop = Math.min(end, WINDOW); start < end; ) {
+    const page = await parseRange(file, start, stop, { alignStart: false, format, index });
+    page.messages.forEach(fn);
+    if (page.endOffset === start && stop >= end) return;
+    const grow = page.endOffset === start ? (stop - start) * 2 : WINDOW;
+    start = page.endOffset;
+    stop = Math.min(end, start + grow);
+  }
 }
 
 // What the chat list shows of an append-only transcript (Qwen Code's, Kimi Code's): the first and last prompt, the last reply, the
