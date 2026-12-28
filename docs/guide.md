@@ -404,7 +404,8 @@ opens one, Esc closes it, ⌘J again goes back to where you were.
   Note** throws a new one away.
 - **Nothing you write is lost**: a note is saved as you type, so a reload, a closed window or quitting Real does not
   lose it. A new note set to Auto finds its place when you finish it, from all its words. If Real could not reach its
-  server, the note waits on this device and the next start saves it and tells you (**Open** shows it).
+  server, the note waits on this device with its files and recordings, however many there are, and is saved when Real
+  answers again, with a message (**Open** shows it).
 - **Where it goes**: the button at the top of a note, e.g. *Northwind › Atlas* or *✧ Auto*. It opens a menu: Auto (Real
   picks the Space and project) and the Spaces; a Space opens its projects, with Auto, General first and *‹ Spaces* to
   go back. ↓ opens it, ← → move between levels, Esc closes it. Auto uses Claude haiku on your default account, like
