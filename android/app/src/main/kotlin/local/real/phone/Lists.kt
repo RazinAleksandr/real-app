@@ -72,7 +72,7 @@ import realkit.Space
 /** A list screen: the bar whose title appears as the large one scrolls away, pull to refresh, the rows held still under
  * a finger. */
 @Composable
-fun ListScreen(title: String, subtitle: String?, onBack: (() -> Unit)?, actions: @Composable RowScope.() -> Unit = {}, rows: LazyListScope.() -> Unit) {
+fun ListScreen(title: String, subtitle: String?, onBack: (() -> Unit)?, actions: @Composable RowScope.() -> Unit = {}, leading: (@Composable () -> Unit)? = null, bottom: Dp = 32.dp, refresh: (suspend () -> Unit)? = null, rows: LazyListScope.() -> Unit) {
     val model = LocalModel.current
     val scope = rememberCoroutineScope()
     val list = rememberLazyListState()
@@ -80,10 +80,10 @@ fun ListScreen(title: String, subtitle: String?, onBack: (() -> Unit)?, actions:
     val scrolled by remember { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 90 } }
     LaunchedEffect(list.isScrollInProgress) { model.holdOrder(list.isScrollInProgress) }
     Column(Modifier.fillMaxSize().background(palette.ground)) {
-        TopBar(if (scrolled) title else null, onBack, actions = actions)
+        TopBar(if (scrolled) title else null, onBack, leading = leading, actions = actions)
         ConnectionBanner()
-        PullToRefreshBox(refreshing, { scope.launch { refreshing = true; model.refresh(); refreshing = false } }, Modifier.weight(1f)) {
-            LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(bottom = 32.dp)) {
+        PullToRefreshBox(refreshing, { scope.launch { refreshing = true; refresh?.invoke() ?: model.refresh(); refreshing = false } }, Modifier.weight(1f)) {
+            LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(bottom = bottom)) {
                 item("title") { LargeTitle(title, subtitle) }
                 rows()
             }
@@ -121,19 +121,22 @@ fun HomeScreen(go: (Route) -> Unit, actions: @Composable RowScope.() -> Unit) {
     val spaces = model.visibleSpaces
     val space = spaces.firstOrNull { it.id == model.homeSpace }?.id
     val home = ChatOrder.home(model.ordering.filter { space == null || it.spaceId == space })
+    val due = model.journal.due(LocalNow.current).filter { space == null || it.spaceId == space }
     var open by rememberSaveable { mutableStateOf("") }
-    ListScreen("Real", homeSubtitle(model), null, { actions(); NewChatButton(space) }) {
+    ListScreen("Real", homeSubtitle(model), null, { actions(); NewChatButton(space) }, if (model.proactive.picture == null) null else ({ OrbButton() })) {
         if (spaces.size > 1) item("chips") { SpaceChips(spaces, space) }
-        fun group(name: String, chats: List<Agent>, amber: Boolean = false) {
-            if (chats.isEmpty()) return
+        // notes whose reminder came wait here too, before the chats
+        fun group(name: String, chats: List<Agent>, amber: Boolean = false, reminders: List<realkit.Note> = emptyList()) {
+            if (chats.isEmpty() && reminders.isEmpty()) return
             title(name) { if (amber) palette.needsTitle else palette.text }
             val all = name in open || chats.size <= ROWS
-            card(if (all) chats else chats.take(ROWS), { it.id }, more = if (all) null else ({ More("Show ${chats.size - ROWS} more") { open += name } })) { a ->
+            card(reminders + if (all) chats else chats.take(ROWS), { if (it is Agent) it.id else "note:" + (it as realkit.Note).id }, more = if (all) null else ({ More("Show ${chats.size - ROWS} more") { open += name } })) { a ->
+                if (a !is Agent) return@card ReminderRow(a as realkit.Note, inSpace = space != null)
                 val now = model.current(a)
                 ChatItem(now, { go(Route.Chat(a.id)) }) { ChatRow(now, if (space == null) PlaceText.FULL else PlaceText.PROJECT, RowText.EVENT) }
             }
         }
-        group("Needs you", home.needs, amber = true)
+        group("Needs you", home.needs, amber = true, due)
         group("Working", home.working)
         group("Open", home.open)
         group("Recent", home.recent)

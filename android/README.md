@@ -87,11 +87,13 @@ cd android
 ./gradlew :core:test assembleDebug lint       # the protocol runs on the vectors the server and the iPhone app use
 node scripts/e2e.mjs                          # pairs with a scratch server through a local relay: lists, chat, terminal
 node scripts/e2e.mjs --serve                  # a computer for the app in an emulator: it prints a pairing link. Its stand-in claude
-                                              # starts, resumes and branches chats, and asks to trust a folder
+                                              # starts, resumes and branches chats, and asks to trust a folder;
+                                              # "Ask me" in a chat: it waits for an answer 4 s later (a notification)
 node ../scripts/phone-parity.mjs              # the list of screens and actions
 node play/check.mjs                           # the Google Play texts
 ```
 
 Debug builds open a screen of the demo for screenshots:
 `adb shell am start -n local.real.phone/.MainActivity --ez demo true --es open a1 --es mode chat --es theme DARK`.
+`--ez deadpush true` makes the push service forget this phone, and the app must get a new address by itself.
 The Map: `--es tab MAP --es teams many`; `--ez reader true` shows it as TalkBack gets it.

@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.core.content.edit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -21,6 +22,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -36,6 +38,8 @@ import realkit.ChatPermissions
 import realkit.FileLink
 import realkit.FileLinkCache
 import realkit.MachineId
+import realkit.Moment
+import realkit.MomentPlan
 import realkit.MapRange
 import realkit.NewChatDrafts
 import realkit.NewSpace
@@ -53,6 +57,7 @@ import realkit.RelayStatus.State
 import realkit.Space
 import realkit.TeamLink
 import realkit.TeamLinks
+import realkit.Times
 import realkit.json
 
 class RealApplication : Application() {
@@ -114,7 +119,8 @@ class AppModel(private val app: Application) {
     /** A short message at the bottom (Archive with Undo, an error). */
     var notice by mutableStateOf<Notice?>(null)
 
-    class Notice(val text: String, val action: String? = null, val run: () -> Unit = {})
+    /** `long`: more than a line to read. */
+    class Notice(val text: String, val action: String? = null, val long: Boolean = false, val run: () -> Unit = {})
 
     // what the screens remember
     var tab by mutableStateOf(Tab.SPACES)
@@ -124,6 +130,8 @@ class AppModel(private val app: Application) {
     var mapFocus by mutableStateOf<String?>(null)
     var mapRange by pref("mapRange", MapRange.ALL.name)
     var homeSpace by pref("homeSpace", "")
+    /** AJournal's Spaces that are folded, one a line. */
+    var journalFolded by pref("journalFolded", "")
     var chatMode by pref("chatMode", "terminal")
     /** A Markdown file as "preview" or "raw". */
     var fileRaw by pref("fileRaw", "preview")
@@ -142,6 +150,19 @@ class AppModel(private val app: Application) {
         private set
 
     private var resting: Job? = null
+    /** Notifications from the computers. */
+    val push = Push(app)
+
+    private val ownJournal by lazy { JournalStore(app, this) }
+    private var demoJournal by mutableStateOf<JournalStore?>(null)
+    /** AJournal, of the first computer or the demo. */
+    val journal get() = demoJournal ?: ownJournal
+    /** The note Add to Chat asks a chat for. */
+    var addingToChat by mutableStateOf<String?>(null)
+    /** A note to open, from its reminder. */
+    var openingNote by mutableStateOf<String?>(null)
+    /** What Real noticed in the chats, and how much it looks. */
+    val proactive = ProactiveStore(this)
 
     init {
         val info = app.packageManager.getPackageInfo(app.packageName, 0)
@@ -179,6 +200,7 @@ class AppModel(private val app: Application) {
         prefs.edit { putInt(CONSENT, if (yes) AISharing.VERSION else 0) }
         asking?.complete(yes)
         asking = null
+        if (yes) ownJournal.flush()
     }
 
     /** May this go to an agent's AI service? The first time it asks. The demo sends nothing. */
@@ -236,14 +258,24 @@ class AppModel(private val app: Application) {
 
     fun remove(m: Machine) {
         val first = machines.firstOrNull() === m
+        // the computer stops sending this phone notifications (it keeps it listed until it is removed there)
+        val last = m.relay?.takeIf { m.ready }
+        if (last != null) m.relay = null
         m.stop()
+        scope.launch {
+            withTimeoutOrNull(5_000) { push.drop(m.id, last?.let { RealApi(it) }) }
+            last?.stop()
+        }
         machines -= m
         save()
+        if (first) ownJournal.forget()
         if (machines.isEmpty()) {
             agents = emptyList(); spaces = emptyList(); loaded = false
+            proactive.reset()
             return
         }
-        if (first) setSuffixes()
+        if (first) { setSuffixes(); scope.launch { ownJournal.connected() } }
+        proactive.reload()
         rebuild()
     }
 
@@ -261,16 +293,34 @@ class AppModel(private val app: Application) {
                         m.problem = null
                         listen(m, c)
                         launch { refresh(m) }
+                        registerPush(m)
+                        launch { proactive.load(m) }
+                        if (m === machines.firstOrNull()) launch { ownJournal.connected() }
                     }
                     State.FAILED -> if (s.error in RelayClient.FATAL) {
                         // removed there: with one computer back to pairing, with the reason; of several it stays listed
-                        if (machines.size == 1) { pairError = explain(s.error, false); remove(m) } else m.problem = "Removed on ${m.name} · pair again or remove it"
+                        if (machines.size == 1) { pairError = explain(s.error, false); remove(m) } else {
+                            m.problem = "Removed on ${m.name} · pair again or remove it"
+                            launch { push.drop(m.id, null) }
+                        }
                     }
                     else -> {}
                 }
             }
         }
         c.start()
+    }
+
+    /** Every computer that answers gets this phone's address; one that comes later gets it then. */
+    fun registerPush() { push.look(); if (demo == null) machines.filter { it.ready }.forEach { registerPush(it) } }
+
+    fun registerPush(m: Machine, fresh: Boolean = false) {
+        scope.launch {
+            val before = push.problems[m.id]
+            push.register(m.id, RealApi(m.relay ?: return@launch), fresh)
+            val why = push.problems[m.id] ?: return@launch
+            if (why != before || fresh) notice = Notice("Notifications from ${m.name} are off. $why", "Turn On", long = true) { registerPush(m, fresh = true) }
+        }
     }
 
     /** The computer's events: its list of chats as it changes, new Spaces, a chat's new id. */
@@ -295,6 +345,8 @@ class AppModel(private val app: Application) {
         when (str("type")) {
             "agents" -> { m.agents = RealApi.decodeAgents(e["agents"]); rebuild() }
             "spaces" -> runCatching { m.relay?.let { RealApi(it).spaces() } }.getOrNull()?.let { m.spaces = it; rebuild() }
+            "note", "reminder" -> if (m === machines.firstOrNull()) ownJournal.event(e)
+            "proactive" -> proactive.event(e["proactive"], m)
             "talk" -> {
                 val (from, to) = (str("source") ?: return) to (str("target") ?: return)
                 m.links = TeamLinks.after(m.links.orEmpty(), from, to, str("at")?.toDoubleOrNull() ?: return)
@@ -349,6 +401,7 @@ class AppModel(private val app: Application) {
     fun foreground() {
         resting?.cancel()
         resting = null
+        if (push.state != Push.State.ON) registerPush()
         machines.forEach { m -> m.relay?.let { if (it.status.value.state == State.STOPPED) it.start() else it.kick() } }
     }
 
@@ -457,9 +510,45 @@ class AppModel(private val app: Application) {
     }
 
     /** How a new chat's first message names a note's file (POST /api/notes/:id/for-chat): AJournal gives it. */
-    var noteWord: suspend (ChatAttachment.NoteRef, Boolean) -> String = { note, _ -> note.word ?: throw RelayException.NotReachable(null) }
+    suspend fun noteWord(note: ChatAttachment.NoteRef, typed: Boolean) = note.word ?: journal.forChat(note.id, typed).second
     /** A chat made by New chat started: a note is handed to it, an idea answered. */
-    var chatStarted: suspend (NewChat, String) -> Unit = { _, _ -> }
+    fun chatStarted(start: NewChat, chat: String) {
+        scope.launch {
+            start.note?.let { journal.handoff(it.id, chat) }
+            start.momentId?.let { proactive.started(it, chat, Times(android.text.format.DateFormat.is24HourFormat(app))) }
+        }
+    }
+
+    /** An idea's Yes: New Chat opens with its message; the idea waits until that chat starts. */
+    fun startIdea(plan: MomentPlan, mo: Moment) {
+        proactive.showing = false
+        newChat = NewChat(plan.spaceId, plan.projectId, exact = true, prompt = plan.draft.orEmpty(), name = plan.name.orEmpty(), momentId = mo.id)
+    }
+
+    /** What waits over a chat's message field, also while another screen is over the chat. */
+    private val attachments = HashMap<String, SnapshotStateList<ChatAttachment>>()
+    fun attached(chat: String) = attachments.getOrPut(chat) { mutableStateListOf() }
+    /** Notes on their way into a chat's message (Add to Chat), by chat. */
+    val pendingNotes = mutableStateMapOf<String, String>()
+
+    /** Opens the chat with the note in its message; nothing is sent. */
+    fun addTo(chat: String, note: String) {
+        pendingNotes[chat] = note
+        opening = chat
+    }
+
+    /** The chat is on screen: Proactive's ring on it goes once its turn is over. The computer clears it for every window and phone. */
+    suspend fun proactiveSeen(id: String) {
+        val a = agent(id) ?: return
+        if (a.proactiveAt == null || a.status == "working") return
+        if (demo != null) agents = agents.map { if (it.id == id) it.copy(proactiveAt = null) else it } else runCatching { api(id)?.seen(id) }
+    }
+
+    /** The demo's Yes on a moment: its chat works on the message for a while, wearing Proactive's ring. */
+    fun demoWorks(id: String) {
+        agents = agents.map { if (it.id == id) it.copy(status = "working", proactiveAt = System.currentTimeMillis().toDouble()) else it }
+        scope.launch { delay(8_000); agents = agents.map { if (it.id == id && it.status == "working") it.copy(status = "idle") else it } }
+    }
 
     // the search, and files
 
@@ -485,6 +574,9 @@ class AppModel(private val app: Application) {
         val d = Demo(app, team)
         demo = d
         demoBadge = true
+        demoJournal = JournalStore(app, this, d)
+        proactive.demo(d.proactive)
+        attachments.clear()
         pairError = null
         agents = d.agents
         spaces = d.spaces
@@ -496,6 +588,9 @@ class AppModel(private val app: Application) {
 
     fun leaveDemo() {
         demo = null
+        demoJournal = null
+        proactive.reset()
+        attachments.clear()
         agents = emptyList(); spaces = emptyList(); links = emptyList(); loaded = false
         tab = Tab.SPACES
         machines.forEach { m -> connect(m, client(m)) }
@@ -526,6 +621,7 @@ class AppModel(private val app: Application) {
     /** You looked at a chat. */
     fun open(id: String) {
         done -= id
+        if (demo == null) machine(id)?.let { Push.hide(app, it.id, MachineId.strip(id, it.suffix)) }
         openedRaw = (listOf(id) + opened.filter { it != id }).take(20).joinToString("\n")
     }
 

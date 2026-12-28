@@ -57,6 +57,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -126,7 +127,8 @@ fun ChatScreen(agentId: String, go: (Route) -> Unit, onBack: () -> Unit) {
     /** Counts what you did, so the transcript goes back to its end. */
     var acted by remember { mutableStateOf(0) }
 
-    val attached = remember { mutableStateListOf<ChatAttachment>() }
+    val attached = remember(agentId) { model.attached(agentId) }
+    var notes by remember { mutableStateOf(false) }
     var viewing by remember { mutableStateOf<FileLink?>(null) }
 
     val agent = model.agent(agentId)
@@ -144,6 +146,13 @@ fun ChatScreen(agentId: String, go: (Route) -> Unit, onBack: () -> Unit) {
 
     LaunchedEffect(chat) { chat.run() }
     LaunchedEffect(agentId) { model.open(agentId) }
+    // Proactive: its ring on the chat goes once you look; a message it typed in here and not sent yet is still here
+    LaunchedEffect(agent?.status, agent?.proactiveAt) { model.proactiveSeen(agentId) }
+    DisposableEffect(agentId) {
+        val typed = model.proactive.typed
+        if (draft.text.isEmpty()) typed[agentId]?.let { draft = TextFieldValue(it, TextRange(it.length)) }
+        onDispose { if (agentId in typed) { if (draft.text.isEmpty()) typed -= agentId else typed[agentId] = draft.text } }
+    }
     LaunchedEffect(terminal) { chat.watching = !terminal }
     LaunchedEffect(agent?.status) { chat.fast = agent?.status == "working" }
     LaunchedEffect(showsTerminal, ready) { if (showsTerminal) { term.start(); if (ready) term.reconnect() } }
@@ -172,8 +181,9 @@ fun ChatScreen(agentId: String, go: (Route) -> Unit, onBack: () -> Unit) {
         val a = ChatAttachment(p.name, p.thumb, p.name.takeIf { model.demo != null })
         attached += a
         if (model.demo != null) return
+        // it goes on also while another screen is over the chat
         fun change(f: (ChatAttachment) -> ChatAttachment) { val k = attached.indexOfFirst { it.id == a.id }; if (k >= 0) attached[k] = f(attached[k]) }
-        scope.launch {
+        model.scope.launch {
             try {
                 val path = (model.api(agentId) ?: throw realkit.RelayException.NotReachable(null)).upload(p.name, p.data, ChatAttachment.mime(p.name))
                 change { it.copy(path = path) }
@@ -184,6 +194,39 @@ fun ChatScreen(agentId: String, go: (Route) -> Unit, onBack: () -> Unit) {
                 chat.error = "Couldn’t send ${if (a.isImage) "the photo" else a.name} to the computer. Remove it and try again."
             }
         }
+    }
+
+    /** Notes as cards over the field: nothing is sent; the word for each comes from the computer. */
+    fun addNotes(list: List<realkit.Note>) = list.forEach { n ->
+        if (attached.size >= ChatAttachment.MOST || attached.any { it.note?.id == n.id }) return@forEach
+        val a = ChatAttachment(n.headline, note = model.journal.ref(n))
+        attached += a
+        fun change(f: (ChatAttachment) -> ChatAttachment) { val k = attached.indexOfFirst { it.id == a.id }; if (k >= 0) attached[k] = f(attached[k]) }
+        n.images.firstOrNull()?.let { first -> model.scope.launch { model.journal.files.image(n.id, first.name)?.let { b -> change { it.copy(thumb = b.asAndroidBitmap()) } } } }
+        model.scope.launch {
+            try {
+                val (path, word) = model.journal.forChat(n.id, codex)
+                change { it.copy(path = path, note = it.note?.copy(word = word)) }
+            } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                change { it.copy(failed = true) }
+                chat.error = "Couldn’t get “${a.name}” from the computer. Remove it and try again."
+            }
+        }
+    }
+    val pendingNote = model.pendingNotes[agentId]
+    LaunchedEffect(pendingNote) {
+        val n = pendingNote?.let(model.journal::note) ?: return@LaunchedEffect
+        model.pendingNotes -= agentId
+        addNotes(listOf(n))
+    }
+
+    /** Remember This…: a new note in the chat's project that keeps the message's words. */
+    fun keepWords(m: realkit.ChatMessage) {
+        // AJournal is the first computer's: a chat of another one has no place in it
+        val place = if (agent == null || agent.spaceId == "other" || realkit.MachineId.machine(agentId) != null) realkit.NotePlace.Auto else realkit.NotePlace.of(agent.spaceId, agent.projectId)
+        go(Route.Note(model.journal.begin(place, realkit.Note.Source(agentId, m.id, m.role, m.text.orEmpty())), chat = agentId))
     }
 
     fun take(uris: List<Uri>, photos: Boolean) = scope.launch {
@@ -206,6 +249,7 @@ fun ChatScreen(agentId: String, go: (Route) -> Unit, onBack: () -> Unit) {
         if (text.isEmpty() && sending.isEmpty() || sending.any { it.path == null }) return
         draft = TextFieldValue()
         attached.clear()
+        model.proactive.typed -= agentId
         acts()
         if (termOpen && term.submit(text, sending, codex)) return
         scope.launch { deliver(text, sending) }
@@ -285,8 +329,24 @@ fun ChatScreen(agentId: String, go: (Route) -> Unit, onBack: () -> Unit) {
 
     fun key(seq: String) = model.sending { acts(); if (!(termOpen && term.key(seq))) scope.launch { chat.key(seq) } }
 
+    /** A moment's Yes: the computer has sent the message, or it goes into the field here for you to finish. */
+    fun momentPlan(plan: realkit.MomentPlan) {
+        val text = plan.draft?.ifEmpty { null } ?: return
+        if (plan.action == "send") { acts(); if (model.demo != null) scope.launch { chat.send(text, emptyList(), codex, false) }; return }
+        val all = if (draft.text.isBlank()) text else draft.text + "\n" + text
+        draft = TextFieldValue(all, TextRange(all.length))
+        model.proactive.typed[agentId] = all
+        field.requestFocus()
+    }
+    @Composable
+    fun moment() {
+        val height = with(androidx.compose.ui.platform.LocalDensity.current) { androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height.toDp() }
+        ChatMoment(agentId, focused || (showsTerminal && term.typing), showsTerminal, height, { focus.clearFocus(); term.typing = false }, ::momentPlan)
+    }
+
     @Composable
     fun bottomBar() = Column(Modifier.fillMaxWidth().padding(top = 6.dp), Arrangement.spacedBy(6.dp)) {
+        if (!showsTerminal) moment()
         val list = commands?.let { all -> if (draft.text.startsWith("$")) all.filter { it.trigger == "$" } else all }
         if (focused && list != null && (browsing || query != null)) SlashList(Slash.sections(list, if (browsing) "" else query.orEmpty()), ::pick)
         val error = chat.error
@@ -326,7 +386,7 @@ fun ChatScreen(agentId: String, go: (Route) -> Unit, onBack: () -> Unit) {
             "vscode" -> "in VS Code"
             else -> if (chat.log.loaded) "read-only" else null
         }
-        ChatBar(agentId, agent?.title ?: "Chat", listOfNotNull(agent?.let { statusLabel(it.status) }, place, via).joinToString(" · "), { focus.clearFocus(); switching = true }, go, onBack)
+        ChatBar(agentId, agent?.title ?: "Chat", listOfNotNull(agent?.let { statusLabel(it.status) }, place, via).joinToString(" · "), { focus.clearFocus(); switching = true }, { focus.clearFocus(); notes = true }.takeIf { canSend }, go, onBack)
         ConnectionBanner()
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             Segments(listOf("terminal" to "Terminal", "chat" to "Chat"), model.chatMode, Modifier.widthIn(max = 280.dp).weight(1f, fill = false)) { model.chatMode = it }
@@ -343,7 +403,11 @@ fun ChatScreen(agentId: String, go: (Route) -> Unit, onBack: () -> Unit) {
                 }
             }
         }
-        Box(Modifier.weight(1f)) { if (terminal) terminalView() else TranscriptView(chat, acted, go, { viewing = it }) { m, n -> model.sending { acts(); chat.pick(m, n) } } }
+        Box(Modifier.weight(1f)) {
+            if (terminal) terminalView() else TranscriptView(chat, acted, go, { viewing = it }, if (model.journal.actions) ::keepWords else null) { m, n -> model.sending { acts(); chat.pick(m, n) } }
+            // over the terminal's last lines
+            if (showsTerminal) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp)) { moment() }
+        }
         // typing straight into the terminal: its own keys are over the keyboard, the message field waits
         if (showsTerminal && term.typing) KeyRow(TERM_KEYS, { term.key(it) }, term) else bottomBar()
     }
@@ -354,12 +418,13 @@ fun ChatScreen(agentId: String, go: (Route) -> Unit, onBack: () -> Unit) {
         ChatFinder(agentId, q, Modifier.weight(1f)) { switching = false; go(Route.Chat(it)) }
     }
     refusal?.let { e -> TrustDialog(e, agent?.kind ?: "claude", { refusal = null; after = null }) { refusal = null; scope.launch { trust(e) } } }
+    if (notes && agent != null) ChatNotesSheet(agent, { notes = false; go(Route.Note(it.id, chat = agentId)) }, { notes = false }) { notes = false; addNotes(it); if (!showsTerminal) field.requestFocus() }
     viewing?.let { f -> FileSheet(f.name, folderOf(f.path), f.line, if (f.space) ({ model.file(f, agentId) }) else null) { viewing = null } }
 }
 
 /** Back, the title that opens the switcher, and the chat's menu. */
 @Composable
-private fun ChatBar(agentId: String, title: String, subtitle: String, onTitle: () -> Unit, go: (Route) -> Unit, onBack: () -> Unit) {
+private fun ChatBar(agentId: String, title: String, subtitle: String, onTitle: () -> Unit, onNotes: (() -> Unit)?, go: (Route) -> Unit, onBack: () -> Unit) {
     val model = LocalModel.current
     var menu by remember { mutableStateOf(false) }
     var branching by remember { mutableStateOf(false) }
@@ -377,8 +442,9 @@ private fun ChatBar(agentId: String, title: String, subtitle: String, onTitle: (
             if (subtitle.isNotEmpty()) Words(subtitle, Type.small, color = palette.secondary, lines = 1)
         }
         model.agent(agentId)?.let { a ->
+            IconButton(Icons.journal, "Notes", enabled = onNotes != null) { onNotes?.invoke() }
             Box {
-                IconButton(Icons.more, "More", tint = palette.text) { menu = true }
+                IconButton(Icons.more, "More") { menu = true }
                 Menu(
                     menu, { menu = false },
                     listOfNotNull(
@@ -451,7 +517,7 @@ fun Segments(items: List<Pair<String, String>>, selected: String, modifier: Modi
     }
 
 @Composable
-private fun TranscriptView(chat: ChatState, acted: Int, go: (Route) -> Unit, open: (FileLink) -> Unit, pick: (String, Int) -> Unit) {
+private fun TranscriptView(chat: ChatState, acted: Int, go: (Route) -> Unit, open: (FileLink) -> Unit, keepWords: ((realkit.ChatMessage) -> Unit)?, pick: (String, Int) -> Unit) {
     val model = LocalModel.current
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
@@ -494,7 +560,7 @@ private fun TranscriptView(chat: ChatState, acted: Int, go: (Route) -> Unit, ope
                 if (x.id == cut) branch()
                 when (x) {
                     is Transcript.Item.Message -> x.m.text.orEmpty().let { text ->
-                        WithFiles(chat.agentId, text, open) { Message(text, x.m.role == "user") { if (x.m.role == "user") UserBubble(text) else AgentText(text, chat.fresh == x.id) { if (chat.fresh == x.id) chat.fresh = null } } }
+                        WithFiles(chat.agentId, text, open) { Message(text, x.m.role == "user", keepWords?.let { { it(x.m) } }) { if (x.m.role == "user") UserBubble(text) else AgentText(text, chat.fresh == x.id) { if (chat.fresh == x.id) chat.fresh = null } } }
                     }
                     is Transcript.Item.Steps -> StepsRow(x.list)
                     is Transcript.Item.Question -> QuestionCard(x.m, x.answered, chat.chosen[x.id], log.keysAllowed) { pick(x.id, it) }

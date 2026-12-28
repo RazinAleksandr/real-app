@@ -4,11 +4,20 @@ package realkit
 
 object MessageAttachments {
     private val plainPath = Regex("[\\w@%+=:,./-]+")
+    private val notePath = Regex("[\\w@%+=:,./~-]+")
     private val imageExt = Regex("\\.(png|jpe?g|gif|webp|heic|heif|avif|bmp|tiff?)$", RegexOption.IGNORE_CASE)
     private val noteRef = Regex("""@?(?:~|/)[^\s'"`]*/journal/([A-Za-z0-9-]{1,40})/(note|excerpts/([0-9a-f]{6,16}))\.md""")
 
     /** A path as a terminal takes it: as it is when it has no spaces or quotes, else in single quotes. */
     fun quoted(path: String) = if (plainPath.matches(path)) path else "'" + path.replace("'", "'\\''") + "'"
+
+    /** How a note's file is named in a message: `@~/…/note.md` in Claude Code, which reads the file into the message as it is
+     * sent; the path (`typed`) in an agent that reads it itself, as Codex. A path with spaces goes in whole, in quotes. */
+    fun noteWord(chatPath: String, path: String, typed: Boolean): String {
+        val plain = chatPath.takeIf { notePath.matches(it) }
+        return if (typed) plain ?: quoted(path) else plain?.let { "@$it" } ?: "@\"$path\""
+    }
+
     fun isImagePath(p: String) = imageExt.containsMatchIn(p)
 
     sealed interface Chip {
