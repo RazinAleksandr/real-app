@@ -66,4 +66,5 @@ object Icons {
     val box by icon("M2.500 5 8 2.200 13.500 5v6L8 13.800 2.500 11ZM2.500 5 8 7.800 13.500 5M8 7.800v6M5.200 3.600l5.500 2.800")
     val warning by icon("M8 2.500 14 13H2ZM8 6.500v3M8 11.200v.1")
     val open by icon("M7 3.500H3.500v9h9V9M9.500 2.500h4v4M13.500 2.500 7.500 8.500")
+    val pause by icon("M5.5 3.5v9M10.5 3.5v9")
 }

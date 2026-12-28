@@ -14,7 +14,7 @@ const ios = arg('--ios', path.join(android, '..', 'ios'));
 const web = arg('--web', path.join(android, '..', 'web'));
 
 const USED = ['settings', 'plus', 'sort', 'info', 'close', 'chevronRight', 'chevronDown', 'back', 'search', 'pin', 'folder', 'inbox', 'chat', 'archive', 'terminal', 'people',
-  'link', 'branch', 'journal', 'image', 'trash', 'copy', 'more', 'check', 'arrowUp', 'file', 'clock', 'pencil', 'globe', 'tool', 'layers', 'map', 'keyboard', 'text', 'send', 'compose', 'command', 'moon', 'lock', 'camera', 'qr', 'paste', 'play', 'window', 'share', 'select', 'bookmark', 'hand', 'box', 'warning', 'open'];
+  'link', 'branch', 'journal', 'image', 'trash', 'copy', 'more', 'check', 'arrowUp', 'file', 'clock', 'pencil', 'globe', 'tool', 'layers', 'map', 'keyboard', 'text', 'send', 'compose', 'command', 'moon', 'lock', 'camera', 'qr', 'paste', 'play', 'window', 'share', 'select', 'bookmark', 'hand', 'box', 'warning', 'open', 'pause'];
 const src = fs.readFileSync(path.join(web, 'src', 'icons.jsx'), 'utf8');
 // names of this app's own, drawn in the same way
 const OWN = {

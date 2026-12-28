@@ -8,7 +8,6 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
-import android.widget.MediaController
 import android.widget.VideoView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -37,11 +36,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -57,6 +59,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -67,9 +70,11 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import java.io.File
+import java.util.Locale
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -245,18 +250,48 @@ private fun Pages(file: File, broken: () -> Unit) {
     }
 }
 
-/** Sound and video with the system's own controls. */
+/** Sound and video. The controls are Real's own: the system's MediaController takes the Back button for itself. */
 @Composable
-private fun Player(file: File, broken: () -> Unit) = AndroidView(
-    { context ->
-        VideoView(context).apply {
-            val keys = MediaController(context)
-            keys.setAnchorView(this)
-            setMediaController(keys)
-            setVideoPath(file.path)
-            setOnPreparedListener { start(); keys.show(0) }
-            setOnErrorListener { _, _, _ -> broken(); true }
+private fun Player(file: File, broken: () -> Unit) {
+    var view by remember { mutableStateOf<VideoView?>(null) }
+    var playing by remember { mutableStateOf(false) }
+    var at by remember { mutableIntStateOf(0) }
+    var length by remember { mutableIntStateOf(0) }
+    var sliding by remember { mutableStateOf(false) }
+    LaunchedEffect(playing) {
+        while (playing) {
+            view?.let { if (!sliding) at = it.currentPosition; playing = it.isPlaying }
+            delay(100)
         }
-    },
-    Modifier.fillMaxWidth(), onRelease = { it.stopPlayback() },
-)
+    }
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
+            AndroidView(
+                { context ->
+                    VideoView(context).apply {
+                        view = this
+                        isFocusable = false
+                        setOnPreparedListener { length = duration.coerceAtLeast(0); start(); playing = true }
+                        setOnCompletionListener { playing = false; at = length }
+                        setOnErrorListener { _, _, _ -> broken(); true }
+                        setVideoPath(file.path)
+                    }
+                },
+                Modifier.fillMaxWidth(), onRelease = { it.stopPlayback() },
+            )
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            IconButton(if (playing) Icons.pause else Icons.play, if (playing) "Pause" else "Play") {
+                view?.run { if (playing) pause() else start(); playing = !playing }
+            }
+            Slider(
+                at.toFloat(), { sliding = true; at = it.toInt() }, Modifier.weight(1f).semantics { contentDescription = "Position" }, valueRange = 0f..length.coerceAtLeast(1).toFloat(),
+                onValueChangeFinished = { view?.seekTo(at); sliding = false },
+                colors = SliderDefaults.colors(palette.accent, palette.accent, inactiveTrackColor = palette.fill),
+            )
+            Words("${clock(at)} / ${clock(length)}", Type.small.copy(fontFeatureSettings = "tnum"), color = palette.secondary, lines = 1)
+        }
+    }
+}
+
+private fun clock(ms: Int) = "%d:%02d".format(Locale.ROOT, ms / 60_000, ms / 1000 % 60)

@@ -136,7 +136,7 @@ private fun App(offer: Offer?, took: () -> Unit) {
         if (model.notice === n) model.notice = null
     }
     Box(Modifier.fillMaxSize().background(palette.ground).semantics { testTagsAsResourceId = true }) {
-        if (model.paired) Tabs() else PairScreen()
+        if (model.paired) Tabs() else PairScreen(linked = offer != null)
         SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 72.dp))
     }
     model.asking?.let { ConsentDialog(model::answer) }

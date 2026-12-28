@@ -102,7 +102,7 @@ fun MainButton(text: String, modifier: Modifier = Modifier, icon: ImageVector? =
     val ground = if (quiet) palette.fill else palette.button
     val ink = if (quiet) palette.text else Color.White
     Row(
-        modifier.clip(CircleShape).background(ground).clickable(enabled && !busy, role = Role.Button, onClick = onClick).alpha(if (enabled) 1f else 0.5f)
+        modifier.alpha(if (enabled) 1f else 0.5f).clip(CircleShape).background(ground).clickable(enabled && !busy, role = Role.Button, onClick = onClick)
             .defaultMinSize(minHeight = 52.dp, minWidth = 120.dp).padding(horizontal = 24.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
     ) {

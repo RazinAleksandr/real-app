@@ -4,7 +4,7 @@
 //   node scripts/e2e.mjs            the core module (E2eTest) pairs and talks through the relay
 //   node scripts/e2e.mjs --serve    keeps the server up for the app in the emulator and prints a pairing link
 //                                   (with `adb reverse` for the relay's port); Ctrl-C ends and cleans up
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -46,39 +46,6 @@ const line = ${line.toString().replace('WORK', JSON.stringify(WORK)).replace('SE
 if (cmd === 'agents') {
   console.log(JSON.stringify([{ sessionId: ${JSON.stringify(SESSION)}, id: 'e2ejob01', kind: 'background', pid: process.ppid,
     cwd: ${JSON.stringify(WORK)}, status: 'idle', name: 'e2e-term', startedAt: ${Date.now()} }]));
-} else if (cmd === 'attach' && ${serve}) {
-  // --serve: a full-screen program as Claude Code draws it, with a message field; the mouse wheel scrolls its text
-  const out = ['\\x1b[90m> Say hello.\\x1b[0m', '', '\\x1b[1m\\u23fa\\x1b[0m Hello from the scratch computer.', ''];
-  for (let i = 1; i <= 60; i++) out.push('\\x1b[32m\\u23fa\\x1b[0m \\x1b[1mRead\\x1b[0m(src/page-' + i + '.ts)');
-  out.push('', 'https://real-agents.dev is the site.', '');
-  let draft = '', up = 0;
-  const draw = () => {
-    const [w, h] = [process.stdout.columns, process.stdout.rows - 4];
-    up = Math.max(0, Math.min(up, out.length - h));
-    const rows = out.slice(Math.max(0, out.length - h - up), out.length - up);
-    while (rows.length < h) rows.push('');
-    process.stdout.write('\\x1b[H' + rows.map((r) => r + '\\x1b[K').join('\\r\\n') + '\\r\\n\\x1b[90m' + '\\u2500'.repeat(w) + '\\x1b[0m\\r\\n\\u276f ' + draft.replace(/\\n/g, ' ').slice(-(w - 4)) + '\\x1b[K\\x1b7\\r\\n\\x1b[90m' + '\\u2500'.repeat(w) + '\\r\\n  ? for shortcuts  ' + process.stdout.columns + 'x' + process.stdout.rows + '\\x1b[0m\\x1b[K\\x1b8');
-  };
-  process.stdout.write('\\x1b[?1049h\\x1b[?1000h\\x1b[?1006h');
-  draw();
-  process.on('SIGWINCH', () => { process.stdout.write('\\x1b[2J'); draw(); });
-  process.on('SIGHUP', () => process.exit(0));
-  process.stdin.setRawMode(true);
-  process.stdin.on('data', (d) => {
-    let s = String(d).replace(/\\x1b\\[<(\\d+);\\d+;\\d+[Mm]/g, (_, b) => { if (b === '64') up += 3; if (b === '65') up -= 3; return ''; }).replace(/\\x1b\\[20[01]~/g, '');
-    for (const c of s.startsWith('\\x1b') ? '' : s) {
-      if (c === '\\x7f') draft = draft.slice(0, -1);
-      else if (c !== '\\r') draft += c;
-      else if (draft.trim()) {
-        const text = draft.trim();
-        draft = ''; up = 0;
-        fs.appendFileSync(${JSON.stringify(transcript)}, line('user', text) + line('assistant', [{ type: 'text', text: 'Heard: ' + text }], 1));
-        out.push('\\x1b[90m> ' + text + '\\x1b[0m', '', '\\x1b[1m\\u23fa\\x1b[0m Heard: ' + text, '');
-      }
-    }
-    draw();
-  });
-  setInterval(() => {}, 1000);
 } else if (cmd === 'attach') {
   const size = () => process.stdout.columns + 'x' + process.stdout.rows;
   process.stdout.write('\\x1b[32m\\u23fa\\x1b[0m attached ' + size() + '\\r\\n\\u276f ');
@@ -99,7 +66,47 @@ if (cmd === 'agents') {
   setInterval(() => {}, 1000);
 }
 `);
+if (serve) world();
 fs.chmodSync(FAKE, 0o755);
+
+/** --serve: a computer to try every screen on: a running chat, two asleep (one in a folder its agent does not trust yet),
+ * a project in Git with a worktree, and files of each kind the chat names. */
+function world() {
+  fs.copyFileSync(path.join(android, 'scripts', 'fake-claude.cjs'), FAKE);
+  const acme = path.dirname(WORK);
+  const git = (cwd, ...a) => execFileSync('git', ['-c', 'user.name=Dev', '-c', 'user.email=dev@acme.example', ...a], { cwd, stdio: 'ignore' });
+  const api = path.join(acme, 'api', 'api-main');
+  const old = path.join(acme, 'old');
+  for (const d of [api, old]) fs.mkdirSync(d, { recursive: true });
+  git(api, 'init', '-q', '-b', 'main');
+  git(api, 'commit', '-q', '--allow-empty', '-m', 'Start');
+  git(api, 'worktree', 'add', '-q', '../api-login', '-b', 'feat/login');
+  fs.writeFileSync(path.join(TMP, '.claude.json'), JSON.stringify({ projects: Object.fromEntries([acme, WORK, api].map((p) => [p, { hasTrustDialogAccepted: true }])) }));
+  fs.writeFileSync(path.join(TMP, 'sessions.json'), JSON.stringify([{ sessionId: SESSION, id: SESSION.slice(0, 8), cwd: WORK, name: 'e2e-term', startedAt: Date.now() }]));
+  const chat = (cwd, id, ask, answer) => {
+    const f = path.join(TMP, '.claude', 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'), id + '.jsonl');
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    const row = (type, content, n) => JSON.stringify({ type, uuid: `${id}-${n}`, cwd, sessionId: id, timestamp: new Date(Date.now() - 36e5 + n).toISOString(), message: { role: type, content } }) + '\n';
+    // a chat of one prompt is not listed
+    fs.writeFileSync(f, row('user', 'Hello.', 1) + row('assistant', [{ type: 'text', text: 'Hello.' }], 2) + row('user', ask, 3) + row('assistant', [{ type: 'text', text: answer }], 4));
+  };
+  chat(WORK, '0e2e0000-0000-4000-8000-000000000002', 'Where are the files?', 'A picture `chart.png`, a report report.pdf, a sound done.wav, a clip demo.mp4, an archive data.zip and code in src/app.ts:3. Outside: /etc/hosts.');
+  chat(old, '0e2e0000-0000-4000-8000-000000000003', 'Is anyone there?', 'Yes, in a folder that is not trusted yet.');
+  fs.mkdirSync(path.join(WORK, 'src'));
+  fs.writeFileSync(path.join(WORK, 'src', 'app.ts'), 'const a = 1\nconst b = 2\nexport const c = a + b\n');
+  fs.writeFileSync(path.join(WORK, 'data.zip'), Buffer.from('504b0506' + '00'.repeat(18), 'hex'));
+  const objects = ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[3 0 R 3 0 R]/Count 2>>', '<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</Font<</F 5 0 R>>>>>>',
+    '<</Length 44>>stream\nBT /F 32 Tf 72 720 Td (Latency report) Tj ET\nendstream', '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>'];
+  let pdf = '%PDF-1.4\n';
+  const at = objects.map((o, i) => { const n = pdf.length; pdf += `${i + 1} 0 obj${o}endobj\n`; return n; });
+  const xref = pdf.length;
+  pdf += `xref\n0 6\n0000000000 65535 f \n${at.map((n) => String(n).padStart(10, '0') + ' 00000 n \n').join('')}trailer<</Size 6/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF`;
+  fs.writeFileSync(path.join(WORK, 'report.pdf'), pdf);
+  // ffmpeg draws the picture and the clip; without it they are missing, and are no links
+  for (const a of [['testsrc2=size=1600x1000', '-frames:v', '1', 'chart.png'], ['testsrc2=size=640x360:duration=3', '-pix_fmt', 'yuv420p', 'demo.mp4'], ['sine=frequency=440:duration=3', 'done.wav']]) {
+    try { execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', ...a], { cwd: WORK, stdio: 'ignore' }); } catch {}
+  }
+}
 
 // This computer's name stays out of screenshots and logs.
 const bin = path.join(TMP, 'bin');

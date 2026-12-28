@@ -306,15 +306,17 @@ fun SpaceScreen(spaceId: String, go: (Route) -> Unit, onBack: () -> Unit) {
             }
         }
         if (own || rows.shown.isNotEmpty()) {
+            // a Space without projects has a New project row: no second button for it
+            val none = own && projects.all { it == null }
             section("active", if (rows.quiet) "Recent" else "Active", rows.shown.size, isOpen("active"), { toggle("active") }) {
                 Row {
                     SortButton(sort) { model.projectSort = it.name }
-                    if (own) IconButton(Icons.plus, "New Project", enabled = !adding && model.readyFor(spaceId)) { adding = true; if (!isOpen("active")) toggle("active") }
+                    if (own && !none) IconButton(Icons.plus, "New Project", enabled = !adding && model.readyFor(spaceId)) { adding = true; if (!isOpen("active")) toggle("active") }
                 }
             }
             if (isOpen("active")) {
                 if (adding) item("new project") { Card(Modifier.animateItem().padding(horizontal = 16.dp).padding(bottom = 10.dp)) { NewProjectField(spaceId) { id -> if (id != null) made += "\n$id"; adding = false } } }
-                else if (own && projects.all { it == null }) item("first project") {
+                else if (none) item("first project") {
                     Card(Modifier.animateItem().padding(horizontal = 16.dp)) {
                         Row(Modifier.fillMaxWidth().clickable(model.readyFor(spaceId), role = Role.Button) { adding = true }.heightIn(min = 56.dp).padding(horizontal = 14.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
                             Glyph(Icons.plus, 24.dp, palette.link); Words("New project", Type.body, color = palette.link)
