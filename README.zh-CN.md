@@ -33,19 +33,6 @@ OpenCode，并把聊天按项目和客户归类。选一个你平时工作的文
 Real 的聊天就在你选的文件夹里运行，文件夹不必是 Git 仓库。Real 从不创建分支或 worktree。如果两个智能体要改同一批文件，请自己建一个
 worktree，或让智能体来建，Real 会把它显示在同一个项目下。
 
-### 安装之前
-
-- **会发送什么。** 应用无需注册，没有遥测。它会到 GitHub 检查新版本。如果连接手机，聊天经由我们的中继传输，端到端加密，中继只能看到密文。手机浏览器也可以通过 Tailscale 连接，不经过中继。
-- **智能体能做什么。** 新聊天使用智能体自带的 Auto 模式：常规操作自己完成，它认为有风险的操作会先问你。你也可以改成每次编辑和执行命令都询问，或完全放开权限。
-- **已经在终端里运行的智能体。** Real 会把它们标为“runs elsewhere”，但不知道它们何时在等你。**Move here** 会关闭那个终端里的会话，并保留原有聊天记录，在
-  Real 中继续该会话。
-- **不想用了。** 聊天就是智能体自己的会话，没有 Real 也能用 `claude --resume` 打开。
-
-### 什么时候更适合用 Orca 或 T3 Code
-
-你要在同一个窗口里审阅 diff 并提交 pull request，希望每个任务都自动建一个独立的 worktree，或者使用 Linux 桌面。这些 Orca 和 T3 Code
-能做到，Real 不行。[对比页面](https://real-agents.dev/compare/)有详细说明，也列出了用户的抱怨，包括对 Real 的。
-
 <p><a href="https://real-agents.dev/media/clip.mp4"><img width="100%" src="demo/assets/readme/demo.gif" alt="15 秒了解 Real（示例数据）：地图显示所有空间时，在手机上回复对话；智能体在白板上用便签讲解问题；Mac 和手机上的 AJournal；主动模式提出下一步，对话开始工作。点击观看视频。"></a></p>
 
 ## 安装
@@ -66,6 +53,21 @@ brew install --cask razinaleksandr/real/real
 [docs/self-hosting.md](docs/self-hosting.md)。
 
 至少需要安装一个智能体：[Claude Code](https://docs.anthropic.com/en/docs/claude-code)、[Codex](https://github.com/openai/codex)、[Google Antigravity](https://antigravity.google/docs/cli/)、[Qwen Code](https://github.com/QwenLM/qwen-code)、[Kimi Code](https://github.com/MoonshotAI/kimi-code) 或 [OpenCode](https://github.com/sst/opencode) 2。首次启动时，点击左栏的 **+**，选择你工作的文件夹，例如 `~/work/acme`：它会成为一个空间，里面的文件夹成为项目，在其中运行过的对话也会出现在对应项目里。
+
+## 安装之前
+
+- **会发送什么。** 应用无需注册，没有遥测。它会到 GitHub 检查新版本。如果连接手机，聊天经由我们的中继传输，端到端加密，中继只能看到密文。手机浏览器也可以通过 Tailscale 连接，不经过中继。
+- **智能体能做什么。** 新聊天使用智能体自带的 Auto 模式：常规操作自己完成，它认为有风险的操作会先问你。你也可以改成每次编辑和执行命令都询问，或完全放开权限。
+- **已经在终端里运行的智能体。** Real 会把它们标为“runs elsewhere”，但不知道它们何时在等你。**Move here** 会关闭那个终端里的会话，并保留原有聊天记录，在
+  Real 中继续该会话。
+- **不想用了。** 聊天就是智能体自己的会话，没有 Real 也能用 `claude --resume` 打开。
+
+## 什么时候更适合用 Orca 或 T3 Code
+
+你要在同一个窗口里审阅 diff 并提交 pull request，希望每个任务都自动建一个独立的 worktree，或者使用 Linux 桌面。这些 Orca 和 T3 Code
+能做到，Real 不行。[对比页面](https://real-agents.dev/compare/)有详细说明，也列出了用户的抱怨，包括对 Real 的。
+
+## 使用 Real 的一天
 
 <p>
 <a href="docs/guide.md"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/zh-CN/task-phone.svg"><img align="top" width="100%" src="demo/assets/readme/zh-CN/task.svg" alt="09:20。写下任务。Real 知道该交给谁。⌘K 面板里输入了 “people get logged out”；蓝线绕过 Real 选出的对话：Acme / website 里的 fix-login-bug。"></picture></a>

@@ -40,23 +40,6 @@ A chat in Real starts in the folder you pick, and the folder doesn't have to be 
 branch or a worktree. When two agents will edit the same files, make a worktree yourself or ask an agent to; Real shows
 it under the same project.
 
-### Before you install
-
-- **What it sends.** The app has no sign-up and no telemetry. It checks GitHub for new versions. If you connect a phone, your chats
-  reach it through our relay, end-to-end encrypted: the relay sees only ciphertext. A phone's browser can also
-  connect over Tailscale, without the relay.
-- **What agents may do.** New chats start in the agent's own Auto mode: it does routine work and asks about what it
-  finds risky. You can switch to asking about every edit and command, or to full access.
-- **Agents already running in your terminal.** Real lists them as "runs elsewhere" and can't tell when they wait. **Move
-  here** closes the session in that terminal and continues it in Real with the same history.
-- **Leaving.** The chats are the agents' own sessions. `claude --resume` opens them without Real.
-
-### When Orca or T3 Code is the better choice
-
-You review diffs and open pull requests in the same window, you want a separate worktree made for every task, or you
-work on a Linux desktop. Orca and T3 Code do that and Real doesn't.
-[The comparison](https://real-agents.dev/compare/) has the details and what users complain about, Real included.
-
 <p><a href="https://real-agents.dev/media/clip.mp4"><img width="100%" src="demo/assets/readme/demo.gif" alt="Real in 15 seconds, with sample data: answer a chat from the phone while the Map shows every Space; the agent explains a bug with sticky notes on the board; AJournal on the Mac and the phone; Proactive suggests the next step and the chat starts working. Click for the video."></a></p>
 
 ## Install
@@ -87,6 +70,25 @@ You need at least one agent installed: [Claude Code](https://docs.anthropic.com/
 [OpenCode](https://github.com/sst/opencode) 2. On first launch press **+** in the left bar and pick a folder
 you work in, such as `~/work/acme`: it becomes a Space, its folders become projects, and the chats that ran there show
 up in them.
+
+## Before you install
+
+- **What it sends.** The app has no sign-up and no telemetry. It checks GitHub for new versions. If you connect a phone, your chats
+  reach it through our relay, end-to-end encrypted: the relay sees only ciphertext. A phone's browser can also
+  connect over Tailscale, without the relay.
+- **What agents may do.** New chats start in the agent's own Auto mode: it does routine work and asks about what it
+  finds risky. You can switch to asking about every edit and command, or to full access.
+- **Agents already running in your terminal.** Real lists them as "runs elsewhere" and can't tell when they wait. **Move
+  here** closes the session in that terminal and continues it in Real with the same history.
+- **Leaving.** The chats are the agents' own sessions. `claude --resume` opens them without Real.
+
+## When Orca or T3 Code is the better choice
+
+You review diffs and open pull requests in the same window, you want a separate worktree made for every task, or you
+work on a Linux desktop. Orca and T3 Code do that and Real doesn't.
+[The comparison](https://real-agents.dev/compare/) has the details and what users complain about, Real included.
+
+## One day with Real
 
 <p>
 <a href="docs/guide.md"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/en/task-phone.svg"><img align="top" width="100%" src="demo/assets/readme/en/task.svg" alt="09:20. Type a task. Real knows which agent to ask. The ⌘K panel with “people get logged out” typed in; the thread goes round the chat Real picked, fix-login-bug in Acme / website."></picture></a>
