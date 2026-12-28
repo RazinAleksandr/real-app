@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { getState, accountById, createFromForm, openChatDraft, closeNewForm, openAgent, errorToast, defaultRunIn, rememberRunIn, defaultRunInCopy, rememberRunInCopy, newChatKind, rememberAgentKind } from '../state.js';
-import { MOD, cx, isSignedOut, rootLabel, projectFolderLabel, shortPath, spaceAccount, notInstalled, claudeInstall, AGENT_KINDS, AGENT_NAMES, AGENT_INSTALL } from '../lib.js';
+import { useApp, getState, setState, accountById, createFromForm, openChatDraft, closeNewForm, openAgent, errorToast, defaultRunIn, rememberRunIn, defaultRunInCopy, rememberRunInCopy, newChatKind, rememberAgentKind } from '../state.js';
+import { MOD, cx, isSignedOut, rootLabel, projectFolderLabel, shortPath, spaceAccount, chatAccount, notInstalled, claudeInstall, AGENT_KINDS, AGENT_NAMES, AGENT_INSTALL } from '../lib.js';
 import { inProjectFolder, markStep, useTourExample } from '../tour.js';
 import { Spinner } from './common.jsx';
 import { useFocusReturn } from '../focus.js';
@@ -11,8 +11,9 @@ import { AcceptPermissions, AgentMark, InstallClaude, NewChatAccount } from './A
 // phone's screen.
 let typed = null;
 
-// Inline form: optional name and first message, coding agent, project and working folder. Enter in the name field (or Mod+Enter anywhere) creates.
-export default function NewAgentForm({ form, space }) {
+// The form's fields and Create, for its two layouts: inline in the sidebar (below) and the phone's screen
+// (MobileNewChat.jsx). `keepCopy`: the copy picked last in a project is picked again; the phone starts in the main one.
+export function useNewChat(form, space, { keepCopy = true } = {}) {
   const kept = typed?.nonce === form.nonce ? typed : null;
   const [name, setName] = useState(kept ? kept.name : form.name || '');
   const [projectId, setProjectId] = useState(kept ? kept.projectId : form.projectId || '');
@@ -24,39 +25,26 @@ export default function NewAgentForm({ form, space }) {
   }, [form.nonce, name, projectId, prompt]);
   const [busy, setBusy] = useState(false);
   const kinds = AGENT_KINDS.filter(k => k === 'claude' || spaceAccount(space, k));
-  const offerAgents = kinds.length > 1;
   const missingCli = k => notInstalled(spaceAccount(space, k));
   const [pickedKind, setPickedKind] = useState(null);
   const agentKind = newChatKind(space, pickedKind); // follows an install while the form is open
-  const isCodex = agentKind === 'codex';
   // The account picked for this chat, per agent; unset = the Space's.
   const [picked, setPicked] = useState({});
-  const account = picked[agentKind] || spaceAccount(space, agentKind)?.id || null;
+  const accounts = useApp((s) => s.accounts);
+  const account = chatAccount(space, agentKind, accounts, picked[agentKind])?.id || null;
   // Per agent too; unset = the default in Settings.
   const [allowed, setAllowed] = useState({});
   const permissionsInfo = usePermissions(space.id)?.agents[agentKind];
   const permissions = allowed[agentKind] ?? permissionsInfo?.mode;
   // Claude Code refused to start on this account until the user accepts its warning: {account, where, command}.
   const [toAccept, setToAccept] = useState(null);
-  const nameRef = useRef(null);
-  const formRef = useRef(null);
-  useFocusReturn(formRef);
-  const endRef = useRef(null);
-  // What to do first appears under the fields: the form's end comes into view with it.
-  useEffect(() => {
-    if (toAccept) endRef.current?.scrollIntoView({ block: 'nearest' });
-  }, [toAccept]);
-
-  useEffect(() => {
-    nameRef.current?.focus();
-    nameRef.current?.select();
-  }, [form.nonce]);
-
   // General chats always run in the Space root. A project in Git lists its copies (the main one first), then its
   // folder when that holds them, then the Space root.
   const project = projectId ? space.projects.find((p) => p.id === projectId) : null;
   const copies = project?.checkouts || [];
-  const pick = copies.length ? copyPick[projectId] || defaultRunInCopy(space, project) : null;
+  const last = copies.length ? defaultRunInCopy(space, project) : null;
+  const usual = keepCopy || last === 'root' || last === 'project' ? last : copies[0]?.path;
+  const pick = copies.length ? copyPick[projectId] || usual : null;
   const effectiveRunIn = !projectId ? 'root' : !copies.length ? runIn : pick === 'root' || pick === 'project' ? pick : 'checkout';
   const checkout = effectiveRunIn === 'checkout' ? pick : undefined;
   const choose = (value) => (copies.length ? setCopyPick({ ...copyPick, [projectId]: value }) : setRunIn(value));
@@ -82,7 +70,7 @@ export default function NewAgentForm({ form, space }) {
       // tabs: there Create asks for the sign-in at once (the server refuses the chat until then) and opens the chat.
       if (agentKind === 'claude' && !options.prompt && isSignedOut(accountById(account)) && !getState().isMobile) openChatDraft(options);
       else agent = await createFromForm({ ...options, account: account !== spaceAccount(space, agentKind)?.id ? account : undefined });
-      if (copies.length) rememberRunInCopy(space, project, pick);
+      if (copies.length) (keepCopy || effectiveRunIn !== 'checkout' || pick === copies[0].path) && rememberRunInCopy(space, project, pick);
       else if (projectId) rememberRunIn(space.id, effectiveRunIn);
       if (pickedKind) rememberAgentKind(space.id, agentKind);
       closeNewForm();
@@ -93,6 +81,42 @@ export default function NewAgentForm({ form, space }) {
       setBusy(false);
     }
   };
+
+  return {
+    name, setName, prompt, setPrompt, projectId, setProjectId, project, copies, effectiveRunIn, checkout, choose, outside,
+    kinds, missingCli, agentKind, pickAgent: setPickedKind,
+    account, pickAccount: (id, kind = agentKind) => setPicked({ ...picked, [kind]: id }),
+    permissionsInfo, permissions, pickPermissions: (v) => setAllowed({ ...allowed, [agentKind]: v }),
+    toAccept: agentKind === 'claude' && toAccept?.account === account ? toAccept : null, busy, submit,
+  };
+}
+
+// The open form goes to another Space with what is typed in it.
+export function moveNewChat(form, spaceId, projectId) {
+  typed = { ...typed, projectId: projectId || '' };
+  setState({ newForm: { ...form, spaceId, projectId } });
+}
+
+// Inline form: optional name and first message, coding agent, project and working folder. Enter in the name field (or Mod+Enter anywhere) creates.
+export default function NewAgentForm({ form, space }) {
+  const {
+    name, setName, prompt, setPrompt, projectId, setProjectId, project, copies, effectiveRunIn, checkout, choose, outside,
+    kinds, missingCli, agentKind, pickAgent, account, pickAccount, permissionsInfo, permissions, pickPermissions, toAccept, busy, submit,
+  } = useNewChat(form, space);
+  const isCodex = agentKind === 'codex';
+  const nameRef = useRef(null);
+  const formRef = useRef(null);
+  useFocusReturn(formRef);
+  const endRef = useRef(null);
+  // What to do first appears under the fields: the form's end comes into view with it.
+  useEffect(() => {
+    if (toAccept) endRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [toAccept]);
+
+  useEffect(() => {
+    nameRef.current?.focus();
+    nameRef.current?.select();
+  }, [form.nonce]);
 
   const onKey = (e) => {
     if (e.key === 'Escape') {
@@ -142,7 +166,7 @@ export default function NewAgentForm({ form, space }) {
         spellCheck={false}
         autoComplete="off"
       />
-      {offerAgents && (
+      {kinds.length > 1 && (
         <div className="nf-field">
           <span className="nf-label">Agent</span>
           <div className="ri-group nf-agent" role="radiogroup" aria-label="Coding agent">
@@ -157,7 +181,7 @@ export default function NewAgentForm({ form, space }) {
                   data-agent={k}
                   className={cx('ri-opt', agentKind === k && 'on')}
                   disabled={missing}
-                  onClick={() => setPickedKind(k)}
+                  onClick={() => pickAgent(k)}
                   title={missing ? (k === 'claude' ? `Install Claude Code to use it here (${claudeInstall().command})` : `Install ${AGENT_NAMES[k]} to use it here (${AGENT_INSTALL[k]})`) : `Run this chat with ${AGENT_NAMES[k]}`}
                 >
                   <span className="ri-agent">
@@ -232,16 +256,14 @@ export default function NewAgentForm({ form, space }) {
         value={prompt}
         onChange={(e) => setPrompt(e.target.value)}
       />
-      <NewChatAccount space={space} kind={agentKind} value={account} onChange={(id) => setPicked({ ...picked, [agentKind]: id })} />
-      <PermissionsField kind={agentKind} info={permissionsInfo} value={permissions} onChange={(v) => setAllowed({ ...allowed, [agentKind]: v })} />
-      {toAccept && agentKind === 'claude' && toAccept.account === account && <AcceptPermissions where={toAccept.where} command={toAccept.command} />}
+      <NewChatAccount space={space} kind={agentKind} value={account} onChange={(id) => pickAccount(id)} />
+      <PermissionsField kind={agentKind} info={permissionsInfo} value={permissions} onChange={pickPermissions} />
+      {toAccept && <AcceptPermissions where={toAccept.where} command={toAccept.command} />}
       <div className="new-form-actions" ref={endRef}>
         <span className="muted small" title={`Enter in the name field, or ${MOD}Enter in the prompt`}>Enter to create</span>
-        {!getState().isMobile && !getState().simple && ( // on a screen of its own Cancel is at its top
-          <button type="button" className="btn" onMouseDown={(e) => e.preventDefault()} onClick={() => closeNewForm()}>
-            Cancel
-          </button>
-        )}
+        <button type="button" className="btn" onMouseDown={(e) => e.preventDefault()} onClick={() => closeNewForm()}>
+          Cancel
+        </button>
         <button type="button" className="btn primary" onClick={submit} disabled={busy || missingCli(agentKind)}>
           {busy ? <Spinner size={10} /> : 'Create'}
         </button>
