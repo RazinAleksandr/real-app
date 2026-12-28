@@ -195,6 +195,7 @@ let state = {
   appIcon: null, // the Mac and Windows apps: the icon Real wears (an id of app-icons.js); null: no choice here
   paletteShortcut: null, // Real.app on the Mac: the palette's shortcut over any app, { name, state: registered | off | taken, message } (app.js)
   appUpdate: null, // Real.app's own update: { phase, current, version, notesUrl, notes, message, canInstall, store } (app.js)
+  feedback: null, // Send Feedback is open ({ nonce }; feedback.js)
   whatsNew: false, // What's New: the notes of the update on offer (WhatsNew.jsx)
   dialog: null, // { kind: 'trust', path, message, resolve } | { kind: 'confirm', title, body, ok, resolve }
   moving: {}, // chat id -> true while Move here closes it in its other terminal
@@ -412,6 +413,8 @@ export async function boot({ palette = false } = {}) {
       setHostCaps(probe.capabilities);
     }
   }
+  // …&feedback=0: a Real that cannot send feedback; the demo sends nothing
+  if (fixtures && !IN_DEMO) setHostCaps({ feedback: params.get('feedback') !== '0' });
   // ?fixtures=1&host=server: the fixture world as a browser sees Real on a server; host=windows: as Real for Windows
   if (fixtures && params.get('people')) setHostCaps({ people: true });
   if (fixtures && params.get('host') === 'server') setHostCaps(SERVER_CAPS);

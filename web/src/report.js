@@ -18,10 +18,15 @@ export async function loadAbout() {
   } catch { /* offline or an older server: the last answer, or what the page knows */ }
 }
 
+/** What this computer said about itself, or what the page knows without it. */
+export function aboutNow() {
+  const guess = { mac: 'macos', windows: 'windows' }[hostCaps.host];
+  return known || { version: getState().version, system: { os: guess } };
+}
+
 function currentUrl() {
   const place = IN_DEMO ? 'demo' : appHost() || (RELAY_MODE || getState().isMobile ? 'phone' : 'browser');
-  const guess = { mac: 'macos', windows: 'windows' }[hostCaps.host];
-  return reportUrl({ about: known || { version: getState().version, system: { os: guess } }, place, server: isServerHost() });
+  return reportUrl({ about: aboutNow(), place, server: isServerHost() });
 }
 
 export const openReport = () => void window.open(currentUrl(), '_blank', 'noopener');

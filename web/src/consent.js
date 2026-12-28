@@ -85,6 +85,8 @@ const FREE = [
   /^POST \/api\/agents\/[^/]+\/(seen|resume|take-over|stop|paths)$/,
   // where a note went; its file on the computer
   /^POST \/api\/notes\/[^/]+\/(work|suggested-files)$/,
+  // Send Feedback: to Real's author, on the person's own Send, not to an AI
+  /^POST \/api\/feedback$/,
   // Tidy Up and the archive: chats put away, brought back, deleted; which ones this page holds
   /^PUT \/api\/tidy(\/held)?$/,
   /^POST \/api\/tidy\/(snooze|archive|undo)$/,

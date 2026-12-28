@@ -330,7 +330,7 @@ const sameRect = (a, b) => (!a && !b) || (a && b && a.mode === b.mode && a.label
 
 // Something else has the screen (a dialog, a menu, the palette): the tour and the checklist wait.
 function covered(st, step, helpOpen) {
-  if (helpOpen || st.signIn || st.accountDialog || st.dialog || st.quickPick || st.contextMenu || st.fileView || st.whatsNew) return true;
+  if (helpOpen || st.signIn || st.accountDialog || st.dialog || st.quickPick || st.contextMenu || st.fileView || st.whatsNew || st.feedback) return true;
   if (st.palette && step !== 'palette') return true;
   if (st.spaceDialog && step !== 'space') return true;
   // the phone's New Space and New chat are screens of their own, as is a narrow window's chat: they speak for themselves
@@ -361,6 +361,7 @@ export default function Tour() {
   useApp((s) => s.dialog);
   useApp((s) => s.fileView);
   useApp((s) => s.whatsNew);
+  useApp((s) => s.feedback);
   useApp((s) => s.sidebarVisible);
   useApp((s) => s.spaces);
   useApp((s) => s.accounts);
