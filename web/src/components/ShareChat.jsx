@@ -3,10 +3,12 @@ import { useEffect, useRef, useState } from 'react';
 import { request, RELAY_MODE } from '../api.js';
 import Icon from '../icons.jsx';
 import { isApp, pickFolder, post as nativePost } from '../app.js';
-import { hostName } from '../lib.js';
+import { hostCaps, hostName } from '../lib.js';
 import { openAgent, refresh, resumeAgent, setState, toast, useApp } from '../state.js';
 
-export const canShareHere = () => !RELAY_MODE && (isApp() || ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname));
+// With people to share with (share.js) a chat has one Share…, and this copy through Git steps aside.
+export const canShareHere = () => !hostCaps.people && canOpenShare();
+export const canOpenShare = () => !RELAY_MODE && (isApp() || ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname));
 export const showShare = (id, messageId) => setState({ shareDialog: { id, messageId }, contextMenu: null });
 const post = (action, data) => request('POST', '/api/shares/' + action, data);
 const size = n => n < 1024 ? n + ' B' : n < 1048576 ? Math.ceil(n / 1024) + ' KiB' : (n / 1048576).toFixed(1) + ' MiB';

@@ -643,6 +643,26 @@ try {
     await ctx.close();
   });
 
+  await check('an invitation to Real in a browser: the key leaves the address and the history, the copied link is whole, nothing connects', async () => {
+    const link = `${relay.url}/#join=v1.${'D'.repeat(22)}.${'K'.repeat(43)}.${'S'.repeat(22)}`;
+    const { ctx, pg } = await phone(undefined, devices['Pixel 7']);
+    await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const sockets = [];
+    pg.on('websocket', (w) => sockets.push(w.url()));
+    await pg.goto(link);
+    await pg.waitForSelector('h1:has-text("You are invited to Real")');
+    expect(!pg.url().includes('join') && !pg.url().includes('SSSS'), pg.url());
+    await pg.click('button:has-text("Copy Link")');
+    await pg.waitForSelector('button:has-text("Copied")');
+    expect((await pg.evaluate(() => navigator.clipboard.readText())) === link, 'another link was copied');
+    expect(!(await pg.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).includes('SSSS'), 'the secret is stored');
+    await pg.goto(`${relay.url}/privacy-check`);
+    await pg.goBack();
+    expect(!pg.url().includes('SSSS'), `back: ${pg.url()}`);
+    expect(!sockets.length, sockets.join());
+    await ctx.close();
+  });
+
   await check('the relay names the Android app in /.well-known/assetlinks.json', async () => {
     const r = await fetch(`${relay.url}/.well-known/assetlinks.json`);
     const links = await r.json();

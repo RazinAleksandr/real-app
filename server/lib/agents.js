@@ -30,7 +30,7 @@ export function terminalRuntime(kind) {
 }
 
 // Claude stores transcripts under the account's projects folder.
-function transcriptPath(a) {
+export function transcriptPath(a) {
   if (!a.cwd) return null;
   return path.join(a.configDir || CLAUDE_DIR, 'projects', a.cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${a.id}.jsonl`);
 }
@@ -421,6 +421,7 @@ export class Agents {
     if (from) {
       const r = this.registry.resolve(from);
       if (r.agent) this.registry.addLink(r.agent.id, a.id, undefined, submit ? { text, starts } : {});
+      if (r.agent) this.onReport?.(r.agent, a, text); // lib/chat-share.js: a closed Space's words
     }
     return { ok: true, via };
   }

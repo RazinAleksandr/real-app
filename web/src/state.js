@@ -178,6 +178,13 @@ let state = {
   startingDrafts: {},
   newForm: null, // { spaceId, projectId, role }
   spaceDialog: null, // New Space: { root, title, machine, nonce } (machine: Where, another computer's short id); Rename Space also has id
+  // people to share chats with, the chats shown to them, and theirs here (share.js); empty while the server has it off
+  people: [],
+  myName: null,
+  shares: [],
+  sharedChats: [],
+  peopleDialog: null, // Share…: { chat }
+  joinDialog: null, // Open Invitation…: { link, nonce }
   serverDialog: null, // Add Computer…: { nonce, back } (back: the New Space it came from, reopened after)
   phoneDialog: null, // Connect iPhone…: { nonce }
   windowForm: null, // the field in a Space's Windows list (openWindowForm)
@@ -406,6 +413,7 @@ export async function boot({ palette = false } = {}) {
     }
   }
   // ?fixtures=1&host=server: the fixture world as a browser sees Real on a server; host=windows: as Real for Windows
+  if (fixtures && params.get('people')) setHostCaps({ people: true });
   if (fixtures && params.get('host') === 'server') setHostCaps(SERVER_CAPS);
   if (fixtures && params.get('host') === 'windows') setHostCaps(WINDOWS_CAPS);
   setFixtures(fixtures);
@@ -477,6 +485,7 @@ function onRelayState(st, error) {
       api.health().then((h) => {
         setHostCaps(h?.capabilities);
         setState({ version: h?.version || '', features: h?.features || {} });
+        onSharing();
       }, () => {});
       loadAll(false);
     }
@@ -680,6 +689,7 @@ async function loadAll(palette) {
   if (!state.isMobile) api.tidy().then((tidy) => setState({ tidy }), () => {});
   loadRemote();
   loadMachines();
+  onSharing();
   if (!RELAY_MODE) loadRelay();
   startEvents();
   openLastChat();
@@ -756,6 +766,8 @@ async function updateAgentList(agents) {
   setState(changed ? { agents, done } : { agents });
 }
 
+let onSharing = () => {}; // share.js, which needs this module
+export function setOnSharing(fn) { onSharing = fn; }
 let onServerBack = (list) => list.catch(() => {}); // the events socket is open again; `list`: the chats are read anew (terminals.js)
 export function setOnServerBack(fn) { onServerBack = fn; }
 function startEvents() {
@@ -764,6 +776,7 @@ function startEvents() {
     onState: (st, info) => {
       setState({ events: st });
       if (st !== 'open') return;
+      onSharing();
       if (info?.reconnected) onServerBack(refresh());
       else refreshAccounts(); // a sign-in check that ended while the page loaded was told before this socket was open
     },
@@ -788,6 +801,10 @@ function startEvents() {
       } else if (msg.type === 'note') {
         if (msg.deleted) dropNote(msg.id);
         else if (msg.note) upsertNote(msg.note);
+      } else if ((msg.type === 'shared' && !msg.id) || msg.type === 'people') {
+        onSharing();
+      } else if (msg.type === 'shared') {
+        window.dispatchEvent(new CustomEvent('real-shared', { detail: msg.id }));
       } else if (msg.type === 'reminder' && msg.note) {
         upsertNote(msg.note);
         onReminder(msg.note);

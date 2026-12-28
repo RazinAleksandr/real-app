@@ -125,7 +125,7 @@ export function Toasts() {
           ) : (
             <span className={cx('toast-mark', `mark-${t.kind}`)} />
           )}
-          <div className="toast-body">
+          <div className={cx('toast-body', t.onClick && 'can-open')} {...(t.onClick && { role: 'button', tabIndex: 0, onClick: () => (dismissToast(t.id), t.onClick()), onKeyDown: (e) => e.key === 'Enter' && (dismissToast(t.id), t.onClick()) })}>
             <div className="toast-title">{t.title}</div>
             {t.body && <div className={cx('toast-text', t.mono && 'mono')}>{t.body}</div>}
             {t.actions && (

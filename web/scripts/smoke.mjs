@@ -3846,6 +3846,171 @@ try {
     }
   }
 
+  const sharing = async (who, opts = {}) => {
+    const c = await browser.newContext({ viewport: { width: 1280, height: 800 }, permissions: ['clipboard-read', 'clipboard-write'], ...opts });
+    const p = await c.newPage();
+    p.on('pageerror', (e) => errors.push(`sharing: ${e.message}`));
+    await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1${who ? `&people=${who}` : ''}`);
+    return { p, done: () => c.close(), asked: () => p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => /share|people/.test(r.path) && !/keys$/.test(r.path)).map((r) => `${r.method} ${r.path.replace(/[0-9a-f-]{36}/, 'ID')} ${JSON.stringify(r.body)}`)) };
+  };
+  const shareOf = async (p) => {
+    await p.click('.row-agent:has-text("atlas-ui-polish")', { button: 'right' });
+    await p.click('.cm-item:has-text("Share…")');
+    await p.waitForSelector('.modal.sh [data-people]');
+  };
+  await check('sharing: off on the server, there is nothing of it: no Share…, no Open Invitation…, no Sharing…', async () => {
+    const { p, done } = await sharing(null);
+    await p.click('.row-agent:has-text("atlas-ui-polish")', { button: 'right' });
+    const chat = await p.locator('.context-menu').innerText();
+    await p.keyboard.press('Escape');
+    await p.click('.space-menu-btn');
+    const space = await p.locator('.context-menu').innerText();
+    expect(/Branch…/.test(chat) && !/Share…/.test(chat) && !/Invitation|Sharing/.test(space), `${chat} ${space}`);
+    await done();
+  });
+  await check('sharing: with people on there is one Share in a chat: not the copy through Git too; a copy someone sent still opens from Home', async () => {
+    const words = async (who) => {
+      const { p, done } = await sharing(who);
+      await p.waitForSelector('.home-grid, .home-section');
+      const home = await p.locator('text=Open shared chat…').count();
+      await p.click('.row-agent:has-text("atlas-ui-polish")', { button: 'right' });
+      const menu = (await p.locator('.context-menu').innerText()).split('\n').filter((x) => /share/i.test(x));
+      await done();
+      return `${home} ${menu.join(',')}`;
+    };
+    expect((await words('maya')) === '1 Share…' && (await words(null)) === '1 Share from Here…', `${await words('maya')} | ${await words(null)}`);
+  });
+  await check('sharing: the first time asks for a name, then copies an invitation for this chat; the name is not asked again', async () => {
+    const { p, done, asked } = await sharing('first');
+    await shareOf(p);
+    expect(/messages you undo with \/rewind/.test(await p.locator('.sh-hint').innerText()), 'nothing about /rewind');
+    await p.click('.btn:has-text("Copy Invitation")');
+    await p.waitForSelector('.sh-row:has-text("Your name") [role="alert"]:has-text("Write it first")');
+    expect(await p.evaluate(() => document.activeElement?.getAttribute('aria-invalid')) === 'true', 'the keyboard is not in the name');
+    expect(!(await asked()).length, 'something was made without a name');
+    await p.keyboard.type('Maya');
+    await p.click('.sh-row:has-text("Only what comes from now on")');
+    await p.click('.btn:has-text("Copy Invitation")');
+    await p.waitForSelector('.sh-row:has-text("Not used yet")');
+    const got = await asked();
+    expect(got[0] === 'POST /api/people/invite {"name":"Maya"}' && /^POST \/api\/agents\/ID\/share \{"range":"now","hide":\[\],"person":"invite-0/.test(got[1]), got.join(' | '));
+    expect(/#join=v1\./.test(await p.evaluate(() => navigator.clipboard.readText())), 'the link is not in the clipboard');
+    await p.click('.modal.sh [aria-label="Close"], .modal.sh [title="Close"]');
+    expect(/Invitation/.test(await p.locator('.share-chip').innerText().catch(() => '')) || await p.locator('.share-mark').count(), 'no mark that it is shared');
+    await shareOf(p);
+    expect(!(await p.locator('.sh-row:has-text("Your name")').count()), 'the name is asked again');
+    await done();
+  });
+  await check('sharing: a person sees it and is taken out; what looks like a key is listed, more can be hidden; Stop Sharing with two', async () => {
+    const { p, done, asked } = await sharing('maya');
+    await shareOf(p);
+    await p.click('.sh-keys .link');
+    expect(/ATLAS_TOKEN=••••/.test(await p.locator('.sh-found').innerText()), 'the keys are not listed');
+    await p.fill('.sh-found .input', 'bluebird');
+    await p.keyboard.press('Enter');
+    await p.waitForSelector('.sh-keys:has-text("3 values")');
+    await p.click('.sh-row:has-text("Ben") .btn');
+    await p.waitForSelector('.sh-row:has-text("Ben"):has-text("Watching now")');
+    expect(!(await p.locator('.btn:has-text("Stop Sharing")').count()), 'Stop Sharing with one person repeats Remove');
+    await p.click('.sh-row:has-text("Chloe") .btn');
+    await p.waitForSelector('.btn:has-text("Stop Sharing")');
+    expect((await asked()).some((r) => /"hide":\["bluebird"\],"person":"person-ben-1"/.test(r)), (await asked()).join(' | '));
+    await p.click('.sh-row:has-text("Ben") .btn');
+    await p.waitForSelector('.sh-row:has-text("Ben") .btn:text-is("Share")');
+    await p.click('.sh-row:has-text("Chloe") .btn');
+    await p.waitForSelector('.sh-label:has-text("They see")'); // nobody left: as before sharing
+    expect(!(await p.locator('.share-mark').count()), 'the mark stays');
+    await done();
+  });
+  await check('sharing: a Space closed to it says so and shares nothing', async () => {
+    const { p, done } = await sharing('maya');
+    await p.click('.space-menu-btn');
+    await p.click('.cm-item:has-text("Sharing…")');
+    await p.click('.quick-pick >> text=Not allowed');
+    await p.waitForFunction(() => (globalThis.__orbitFixtureCalls || []).some((c) => c.startsWith('PUT /api/share-policy/')));
+    await p.click('.row-agent:has-text("atlas-ui-polish")', { button: 'right' });
+    await p.click('.cm-item:has-text("Share…")');
+    await p.waitForSelector('.sh-note:has-text("Sharing is off in this Space")');
+    expect(!(await p.locator('.modal.sh .btn').count()), 'there is a button');
+    await done();
+  });
+  await check('sharing: a guest opens an invitation, the chat opens live: whose it is, no field to write in, new messages come, offline says whose computer', async () => {
+    const { p, done } = await sharing('invited');
+    await p.click('.space-menu-btn');
+    await p.click('.cm-item:has-text("Open Invitation…")');
+    await p.fill('.modal.sh .input', 'https://real-relay.example/#join=v1.abc');
+    await p.waitForSelector('text=This is not a whole invitation link yet.');
+    await p.fill('.modal.sh .input', `https://real-relay.example/#join=v1.${'D'.repeat(22)}.${'K'.repeat(43)}.${'S'.repeat(22)}`);
+    await p.waitForSelector('h3:has-text("Maya shares a chat with you")');
+    await p.keyboard.type('Ben');
+    await p.keyboard.press('Enter');
+    await p.waitForSelector('.tab.active:has-text("atlas-ui-polish")');
+    await p.waitForSelector('.sc-owner:has-text("Maya")');
+    await p.waitForTimeout(500);
+    expect(!(await p.locator('.toast').count()), 'the chat is open and also told in a toast');
+    expect(/Maya’s chat · Working/.test(await p.locator('.sc-head').innerText()), 'the header');
+    expect(!(await p.locator('.sc textarea, .sc input, .sc .c-composer').count()), 'a guest can write');
+    await p.waitForSelector('.row-shared.active');
+    await p.evaluate(() => __orbitShare.say({ role: 'agent', text: 'A new message comes by itself' }));
+    await p.waitForSelector('.sc .c-assistant:has-text("A new message comes by itself")');
+    await p.evaluate(() => __orbitShare.set({ state: 'owner_offline' }));
+    await p.waitForSelector('.sc-foot:has-text("Maya’s computer is offline since")');
+    await p.evaluate(() => __orbitShare.set({ state: 'you_offline' }));
+    await p.waitForSelector('.sc-foot:has-text("Your computer is offline since")');
+    await p.evaluate(() => __orbitShare.set({ state: 'live' }));
+    await p.waitForSelector('.sc-foot', { state: 'detached' });
+    await done();
+  });
+  await check('sharing: a second chat is told once and opens from the toast; Mute, Move to Space…, Leave Chat; one that ended says so', async () => {
+    const { p, done, asked } = await sharing('guest');
+    await p.waitForSelector('.row-shared');
+    expect(!(await p.locator('.toast').count()), 'a toast for a chat that was there');
+    await p.evaluate(() => __orbitShare.add('atlas-context-window', 'open'));
+    await p.click('.toast:has-text("Maya shares a chat with you") .toast-body');
+    await p.waitForSelector('.tab.active:has-text("atlas-context-window")');
+    await p.click('.row-shared:has-text("atlas-context-window")', { button: 'right' });
+    await p.click('.cm-item:has-text("Move to Space…")');
+    await p.click('.quick-pick >> text=Research');
+    await p.waitForSelector('.row-shared:has-text("atlas-context-window")', { state: 'detached' });
+    await p.click('.row-shared:has-text("atlas-ui-polish")');
+    await p.waitForSelector('.sc-owner');
+    await p.click('.row-shared', { button: 'right' });
+    await p.click('.cm-item:has-text("Leave Chat")');
+    await p.waitForSelector('.row-shared', { state: 'detached' });
+    expect((await asked()).some((r) => /leave/.test(r)) && !(await p.locator('.tab:has-text("atlas-ui-polish")').count()), 'its tab stays');
+    await p.click('.tab:has-text("atlas-context-window")');
+    await p.waitForSelector('.sc-owner');
+    await p.evaluate(() => __orbitShare.end('atlas-context-window'));
+    await p.waitForSelector('text=This chat is no longer shared with you.');
+    await done();
+  });
+  await check('sharing on the phone at 360 px: the list, the chat, its menu, the Share sheet; nothing is wider than the screen', async () => {
+    const small = { viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true };
+    const wide = (p) => p.evaluate(() => [...document.querySelectorAll('.sc *, .modal.sh, .modal.sh *')].filter((e) => e.getBoundingClientRect().right > innerWidth + 1 && !e.closest('.c-step-title, .c-step-row')).map((e) => e.className));
+    const g = await sharing('guest', small);
+    await g.p.click('[data-group="shared"] .m-row');
+    await g.p.waitForSelector('.m-shared .sc-owner');
+    expect(!(await g.p.locator('.m-shared textarea').count()), 'a guest can write');
+    expect(!(await wide(g.p)).length, `${await wide(g.p)}`);
+    await g.p.click('.m-shared [aria-label="Actions"]');
+    expect(/Leave Chat/.test(await g.p.locator('.context-menu').innerText()), 'no menu');
+    await g.p.keyboard.press('Escape');
+    await g.p.click('.m-shared [data-back]');
+    await g.p.waitForSelector('.m-home');
+    await g.done();
+    const o = await sharing('maya', small);
+    await o.p.click('.m-row:has-text("atlas-ui-polish")');
+    await o.p.click('.m-chat-more');
+    await o.p.click('.cm-item:has-text("Share…")');
+    await o.p.waitForSelector('.modal.sh [data-people]');
+    expect(!(await wide(o.p)).length, `${await wide(o.p)}`);
+    await o.p.click('.sh-row:has-text("Ben") .btn');
+    await o.p.waitForSelector('.sh-row:has-text("Watching now")');
+    await o.p.click('.sh-done');
+    await o.p.waitForSelector('.modal.sh', { state: 'detached' });
+    await o.done();
+  });
+
   await check('Computers: another computer\'s Space is labelled, Settings adds, renames and removes computers, its chats get no VS Code', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'dark' });
     const p = await ctx.newPage();
@@ -11909,6 +12074,10 @@ try {
     await close(p);
     if (await p.waitForSelector('.need-dialog', { timeout: 1500 }).catch(() => null)) windows.push(['Close with unsaved files', close, '.need-dialog']);
     await p.close();
+    // Sharing (?people=…, off otherwise)
+    for (const [name, who, open] of [['Share Chat', 'maya', chatMenu('Share…')], ['Share Chat, the first time', 'first', chatMenu('Share…')], ['Open Invitation', 'maya', command('open invitation', 'Open Invitation…')]]) {
+      await check(`${name}, sharing: the window takes the keyboard, Tab and Shift+Tab stay in it, Esc gives it back (WebKit, Chromium)`, () => keepsKeyboard(`http://127.0.0.1:${PORT}/?fixtures=1&people=${who}`, open, '.modal.sh', {}));
+    }
     for (const [name, open, box, o] of windows) {
       await check(`${name}: the window takes the keyboard, Tab and Shift+Tab stay in it, Esc gives it back (WebKit, Chromium)`, () => keepsKeyboard(`http://127.0.0.1:${PORT}/?fixtures=1`, open, box, o));
     }

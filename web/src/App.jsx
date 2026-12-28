@@ -21,6 +21,7 @@ import { FileViewer } from './components/FileViewer.jsx';
 import { AccountDialog, SignInDialog } from './components/Accounts.jsx';
 import { SpaceDialog } from './components/SpaceDialog.jsx';
 import { ServerDialog } from './components/ServerDialog.jsx';
+import { JoinDialog, PeopleDialog } from './components/Share.jsx';
 import { PhoneDialog } from './components/PhoneDialog.jsx';
 import { HelpLayer } from './components/Guide.jsx';
 import Tour from './components/Tour.jsx';
@@ -166,6 +167,8 @@ export default function App() {
       <AccountDialog />
       <SpaceDialog />
       <ServerDialog />
+      <PeopleDialog />
+      <JoinDialog />
       <PhoneDialog />
       <SignInDialog />
       <HelpLayer />

@@ -2,6 +2,8 @@ import { MessagePreview } from './Markdown.jsx';
 import { messagePreview } from '../markdown.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
+import { openShared, sharedMenuItems } from '../share.js';
+import { sharedDot } from './Share.jsx';
 import {
   useApp, getState, setState, openAgent, openNewForm, toggleCollapsed, openContextMenu,
   activeTabKey, setSidebarWidth, inboxItems, reminderNotes, setRemote, loadRemote, refresh,
@@ -120,9 +122,16 @@ function agentTooltip(a, space) {
   return `${a.name} — ${STATUS_LABEL[a.status] || a.status}${kind}${branch}\nRuns in ${where}${proj}${acct}${a.lastPrompt ? `\n${messagePreview(a.lastPrompt, { plain: true })}` : ''}`;
 }
 
+// A chat other people see (share.js).
+function ShareMark({ share }) {
+  return share ? <Icon name="people" size={13} className="share-mark" title={`Shown to ${share.people.join(', ') || 'an invitation'}`} /> : null;
+}
+
 function SpaceView() {
   const space = useApp((s) => s.spaces.find((sp) => sp.id === s.selectedSpaceId) || null);
   const agents = useApp((s) => s.agents);
+  const shared = useApp((s) => s.sharedChats);
+  const shares = useApp((s) => s.shares);
   const collapsed = useApp((s) => s.collapsed);
   const projectSort = useApp((s) => s.projectSort.sidebar);
   const mc = useApp((s) => machineFor(space, s));
@@ -246,6 +255,10 @@ function SpaceView() {
         projRows.push(...chatRows(list, key, 2, { inProject: true }));
       }
     }
+    // Other people's chats, first (share.js): they are no chats of this Real, so they have rows of their own.
+    const theirs = shared.filter((v) => v.spaceId === sid && (!f || v.title.toLowerCase().includes(f) || v.owner.toLowerCase().includes(f)));
+    const kShared = `shared:${sid}`;
+    if (theirs.length) projRows.unshift({ key: kShared, type: 'shared-head', collapsed: isCol(kShared) }, ...(isCol(kShared) ? [] : theirs.map((v) => ({ key: `s:${v.id}`, type: 'shared', chat: v, depth: 2 }))));
     const kProj = `sec:${sid}:projects`;
     const pForm = projectForm && projectForm.spaceId === sid && space.root;
     if (!space.virtual && (!f || projRows.length || pForm)) {
@@ -282,7 +295,7 @@ function SpaceView() {
       if (row.agent) row.title = agentTooltip(row.agent, space);
     }
     return out;
-  }, [space, agents, collapsed, newForm, projectForm, windowForm, filter, expanded, projectSort, held]);
+  }, [space, agents, shared, collapsed, newForm, projectForm, windowForm, filter, expanded, projectSort, held]);
 
   const navRows = rows.filter((r) => r.type !== 'form' && r.type !== 'empty' && r.type !== 'pform');
 
@@ -297,7 +310,9 @@ function SpaceView() {
   const winOpen = (w) => w.open ?? !!windowsOpen(space);
   const activate = (r, e) => {
     setCursor(r.key);
-    if (r.type === 'agent') {
+    if (r.type === 'shared') openShared(r.chat.id);
+    else if (r.type === 'shared-head') toggleCollapsed(r.key, !r.collapsed);
+    else if (r.type === 'agent') {
       openAgent(r.agent.id, { side: e && (e.altKey || e.metaKey) });
     } else if (r.type === 'project') {
       setState({ lastProject: { spaceId: space.id, projectId: r.project.id } });
@@ -344,6 +359,7 @@ function SpaceView() {
 
   const showMenu = (r, x, y) => {
     setCursor(r.key);
+    if (r.type === 'shared') openContextMenu(x, y, sharedMenuItems(r.chat));
     if (r.type === 'win' || r.type === 'desk' || r.type === 'tab') {
       return openContextMenu(x, y, windowMenuItems(space, r, windowsEditable(space)));
     }
@@ -360,7 +376,7 @@ function SpaceView() {
   const busy = isBusyOp(op);
   const spaceMenu = (x, y) => openContextMenu(x, y, spaceMenuItems(space));
 
-  const depthOf = (r) => (r.type === 'section' ? 0 : r.type === 'project' ? 1 : r.depth);
+  const depthOf = (r) => (r.type === 'section' ? 0 : r.type === 'project' || r.type === 'shared-head' ? 1 : r.depth);
   const winTip = (r) =>
     [`${r.item.title}${r.item.detail ? ` · ${r.item.detail}` : ''}`, windowsByDesktop(space).length > 1 && `Desktop ${r.n}`,
       winOpen(r.item) ? isApp() && 'Click to show it. Right-click for more.' : 'Not open: Enter opens it.']
@@ -696,6 +712,35 @@ function SpaceView() {
                 <span className="row-label">{r.hidden ? `Show ${r.hidden} older` : 'Show fewer'}</span>
               </div>
             );
+          if (r.type === 'shared-head')
+            return (
+              <div key={r.key} ref={ref} role="treeitem" aria-expanded={!r.collapsed} className={cx('row row-project row-shared-head', isCursor && 'cursor')} style={{ paddingLeft: 16 }} onClick={(e) => activate(r, e)}>
+                <Icon name={r.collapsed ? 'chevronRight' : 'chevronDown'} size={12} className="chev" />
+                <span className="row-label">Shared with me</span>
+              </div>
+            );
+          if (r.type === 'shared')
+            return (
+              <div
+                key={r.key}
+                ref={ref}
+                role="treeitem"
+                data-shared={r.chat.id}
+                className={cx('row row-agent row-shared', isCursor && 'cursor', activeKey === `shared:${r.chat.id}` && 'active')}
+                style={{ paddingLeft: 30 }}
+                title={`${r.chat.title}: ${r.chat.owner}’s chat, shown to you live`}
+                onClick={(e) => activate(r, e)}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  showMenu(r, e.clientX, e.clientY);
+                }}
+              >
+                <StatusDot state={sharedDot(r.chat)} />
+                <span className="row-label">
+                  {r.chat.title} <span className="row-sub">· {r.chat.owner}</span>
+                </span>
+              </div>
+            );
           if (r.type === 'project')
             return (
               <div
@@ -761,6 +806,7 @@ function SpaceView() {
                 {a.name}
               </span>
               <MomentMark agentId={a.id} />
+              <ShareMark share={shares.find((x) => x.chat === a.id)} />
               {rootRun && <RootMark agent={a} space={space} />}
               {a.pinned && <Icon name="pin" size={11} className="pin" />}
               <ChatAgentMark agent={a} />

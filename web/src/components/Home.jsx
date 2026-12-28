@@ -2,7 +2,7 @@
 // An empty editor group shows it, and so does the Home tab (the Real mark in the title bar). Before the first Space it
 // is the welcome: the start keys and the guide.
 import { MessagePreview } from './Markdown.jsx';
-import { canShareHere, showShare } from './ShareChat.jsx';
+import { canOpenShare, showShare } from './ShareChat.jsx';
 import Icon from '../icons.jsx';
 import { GuideCard } from './Guide.jsx';
 import {
@@ -62,7 +62,7 @@ function StartKeys({ className, noSpaces }) {
           {k && <Kbd>{k}</Kbd>}
         </button>
       ))}
-      {canShareHere() && <button type="button" className="home-more" onClick={() => showShare()}>Open shared chat…</button>}
+      {canOpenShare() && <button type="button" className="home-more" onClick={() => showShare()}>Open shared chat…</button>}
     </div>
   );
 }

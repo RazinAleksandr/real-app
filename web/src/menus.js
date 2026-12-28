@@ -1,5 +1,6 @@
 // Context menu builders shared by the sidebar tree, tabs and graph.
 
+import { openJoinDialog, openShareDialog, sharingMenuItem, sharingOn } from './share.js';
 import { canShareHere, showShare } from './components/ShareChat.jsx';
 import {
   openAgent, openRenameChat, openBranchChat, patchAgent, archiveAgent, stopAgent, resumeAgent, takeOverAgent, openInVscode, openNewForm, toast, toggleCollapsed,
@@ -7,8 +8,8 @@ import {
   addToWall, wallOf, focusedSpaceId, openContextMenu, openNewSpace, openConnectServer, openConnectPhone,
   openNewProject, openRenameSpace, removeSpace, openAccountDialog, refresh, errorToast,
 } from './state.js';
-import { enterSpace, closeSpace, saveSpace, isBusyOp } from './app.js';
 import { RELAY_MODE } from './api.js';
+import { enterSpace, closeSpace, saveSpace, isBusyOp } from './app.js';
 import { MOD, hasWindows, windowsOpen, hostCaps, runsInOf, rootLabel, projectFolderLabel, projectTitle, shortPath, agentKindOf, resumeCommand, canBranch } from './lib.js';
 
 export function copy(text, label = 'Copied') {
@@ -133,6 +134,7 @@ export function agentMenuItems(a, extra = []) {
       disabled: !a.userCount && !a.lastPrompt && !a.branchOf,
       hint: !a.userCount && !a.lastPrompt && !a.branchOf ? 'Send a first message, then branch it' : undefined,
     },
+    { label: 'Share…', run: () => openShareDialog(a.id), hidden: !sharingOn() || !!a.machine || !!a.pending },
     { label: 'Rename…', run: () => openRenameChat(a) },
     {
       label: 'Move to Project…',
@@ -213,6 +215,7 @@ export function spaceMenuItems(space) {
   return [
     { label: 'New Chat', kbd: `${MOD}N`, run: () => openNewForm({ spaceId: space.id, projectId: last }) },
     !space.virtual && space.root && { label: 'New Project…', run: () => openNewProject(space.id) },
+    sharingOn() && !RELAY_MODE && { label: 'Open Invitation…', run: () => openJoinDialog() },
     withWindows && { separator: true },
     withWindows && { label: 'Enter Space', run: () => enterSpace(space.id), disabled: busy },
     withWindows && { label: 'Close Space', run: () => closeSpace(space.id), disabled: busy || windowsOpen(space) === false },
@@ -224,6 +227,7 @@ export function spaceMenuItems(space) {
     { label: 'Refresh', run: () => refresh().catch((e) => errorToast(e)) },
     !space.virtual && { separator: true },
     ...(!space.virtual ? proactiveMenuItems(space.id) : []),
+    !RELAY_MODE && sharingMenuItem(space),
     !space.virtual && { separator: true },
     !space.virtual && { label: 'Rename Space…', run: () => openRenameSpace(space.id) },
     !space.virtual && { label: 'Remove Space…', run: () => removeSpace(space.id) },

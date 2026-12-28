@@ -94,6 +94,8 @@ or `git stash pop`.
 | self-host | `Dockerfile`, `contrib/self-host/`, `server/lib/host.js`, auth in `server/index.js` | `node contrib/self-host/smoke.mjs` (Docker: builds the image, runs it behind Caddy with a stand-in sign-on and Codex, removes it after) |
 | server, live `/branch` | resume, job ids or names of Claude chats changed | `node test/branch-live.mjs` (a signed-in Claude; one haiku prompt in `.sandbox/`, cleaned up after) |
 | relay | `server/lib/relay.js`, `relay-client.js`, `noise*.js`, `relay-wire.js`, `relay/`, `web/src/relay.js` | `node test/noise.mjs`, `node test/relay.mjs`, `cd web && npm run relay-smoke` |
+| people | `server/lib/people.js`, `relay-client.js`, `noise*.js`, `relay-wire.js` | `node test/people.mjs` (three Reals in one process and a local relay) |
+| shared chats | `server/lib/chat-share.js`, `chat-feed.js`, `redact.js`, `share-policy.js`, `people.js`, or how `chat.js` reads a transcript | `node test/redact.mjs` (what is hidden, and its time), `node test/shared-chat.mjs` (in one process), `node test/shared-chat-servers.mjs` (two servers) |
 | machines | `server/lib/machines.js`, `relay-client.js`, the routes of other machines' ids in `server/index.js` | `node test/machines.mjs` (a local relay, two servers, one headless; offline and back) |
 | web | build always; smoke: the checks the change touches, the whole smoke when it is broad (below) | `cd web && npm run build`, then `SMOKE_ONLY='<words of the check names>' npm run smoke`, or `npm run smoke` for all (once: `npx playwright install chromium webkit`) |
 | app | always (it bundles the web UI) | `cd app && ./build.sh`, then `build/Real.app/Contents/MacOS/Real --self-test` |
