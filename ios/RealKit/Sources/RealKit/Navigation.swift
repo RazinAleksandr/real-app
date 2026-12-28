@@ -49,6 +49,17 @@ public enum ChatOrder {
     chats.sorted { ($0.lastActive ?? 0, $1.id) > ($1.lastActive ?? 0, $0.id) }
   }
 
+  /// Spaces on the home: "Other" only when it has chats, archived ones too (its Archived row is the way to them).
+  public static func visibleSpaces(_ spaces: [Space], chats: [Agent]) -> [Space] {
+    spaces.filter { sp in !sp.isOther || chats.contains { $0.spaceId == sp.id } }
+  }
+
+  /// A Space's archived chats, for its Archived row: the newest first, as on the web phone page. A Mac that does not
+  /// say `archived` has none.
+  public static func archived(_ chats: [Agent], in spaceId: String) -> [Agent] {
+    newestFirst(chats.filter { $0.spaceId == spaceId && $0.archived == true })
+  }
+
   /// A project's chats: the pinned ones first in the order they were pinned (pins from before pinnedAt by name),
   /// then by last activity. Asleep chats older than two days go to `older`, unless that leaves nothing to show.
   /// `limit`: a busy project shows about that many; more of them are shown only when they are pinned, need you or work.

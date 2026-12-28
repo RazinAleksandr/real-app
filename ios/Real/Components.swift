@@ -134,7 +134,11 @@ struct ChatRow: View {
         } else if showPlace, !inSpace, let space = model.space(agent.spaceId) {
           HStack(spacing: 5) {
             Circle().fill(model.accent(space.id)).frame(width: 6, height: 6)
-            Text(agent.projectId == nil ? space.title : "\(space.title) › \(model.projectTitle(space, agent.projectId))")
+            HStack(spacing: 0) {
+              Text(agent.projectId == nil ? space.title : "\(space.title) › \(model.projectTitle(space, agent.projectId))")
+              // only the search lists it among the others; a long name is cut first
+              if agent.archived == true { Text(" · Archived").layoutPriority(1) }
+            }
           }
           .font(.caption)
           .foregroundStyle(.secondary)
@@ -167,12 +171,38 @@ struct BranchHint: ViewModifier {
 
   func body(content: Content) -> some View {
     if agent.branchOf != nil {
+      content.contextMenu { BranchItem(agent: agent, openChat: openChat) }
+    } else {
+      content
+    }
+  }
+}
+
+private struct BranchItem: View {
+  @Environment(AppModel.self) private var model
+  let agent: Agent
+  let openChat: OpenChat
+
+  var body: some View {
+    if let from = model.branchSource(agent) {
+      Button(model.branchedFrom(agent), systemImage: "arrow.triangle.branch") { openChat(from.id) }
+    } else {
+      Label(model.branchedFrom(agent), systemImage: "arrow.triangle.branch")
+    }
+  }
+}
+
+/// An archived chat's long press, in the Archived list and in the search: Unarchive (and where a branch came from).
+struct ArchivedMenu: ViewModifier {
+  @Environment(AppModel.self) private var model
+  @Environment(\.openChat) private var openChat
+  let agent: Agent
+
+  func body(content: Content) -> some View {
+    if agent.archived == true {
       content.contextMenu {
-        if let from = model.branchSource(agent) {
-          Button(model.branchedFrom(agent), systemImage: "arrow.triangle.branch") { openChat(from.id) }
-        } else {
-          Label(model.branchedFrom(agent), systemImage: "arrow.triangle.branch")
-        }
+        Button("Unarchive", systemImage: "tray.and.arrow.up") { model.unarchive(agent) }
+        if agent.branchOf != nil { BranchItem(agent: agent, openChat: openChat) }
       }
     } else {
       content

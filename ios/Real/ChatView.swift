@@ -749,8 +749,12 @@ struct ChatView: View {
             .disabled(agent.lastPrompt?.isEmpty != false && agent.lastReply?.isEmpty != false)
           }
           Divider()
-          Button("Archive", systemImage: "archivebox", role: .destructive) {
-            Task { await model.patch(agent.id, ["archived": true]) }
+          if agent.archived == true {
+            Button("Unarchive", systemImage: "tray.and.arrow.up") { model.unarchive(agent) }
+          } else {
+            Button("Archive", systemImage: "archivebox", role: .destructive) {
+              Task { await model.patch(agent.id, ["archived": true]) }
+            }
           }
         }
       }

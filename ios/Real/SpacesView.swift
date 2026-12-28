@@ -440,6 +440,8 @@ struct SpaceView: View {
   /// the others open.
   @AppStorage("spaceFolds") private var folds = ""
   @Environment(\.dynamicTypeSize) private var typeSize
+  /// Archived is open: folded each time the screen opens.
+  @State private var showsArchived = false
   /// The New project field is out, at the top of Active.
   @State private var addingProject = false
   /// Projects made on this screen: they stay in view though they have no chats yet.
@@ -456,6 +458,7 @@ struct SpaceView: View {
   var body: some View {
     let space = model.space(spaceId)
     let chats = model.ordering.filter { $0.spaceId == spaceId }
+    let archived = ChatOrder.archived(model.agents, in: spaceId)
     let byProject = Dictionary(grouping: chats) { $0.projectId }
     let sort = ChatOrder.ProjectSort(rawValue: sortRaw) ?? .phoneDefault
     let projects = ChatOrder.spaceProjects((space?.projects ?? []).map(\.id), chats: chats, sort: sort) {
@@ -477,7 +480,7 @@ struct SpaceView: View {
             ForEach(hits, id: \.self) { row($0) }
           }
         } else {
-          if chats.isEmpty {
+          if chats.isEmpty && archived.isEmpty {
             Section {
               Text("No chats here yet. Start one with + at a project.")
                 .font(.subheadline)
@@ -518,6 +521,7 @@ struct SpaceView: View {
           if rows.general {
             Section { row(nil).id("general") }
           }
+          if !archived.isEmpty { archivedRows(archived) }
         }
       }
       .listStyle(.insetGrouped)
@@ -620,6 +624,38 @@ struct SpaceView: View {
         .font(.body.weight(.semibold))
         .disabled(addingProject || !model.isReady(for: spaceId))
         .accessibilityHint("A folder in \(shortPath(space.root) ?? "the Space's folder").")
+    }
+  }
+
+  /// The Space's last row: its archived chats, folded, as Archived on the web phone page; none, no row.
+  private func archivedRows(_ list: [Agent]) -> some View {
+    Section {
+      Button { withAnimation(.snappy) { showsArchived.toggle() } } label: {
+        HStack(spacing: 10) {
+          Image(systemName: "chevron.right")
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(.tertiary)
+            .rotationEffect(.degrees(showsArchived ? 90 : 0))
+            .frame(width: 12)
+          Text("Archived").foregroundStyle(.secondary)
+          Spacer(minLength: 8)
+          Text("\(list.count)").font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+        }
+        .contentShape(.rect)
+      }
+      .buttonStyle(.plain)
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel("Archived")
+      .accessibilityValue("\(plural(list.count, "chat")), \(showsArchived ? "Expanded" : "Collapsed")")
+      .accessibilityHint(showsArchived ? "Hides its chats." : "Shows its chats.")
+      .accessibilityAddTraits(.isButton)
+      .accessibilityIdentifier("archived")
+      if showsArchived {
+        ForEach(list) { a in
+          NavigationLink(value: Route.chat(a.id)) { ChatRow(agent: a, showPlace: true, compact: true, inSpace: true).padding(.leading, 14) }
+            .modifier(ArchivedMenu(agent: a))
+        }
+      }
     }
   }
 
@@ -900,7 +936,7 @@ struct SwitcherList: View {
     ForEach(results(q), id: \.agent.id) { r in row(r.agent, hit: r.hit) }
   }
 
-  /// The search's chats first, then the names and last messages it did not find.
+  /// The search's chats first, then the names and last messages it did not find (archived chats last).
   private func results(_ q: String) -> [(agent: Agent, hit: ChatHit?)] {
     var seen = Set<String>()
     var out: [(agent: Agent, hit: ChatHit?)] = []
@@ -910,13 +946,14 @@ struct SwitcherList: View {
   }
 
   private func matches(_ q: String) -> [Agent] {
-    let scored = model.live.compactMap { a -> (Agent, Int)? in
+    let scored = model.agents.compactMap { a -> (Agent, Int)? in
       let space = model.space(a.spaceId)
       let names = [space?.title ?? "", a.projectId.map { model.projectTitle(space, $0) } ?? "General", a.title]
       let s = ChatOrder.match(q, names: names, text: [a.lastPrompt ?? "", a.lastReply ?? ""])
       return s > 0 ? (a, s) : nil
     }
-    return scored.sorted { ($0.1, $0.0.lastActive ?? 0) > ($1.1, $1.0.lastActive ?? 0) }.prefix(50).map(\.0)
+    let rank = { (r: (Agent, Int)) in (r.0.archived == true ? 0 : 1, r.1, r.0.lastActive ?? 0) }
+    return scored.sorted { rank($0) > rank($1) }.prefix(50).map(\.0)
   }
 
   private func row(_ a: Agent, place: Bool = true, hit: ChatHit? = nil) -> some View {
@@ -927,6 +964,7 @@ struct SwitcherList: View {
       ChatRow(agent: a, showPlace: place, compact: true, passage: hit?.snippet.map(passage))
     }
     .buttonStyle(.plain)
+    .modifier(ArchivedMenu(agent: a))
     .disabled(a.id == current)
   }
 

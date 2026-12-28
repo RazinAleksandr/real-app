@@ -243,9 +243,7 @@ final class AppModel {
   func current(_ a: Agent) -> Agent { held == nil ? a : agent(a.id) ?? a }
 
   /// Spaces on the home screen: "Other" only when it has chats.
-  var visibleSpaces: [Space] {
-    spaces.filter { sp in !sp.isOther || live.contains { $0.spaceId == sp.id } }
-  }
+  var visibleSpaces: [Space] { ChatOrder.visibleSpaces(spaces, chats: agents) }
 
   func chats(in spaceId: String) -> [Agent] {
     live.filter { $0.spaceId == spaceId }.sorted { ($0.lastActive ?? 0) > ($1.lastActive ?? 0) }
@@ -557,8 +555,17 @@ final class AppModel {
     guard let m = machine(for: id), let api = m.api else { return }
     do {
       try await api.patch(id, body)
+      // a chat too old for the Mac's list is known from the search only: no new list brings its change
+      if let a = found[id] { found[id] = a.patched(body) }
+      if let a = linkedChats[id] { linkedChats[id] = a.patched(body) }
       await refresh(m)
     } catch {}
+  }
+
+  /// Unarchive: the chat is back in its project. It starts nothing.
+  func unarchive(_ a: Agent) {
+    remember(a)
+    Task { await patch(a.id, ["archived": false]) }
   }
 
   /// How many machines, and how many answer now (the demo's stand-ins too).

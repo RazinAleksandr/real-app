@@ -734,6 +734,9 @@ Every Space starts at **Off**: nothing is looked at until you pick a level. `"fe
   section, folded ones too. Tap a project to see its chats: pinned chats stand on top (a pin mark), then the newest; chats asleep for more than two
   days wait behind **Show N older**. Swipe a chat to pin or archive it. While your finger is on the list, projects and chats keep their
   places; the new order comes once you let go.
+- **Archived chats** are at the end of their Space: tap **Archived** to see them, the newest first. Touch and hold one
+  and choose **Unarchive** to put it back in its project; the chat's **…** menu has it too. Search finds archived chats
+  and marks them.
 - **New Space**: **+** next to *Spaces* on the home. Type a name: the folder fills in by itself next to your other
   Spaces (Acme → `~/work/acme`), until you change it. Below are the folders where chats outside your Spaces ran; tap
   one to use it. **Create** makes the Space on the Mac (and the folder, if it is missing) and opens it. If the Mac says
