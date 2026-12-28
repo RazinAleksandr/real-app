@@ -20,16 +20,19 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import realkit.Journal
+import realkit.MessageAttachments
 import realkit.Note
 import realkit.NoteCalls
 import realkit.NotePlace
 import realkit.RealJson
+import realkit.RelayException
 import realkit.Unsent
 
 class JournalStore(private val app: Application, private val model: AppModel, private val world: Demo? = null) {
@@ -218,6 +221,34 @@ class JournalStore(private val app: Application, private val model: AppModel, pr
         return null
     }
 
+    // with chats
+
+    /** The note as a message carries it; its word comes from the computer (`forChat`). */
+    fun ref(n: Note) = ChatAttachment.NoteRef(n.id, images = n.images.mapNotNull { it.path ?: if (demo) "/Users/dev/.config/orbit/journal/${n.id}/${it.name}" else null }, voices = n.voices.size)
+
+    /** The note's file on the computer: a note that is only here yet goes there first. → its path, and the word for it */
+    suspend fun forChat(id: String, typed: Boolean): Pair<String, String> {
+        if (demo) "/Users/dev/.config/orbit/journal/$id/note.md".let { return it to MessageAttachments.noteWord("~/.config/orbit/journal/$id/note.md", it, typed) }
+        if (unsent(id) != null) {
+            flush(id)
+            withTimeoutOrNull(45_000) { while (core.unsent(id).let { it != null && it.problem == null }) delay(200) }
+            core.unsent(id)?.let { throw IllegalStateException(it.problem ?: "It is still on its way to the computer.") }
+        }
+        val f = (calls ?: throw RelayException.NotReachable(null)).forChat(core.idOf(id))
+        return f.path to MessageAttachments.noteWord(f.chatPath, f.path, typed)
+    }
+
+    /** The chats a note is about; none when the computer does not say. */
+    suspend fun matches(n: Note): List<String> =
+        if (demo) model.live.filter { a -> n.source?.agentId == a.id || listOf(n.title, n.text).any { it?.contains(a.title, ignoreCase = true) == true } }.map { it.id }
+        else quietly { calls?.matches(n.id) }.orEmpty()
+
+    /** The chat has the note: the note says so. */
+    suspend fun handoff(id: String, chat: String) {
+        if (demo) note(id)?.let { core.apply(it.copy(work = Note.Work(chat, System.currentTimeMillis().toDouble()))) }
+        else quietly { calls?.handoff(core.idOf(id), chat) }?.let(core::apply)
+    }
+
     // the demo's computer
 
     private fun voice(id: String, name: String, change: (Note.Voice) -> Note.Voice) {
@@ -307,6 +338,3 @@ class NoteFiles(private val app: Application, private val store: JournalStore, p
     fun forget(noteId: String) { dir.resolve(File(noteId).name).deleteRecursively() }
     fun clear() { images.evictAll(); dir.deleteRecursively() }
 }
-
-/** Add to This Chat: the note goes into that chat's message, nothing is sent. */
-fun AppModel.addTo(chat: String, note: String) { opening = chat }
