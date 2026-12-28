@@ -2,7 +2,10 @@
 // Writes what the Android app shares with the other clients instead of a copy kept by hand:
 //   Icons.kt           from the web app's hand-drawn line icons (web/src/icons.jsx)
 //   assets/demo.json   the demo's Spaces, chats and messages, from the iPhone app's (ios/Real/Fixtures.swift);
-//                      a time is minutes ago, written as a negative number
+//                      a time is minutes ago, written as a negative number; `links`: who gave work to whom on the Map
+//                      (ios/Real/TeamFixtures.swift; an iPhone source without it keeps the ones there are)
+//   debug/assets       the larger teams of TeamFixtures.swift, for screenshots and tests of debug builds
+//   core's map-layout.json   the web's Map layout (web/src/components/map/layout.js) of a few worlds: MapTest compares
 //   node scripts/generate.mjs [--ios <dir>] [--web <dir>]
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,7 +17,7 @@ const ios = arg('--ios', path.join(android, '..', 'ios'));
 const web = arg('--web', path.join(android, '..', 'web'));
 
 const USED = ['settings', 'plus', 'sort', 'info', 'close', 'chevronRight', 'chevronDown', 'back', 'search', 'pin', 'folder', 'inbox', 'chat', 'archive', 'terminal', 'people',
-  'link', 'branch', 'journal', 'image', 'trash', 'copy', 'more', 'check', 'arrowUp', 'file', 'clock', 'pencil', 'globe', 'tool', 'layers', 'map', 'keyboard', 'text', 'send', 'compose', 'command', 'moon', 'lock', 'camera', 'qr', 'paste', 'play', 'window', 'share', 'select', 'bookmark'];
+  'link', 'branch', 'journal', 'image', 'trash', 'copy', 'more', 'check', 'arrowUp', 'file', 'clock', 'pencil', 'globe', 'tool', 'layers', 'map', 'keyboard', 'text', 'send', 'compose', 'command', 'moon', 'lock', 'camera', 'qr', 'paste', 'play', 'window', 'share', 'select', 'bookmark', 'home', 'grid'];
 const src = fs.readFileSync(path.join(web, 'src', 'icons.jsx'), 'utf8');
 // names of this app's own, drawn in the same way
 const OWN = {
@@ -75,7 +78,69 @@ const block = (mark, nth = 0) => {
   return JSON.parse(text.replace(/\\\\n/g, '\\n'));
 };
 const reply = swift.slice(swift.indexOf('static let streamingReply = """') + 31).split('"""')[0].replace(/\\\n\s*/g, '').split('\n').map((l) => l.trim()).join('\n').trim();
-const demo = { spaces: block('static var spaces:'), agents: block('static var agents:'), plan: block('guard agentId == "a1"', 1), streamingReply: reply };
+// the teams: `small` is the demo's; the others are only in debug builds
+const demoFile = path.join(android, 'app/src/main/assets/demo.json');
+const teamFile = path.join(ios, 'Real', 'TeamFixtures.swift');
+let links = fs.existsSync(demoFile) ? (JSON.parse(fs.readFileSync(demoFile, 'utf8')).links ?? []) : [];
+if (fs.existsSync(teamFile)) {
+  const team = fs.readFileSync(teamFile, 'utf8');
+  const small = team.slice(team.indexOf('let small:')).split('\n  ]')[0];
+  const link = (source, target, minutes) => ({ source, target, since: -minutes, at: -minutes });
+  links = [...small.matchAll(/\("(\w+)", "(\w+)", (\d+), (\d+|nil)\)/g)].flatMap(([, lead, helper, asked, back]) =>
+    [link(lead, helper, +asked), ...(back === 'nil' ? [] : [link(helper, lead, +back)])]);
+  // Chat(space: "…", project: nil, name: …, status: …, active: 1, task: …, asked: 2, …)
+  const fleet = [...team.slice(team.indexOf('let fleet:'), team.indexOf('let places:')).matchAll(/^ +Chat\((.*)\),$/gm)].map(([, args]) =>
+    Object.fromEntries([...args.matchAll(/(\w+): ("[^"]*"|[\d.]+|nil|true|false)/g)].map(([, k, v]) => [k, v === 'nil' ? null : JSON.parse(v)])));
+  // a large world: the fleet, more helpers done long ago, a helper that leads its own, and old chats up to 140
+  const places = [['northwind', 'atlas'], ['northwind', 'billing'], ['northwind', 'design-system'], ['northwind', 'docs'], ['northwind', null], ['research', 'evals'],
+    ['research', 'proposals'], ['research', null], ['personal', 'site'], ['personal', 'dotfiles'], ['personal', null]];
+  const many = [...fleet];
+  for (let i = 0; i < 13; i++) {
+    const [space, project] = places[(i * 3) % places.length];
+    many.push({ space, project, name: `release-part-${i + 1}`, status: i % 5 === 1 ? 'idle' : 'dormant', active: 240 + i * 170, task: `Finish part ${i + 1} of the release`, asked: 480 + i * 190, ...(i % 6 === 5 ? {} : { replied: 240 + i * 170 }) });
+  }
+  many.push({ space: 'research', project: 'evals', name: 'voice-lead', status: 'idle', active: 50, task: 'Bring the voice demo together', asked: 200, replied: 50, reply: 'The mixer is still running.' });
+  many.push({ space: 'research', project: 'evals', name: 'voice-mixer', status: 'working', active: 4, task: 'Mix the two microphones into one track', asked: 44, lead: 'voice-lead' });
+  many.push({ space: 'research', project: 'proposals', name: 'voice-captions', status: 'idle', active: 58, task: 'Show captions while someone speaks', asked: 140, replied: 58, lead: 'voice-lead' });
+  while (many.length < 141) {
+    const i = many.length;
+    const [space, project] = places[(i * 7) % places.length];
+    many.push({ space, project, name: `old-chat-${i}`, status: 'dormant', active: 1500 + i * 230, task: `Look into part ${i}` });
+  }
+  const world = (chats) => ({
+    agents: chats.map((c) => ({ id: c.name, name: c.name, spaceId: c.space, projectId: c.project ?? undefined, status: c.status, agentKind: 'claude', attachable: c.status !== 'dormant',
+      lastActive: -c.active, lastPrompt: c.task, lastReply: c.reply, archived: c.archived ?? false, parent: c.asked ? (c.lead ?? 'release-lead') : undefined })),
+    links: chats.filter((c) => c.asked).flatMap((c) => [link(c.lead ?? 'release-lead', c.name, c.asked), ...(c.replied ? [link(c.name, c.lead ?? 'release-lead', c.replied)] : [])]),
+  });
+  const debug = path.join(android, 'app/src/debug/assets');
+  fs.mkdirSync(debug, { recursive: true });
+  for (const [name, chats] of Object.entries({ fleet, many })) fs.writeFileSync(path.join(debug, `teams-${name}.json`), JSON.stringify(world(chats), null, 1) + '\n');
+}
+const demo = { spaces: block('static var spaces:'), agents: block('static var agents:'), plan: block('guard agentId == "a1"', 1), streamingReply: reply, links };
 fs.mkdirSync(path.join(android, 'app/src/main/assets'), { recursive: true });
-fs.writeFileSync(path.join(android, 'app/src/main/assets/demo.json'), JSON.stringify(demo, null, 1) + '\n');
+fs.writeFileSync(demoFile, JSON.stringify(demo, null, 1) + '\n');
+
+// the Map's layout as the web draws it, for core's MapTest: [spaces, chats in General and in each project, the shape]
+const { buildModel } = await import(path.join(web, 'src/components/map/layout.js'));
+const round = (n) => Math.round(n * 100) / 100;
+const cases = [
+  [[[1, 6, 3], [1, 3], [0, 1, 1]], 0.6], [[[1, 6, 3], [1, 3], [0, 1, 1]], 1.7], [[[0]], 0.6], [[[12, 40, 7, 1, 2], [3], [0, 9, 9, 9], [30, 2]], 0.6],
+  [[[4, 25, 14, 6, 3, 1], [2, 8, 8], [5], [0, 1], [1, 1, 1, 1, 1, 1], [9, 60]], 3],
+].map(([counts, aspect]) => {
+  const spaces = counts.map((_, i) => ({ id: `s${i}`, title: ['Northwind', 'Research', 'Personal', 'A Space with quite a long title', 'Acme', 'X'][i] }));
+  const regions = new Map(counts.flatMap((list, i) => list.flatMap((n, k) => {
+    if (!n && list.length > 1) return [];
+    const ids = Array.from({ length: n }, (_, x) => `s${i}-${k}-${x}`);
+    return [[k ? `P:s${i}/p${k}` : `G:s${i}`, { kind: k ? 'project' : 'general', spaceId: `s${i}`, projectId: k ? `p${k}` : null, title: k ? `p${k}` : 'General', ids }]];
+  })));
+  const m = buildModel({ spaces, regions, aspect });
+  return {
+    aspect, spaces, groups: [...regions].map(([id, r]) => ({ id, ...r })), bounds: [m.bounds.w, m.bounds.h].map(round),
+    regions: Object.fromEntries([...m.regions].map(([id, r]) => [id, [r.x, r.y, r.w, r.h].map(round)])),
+    chats: Object.fromEntries([...m.slots.values()].flat().map((s) => [s.id, [round(s.x), round(s.y), s.kind === 'chip' ? 1 : 0]])),
+  };
+});
+const vectors = path.join(android, 'core/src/test/resources');
+fs.mkdirSync(vectors, { recursive: true });
+fs.writeFileSync(path.join(vectors, 'map-layout.json'), JSON.stringify(cases) + '\n');
 console.log(`${lines.length} icons${missing.length ? `, not in icons.jsx: ${missing.join(' ')}` : ''}; demo: ${demo.spaces.length} Spaces, ${demo.agents.length} chats, ${demo.plan.length} messages`);
