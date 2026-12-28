@@ -174,6 +174,14 @@ func offline() throws {
   let quiet = ChatOrder.project((1...5).map { chat("q\($0)", "dormant", Double($0) * 4000) }, now: now)
   check("a project with only old chats still shows its newest three", quiet.shown.map(\.id) == ["q1", "q2", "q3"] && quiet.older.count == 2)
   let titles = ["z": "zeta", "a": "Alpha", "b": "beta"]
+  let busy = [chat("n", "needs_input", 60)] + (1...12).map { chat("b\($0)", "idle", Double($0)) } + [chat("w", "working", 90), chat("z", "dormant", 9000)]
+  let short = ChatOrder.project(busy, now: now, limit: 6)
+  check(
+    "a busy project: six chats, the ones that need you or work always among them, the rest behind Show N Older",
+    short.shown.map(\.id) == ["b1", "b2", "b3", "b4", "n", "w"] && short.older.count == 9 && short.older.last?.id == "z"
+      && ChatOrder.project(Array(busy[1...8]), now: now, limit: 6).older.isEmpty && ChatOrder.project(busy, now: now).older.map(\.id) == ["z"],
+    short.shown.map(\.id).joined(separator: " "))
+  newChatChecks()
   check("projects by name, General last", ChatOrder.projects(["z", nil, "b", "a"]) { titles[$0]! } == ["a", "b", "z", nil])
   // a Space's projects: those with chats by the chosen order, then the empty ones by name, General last
   func inProject(_ id: String, _ project: String?, _ last: Double) -> Agent {
@@ -597,6 +605,16 @@ func e2e(_ link: String, second: String? = nil) async {
       "\(e.status) \(e.code ?? "")")
   } catch {
     check("a new chat from the phone reaches POST /api/agents", false, "\(error)")
+  }
+  do {
+    let accounts = try await api.accounts()
+    let may = try await api.permissions(spaceId: "phone-space")
+    check(
+      "New chat's lists: the accounts with their agent, and Ask, Auto and Full Access with the computer's default",
+      accounts.contains { $0.agent == "claude" && $0.id != nil } && may.choice("claude")?.modes == ["ask", "auto", "full"] && may.choice("claude")?.mode != nil,
+      "\(accounts.count) accounts, \(may.choice("claude")?.mode ?? "no default")")
+  } catch {
+    check("New chat's lists: accounts and permissions", false, "\(error)")
   }
   // A folder the agent has not trusted yet (the stand-in `claude --bg` of scripts/e2e.mjs refuses it): 409 untrusted
   // with that folder, POST /api/trust through the same session, then the same New chat again starts it.

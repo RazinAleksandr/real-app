@@ -80,7 +80,7 @@ struct SpacesTab: View {
           Text(subtitle(name: true)).font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
         }
         if model.proactive.picture != nil { ToolbarItem(placement: .topBarLeading) { OrbButton() } }
-        ToolbarItem(placement: .topBarTrailing) { NewChatButton() }
+        ToolbarItem(placement: .topBarTrailing) { NewChatButton(spaceId: filter.isEmpty ? nil : filter) }
         ToolbarSpacer(.fixed, placement: .topBarTrailing)
         ToolbarItem(placement: .topBarTrailing) { SettingsButton() }
       }
@@ -479,7 +479,7 @@ struct SpaceView: View {
         } else {
           if chats.isEmpty {
             Section {
-              Text("No chats here yet. Start one with the pencil above.")
+              Text("No chats here yet. Start one with + at a project.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
             }
@@ -634,17 +634,29 @@ struct SpaceView: View {
     folds = set.sorted().joined(separator: "\n")
   }
 
-  /// A project's row (nil: General), which opens its chats.
+  /// A project's row (nil: General), which opens its chats, with + for a new one.
   private func projectRow(_ space: Space?, _ pid: String?, _ list: [Agent]) -> some View {
     NavigationLink(value: Route.project(spaceId, pid)) {
-      ProjectRow(title: model.projectTitle(space, pid), general: pid == nil, chats: list.map(model.current))
+      HStack(spacing: 4) {
+        ProjectRow(title: model.projectTitle(space, pid), general: pid == nil, chats: list.map(model.current))
+        // a button of its own at the row's end: a new chat there, without opening the project
+        if space?.isOther == false && space?.root != nil {
+          Button { model.newChat = .init(spaceId: spaceId, projectId: pid, exact: true) } label: {
+            Image(systemName: "plus").font(.body.weight(.semibold)).frame(minWidth: 44, minHeight: 44).contentShape(.rect)
+          }
+          .buttonStyle(.borderless)
+          .disabled(!model.isReachable(spaceId))
+          .accessibilityLabel("New Chat in \(model.projectTitle(space, pid))")
+          .accessibilityIdentifier("new-chat-in-\(model.projectTitle(space, pid))")
+        }
+      }
     }
     .listRowInsets(.vertical, 11)  // whole points, as the row's height (WholePoints)
   }
 }
 
 /// One project's chats (nil: General): the pinned ones first, then the newest; chats asleep for more than two days
-/// wait behind "Show N older". One without chats offers New chat.
+/// wait behind "Show N older". New Chat comes first.
 struct ProjectView: View {
   @Environment(AppModel.self) private var model
   let spaceId: String
@@ -656,10 +668,11 @@ struct ProjectView: View {
     let list = model.ordering.filter { $0.spaceId == spaceId && $0.projectId == projectId }
     let order = ChatOrder.project(list, now: Date.now.timeIntervalSince1970 * 1000)
     List {
-      if list.isEmpty {
-        Button { model.newChat = .init(spaceId: spaceId, projectId: projectId) } label: {
-          Label("New chat", systemImage: "square.and.pencil")
+      if space?.isOther == false {
+        Button { model.newChat = .init(spaceId: spaceId, projectId: projectId, exact: true) } label: {
+          Label("New Chat", systemImage: "square.and.pencil").frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
         }
+        .disabled(!model.isReachable(spaceId))
         .accessibilityHint("Starts a chat in \(model.projectTitle(space, projectId)).")
       }
       ForEach(order.shown) { row($0) }
@@ -677,7 +690,7 @@ struct ProjectView: View {
     .navigationTitle(model.projectTitle(space, projectId))
     .navigationSubtitle(space?.title ?? "")
     .toolbar {
-      ToolbarItem(placement: .topBarTrailing) { NewChatButton(spaceId: spaceId, projectId: projectId) }
+      ToolbarItem(placement: .topBarTrailing) { NewChatButton(spaceId: spaceId, projectId: projectId, exact: true) }
     }
   }
 

@@ -167,7 +167,12 @@ public struct Space: Codable, Identifiable, Sendable, Hashable {
   }
 
   public struct Account: Codable, Sendable, Hashable {
+    /// Its id for `POST /api/agents` `account`, and its agent (`GET /api/accounts`).
+    public let id: String?
+    public let agent: String?
     public let email: String?
+    public let orgName: String?
+    public let plan: String?
     public let loggedIn: Bool?
     public let problem: String?
     /// "terminal": the agent signs in inside its own chat (Qwen Code, Kimi Code, OpenCode).
@@ -499,6 +504,17 @@ public struct RealAPI {
   }
   public func spaces() async throws -> [Space] { try await get("/api/spaces", as: [Space].self).map { $0.onMachine(suffix) } }
 
+  /// The Mac's accounts of every agent: a new chat can start on another one than its Space's.
+  public func accounts() async throws -> [Space.Account] {
+    struct Out: Decodable { let accounts: [Space.Account] }
+    return try await get("/api/accounts", as: Out.self).accounts
+  }
+
+  /// What new chats may do without asking on a Space's computer.
+  public func permissions(spaceId: String) async throws -> ChatPermissions {
+    try await get("/api/permissions?space=\(Self.escape(local(spaceId)))", as: ChatPermissions.self)
+  }
+
   /// New Space: a name and a folder on the Mac (`~/…` or a full path), created when missing. The Mac's refusals
   /// (title_required, bad_root, too_broad, exists, not_a_folder) come back as `APIError` with its message.
   public func createSpace(title: String, root: String) async throws -> Space {
@@ -604,8 +620,8 @@ public struct RealAPI {
   }
 
   /// A new chat (`POST /api/agents`, as the Mac's New chat): its Space, project (nil: General), where it runs
-  /// ("root" · "project"), the agent ("claude" · "codex"), its first prompt and a name (both optional: without a name
-  /// the agent names it).
+  /// (`RunFolder.body`), the agent, the account when it is not the Space's, its first prompt and a name (both optional:
+  /// without a name the agent names it).
   public func createAgent(_ body: [String: Any]) async throws -> Agent {
     var body = body
     if let s = body["spaceId"] as? String { body["spaceId"] = local(s) }
