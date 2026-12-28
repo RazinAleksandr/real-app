@@ -1,4 +1,4 @@
-// The YC cut (record.mjs --cut yc): 15 s, English, no voice, in a wide frame (?format=16x9, 1920×1080) or a tall one
+// The YC cut (record.mjs --cut yc): 20 s, English, no voice, in a wide frame (?format=16x9, 1920×1080) or a tall one
 // (9x16, 1080×1920, for feeds whose own buttons cover the top tenth and the bottom sixth). It opens and closes on
 // the end card, so a feed can loop it. Four beats, and each shows the Mac and the phone at once:
 //   1. Work remotely from your phone: the Map of five Spaces, alive; a push on the phone, answered, turns its chat blue.
@@ -69,25 +69,25 @@ $('#endOss').textContent = L.endOss;
 // ------------------------------------------------------------------ the timeline (video seconds)
 const T = {
   open: [0.7, 1.1], // the end card gives way to the first beat
-  pull: [1.05, 2.25], // the Map: from Acme out to all five Spaces
-  flips: [[1.35, 'revenue-chart', 'idle'], [1.6, 'flaky-ci', 'working'], [1.85, 'store-screenshots', 'working'], [2.1, 'csv-export', 'working']],
-  push: 1.2, // the push lands on the phone's lock screen
-  unlock: 2.0, // a tap on it opens the chat that waits
-  closer: [2.3, 3.0], // the Map comes close to the website project
-  answer: 3.1, // a tap answers the question
-  mac: 3.3, // the Mac's chat goes to work: blue
-  b2: 4.2, // the board, and the chat it is explained from
-  type: [4.45, 5.15], // "Explain it on the board", typed on the phone
-  send: 5.3,
-  sticks: [5.85, 6.45, 7.05], // the agent's three sticky notes
-  reply: 7.45,
-  cursor: { from: 7.6, to: 8.0, click: 8.15, hide: 8.45 }, // Save as Note
-  b3: 8.5, // AJournal
-  note: 9.05, // the note lands in Acme › website, on both
-  b4: 10.35, // Proactive
-  orb: 10.8, // the phone's Proactive button
-  yes: 12.0, // Yes, send
-  close: 14.0, // the end card comes back
+  pull: [1.2, 2.5], // the Map: from Acme out to all five Spaces
+  flips: [[1.5, 'revenue-chart', 'idle'], [1.8, 'flaky-ci', 'working'], [2.1, 'store-screenshots', 'working'], [2.4, 'csv-export', 'working']],
+  push: 1.3, // the push lands on the phone's lock screen
+  unlock: 2.7, // a tap on it opens the chat that waits
+  closer: [3.0, 3.7], // the Map comes close to the website project
+  answer: 4.2, // a tap answers the question
+  mac: 4.4, // the Mac's chat goes to work: blue
+  b2: 5.6, // the board, and the chat it is explained from
+  type: [6.0, 6.8], // "Explain it on the board", typed on the phone
+  send: 7.0,
+  sticks: [7.6, 8.4, 9.2], // the agent's three sticky notes
+  reply: 9.8,
+  cursor: { from: 10.0, to: 10.45, click: 10.75, hide: 11.05 }, // Save as Note
+  b3: 11.1, // AJournal
+  note: 11.8, // the note lands in Acme › website, on both
+  b4: 13.9, // Proactive
+  orb: 14.5, // the phone's Proactive button
+  yes: 16.3, // Yes, send
+  close: 19.0, // the end card comes back
 };
 const CAPS = [
   [T.open[0] + 0.3, T.b2 - 0.05],
@@ -474,6 +474,8 @@ function frame(t) {
     const holes = on > 0 && focusHoles();
     const sw = placed(Z.wide()).s, sc = placed(Z.acme()).s, p = placedNow[0];
     const o = on * soft(clamp((p.s - sw) / (sc - sw) / 0.35)); // gone only near the wide view, where nothing is cut
+    const bar = bd(0).querySelector('.map-top'); // the map's own bar: no corner of it above a Space in the close view
+    if (bar) bar.style.opacity = 1 - o;
     if (o > 0.001 && holes.length) {
       if (!cache.mapBg) cache.mapBg = getComputedStyle(visible(bd(0), '.map-view') || bd(0).body).backgroundColor;
       const cut = holes.map((r) => {
@@ -730,6 +732,12 @@ function isReady() {
   }
   const m = bw(0).__orbitMap;
   if (!m || m.busy() || !m.rect('S:acme')) return false;
+  if (step === 3) {
+    // the Map may have fitted itself while the sidebar was still open: fit it to the window it has now
+    visible(bd(0), '.map-fit')?.click();
+    step = 4;
+    return false;
+  }
   if (!visible(pd(0), '.c-question button') || !visible(pd(1), 'textarea')) return false;
   if (!visible(pd(2), '.jh-place[data-at="space/acme/website"]') || !visible(pd(3), '.m-orb')) return false;
   if (!visible(bd(2), '.journal-panel') || !visible(bd(3), '.moment-yes', /Yes, send/)) return false;
