@@ -4,8 +4,9 @@ Takes a message a person sent with **Send Feedback…** in Real, keeps it in D1 
 Telegram chat. The way there: the window in Real → Real's own server (`POST /api/feedback`, `server/lib/feedback.js`) →
 this Worker → the stats Worker (a private repository, which has the bot) → the author.
 
-**It is not deployed yet.** Real shows Send Feedback only when it knows this Worker's address; until then the same places
-have Report a Problem (GitHub) and Report by Email.
+It runs at `https://feedback.real-agents.dev`. Real shows Send Feedback only when it knows this address (`DEFAULT_URL` in
+`server/lib/feedback.js`, or `ORBIT_FEEDBACK_URL`); without it the same places have Report a Problem (GitHub) and Report
+by Email.
 
 - **Stored** (`schema.sql`): the text, the email if one was given, Real's version and the system as the window showed
   them, the day and time, and the message's own random id. Not the IP address, the user agent or the country; logs are off.
@@ -26,7 +27,7 @@ have Report a Problem (GitHub) and Report by Email.
 npm test    # the Worker on SQLite with a stand-in for Telegram: nothing leaves the computer
 ```
 
-## Turning it on (the owner's, in this order)
+## Turning it on in another account (in this order)
 
 1. The stats Worker with `OwnerChat` is deployed. It must not log the text.
 2. `wrangler d1 create real-feedback`, its id into `wrangler.jsonc`, `npm run db:init`.
