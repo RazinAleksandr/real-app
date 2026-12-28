@@ -88,9 +88,14 @@ A house on a chip means the chat runs in the Space root. Click a region to zoom,
 Send, Move to project), double-click to open, Esc to step out. Drag a root chat onto a project to reassign it.
 The card shows the last prompt and reply with Markdown formatting.
 
-A solid arrow points from a chat to its branch when both are on the Map. Hover over either chat to highlight
-the link. In the branch's card, click the name next to **Branched from** to open the original chat.
-Dashed arrows show work one chat delegated to another.
+**Teams.** A chat that gives work to other chats (`orbit new`, `orbit send`) has a mark with their number, and a thin
+bar that shows how far they are: reported back, working (blue), failed (red), waiting for you (amber). Hover over it or
+click it to see its team: lines go to its chats and the rest of the Map steps back. ✓ means the chat reported back, ? that
+it stopped without a report. The card lists the team; click a row to go to that chat. When one chat writes to another,
+a short spark runs along the line between them.
+
+Hover over a branch or its original chat to see the arrow between them. In the branch's card, click the name next to
+**Branched from** to open the original chat.
 
 ## Wall: many chats at once
 
