@@ -14,7 +14,7 @@ It replaces both the old WKWebView wrapper and the separate Contexts menu-bar ap
 | **Native shell** (`app/Sources/*.swift`) | Process lifecycle (server child), main window, menu-bar item, global hotkey + palette panel, macOS notifications, login item, desktops (Mission Control) and window placement via Accessibility | Agent logic, UI rendering of Spaces/agents |
 | **Server** (`server/`, bundled) | Agents, transcripts, router, PTYs, remote access, autosave, `ctx` calls | Anything that needs a macOS permission prompt in the UI |
 | **Web UI** (`web/dist`, bundled) | All Orbit screens; the palette page (`/?palette=1`) | Native windows, desktops |
-| **ctx** (`contexts/ctx`, bundled) | Saving/restoring Chrome tabs + bounds, VS Code window + Claude terminals | Desktops (native shell does that) |
+| **ctx** (`app/ctx/`, bundled) | Saving/restoring Chrome tabs + bounds, VS Code window + Claude terminals | Desktops (native shell does that) |
 
 ## Bundle layout
 
