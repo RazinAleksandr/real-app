@@ -142,7 +142,8 @@ final class MapTeamUITests: XCTestCase {
     fewer.tap()
     XCTAssertTrue(older(app).waitForExistence(timeout: 3))
     // a team with old chats only shows them at once
-    for _ in 0..<8 where !leads[2].isHittable { app.swipeDown() }
+    let bar = app.navigationBars["Map"].frame.maxY  // a name under the bar counts as hittable
+    for _ in 0..<8 where leads[2].frame.minY < bar { app.swipeDown() }
     leads[2].tap()
     XCTAssertTrue(row(app, "typos").waitForExistence(timeout: 3))
     XCTAssertTrue(app.buttons["Show fewer"].exists)
