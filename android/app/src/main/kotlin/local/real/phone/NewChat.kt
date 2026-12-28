@@ -390,78 +390,81 @@ fun NewChatScreen(onClose: () -> Unit) {
     LaunchedEffect(picking, permitting) { if (picking == null && !permitting && start.momentId == null) { delay(250); field.requestFocus() } else focus.clearFocus() }
     BackHandler(form.busy) {}
 
-    BoxWithConstraints(
-        Modifier.fillMaxSize().background(palette.page).statusBarsPadding().navigationBarsPadding().imePadding().onPreviewKeyEvent {
-            (it.type == KeyEventType.KeyDown && it.key == Key.Enter && (it.isCtrlPressed || it.isMetaPressed)).also { hit -> if (hit) go() }
-        },
-    ) {
-        // on its side with the keyboard up: only the message fits, with Start in the bar; the rest is back without the keyboard
-        val tight = maxHeight < 260.dp
-        // the keyboard goes, so the reason shows
-        LaunchedEffect(form.error) { if (form.error != null && tight) focus.clearFocus() }
-        Column {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp).heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(Icons.close, if (form.written) "Close. Keeps the draft." else "Close", enabled = !form.busy, tint = palette.text, onClick = onClose)
-                PlaceTitle(form.space, form.project, Modifier.weight(1f), !form.busy) { picking = Picking.PLACE }
-                More(form, { form.naming = true; scope.launch { delay(100); nameField.requestFocus() } }, { permitting = true })
-                if (tight) StartButton(form, ::go)
-            }
-            if (start.note != null) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).heightIn(min = 44.dp).semantics(mergeDescendants = true) { stateDescription = "Goes with the message." }, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-                    Glyph(Icons.journal, 18.dp)
-                    Words(start.noteTitle.ifEmpty { "Note" }, Type.sub.copy(fontWeight = FontWeight.Medium), color = palette.secondary, lines = 1)
+    // the iPhone's sheet, as a screen: its raised grey in the dark
+    Raised {
+        BoxWithConstraints(
+            Modifier.fillMaxSize().background(palette.page).statusBarsPadding().navigationBarsPadding().imePadding().onPreviewKeyEvent {
+                (it.type == KeyEventType.KeyDown && it.key == Key.Enter && (it.isCtrlPressed || it.isMetaPressed)).also { hit -> if (hit) go() }
+            },
+        ) {
+            // on its side with the keyboard up: only the message fits, with Start in the bar; the rest is back without the keyboard
+            val tight = maxHeight < 260.dp
+            // the keyboard goes, so the reason shows
+            LaunchedEffect(form.error) { if (form.error != null && tight) focus.clearFocus() }
+            Column {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp).heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(Icons.close, if (form.written) "Close. Keeps the draft." else "Close", enabled = !form.busy, onClick = onClose)
+                    PlaceTitle(form.space, form.project, Modifier.weight(1f), !form.busy) { picking = Picking.PLACE }
+                    More(form, { form.naming = true; scope.launch { delay(100); nameField.requestFocus() } }, { permitting = true })
+                    if (tight) StartButton(form, ::go)
                 }
-                Line(20.dp)
-            }
-            if (form.naming) {
-                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    BasicTextField(
-                        form.name, { form.name = it }, Modifier.weight(1f).focusRequester(nameField).semantics { contentDescription = "Name" }, !form.busy, textStyle = Type.headline.copy(color = palette.text), singleLine = true,
-                        keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Next), keyboardActions = KeyboardActions { field.requestFocus() }, cursorBrush = SolidColor(palette.link),
-                        decorationBox = { inner -> Box(Modifier.heightIn(min = 48.dp), Alignment.CenterStart) { if (form.name.isEmpty()) Words("Name", Type.headline, color = palette.secondary); inner() } },
-                    )
-                    IconButton(Icons.close, "Remove Name", enabled = !form.busy, tint = palette.secondary) { form.name = ""; form.naming = false; field.requestFocus() }
+                if (start.note != null) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).heightIn(min = 44.dp).semantics(mergeDescendants = true) { stateDescription = "Goes with the message." }, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                        Glyph(Icons.journal, 18.dp)
+                        Words(start.noteTitle.ifEmpty { "Note" }, Type.sub.copy(fontWeight = FontWeight.Medium), color = palette.secondary, lines = 1)
+                    }
+                    Line(20.dp)
                 }
-                Line(20.dp)
-            }
-            val ask = if (start.note == null) "What should it do?" else "What should it do with the note?"
-            BasicTextField(
-                form.prompt, { form.prompt = it }, Modifier.weight(1f).fillMaxWidth().focusRequester(field).semantics { contentDescription = "$ask The first message. Optional." }, !form.busy,
-                textStyle = Type.title.copy(color = palette.text, fontWeight = FontWeight.Normal), keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences), cursorBrush = SolidColor(palette.link),
-                decorationBox = { inner ->
-                    Box(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 14.dp)) {
-                        if (form.prompt.text.isEmpty()) Column(Modifier.clearAndSetSemantics {}, Arrangement.spacedBy(6.dp)) {
-                            Words(ask, Type.title.copy(fontWeight = FontWeight.Normal), color = palette.secondary)
-                            if (!largeText) Words("Or start without a message and write in the chat.", Type.sub, color = palette.secondary)
+                if (form.naming) {
+                    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        BasicTextField(
+                            form.name, { form.name = it }, Modifier.weight(1f).focusRequester(nameField).semantics { contentDescription = "Name" }, !form.busy, textStyle = Type.headline.copy(color = palette.text), singleLine = true,
+                            keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Next), keyboardActions = KeyboardActions { field.requestFocus() }, cursorBrush = SolidColor(palette.link),
+                            decorationBox = { inner -> Box(Modifier.heightIn(min = 48.dp), Alignment.CenterStart) { if (form.name.isEmpty()) Words("Name", Type.headline, color = palette.secondary); inner() } },
+                        )
+                        IconButton(Icons.close, "Remove Name", enabled = !form.busy, tint = palette.secondary) { form.name = ""; form.naming = false; field.requestFocus() }
+                    }
+                    Line(20.dp)
+                }
+                val ask = if (start.note == null) "What should it do?" else "What should it do with the note?"
+                BasicTextField(
+                    form.prompt, { form.prompt = it }, Modifier.weight(1f).fillMaxWidth().focusRequester(field).semantics { contentDescription = "$ask The first message. Optional." }, !form.busy,
+                    textStyle = Type.title.copy(color = palette.text, fontWeight = FontWeight.Normal), keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences), cursorBrush = SolidColor(palette.link),
+                    decorationBox = { inner ->
+                        Box(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 14.dp)) {
+                            if (form.prompt.text.isEmpty()) Column(Modifier.clearAndSetSemantics {}, Arrangement.spacedBy(6.dp)) {
+                                Words(ask, Type.title.copy(fontWeight = FontWeight.Normal), color = palette.secondary)
+                                if (!largeText) Words("Or start without a message and write in the chat.", Type.sub, color = palette.secondary)
+                            }
+                            inner()
                         }
-                        inner()
+                    },
+                )
+                if (!tight) Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), Arrangement.spacedBy(10.dp)) {
+                    val error = form.error
+                    (error ?: form.hint)?.let { text ->
+                        Row(Modifier.fillMaxWidth().heightIn(max = 160.dp).verticalScroll(rememberScrollState()).padding(horizontal = 4.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }, Arrangement.spacedBy(8.dp)) {
+                            Glyph(Icons.warning, 18.dp, if (error != null) palette.failed else palette.needs, modifier = Modifier.padding(top = 1.dp))
+                            Words(text, Type.sub)
+                        }
                     }
-                },
-            )
-            if (!tight) Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), Arrangement.spacedBy(10.dp)) {
-                val error = form.error
-                (error ?: form.hint)?.let { text ->
-                    Row(Modifier.fillMaxWidth().heightIn(max = 160.dp).verticalScroll(rememberScrollState()).padding(horizontal = 4.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }, Arrangement.spacedBy(8.dp)) {
-                        Glyph(Icons.warning, 18.dp, if (error != null) palette.failed else palette.needs, modifier = Modifier.padding(top = 1.dp))
-                        Words(text, Type.sub)
+                    form.permissions?.takeIf { it != form.choice?.mode }?.let {
+                        Row(Modifier.padding(horizontal = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) { Glyph(Icons.hand, 18.dp); Words("${ChatPermissions.title(it)} for this chat", Type.sub, color = palette.secondary) }
                     }
-                }
-                form.permissions?.takeIf { it != form.choice?.mode }?.let {
-                    Row(Modifier.padding(horizontal = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) { Glyph(Icons.hand, 18.dp); Words("${ChatPermissions.title(it)} for this chat", Type.sub, color = palette.secondary) }
-                }
-                // the largest text: the agent and the folder one under another
-                if (largeText) {
-                    AgentChip(form, Modifier.fillMaxWidth()) { picking = Picking.AGENT }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f)) { FolderChip(form) { picking = Picking.FOLDER } }
+                    // the largest text: the agent and the folder one under another
+                    if (largeText) {
+                        AgentChip(form, Modifier.fillMaxWidth()) { picking = Picking.AGENT }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) { FolderChip(form) { picking = Picking.FOLDER } }
+                            StartButton(form, ::go)
+                        }
+                    } else Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
+                            AgentChip(form, Modifier.weight(1.25f, fill = false)) { picking = Picking.AGENT }
+                            FolderChip(form, Modifier.weight(1f, fill = false)) { picking = Picking.FOLDER }
+                        }
                         StartButton(form, ::go)
                     }
-                } else Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Row(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
-                        AgentChip(form, Modifier.weight(1.25f, fill = false)) { picking = Picking.AGENT }
-                        FolderChip(form, Modifier.weight(1f, fill = false)) { picking = Picking.FOLDER }
-                    }
-                    StartButton(form, ::go)
                 }
             }
         }
@@ -524,7 +527,7 @@ private fun PlaceTitle(space: Space?, project: Project?, modifier: Modifier, ena
 private fun More(form: NewChatForm, addName: () -> Unit, permissions: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton(Icons.more, "More", enabled = !form.busy, tint = palette.text) { open = true }
+        IconButton(Icons.more, "More", enabled = !form.busy) { open = true }
         val now = form.permissions ?: form.choice?.mode
         Menu(
             open, { open = false },
