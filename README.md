@@ -23,17 +23,14 @@ included. Pick a folder you work in, and the chats that ran there show up.
 ## Separate accounts for work and personal projects
 
 Each client or company gets a Space with its own folder and its own Claude and Codex accounts. A new chat starts on the
-account of its Space, and two clients can be worked on at the same time.
+account of its Space, and two clients can be worked on at the same time. [What agents can see in other Spaces](#before-you-install)
 
-An agent in one Space can still see the list of chats in the others and write to them. If a client doesn't allow that,
-keep their work out of the same Real.
 
 ## Notes your agents can read
 
-Record a note by voice on your phone. Real transcribes it, puts it in the journal and guesses the project; if it guessed
-wrong, you move the note. The recording is transcribed by OpenAI through your Codex sign-in or API key, or by Whisper on
-your computer if neither is available. If you talked about several things, it offers to split the recording. Any note can be added to a
-chat, and agents read the project's notes when you ask them to. They can write in the journal too: the top note in the picture is what one of them found out about logins.
+Record a thought on your phone. Real writes it down and puts it in the journal, under the project it is about. Add the
+note to a chat, or ask an agent to read the project's notes. Agents write here too: the top note in the picture is what
+one of them found out about logins.
 
 <p><a href="docs/guide.md#ajournal"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/journal-phone.webp"><img width="100%" src="demo/assets/readme/journal.webp" alt="A Claude Code chat with the journal open beside it. The project’s notes: one the agent wrote about how long a login lasts, a 13-second voice recording with three ideas, and a quote kept from a chat."></picture></a></p>
 
@@ -48,11 +45,7 @@ It can also answer on the board, with sticky notes joined to your boxes. The gre
 
 Here an agent wrote "Login is next" and stopped, and nobody came back to it. Real can look for chats like this one and
 suggest a message to continue. It sends nothing until you press Yes, and if the message needs an answer only you can give,
-Yes just puts the draft in the chat for you to finish.
-
-This is called Proactive, and it is off until you turn it on for a Space. To find such chats, Real sends parts
-of the recent ones to Claude Haiku on your own account (or to Codex if Claude is signed out). You choose how often: up to
-4, 8 or 16 times a day. One check costs about $0.002 to $0.004 at API prices, and Real shows the total.
+Yes just puts the draft in the chat for you to finish. This is called Proactive. It is off until you turn it on for a Space.
 
 <p><a href="docs/guide.md#proactive"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/proactive-phone.webp"><img width="100%" src="demo/assets/readme/proactive.webp" alt="A chat where the agent finished the signup and orders tests and wrote “Login is next”. Over it, a card: Write the login tests, the message to send, and the buttons Yes, send, Edit first, Later and No."></picture></a></p>
 
@@ -62,6 +55,7 @@ of the recent ones to Claude Haiku on your own account (or to Codex if Claude is
   will edit the same files, make a worktree yourself or ask an agent to.
 - <kbd>⌘</kbd> <kbd>G</kbd> opens a map with every project and chat on one screen. <kbd>⌘</kbd> <kbd>E</kbd> puts up to 12 chats side by side.
   On Windows the map is Ctrl+G and the chats side by side are Ctrl+Shift+E.
+- Chats stay the agents' own sessions. `claude --resume`, for example, opens a Claude Code chat without Real.
 - You can move a chat to another Space. It keeps its folder and account.
 - Your phone shows the same chats, in the iPhone app (beta) or in the browser. It works with a Mac and with a
   Windows PC, and the computer has to be on.
@@ -99,15 +93,17 @@ up in them.
 
 ## Before you install
 
-- The app has no sign-up and no telemetry. It checks GitHub for new versions. The download links on this page count
-  downloads ([what is kept](https://real-agents.dev/privacy/)). A connected phone goes through our relay, end-to-end
-  encrypted.
-- In a new Real, agents start in their own Auto mode: routine work without asking, a question before what the agent finds
-  risky. You can choose another mode for each new chat.
-- A session already open in another terminal shows as "runs elsewhere", and Real can't tell when it waits. **Move here**
-  closes it there and continues it in Real. For Claude Code you can also type `/bg` in that terminal, which hands the
-  session over without closing it.
-- Chats stay the agents' own sessions. `claude --resume`, for example, opens a Claude Code chat without Real.
+- The app has no sign-up and no telemetry. It checks GitHub for updates. The download links here
+  [count downloads](https://real-agents.dev/privacy/). A phone connects through our relay, end-to-end encrypted.
+- An agent in one Space can see the list of chats in the other Spaces and write to them.
+- In a new Real, agents start in their own Auto mode: they do routine work without asking and ask before what they find
+  risky. You can choose another mode for each chat.
+- Voice notes are transcribed by OpenAI, through your Codex account or API key. If neither works, Whisper does it on your
+  computer.
+- Proactive sends parts of recent chats to Claude Haiku on your account, or to Codex if Claude is signed out. You choose
+  up to 4, 8 or 16 checks a day in a Space, each about $0.002 to $0.004 at API prices with Haiku.
+- Real can't tell when a session open in another terminal waits for you. **Move here** closes it there and continues it in
+  Real; in Claude Code, `/bg` hands it over without closing.
 - There is no diff view and no pull request screen. If you work through those, or want a worktree for every task,
   [Orca or T3 Code](https://real-agents.dev/compare/) will suit you better.
 

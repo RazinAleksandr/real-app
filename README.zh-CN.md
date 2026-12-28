@@ -17,13 +17,12 @@ Antigravity、Qwen Code、Kimi Code 和 OpenCode。
 
 ## 工作和个人项目各用各的账号
 
-每个客户或公司对应一个 Space，有自己的文件夹以及 Claude 和 Codex 账号。新聊天使用所在 Space 的账号，两个客户的任务可以同时进行。
+每个客户或公司对应一个 Space，有自己的文件夹以及 Claude 和 Codex 账号。新聊天使用所在 Space 的账号，两个客户的任务可以同时进行。[智能体能看到其他 Space 的什么](#安装之前)
 
-不过，一个 Space 里的智能体仍能看到其他 Space 的聊天列表，也能给它们发消息。如果客户不允许这样，请不要把该客户的工作放在同一个 Real 里。
 
 ## 智能体也能读的笔记
 
-可以用手机录音记笔记。Real 会把录音转成文字，保存到日志中，并自动判断属于哪个项目；判断错了，你可以自己移动。录音通过你登录的 Codex 或你的 API 密钥交给 OpenAI 转写；两者都没有时，用你电脑上的 Whisper。如果你说了好几件事，它会提议拆成几条笔记。任何笔记都可以加到聊天里；你也可以让智能体自己去读项目的笔记。智能体也能写日志：图中最上面那条，是其中一个智能体查到的登录有效期。
+用手机录下一个想法，Real 会把它转成文字，放进日志里相应的项目。你可以把笔记加到聊天里，也可以让智能体自己去读项目的笔记。智能体也会写日志：图中最上面那条，是其中一个智能体查到的登录有效期。
 
 <p><a href="docs/guide.md#ajournal"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/journal-phone.webp"><img width="100%" src="demo/assets/readme/journal.webp" alt="Claude Code 聊天，旁边打开着日志。项目里的笔记：一条是智能体写的登录有效期说明，一条是包含三个想法的 13 秒录音，一条是从聊天中保留的引文。"></picture></a></p>
 
@@ -35,9 +34,7 @@ Antigravity、Qwen Code、Kimi Code 和 OpenCode。
 
 ## 做到一半停下的任务
 
-图中的智能体写了“接下来是登录”就停了，之后没人再管。Real 可以找出这样的聊天，并拟好一条让智能体继续工作的消息。在你点 Yes 之前，什么都不会发送。如果消息里缺少只有你才知道的答案，点 Yes 只会把草稿放进聊天，由你补完再发。
-
-这个功能叫 Proactive，默认关闭，需要为每个 Space 单独开启。为了找到这样的聊天，Real 会用你自己的账号，把最近聊天的片段发给 Claude Haiku（没有登录 Claude 时发给 Codex）。频率由你选择：每天最多 4、8 或 16 次。按 API 价格计算，每次约 0.002 到 0.004 美元，Real 会显示总花费。
+图中的智能体写了“接下来是登录”就停了，之后没人再管。Real 可以找出这样的聊天，并拟好一条让智能体继续工作的消息。在你点 Yes 之前，什么都不会发送。如果消息里缺少只有你才知道的答案，点 Yes 只会把草稿放进聊天，由你补完再发。这个功能叫 Proactive，默认关闭，需要为每个 Space 单独开启。
 
 <p><a href="docs/guide.md#proactive"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/proactive-phone.webp"><img width="100%" src="demo/assets/readme/proactive.webp" alt="聊天中，智能体完成了注册和订单的测试，并写道接下来是登录。上方的卡片：“Write the login tests”、要发送的消息，以及 Yes, send、Edit first、Later、No 按钮。"></picture></a></p>
 
@@ -45,6 +42,7 @@ Antigravity、Qwen Code、Kimi Code 和 OpenCode。
 
 - 聊天在你选的文件夹里运行，是不是 Git 仓库都可以。Real 不会创建 Git 分支或 worktree。如果两个智能体要改同一批文件，请自己建 worktree，或让智能体来建。
 - <kbd>⌘</kbd> <kbd>G</kbd> 打开地图，在一个屏幕上显示所有项目和聊天。<kbd>⌘</kbd> <kbd>E</kbd> 可以并排显示最多 12 个聊天。在 Windows 上，地图是 Ctrl+G，并排显示是 Ctrl+Shift+E。
+- 聊天仍是智能体自己的会话。例如，不用 Real 也能通过 `claude --resume` 打开 Claude Code 的聊天。
 - 聊天可以移到另一个 Space，文件夹和账号保持不变。
 - 手机上看到的是同一批聊天，可以用 iPhone 应用（测试版）或浏览器打开。Mac 和 Windows 都支持，电脑需要保持开机。
 
@@ -67,16 +65,17 @@ brew install --cask razinaleksandr/real/real
 Real 也能运行在 Linux 服务器上（Docker、家用服务器、Coder 工作区），通过浏览器和手机使用：
 [docs/self-hosting.md](docs/self-hosting.md)。
 
-至少需要安装一个智能体：[Claude Code](https://docs.anthropic.com/en/docs/claude-code)、[Codex](https://github.com/openai/codex)、[Google Antigravity](https://antigravity.google/docs/cli/)、[Qwen Code](https://github.com/QwenLM/qwen-code)、[Kimi Code](https://github.com/MoonshotAI/kimi-code) 或 [OpenCode 2](https://github.com/sst/opencode)。首次启动时，点击左栏的 **+**，选择你工作的文件夹，例如 `~/work/acme`：它会成为一个空间，里面的文件夹成为项目，在其中运行过的对话也会出现在对应项目里。
+至少需要安装一个智能体：[Claude Code](https://docs.anthropic.com/en/docs/claude-code)、[Codex](https://github.com/openai/codex)、[Google Antigravity](https://antigravity.google/docs/cli/)、[Qwen Code](https://github.com/QwenLM/qwen-code)、[Kimi Code](https://github.com/MoonshotAI/kimi-code) 或 [OpenCode 2](https://github.com/sst/opencode)。首次启动时，点击左栏的 **+**，选择你工作的文件夹，例如 `~/work/acme`：它会成为一个 Space，里面的文件夹成为项目，在其中运行过的对话也会出现在对应项目里。
 
 ## 安装之前
 
-- 应用无需注册，没有遥测。它会到 GitHub 检查新版本。本页的下载链接会统计下载次数（[保存哪些信息](https://real-agents.dev/privacy/)）。手机通过我们的中继服务器连接电脑，端到端加密。
-- 新安装的 Real 中，智能体以自带的 Auto 模式启动：常规操作直接做，它认为有风险的操作会先问你。每个新聊天都可以选择其他模式。
-- 已经在其他终端打开的会话显示为“runs elsewhere”，Real 无法判断它是否在等你回复。点 **Move here** 会关闭原终端里的会话，并在 Real 中继续。如果是 Claude Code，也可以在那个终端里输入 `/bg`，不关闭会话就交给 Real。
-- 聊天仍是智能体自己的会话，例如，不用 Real 也能通过 `claude --resume` 打开 Claude Code 的聊天。
-- Real 没有 diff 视图，也没有 pull request 界面。如果你平时通过这些界面工作，或者希望每个任务都有独立的 worktree，
-  [Orca 或 T3 Code](https://real-agents.dev/compare/) 更适合你。
+- 应用无需注册，没有遥测。它会到 GitHub 检查更新。本页的下载链接会[统计下载次数](https://real-agents.dev/privacy/)。手机通过我们的中继服务器连接电脑，端到端加密。
+- 一个 Space 里的智能体能看到其他 Space 的聊天列表，也能给它们发消息。
+- 新安装的 Real 中，智能体默认使用自带的 Auto 模式：日常操作直接做，它认为有风险的操作会先问你。每个聊天都可以换成其他模式。
+- 语音笔记由 OpenAI 转写，使用你的 Codex 账号或 API 密钥。如果都不可用，就用你电脑上的 Whisper。
+- Proactive 用你的账号把最近聊天的片段发给 Claude Haiku，没有登录 Claude 时发给 Codex。每个 Space 每天最多检查 4、8 或 16 次，由你选择；使用 Haiku 时，按 API 价格每次约 0.002 到 0.004 美元。
+- 如果会话在其他终端中打开，Real 无法判断它是否在等你回复。**Move here** 会关闭原终端里的会话，并在 Real 中继续；在 Claude Code 中输入 `/bg`，不用关闭就能交给 Real。
+- Real 没有 diff 视图，也没有 pull request 界面。如果你平时离不开它们，或者希望每个任务都有单独的 worktree，[Orca 或 T3 Code](https://real-agents.dev/compare/) 更适合你。
 
 更多：[使用指南](docs/guide.md)（所有界面和快捷键）、[Real 的工作原理](docs/how-it-works.md)（组成部分、隐私与网络、常见问题）、[使用场景](https://real-agents.dev/use-cases/)，以及[我如何同时运行十个智能体](https://real-agents.dev/blog/many-coding-agents/)（均为英文）。
 
