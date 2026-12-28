@@ -136,6 +136,8 @@ class AppModel(private val app: Application) {
     var tab by mutableStateOf(Tab.SPACES)
     /** A chat to open in the Spaces tab, from a link or another screen. */
     var opening by mutableStateOf<String?>(null)
+    /** A pairing link that waits for a yes. Kept here: Android makes the activity anew when the font size or the wallpaper's colours change. */
+    var offered by mutableStateOf<Offer?>(null)
     /** A Space to show on the Map, from "Show on Map". */
     var mapFocus by mutableStateOf<String?>(null)
     var mapRange by pref("mapRange", MapRange.ALL.name)

@@ -78,7 +78,6 @@ sealed interface Route : NavKey {
 class MainActivity : ComponentActivity() {
     private val model get() = (application as RealApplication).model
     private val tour get() = (application as RealApplication).tour
-    private var offer by mutableStateOf<Offer?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
@@ -101,7 +100,7 @@ class MainActivity : ComponentActivity() {
                     model.foreground()
                     onStopOrDispose { model.background() }
                 }
-                CompositionLocalProvider(LocalModel provides model, LocalNow provides now, LocalTour provides tour) { App(offer) { offer = null } }
+                CompositionLocalProvider(LocalModel provides model, LocalNow provides now, LocalTour provides tour) { App() }
             }
         }
     }
@@ -118,7 +117,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (intent.action == Push.OPEN) return model.tapped(Tapped(intent.getStringExtra("host"), intent.getStringExtra("chat"), intent.getStringExtra("kind")))
-        intent.dataString?.let { text -> Offer.parse(text)?.let { offer = it } ?: run { model.pairError = "That isn’t a Real pairing code." } }
+        intent.dataString?.let { text -> Offer.parse(text)?.let { model.offered = it } ?: run { model.pairError = "That isn’t a Real pairing code." } }
         if (BuildConfig.DEBUG) debug(intent)
     }
 
@@ -152,8 +151,9 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun App(offer: Offer?, took: () -> Unit) {
+private fun App() {
     val model = LocalModel.current
+    val offer = model.offered
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(model.notice) {
         val n = model.notice ?: return@LaunchedEffect
@@ -168,7 +168,7 @@ private fun App(offer: Offer?, took: () -> Unit) {
     AddToChatSheet()
     if (offer == null) AskToNotify()
     model.asking?.let { ConsentDialog(model::answer) }
-    if (offer != null) Ask("Pair with this computer?", "Real opened a pairing link. Pair this phone only with your own computer.", "Pair", took) { took(); model.pair(offer) }
+    if (offer != null) Ask("Pair with this computer?", "Real opened a pairing link. Pair this phone only with your own computer.", "Pair", { model.offered = null }) { model.offered = null; model.pair(offer) }
 }
 
 @Composable
