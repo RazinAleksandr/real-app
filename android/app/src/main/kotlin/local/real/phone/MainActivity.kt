@@ -77,9 +77,9 @@ class MainActivity : ComponentActivity() {
                 val dark = palette.dark
                 LaunchedEffect(dark) {
                     val clear = Color.Transparent.toArgb()
-                    val bars = if (dark) SystemBarStyle.dark(clear) else SystemBarStyle.light(clear, clear)
+                    val bars = if (dark) SystemBarStyle.dark(clear) else SystemBarStyle.light(clear, Color.Black.copy(alpha = 0.5f).toArgb())
                     enableEdgeToEdge(bars, bars)
-                    window.isNavigationBarContrastEnforced = false
+                    if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
                 }
                 var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
                 LaunchedEffect(Unit) { while (true) { delay(30_000); now = System.currentTimeMillis() } }

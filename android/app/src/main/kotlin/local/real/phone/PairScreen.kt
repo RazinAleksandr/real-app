@@ -210,7 +210,7 @@ private fun Scanner(moved: Boolean, onClose: () -> Unit, onCode: (String) -> Uni
             var done = false
             frames.setAnalyzer(reading) { image ->
                 val code = image.use(::readCode)
-                if (code != null && Offer.parse(code) != null) context.mainExecutor.execute { if (!done) { done = true; found(code) } }
+                if (code != null && Offer.parse(code) != null) androidx.core.content.ContextCompat.getMainExecutor(context).execute { if (!done) { done = true; found(code) } }
             }
             camera = ProcessCameraProvider.awaitInstance(context)
             camera.unbindAll()
