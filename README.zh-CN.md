@@ -2,11 +2,21 @@
 
 <p><a href="https://real-agents.dev/media/clip.mp4"><img width="100%" src="demo/assets/readme/demo.gif" alt="15 秒了解 Real（示例数据）：地图显示所有空间时，在手机上回复对话；智能体在白板上用便签讲解问题；Mac 和手机上的 AJournal；主动模式提出下一步，对话开始工作。点击观看视频。"></a></p>
 
-**Real** 是一款免费开源的 Mac 和 Windows 应用，适合同时运行许多编程智能体会话的人：Claude Code、Codex、Google Antigravity、Qwen Code、Kimi Code 和 OpenCode。这些会话都在一个窗口里，每个对话仍是普通的会话，也可以在终端里打开。
+**Real** 是一款免费开源的 Mac 和 Windows 应用，让你通过对话而不是代码与编程智能体协作。它适合同时推进多个项目的人：对话按客户或公司分组，日志和白板由你和智能体共用。Real 可运行 Claude Code、Codex、Google Antigravity、Qwen Code、Kimi Code 和 OpenCode，每段对话仍是一个普通会话，也可以在终端里打开。
 
 [官网](https://real-agents.dev/) · [使用指南](docs/guide.md)（英文） · [版本发布](https://github.com/RazinAleksandr/real-app/releases) · [English](README.md) · [Русский](README.ru.md) · **简体中文**
 
 窗口顶部的光球是 Real 的主动层，在你为某个空间打开之前一直关闭。它会在相关的对话里直接指出看起来被遗忘或做了一半的工作（你欠的回复、出错的工作、下一步、新想法），你回答 **Yes**、**Later** 或 **No**。滑块决定它说多少；没有你的 Yes，什么都不会发送。
+
+## Real 与 Orca、T3 Code 有什么不同
+
+三者都是开源的，都能同时运行多个编程智能体，也都能在手机上使用。不同的是日常怎么用：
+
+- **怎么检查智能体的工作。** 在 Orca 里，每个任务都有自己的仓库副本（Git worktree），并行的任务不会改到彼此的文件。你查看 diff，针对具体代码行发表评论，然后提交 pull request。T3 Code 也能这样做：它会在每轮对话结束后显示改动，独立副本是可选的。Real 没有 diff 视图，也没有 pull request 界面。你询问智能体做了什么，再亲自试用结果；想看代码时，在 VS Code 里打开。对话在你选定的文件夹里运行：Real 会显示你已有的 worktree，但不会替你创建。
+- **怎么同时服务多个客户。** 在 Real 里，每个客户或公司是一个 Space，有自己的文件夹、对话，以及 Claude 和 Codex 账号。新对话使用所在 Space 的账号。在 Orca 里，你切换当前账号，之后的新会话都用它。在 T3 Code 里，你把每个账号添加为一个 provider，再为对话选择其中一个。
+- **笔记和草图放在哪里。** Real 有日志（文字、图片、录音）和白板，智能体可以读取，也可以往里添加内容。Orca 有用于编辑工作区文件的 Markdown 编辑器，还有 Excalidraw 插件。我们在 T3 Code 的使用指南里没有找到日志或白板（2026 年 12 月）。
+
+如果你要逐行审查改动并直接在应用里提交 pull request，或需要 Linux 桌面应用，或使用的智能体不在上述六个之中，选 Orca 或 T3 Code。T3 Code 还可以在同一段对话中途更换智能体。如果你同时做几个客户的项目，而且多数时候检查结果就够了，不必看 diff，选 Real。[完整表格](https://real-agents.dev/compare/)（英文）把 Real 与十款应用做了对比。
 
 ## 安装
 
