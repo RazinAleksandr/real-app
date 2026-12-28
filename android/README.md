@@ -4,8 +4,9 @@ Your Mac's or server's Real on an Android phone: the Spaces and projects, every 
 terminal, answers with one tap. A native app in Kotlin and Jetpack Compose, with the iPhone app's structure, words and
 colours and Android's own behaviour (Back, edge to edge, TalkBack, the system's font size). Android 8 or later.
 
-It talks to your computer through the relay, end to end encrypted: the relay sees only ciphertext. Nothing of it needs
-Google Play services.
+It talks to your computer through the relay, end to end encrypted: the relay sees only ciphertext. Notifications
+need Google Play services on the phone (Web Push, sealed by the computer for this phone; no Firebase and no Google
+library); everything else works without them.
 
 What it has and what the iPhone app has is one list, [docs/phone-parity.json](../docs/phone-parity.json);
 `node scripts/phone-parity.mjs` checks it.

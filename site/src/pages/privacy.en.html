@@ -46,16 +46,16 @@
   <p>Code: <a href="{{repo}}/tree/main/ios" rel="noopener">ios/</a>, the privacy manifest <a href="{{repo}}/blob/main/ios/Real/PrivacyInfo.xcprivacy" rel="noopener">PrivacyInfo.xcprivacy</a>.</p>
 
   <h2 id="android">Real for Android</h2>
-  <p>Real for Android is the relay’s phone page, opened full screen in the phone’s Chrome. The same is true of that page in a browser on Android.</p>
   <ul>
     <li><b>No account, no analytics, no ads, no tracking.</b></li>
-    <li><b>It connects only to your Mac</b>, through the relay address in the QR code you scan, end-to-end encrypted with the Mac (Noise protocol, <code>Noise_NK_25519_ChaChaPoly_SHA256</code>). The relay also serves the page itself.</li>
-    <li><b>It asks before it sends.</b> Before the first message, answer, terminal input, photo, file, note, recording or name leaves the phone, it says what is sent and which AI services your agents use (listed under “Your coding agents” above), and waits for Allow. With Not Now it sends none of these; reading works. Change the answer in About Real → AI Services.</li>
-    <li><b>Notifications</b> (only if you turn them on) come through your browser’s push service, Google’s for Chrome. The Mac encrypts their content for your phone, so the push service cannot read it.</li>
-    <li><b>On the phone it keeps</b>, in the browser’s storage, the pairing, your view settings, the text you have not sent yet, and the page itself, so that it opens without a network. Chats and notes from the Mac are shown, not stored.</li>
-    <li><b>Camera:</b> only to scan the Mac’s QR code. No picture is taken or kept. <b>Microphone:</b> only while you record a voice memo. <b>Files and photos:</b> only the ones you pick. They go to your Mac.</li>
-    <li><b>Removing it:</b> Remove the phone in Real → Remote on the Mac, or About Real → Pair with Another Mac… on the phone, and uninstall the app. What the page kept stays in Chrome until you delete that site’s data in Chrome’s settings.</li>
+    <li><b>It connects only to your computer</b>, through the relay address in the QR code you scan. Everything it sends and receives is end-to-end encrypted with the computer (Noise protocol, <code>Noise_NK_25519_ChaChaPoly_SHA256</code>).</li>
+    <li><b>It asks before it sends.</b> Before the first message, answer, terminal input, photo, file, note, recording or name leaves the phone, the app says what is sent and which AI services your agents use (listed under “Your coding agents” above), and waits for Allow. With Not Now it sends none of these; reading works. Change the answer in Settings → AI Services. Words you search for go only to your own computers.</li>
+    <li><b>Notifications</b> (only if you allow them) come through Google’s push service, which is part of the phone. Your computer encrypts their content for your phone first, so Google sees only that something came for Real, when, and how long it was.</li>
+    <li><b>On the phone it keeps</b> the pairing (encrypted with a key in the Android Keystore), a copy of your AJournal notes with the photos and recordings you opened or made, so that they open and remind you without the computer, the text you have not sent yet, and your view settings. Chats are shown, not stored. None of it goes into a backup.</li>
+    <li><b>Camera:</b> only to scan the QR code. No picture is taken or kept. <b>Microphone:</b> only while you record a voice note. <b>Files and photos:</b> only the ones you pick. They go to your computer.</li>
+    <li><b>Removing it:</b> Remove the phone in Real → Remote on the computer, or unpair the computer in the app. Uninstalling the app deletes everything it keeps.</li>
   </ul>
+  <p>On Android the relay’s phone page also opens in a browser. It works the same way, but keeps what it needs in the browser’s storage, and its notifications come through that browser’s push service.</p>
   <p>Code: <a href="{{repo}}/tree/main/android" rel="noopener">android/</a>, <a href="{{repo}}/tree/main/web" rel="noopener">web/</a>.</p>
 
   <h2 id="relay">The Real relay</h2>

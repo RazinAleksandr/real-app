@@ -224,14 +224,15 @@ the relay; a phone's Noise NK session is authenticated by its device token, then
 and WebSockets (`/ws/events`, `/ws/term`; `?client=` and `?token=` dropped) are replayed against 127.0.0.1 with the
 header `x-real-relay: <per-process secret>`. Such requests count as remote (no pairing link, no VS Code channel) and
 work whether or not LAN remote is on. The relay also answers `/.well-known/assetlinks.json` (Digital Asset Links) from
-its `ANDROID_APPS` secret, `<app id>=<SHA-256>` pairs (empty list without it): Real for Android (`android/`) is a
-Trusted Web Activity around the relay's phone web app, and Chrome shows it without an address bar, and Android opens
-the pairing link in it, only for an app listed there.
+its `ANDROID_APPS` secret, `<app id>=<SHA-256>` pairs (empty list without it): Android opens the pairing link in Real
+for Android (`android/`, a native app; `android/README.md`) only for an app listed there. Version 1 of that app was a
+Trusted Web Activity around the relay's phone web app; Chrome shows it without an address bar by the same list.
 
 Phone notifications: on a registry notify (needs input, or done after ≥ 20 s of work) and when a note's reminder comes
 (`{title: "Reminder: <note>", noteId, kind: "reminder", url: "./?note=<id>"}`; a tap opens the note) the server sends
 Web Push to every subscription (the phone page and the Android app), and a chat's notification to every Real iPhone app that registered for it (APNs
-through the relay, "iPhone app notifications"; the iPhone app schedules a reminder itself), while remote or the relay
+through the relay, "iPhone app notifications"; the iPhone app schedules a reminder itself; Real for Android gets
+Web Push: an address from Google Play services made for this computer's VAPID key, no Firebase), while remote or the relay
 is on, if nobody has touched the Mac for 2 minutes (`ioreg` HIDIdleTime); `remote.pushWhen: "always"` sends
 regardless.
 
@@ -1264,7 +1265,7 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     and every chat
     keeps its group and place (a new one goes to the end of its group); its dot and text change in place. Then the new
     order slides in (FLIP, 220 ms; none with reduced motion).
-  - *Android's Back* (`web/src/back.js`, only on Android: Chrome and Real for Android): it presses the Back, Close or
+  - *Android's Back* (`web/src/back.js`, only in a browser on Android): it presses the Back, Close or
     Cancel on top of the page (the last visible control marked `data-back`: a screen's Back, Go to Chat's Cancel, a
     dialog's Cancel, the file and image viewers' Close, the AJournal's Back), or closes a menu or Quick Pick. While
     there is one, the page holds a `CloseWatcher`, which Chrome hands Back to before its history; its `close` presses
@@ -1275,7 +1276,7 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     project with something typed in it holds Back (its Cancel would discard the text); an empty one closes. A note is
     kept, so Back closes it as Done does. A window with no marked control gets Esc; AJournal, Map and Search go to the
     Spaces tab.
-  - *The relay's page on Android* (Real for Android is this page). **Permission to send** (`web/src/consent.js`): the
+  - *The relay's page on Android* (a browser, and version 1 of Real for Android). **Permission to send** (`web/src/consent.js`): the
     iPhone's rule ("iPhone app: permission to send", below) for this page: what carries the user's words, files or names
     waits in `RelayClient.request`, and typed terminal input in its sockets, until *Send to AI Services?* is answered;
     Not Now rejects with `cancelled`, which no screen shows as an error. The answer is `localStorage` `real.aiConsent`

@@ -101,7 +101,8 @@ or `git stash pop`.
 | ctx | `app/ctx/` | `python3 app/ctx/test_ctx.py` (fake windows: it opens nothing and asks no app; also in CI) |
 | Windows app | `windows/`, `server/lib/launch.js`, or a bridge message | the `windows` workflow (Windows units, the installer built, installed silently, its `--self-test`, an update over a running Real, the uninstaller); on a Windows machine `windows\build.ps1` and `Real.exe --self-test` |
 | iPhone | `ios/` changed | `cd ios/RealKit && swift run realkit-check && node scripts/e2e.mjs`, then `cd ios && xcodegen` and `xcodebuild -project Real.xcodeproj -scheme Real -destination 'generic/platform=iOS Simulator' build` |
-| Android | `android/` changed | `cd android && ./gradlew assembleDebug lint` (JDK 17+, Android SDK platform 37; `android/README.md`); store texts: `node android/play/check.mjs` |
+| Android | `android/` changed | `cd android && ./gradlew :core:test assembleDebug lintRelease` and `node scripts/e2e.mjs` (JDK 17+, Android SDK platform 37; `android/README.md`), then the screen on an emulator; store texts: `node android/play/check.mjs` |
+| both phones | a screen or an action of the iPhone or Android app changed | `node scripts/phone-parity.mjs` (`docs/phone-parity.json`: every action and where each app does it) and `node scripts/both-phones.test.mjs`; CI also asks a pull request into `main` that changes one phone's screens for the other's, or for a line `Android: <why not>` / `iPhone: <why not>` |
 
 - **The web smoke locally**: run the checks your change touches with `SMOKE_ONLY` (it also runs the checks they
   depend on), and the whole smoke when the change is broad: `state.js`, `api.js`, paths of `fixtures.js` that many

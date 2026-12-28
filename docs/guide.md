@@ -712,27 +712,23 @@ Every Space starts at **Off**: nothing is looked at until you pick a level. `"fe
 
 ### Real for Android
 
-- The same phone page as in the browser, as an app of its own (`android/`, built from source until it is on Google
-  Play: [android/README.md](../android/README.md)). It runs in the phone's Chrome, full screen. Android 8 or later.
+- An app of its own with the iPhone app's screens, order and words, and Android's own gestures (`android/`, built from
+  source until it is on Google Play: [android/README.md](../android/README.md)). Android 8 or later. It does not use
+  Chrome. The first version was a page in Chrome: after the update, scan the code once more.
 - **Pair**: on the Mac, **+** under the Spaces → **Connect iPhone…** (the same code is for Android). On the phone tap
-  **Scan QR Code** and point it at the code, or scan it with the phone's camera app, or tap **Paste Link**. The app and
-  Chrome share their storage, so pairing in one pairs both. The Mac lists the phone as *Android*. The camera app's link works with Real closed or
-  open. A code of another computer asks first: **Pair** switches the phone to it, **Cancel** changes nothing. Unsent
-  messages and notes stay on the phone and wait for their own computer.
-- **Try the Demo** shows sample chats without a computer. Nothing is sent. **Leave the Demo** is at the top.
+  **Scan QR Code** and point it at the code, or tap **Paste Link**. A pairing link always asks before it pairs.
+- **Try the Demo** shows sample chats without a computer. Nothing is sent.
 - **Permission to send**: before your first message, photo, file or note Real asks *Send to AI Services?* and lists what
-  is sent and to whom. **Allow** sends it; **Not Now** keeps your text on the phone. Change it in Home → This device →
-  **About Real** → **AI Services**.
-- **Back** (the gesture or the button) goes back as Back on the screen does: from a chat to the chat before or its
-  Space, from a Space to Home; it closes a menu, a dialog or the file viewer. On Home it leaves Real. When you have
-  typed in a new chat, Space or project, Back does nothing, so a stray swipe keeps your text: tap Cancel to close it.
-- **Notifications**: Home → This device → Notifications → **Turn on**. Android asks once. They come while you are
-  away from the Mac, like the iPhone's, and a tap opens the chat, also when Real is closed. After pairing with another
-  Mac they stay on. Turn them off there, or in Android Settings → Apps → Real → Notifications.
-- **Without a network** Real opens and says so, and connects when the phone is online.
-- What only the iPhone app has: several computers at once, notes written while the Mac is away, swipes on a chat's row
-  (touch and hold it instead).
-- The same Back works in Chrome on Android without the app.
+  is sent and to whom. **Allow** sends it; **Not Now** keeps your text on the phone.
+- **Back** (the gesture or the button) goes back one screen and closes a menu, a sheet or a file. A new chat you have
+  begun keeps its text.
+- **Notifications**: Android asks once, after pairing. They come while you are away from the computer: a chat waits for
+  you, a chat is done after 20 seconds of work or more, a moment of Proactive, a note's reminder. A tap opens the chat or
+  the note, also when Real is closed. They need Google Play services on the phone. When this phone cannot get them, Real
+  says so and offers **Turn On**. To turn them off: Android Settings → Apps → Real → Notifications.
+- **Reminders** also come without the computer: the phone sets its own alarm. Then Android may be up to 10 minutes
+  late, and up to an hour while the phone has long been lying still.
+- **Without the computer** you can write notes and record voice; they go to it when it is back.
 
 ### The mobile layout on a computer
 
