@@ -310,7 +310,7 @@ fun SpaceScreen(spaceId: String, go: (Route) -> Unit, onBack: () -> Unit) {
             val none = own && projects.all { it == null }
             section("active", if (rows.quiet) "Recent" else "Active", rows.shown.size, isOpen("active"), { toggle("active") }) {
                 Row {
-                    SortButton(sort) { model.projectSort = it.name }
+                    if (!none) SortButton(sort) { model.projectSort = it.name }
                     if (own && !none) IconButton(Icons.plus, "New Project", enabled = !adding && model.readyFor(spaceId)) { adding = true; if (!isOpen("active")) toggle("active") }
                 }
             }
