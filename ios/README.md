@@ -6,7 +6,7 @@ SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the cont
 
 - **Pair**: scan the QR code of **+ → Connect iPhone…** on the Mac (or `orbit pair` on a server), or tap Paste Link
   with the pairing link copied. The phone gets its own device token, kept in the Keychain; Remove next to the QR on
-  the Mac cuts it off. More computers: the menu at the top right → Add Computer….
+  the Mac cuts it off. More computers: the gear at the top right → Computers → Add Computer….
 - **Spaces** (home): every live chat by state (Needs you, Working, Open), the five that slept last (Recent), then
   your Spaces; chips narrow the lists to one Space (remembered). A Space shows its projects
   by name (General last); in each, pinned chats on top, then the newest, and the ones asleep for over two days behind
@@ -56,7 +56,9 @@ SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the cont
   here; reading, pairing and notifications don't ask. `RelayClient.send`, the one way out, holds back every call that is
   not on `AISharing`'s list of harmless ones, so add a new harmless call there, and call `model.sending { … }` or
   `maySend()` where the user sends something new. A change of the services listed raises `AIConsent.version`.
-- **About** (the menu at the top right of Spaces, or ⓘ on the pairing screen): the version, AI Services (the permission
+- **Settings** (the gear at the top right of Spaces, `SettingsView.swift`): Theme (`AppTheme`, set on the windows),
+  Open Chats In, Notifications (iOS Settings), Computers, AI Services, privacy, support, About Real, and Leave the Demo.
+- **About** (Settings, or ⓘ on the pairing screen): the version, AI Services (the permission
   above), the privacy policy, support, the source code and SwiftTerm's license.
 
 - **Notifications**: when a chat needs an answer (or is done after a longer turn) while you are away from the Mac,
@@ -87,7 +89,7 @@ It needs the latest Real for Mac (+ → Connect iPhone…) on a Mac with Apple s
   `NewSpaceView` (New Space, New project),
   `ChatView` + `ChatModel` + `MessageViews` + `Terminal` + `SlashList`, `JournalStore` + `JournalView` + `JournalHome` +
   `NoteCard` + `NoteEditor`, `Consent` (permission to send), `MapLayout` + `MapView`
-  (a port of `web/src/components/map/layout.js`), `PairView`, `Components`, `Theme`, `Notifications` (permission,
+  (a port of `web/src/components/map/layout.js`), `PairView`, `Components`, `SettingsView`, `Theme`, `Notifications` (permission,
   the APNs token to the Mac, a tap opens the chat).
 - `RealNotify/` is the Notification Service Extension: it opens a sealed notification (`RealKit/Push.swift`) with the
   key the app keeps in the Keychain group they share (`Real.entitlements`, `RealNotify/RealNotify.entitlements`).
@@ -165,7 +167,7 @@ Debug builds take launch arguments for design work and screenshots (Xcode → Sc
   link's file from the chat of `-RealOpen` (the file links are in `a8`, atlas-streaming: `docs/streaming.md`,
   `src/stream/flush.ts:42`, `traces/slow-3g.png`, `reports/latency.pdf`; `-fileRaw YES` for Raw).
 - `-aiConsentVersion 0` starts without permission to send, `1` with it; `-RealRoute consent` shows the question,
-  `-RealRoute about` About Real.
+  `-RealRoute about` About Real, `-RealRoute settings` Settings; `-theme light|dark|system` the theme.
 - `-RealTour tour|map|list` starts getting started at the tour's chat step, at its Map step, or in the Get started
   list.
 - `-chatMode terminal|chat` opens chats in that view (the remembered choice); `-RealDraft /` starts the opened chat
@@ -184,5 +186,5 @@ Debug builds take launch arguments for design work and screenshots (Xcode → Sc
 - `-RealPair <link>` pairs on launch, as if the link was pasted; several links (separated by spaces) pair one machine
   after another.
 - `-RealFixtureMachines YES` (with `-RealFixtures YES`): the demo on three machines, Research on "homelab" and
-  Personal on "coder-ws", which is offline; `-RealRoute machines` opens Computers…, `-RealRoute add-computer`
+  Personal on "coder-ws", which is offline; `-RealRoute machines` opens Settings → Computers, `-RealRoute add-computer`
   Add Computer… (Scan QR Code, Paste Link).

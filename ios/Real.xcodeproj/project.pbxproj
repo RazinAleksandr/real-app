@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		0194160A908141E6BF346698 /* VoiceIdeasTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EEDC9498CAA337115D174F11 /* VoiceIdeasTests.swift */; };
+		0A2552433ADFF1A48258307C /* intros.json in Resources */ = {isa = PBXBuildFile; fileRef = CA1FD7F32FB611C61F21838E /* intros.json */; };
 		46357BEF35C78B55DAD2F6CB /* RealKit in Frameworks */ = {isa = PBXBuildFile; productRef = D8706EF212C889AAE9B67CD1 /* RealKit */; };
 		49FA733417647A81DD2D520B /* ProactiveUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08ECB4A883E81D6FB0568CDD /* ProactiveUITests.swift */; };
 		6ADE93543A99CB151EDC0C6B /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB416A4F11742CD3C80D4E4A /* NotificationService.swift */; };
@@ -21,6 +22,7 @@
 		BAC96B6473163E5034EF6C2A /* RealNotify.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 8D144EB97CCF66283EDAA476 /* RealNotify.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		BD850BA8B03E8AACF04502FC /* JournalOfflineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 045DB417657A586EEA3AB6E9 /* JournalOfflineTests.swift */; };
 		D44C235053057C3882AE4D01 /* NotificationTapTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3382EC3AE45F7D56A5FE4FB /* NotificationTapTests.swift */; };
+		F2E4C68CD9BA56BCCB9C58DA /* SettingsUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0AE74E4438A65C889B7B6056 /* SettingsUITests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -79,6 +81,7 @@
 		008F3722181C339B71F42226 /* JournalHomeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JournalHomeTests.swift; sourceTree = "<group>"; };
 		045DB417657A586EEA3AB6E9 /* JournalOfflineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JournalOfflineTests.swift; sourceTree = "<group>"; };
 		08ECB4A883E81D6FB0568CDD /* ProactiveUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProactiveUITests.swift; sourceTree = "<group>"; };
+		0AE74E4438A65C889B7B6056 /* SettingsUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsUITests.swift; sourceTree = "<group>"; };
 		0B813101A594D6DCD11FCAD6 /* JournalVoiceUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = JournalVoiceUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		12D28F57533CEBBC42E5C9AC /* RealKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = RealKit; path = RealKit; sourceTree = SOURCE_ROOT; };
 		610D95697683A316A6192970 /* Real.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Real.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -91,6 +94,7 @@
 		9C054196572CB6A124CE829C /* JournalActionsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JournalActionsTests.swift; sourceTree = "<group>"; };
 		ABC684FA2E7574A72BFF9938 /* RealUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = RealUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		BB416A4F11742CD3C80D4E4A /* NotificationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationService.swift; sourceTree = "<group>"; };
+		CA1FD7F32FB611C61F21838E /* intros.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = intros.json; sourceTree = "<group>"; };
 		E3382EC3AE45F7D56A5FE4FB /* NotificationTapTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationTapTests.swift; sourceTree = "<group>"; };
 		EE0AC39DCB82756E89D3F886 /* ConsentUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConsentUITests.swift; sourceTree = "<group>"; };
 		EEDC9498CAA337115D174F11 /* VoiceIdeasTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceIdeasTests.swift; sourceTree = "<group>"; };
@@ -203,6 +207,7 @@
 				0A7FEE7C87D305939441D9AE /* RealNotify */,
 				B23A31D860FD6C481E76405E /* RealUITests */,
 				5F4DECDF8E7B264304CF2FAC /* Sources */,
+				A39BA420CD8A1968AD243AAC /* src */,
 				2697580EA98A7C553F866B55 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -223,12 +228,22 @@
 			path = JournalVoiceUITests;
 			sourceTree = "<group>";
 		};
+		A39BA420CD8A1968AD243AAC /* src */ = {
+			isa = PBXGroup;
+			children = (
+				CA1FD7F32FB611C61F21838E /* intros.json */,
+			);
+			name = src;
+			path = ../web/src;
+			sourceTree = "<group>";
+		};
 		B23A31D860FD6C481E76405E /* RealUITests */ = {
 			isa = PBXGroup;
 			children = (
 				EE0AC39DCB82756E89D3F886 /* ConsentUITests.swift */,
 				E3382EC3AE45F7D56A5FE4FB /* NotificationTapTests.swift */,
 				08ECB4A883E81D6FB0568CDD /* ProactiveUITests.swift */,
+				0AE74E4438A65C889B7B6056 /* SettingsUITests.swift */,
 			);
 			path = RealUITests;
 			sourceTree = "<group>";
@@ -420,6 +435,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				0A2552433ADFF1A48258307C /* intros.json in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -449,6 +465,7 @@
 				862D9A3BF44EE9C6285B5924 /* ConsentUITests.swift in Sources */,
 				D44C235053057C3882AE4D01 /* NotificationTapTests.swift in Sources */,
 				49FA733417647A81DD2D520B /* ProactiveUITests.swift in Sources */,
+				F2E4C68CD9BA56BCCB9C58DA /* SettingsUITests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -619,6 +636,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
 				CODE_SIGN_ENTITLEMENTS = Real.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
@@ -673,6 +691,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
 				CODE_SIGN_ENTITLEMENTS = Real.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;

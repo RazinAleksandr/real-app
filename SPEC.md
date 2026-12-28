@@ -1123,6 +1123,20 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
 - **Status bar**: "N open · N working · N need input", remote on/off, current Space, Map. Remote is on when the local
   network or Use from anywhere (the relay) is; the activity bar's Remote icon says the same in its tooltip and dot.
 - **Space header**: "Windows: … · saved 12s ago" from `savedAt` (nothing when the field is missing).
+- **App Icon** (Settings → Appearance, `app-icons.js`; only in the Mac and Windows apps, once the app has said which icon
+  it wears): ten pictures in a grid, a radio group: one stop for Tab, arrows move the choice. A click changes it at once.
+  The iPhone has the same ten in Settings → App Icon, three in a row (two with the accessibility text sizes). What
+  shows the icon on each system is in APP.md, "App icon".
+- **New feature** (`intro.js`, `components/Intro.jsx`; iPhone: `ios/Real/Intros.swift`): one window for a large new
+  feature: a picture, a title, a sentence, Try It (opens the feature's place) and Not Now; Esc and a click outside close
+  it. The entries are one file for every client, `web/src/intros.json`: `id`, `version`, `title`, `text`, `image`
+  (`web/public/intros/`; on the iPhone `Intro-<id>` in the asset catalog), `button`, `action`, `clients` (`mac`,
+  `windows`, `web`, `phone`, `iphone`) and `needs` (what the server's capabilities or the app itself must have; `appIcon`: an app that can change its icon). Only the newest entry a client
+  has is shown by itself, once per device (`orbit.introsSeen`; it counts when the window opens), at most one per launch,
+  from 20 s after the start and after 4 s without keys and clicks, never over a window, a menu, the tour, a recording,
+  text being written, a chat that waits for an answer, or Needs you on screen (Home, the Inbox, the phone's list). Someone new gets the tour, and all entries count as seen.
+  What's New lists them with Show. **One window per launch**: the tour, What's New, the new feature, the star card;
+  after one of them the later ones wait for another launch. Nothing is sent or counted.
 - **GitHub star** (`star.js`): the "Enjoying Real?" card above the toasts, never on the phone. It shows when a chat just
   finished its reply, the window is visible, no dialog is open and no key was pressed for 1.5 s; first after 5 finished
   replies and at least an hour after the first one. Each showing (and Later or ×) sets the next one at 15 more finished
@@ -1466,6 +1480,11 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   as they upload when picked. One answer for all machines, in `UserDefaults` `aiConsentVersion`; it counts only while it
   equals `AIConsent.version`, raised when the text's services or data change. **About Real → AI Services** shows the same
   text and turns it on or off, in the demo too; the demo itself never asks.
+- **iPhone app: Settings** (`ios/Real/SettingsView.swift`; the gear at the top right of Spaces, in the place of the
+  computer menu): Theme (`UserDefaults` `theme`: system, light, dark; set on every window, the permission's too), Open
+  Chats In (`chatMode`), Notifications (asks when iOS never did, else opens iOS Settings), Computers, AI Services, the
+  privacy policy, Support, About Real (which keeps its own AI Services: the path the permission's text names) and, in the
+  demo, Leave the Demo.
 - <a id="iphone-machines"></a>**iPhone app: several machines** (`ios/Real/Machines.swift`, `MachinesView.swift`,
   `RealKit/Machines.swift`): the app keeps one pairing per machine (a Mac, Real on a server, a Coder workspace), each
   its own relay session, in the Keychain (`app.real.pairing`/`machines`: `[{pairing, nickname}]`; the single pairing
@@ -1474,14 +1493,14 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   the app strips before calling that machine; an item a hub passes on (`machine` set) is dropped when the phone is
   paired with that machine itself. With more than one machine a Space card and a chat row name the machine in grey,
   a machine that is offline dims its Spaces and chats, the Space's subtitle is "machine · folder", and the home's is
-  "N computers" or "N of M computers online". The banner shows only when no machine answers. The menu at the top right
-  lists the computers with their state; **Computers…** renames (a nickname on this iPhone) and removes them
+  "N computers" or "N of M computers online". The banner shows only when no machine answers. Settings → Computers
+  lists the computers with their state, renames (a nickname on this iPhone) and removes them
   (unregisters its notifications there), **Add Computer…** is the pairing screen with **Scan QR Code** and **Paste
   Link** (the link `orbit pair` prints, for an SSH app on this iPhone that cannot scan its own screen; on a Mac:
   + → Connect iPhone…). New Space asks Where; New chat's Space list names each Space's machine. AJournal stays the first machine's. A machine that
   removed this iPhone stays listed with the reason while others remain; the only one goes back to pairing as before.
   Debug: `-RealFixtureMachines YES` puts Research on "homelab" and Personal on an offline "coder-ws"; `-RealRoute
-  machines` opens Computers…, `-RealRoute add-computer` Add Computer…; `-RealPair "<link> <link>"` pairs several.
+  machines` opens Settings → Computers, `-RealRoute add-computer` Add Computer…; `-RealPair "<link> <link>"` pairs several.
 - <a id="iphone-notifications"></a>**iPhone app notifications** (`ios/Real/Notifications.swift`, `ios/RealNotify/`,
   `RealKit/Push.swift`, `server/lib/relay.js`, `relay/src/apns.js`): the same notifications as Web Push (a chat needs
   input, or is done after ≥ 20 s of work; only while nobody is at the Mac unless `pushWhen: "always"`). Once paired and

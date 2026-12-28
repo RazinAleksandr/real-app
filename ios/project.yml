@@ -21,6 +21,9 @@ targets:
     platform: iOS
     sources:
       - path: ../app/Sources/JournalReminders.swift
+      # the new-feature sheet's entries, the same as the web UI's
+      - path: ../web/src/intros.json
+        buildPhase: resources
       - path: Real
         type: syncedFolder
     dependencies:
@@ -54,6 +57,7 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_VERSION: "6.0"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         CODE_SIGN_STYLE: Automatic
         ENABLE_PREVIEWS: YES
