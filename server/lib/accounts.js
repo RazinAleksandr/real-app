@@ -12,6 +12,8 @@
 //           by every Space.
 //   opencode: OpenCode's own setup (its free models, or providers connected with /connect in its terminal), shared by
 //           every Space.
+//   orbit:  Orbit's own setup in ~/.orbit-agent: the ChatGPT plan Codex is signed in to, or an API key; shared by every
+//           Space.
 // Every account is listed whether a Space uses it or not, so one person can stay signed in to several logins, and to
 // several organizations of one login (each sign-in picks its organization in the browser), at once.
 //
@@ -23,7 +25,7 @@ import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import {
   AGY_BIN, CLAUDE_ACCOUNTS_DIR, CLAUDE_BIN, CLAUDE_DIR, CODEX_ACCOUNTS_DIR, CODEX_BIN, CODEX_DIR, CONTEXTS_FILE, CTX_BIN, HOME, HttpError, ORBIT_HOME,
-  QWEN_BIN, QWEN_DIR, KIMI_BIN, KIMI_DIR, OPENCODE_BIN, OPENCODE_CONFIG_DIR,
+  QWEN_BIN, QWEN_DIR, KIMI_BIN, KIMI_DIR, OPENCODE_BIN, OPENCODE_CONFIG_DIR, ORBIT_AGENT_BIN, ORBIT_AGENT_DIR,
   claudeEnv, codexEnv, readJson, renameReplacing, run, stripAnsi, writeJsonAtomic,
 } from './util.js';
 import { getSpace, loadSpaces, OTHER_SPACE } from './spaces.js';
@@ -35,12 +37,12 @@ const STATUS_TTL_MS = 5 * 60 * 1000;
 const MISSING_TTL_MS = 5000; // a CLI that is not there: one installed while Real runs is found within seconds
 const LOGIN_TIMEOUT_MS = 10 * 60 * 1000;
 
-export const AGENT_TITLES = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', qwen: 'Qwen Code', kimi: 'Kimi Code', opencode: 'OpenCode' };
+export const AGENT_TITLES = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', qwen: 'Qwen Code', kimi: 'Kimi Code', opencode: 'OpenCode', orbit: 'Orbit' };
 export const AGENT_KINDS = Object.keys(AGENT_TITLES);
 // Agents with one sign-in on this computer, kept by their CLI and shared by every Space. Real lists it but never
 // switches it; the account's id is the agent's.
-export const SHARED_KINDS = new Set(['antigravity', 'qwen', 'kimi', 'opencode']);
-// "Claude Code, Codex, Antigravity, Qwen Code, Kimi Code or OpenCode": the agents an error offers.
+export const SHARED_KINDS = new Set(['antigravity', 'qwen', 'kimi', 'opencode', 'orbit']);
+// "Claude Code, Codex, Antigravity, Qwen Code, Kimi Code, OpenCode or Orbit": the agents an error offers.
 export function agentChoices() {
   const titles = Object.values(AGENT_TITLES);
   return `${titles.slice(0, -1).join(', ')} or ${titles.at(-1)}`;
@@ -53,6 +55,8 @@ const KINDS = {
   qwen: { defaultDir: QWEN_DIR, label: 'Qwen Code', signIn: 'terminal', signInCommand: '/auth' },
   kimi: { defaultDir: KIMI_DIR, label: 'Kimi Code', signIn: 'terminal', signInCommand: '/login' },
   opencode: { defaultDir: OPENCODE_CONFIG_DIR, label: 'OpenCode', signIn: 'terminal', signInCommand: '/connect' },
+  // Orbit has no sign-in of its own: it runs on the ChatGPT plan Codex is signed in to, or on an API key.
+  orbit: { defaultDir: ORBIT_AGENT_DIR, label: 'Orbit', signIn: 'terminal' },
   claude: {
     defaultDir: CLAUDE_DIR,
     accountsDir: CLAUDE_ACCOUNTS_DIR,
@@ -100,6 +104,7 @@ const NOT_INSTALLED = {
   qwen: 'Qwen Code is not installed (npm i -g @qwen-code/qwen-code).',
   kimi: 'Kimi Code is not installed (npm i -g @moonshot-ai/kimi-code).',
   opencode: 'OpenCode is not installed (npm i -g @opencode/cli).',
+  orbit: 'Orbit is not installed (npm i -g github:RazinAleksandr/orbit-agent).',
 };
 const notInstalled = (kind) => new HttpError(400, { error: 'not_installed', agent: kind, message: NOT_INSTALLED[kind] });
 
@@ -285,6 +290,18 @@ export function accountDirs(kind = 'claude') {
   return listAccounts(kindOf(kind)).map((a) => a.configDir);
 }
 
+// How long Claude Code keeps a chat nobody uses (its own setting cleanupPeriodDays, 30 days unless the user changed it).
+// The accounts share the chats, so the shortest one counts. Real only says it; the setting is the user's.
+let keepDays = { at: 0, days: 30 };
+export function claudeKeepDays(now = Date.now()) {
+  if (now - keepDays.at > 60_000) {
+    const own = accountDirs('claude').map((dir) => readJson(path.join(dir || CLAUDE_DIR, 'settings.json'), null)?.cleanupPeriodDays);
+    keepDays = { at: now, days: Math.min(...own.map((d) => (Number.isFinite(d) && d >= 1 ? d : 30)), Infinity) };
+    if (!Number.isFinite(keepDays.days)) keepDays.days = 30;
+  }
+  return keepDays.days;
+}
+
 // The Claude accounts with the login each folder has now: one that changed since its last check is checked first (the
 // list alone shows the old one until a check in the background ends). `claude` runs only for those.
 export async function claudeAccountsNow() {
@@ -305,7 +322,7 @@ export function refreshStatus(configDir, kind = 'claude') {
   const k = key(configDir, kind);
   if (checking.has(k)) return checking.get(k);
   const login = kind === 'claude' ? savedLogin(configDir) : ''; // before the check: one saved during it is checked again
-  const check = { antigravity: antigravityStatus, qwen: qwenStatus, kimi: kimiStatus, opencode: opencodeStatus, codex: codexStatus }[kind] || claudeStatus;
+  const check = { antigravity: antigravityStatus, qwen: qwenStatus, kimi: kimiStatus, opencode: opencodeStatus, orbit: orbitStatus, codex: codexStatus }[kind] || claudeStatus;
   const p = check(configDir)
     .then((st) => {
       const before = shown(status.get(k));
@@ -367,6 +384,16 @@ async function opencodeStatus() {
     if (model) break;
   }
   return { loggedIn: true, authMethod: null, label: model };
+}
+
+// `orbit-agent status` prints {signedIn, provider, model, …} without a request to the provider. The model names the account.
+async function orbitStatus() {
+  const r = await run(ORBIT_AGENT_BIN, ['status'], { timeout: 10000 });
+  if (notFound(r)) return { loggedIn: false, problem: 'not_installed' };
+  let s = null;
+  try { s = JSON.parse(r.stdout); } catch {}
+  if (typeof s?.signedIn !== 'boolean') return { loggedIn: null, problem: 'unavailable' };
+  return { loggedIn: s.signedIn, authMethod: s.signedIn && typeof s.provider === 'string' ? s.provider : null, label: typeof s.model === 'string' && s.model ? s.model : null };
 }
 
 async function claudeStatus(configDir) {
@@ -656,6 +683,9 @@ export function startLogin(accountIdArg, { email, sso, agent } = {}) {
   let created = null;
   // The Google CLI has one login on this computer, including when opened from Add Account.
   if (accountIdArg === 'new' && SHARED_KINDS.has(agent)) accountIdArg = agent;
+  if (accountIdArg === 'orbit') {
+    throw new HttpError(400, { error: 'sign_in_in_terminal', agent: 'orbit', message: 'Orbit has no sign-in of its own: sign in to Codex (codex login), or put an API key in ~/.orbit-agent/config.json.' });
+  }
   if (KINDS[accountIdArg]?.signIn === 'terminal') {
     throw new HttpError(400, { error: 'sign_in_in_terminal', agent: accountIdArg, message: `${AGENT_TITLES[accountIdArg]} signs in inside its chat: start a ${AGENT_TITLES[accountIdArg]} chat and type ${KINDS[accountIdArg].signInCommand}.` });
   }

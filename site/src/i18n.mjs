@@ -21,7 +21,7 @@ export default {
     soon: 'Coming soon for macOS',
     h1: 'Stop <span class="nw">reading code.</span><br>Talk to your agents.',
     facts: 'Free and open source (MIT) · macOS 13.3 or later on Apple silicon · Windows 10 or 11 (x64) · iPhone app for iOS 26',
-    devNote: 'Real is in active development. Ideas, bugs, wishes: {email}',
+    devNote: 'Something missing or broken? Write to the author: {email}. A person reads every message.',
 
     f1Title: 'The Map: who is working, who is waiting.',
     f1Text: 'Spaces, projects and chats on one live map. Blue is working, amber needs you, green is open.',
@@ -204,7 +204,7 @@ export default {
     soon: 'Скоро для macOS',
     h1: 'Хватит <span class="nw">читать код.</span><br>Говорите <span class="nw">с агентами.</span>',
     facts: 'Бесплатно, открытый код (MIT) · macOS 13.3 или новее на Apple silicon · Windows 10 или 11 (x64) · приложение для iPhone на iOS 26',
-    devNote: 'Real активно развивается. Идеи, баги, пожелания: {email}',
+    devNote: 'Чего-то не хватает или что-то сломалось? Напишите автору: {email}. Каждое письмо читает человек.',
 
     f1Title: 'Карта: кто работает, кто ждёт.',
     f1Text: 'Пространства, проекты и чаты на живой карте. Синий — работает, жёлтый — ждёт вас, зелёный — открыт.',

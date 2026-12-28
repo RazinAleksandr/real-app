@@ -31,7 +31,9 @@ const relay = process.env.RELAY_TEST_URL ? { url: process.env.RELAY_TEST_URL.rep
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'real-ios-e2e-')));
 const home = path.join(TMP, 'orbit');
 fs.mkdirSync(home);
-fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ port: PORT, activeDays: 1, remote: { enabled: false }, classifyNotes: false }));
+// The Journal checks use Work on this (on by default); chat search is off here, to check what the phone gets then.
+fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ port: PORT, activeDays: 1, remote: { enabled: false }, classifyNotes: false,
+  features: { journalActions: true, sessionSearch: false } }));
 fs.writeFileSync(path.join(TMP, 'contexts.json'), JSON.stringify({ contexts: {} }));
 // A stand-in `claude` in a scratch HOME, so the scratch Mac sees no real chats: one running background chat
 // ("e2e-term"), whose `claude attach` prints its size and ⏺ lines for what it is typed and for a resize. `claude --bg`
@@ -139,7 +141,7 @@ const server = spawn(process.execPath, ['index.js'], {
   stdio: 'ignore',
   env: {
     ...env, ...(simulator ? { JOURNAL_TEST_TRANSCRIPT: targetFile } : {}), HOME: TMP, ORBIT_CLAUDE_BIN: FAKE, ORBIT_CODEX_BIN: path.join(TMP, 'no-codex'),
-    ORBIT_HOME: home, ORBIT_CONTEXTS_FILE: path.join(TMP, 'contexts.json'), ORBIT_PORT: String(PORT), ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1', ORBIT_RELAY_URL: relay.url,
+    ORBIT_HOME: home, ORBIT_CONTEXTS_FILE: path.join(TMP, 'contexts.json'), ORBIT_FEEDBACK_URL: 'off', ORBIT_PORT: String(PORT), ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1', ORBIT_RELAY_URL: relay.url,
   },
 });
 
@@ -156,7 +158,7 @@ const startServerB = () =>
     stdio: 'ignore',
     env: {
       ...env, HOME: homeB, ORBIT_HEADLESS: '1', ORBIT_HOST: '127.0.0.1', ORBIT_CLAUDE_BIN: FAKE, ORBIT_CODEX_BIN: path.join(TMP, 'no-codex'),
-      ORBIT_HOME: path.join(homeB, 'orbit'), ORBIT_CONTEXTS_FILE: path.join(homeB, 'contexts.json'), ORBIT_PORT: String(PORT_B),
+      ORBIT_HOME: path.join(homeB, 'orbit'), ORBIT_CONTEXTS_FILE: path.join(homeB, 'contexts.json'), ORBIT_FEEDBACK_URL: 'off', ORBIT_PORT: String(PORT_B),
       ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1', ORBIT_RELAY_URL: relay.url,
     },
   });

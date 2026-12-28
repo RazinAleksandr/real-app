@@ -4,6 +4,7 @@ node_modules
 web/dist/
 relay/public/
 relay/.wrangler/
+feedback/.wrangler/
 web/screenshots/
 app/build/
 __pycache__/

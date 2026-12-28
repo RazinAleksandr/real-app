@@ -177,6 +177,7 @@ their terminals, the Map and the phone app.
 | `ORBIT_HOST` | `127.0.0.1` | the address Real listens on; the image sets `0.0.0.0` inside the container. Keep loopback in it (`127.0.0.1` or `0.0.0.0`): the phone relay and `orbit` talk to Real there |
 | `ORBIT_PORT` | `47800` | the port |
 | `ORBIT_PUBLIC_URL` | none | the address people open: the one browser origin Real accepts besides its own Host, and the base of `orbit access` links |
+| `ORBIT_FEEDBACK_URL` | Real's author | where Send Feedback sends a message; `off`: Real offers GitHub and email instead |
 | `ORBIT_HOME` | `~/.config/orbit` | Real's settings, token, journal and caches |
 | `DISABLE_AUTOUPDATER` | `1` in the image | Claude Code does not update itself |
 

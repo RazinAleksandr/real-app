@@ -90,17 +90,20 @@ or `git stash pop`.
 | Part | When | Command |
 |---|---|---|
 | server | always | `cd server && node test/smoke.mjs` and `node test/usage.mjs` |
-| server units | the module changed | `node test/<name>.mjs`: `android-glyphs` (`web/src/android-glyphs.js`), `about` (also for `web/src/report-url.js` and the bug form), `boards`, `brain`, `branch`, `chat`, `codex`, `commands`, `consent` (also for the permission to send on Android), `deliver`, `dirs`, `files`, `headless`, `journal`, `machines`, `permissions`, `registry`, `remote`, `send`, `spaces`, `ssh`, `takeover`, `topics`, `term-size`, `trust-prompt`. CI runs most of them on Linux; `codex` and `remote` need a Mac PTY and network listener and run in the macOS web job |
+| server units | the module changed | `node test/<name>.mjs`: `android-glyphs` (`web/src/android-glyphs.js`), `about` (also for `web/src/report-url.js` and the bug form), `feedback` (Send Feedback, with a stand-in for its Worker), `boards`, `brain`, `branch`, `chat`, `codex`, `commands`, `consent` (also for the permission to send on Android), `deliver`, `dirs`, `files`, `headless`, `journal`, `machines`, `no-report`, `orbit-agent`, `permissions`, `registry`, `remote`, `send`, `spaces`, `ssh`, `takeover`, `topics`, `term-size`, `tidy`, `trust-prompt`. CI runs most of them on Linux; `codex` and `remote` need a Mac PTY and network listener and run in the macOS web job |
 | self-host | `Dockerfile`, `contrib/self-host/`, `server/lib/host.js`, auth in `server/index.js` | `node contrib/self-host/smoke.mjs` (Docker: builds the image, runs it behind Caddy with a stand-in sign-on and Codex, removes it after) |
 | server, live `/branch` | resume, job ids or names of Claude chats changed | `node test/branch-live.mjs` (a signed-in Claude; one haiku prompt in `.sandbox/`, cleaned up after) |
+| feedback Worker | `feedback/` | `node feedback/test/worker.mjs` (SQLite and a stand-in for Telegram; nothing is sent) |
 | relay | `server/lib/relay.js`, `relay-client.js`, `noise*.js`, `relay-wire.js`, `relay/`, `web/src/relay.js` | `node test/noise.mjs`, `node test/relay.mjs`, `cd web && npm run relay-smoke` |
+| people | `server/lib/people.js`, `relay-client.js`, `noise*.js`, `relay-wire.js` | `node test/people.mjs` (three Reals in one process and a local relay) |
+| shared chats | `server/lib/chat-share.js`, `chat-feed.js`, `redact.js`, `share-policy.js`, `people.js`, or how `chat.js` reads a transcript | `node test/redact.mjs` (what is hidden, and its time), `node test/shared-chat.mjs` (in one process), `node test/shared-chat-servers.mjs` (two servers) |
 | machines | `server/lib/machines.js`, `relay-client.js`, the routes of other machines' ids in `server/index.js` | `node test/machines.mjs` (a local relay, two servers, one headless; offline and back) |
 | download link | `dl/`, the site's `?from=` | `cd dl && npm test` (a stand-in D1; also in CI), `node site/tools/home-check.mjs <address> --only from` |
 | web | build always; smoke: the checks the change touches, the whole smoke when it is broad (below) | `cd web && npm run build`, then `SMOKE_ONLY='<words of the check names>' npm run smoke`, or `npm run smoke` for all (once: `npx playwright install chromium webkit`) |
 | app | always (it bundles the web UI) | `cd app && ./build.sh`, then `build/Real.app/Contents/MacOS/Real --self-test` |
 | ctx | `app/ctx/` | `python3 app/ctx/test_ctx.py` (fake windows: it opens nothing and asks no app; also in CI) |
 | Windows app | `windows/`, `server/lib/launch.js`, or a bridge message | the `windows` workflow (Windows units, the installer built, installed silently, its `--self-test`, an update over a running Real, the uninstaller); on a Windows machine `windows\build.ps1` and `Real.exe --self-test` |
-| iPhone | `ios/` changed | `cd ios/RealKit && swift run realkit-check && node scripts/e2e.mjs`, then `cd ios && xcodegen` and `xcodebuild -project Real.xcodeproj -scheme Real -destination 'generic/platform=iOS Simulator' build` |
+| iPhone | `ios/` changed | `cd ios/RealKit && swift run realkit-check && node scripts/e2e.mjs`, then `cd ios && xcodegen` and `xcodebuild -project Real.xcodeproj -scheme Real -destination 'generic/platform=iOS Simulator' build`; a list or navigation change: `xcodebuild test … -only-testing:RealUITests` on a simulator (ios/README.md) |
 | Android | `android/` changed | `cd android && ./gradlew assembleDebug lint` (JDK 17+, Android SDK platform 37; `android/README.md`); store texts: `node android/play/check.mjs` |
 
 - **The web smoke locally**: run the checks your change touches with `SMOKE_ONLY` (it also runs the checks they
@@ -131,8 +134,14 @@ or `git stash pop`.
   over the page gets a line in its `windows` list, which walks it with Tab in WebKit (Real.app's engine) and Chromium.
 - The web smoke test runs against the fixture world (`?fixtures=1`): every new endpoint gets a fixture route in
   `web/src/fixtures.js`, so the test and the demos work without a server.
+- **Tests leave no chats in the person's own `~/.codex`, `~/.claude` or any other agent's folder.** A stand-in agent gets a
+  scratch `HOME` (or `CODEX_HOME`); a test on a real agent deletes the sessions it made, also when it is stopped, and
+  clears what a killed run left before it starts (`server/test/sandbox-cleanup.mjs`). `test/fake-codex.mjs` refuses to
+  write into the real `~/.codex`.
 - The live server smoke test starts its Claude sessions in `~/.config/orbit/smoke-tests/<checkout>/workspaces/`.
   Only the test server lists those chats. It removes its test sessions and transcripts after the run.
+- **Tests never write to the author's feedback address**: whatever starts a Real server in a test sets
+  `ORBIT_FEEDBACK_URL: 'off'` or a stand-in (`test/feedback.mjs` checks every file; the self-tests set it themselves).
 - **Tests never stop, resume, attach to or type into anyone's own sessions**, only the ones they started. Run the
   self-test against a scratch home and another port, not against the installed app:
   `env -u ORBIT_PARENT_PID ORBIT_HOME=<scratch> ORBIT_CONTEXTS_FILE=<scratch>/contexts.json ORBIT_NO_AUTOSAVE=1 build/Real.app/Contents/MacOS/Real --self-test --port 47803`

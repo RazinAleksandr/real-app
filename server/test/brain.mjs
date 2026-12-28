@@ -386,7 +386,7 @@ async function startServer(config = {}) {
   delete env.ORBIT_PARENT_PID;
   const log = fs.openSync(path.join(SANDBOX, 'server.log'), 'a');
   server = spawn('node', [path.join(SERVER_DIR, 'index.js')], {
-    env: { ...env, ORBIT_HOME: SERVER_HOME, ORBIT_CONTEXTS_FILE: CTX_FILE, ORBIT_PORT: String(PORT), ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1', ORBIT_CLAUDE_BIN: FAKE, ORBIT_CODEX_BIN: '/usr/bin/false' },
+    env: { ...env, ORBIT_HOME: SERVER_HOME, ORBIT_CONTEXTS_FILE: CTX_FILE, ORBIT_FEEDBACK_URL: 'off', ORBIT_PORT: String(PORT), ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1', ORBIT_CLAUDE_BIN: FAKE, ORBIT_CODEX_BIN: '/usr/bin/false' },
     stdio: ['ignore', log, log],
   });
   if (!(await waitFor(async () => (await api('GET', '/api/health').catch(() => ({}))).status === 200, 15000, 200))) throw new Error('server did not start');
@@ -402,10 +402,10 @@ async function serverChecks() {
   await startServer({ features: { proactive: false } });
   const offGet = await api('GET', '/api/proactive');
   const offPut = await api('PUT', '/api/proactive/level', { spaceId: 'bdemo', level: 'light' });
-  check('a server that turns it off: every /api/proactive route answers 404 feature_off', offGet.status === 404 && offGet.data.error === 'feature_off' && offPut.status === 404, JSON.stringify([offGet.status, offPut.status]));
+  check('a server that has it off: every /api/proactive route answers 404 feature_off', offGet.status === 404 && offGet.data.error === 'feature_off' && offPut.status === 404, JSON.stringify([offGet.status, offPut.status]));
   await stopServer();
 
-  await startServer();
+  await startServer({ features: { proactive: true } });
   const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws/events`);
   const frames = [];
   ws.on('message', (d) => { try { frames.push(JSON.parse(String(d))); } catch {} });

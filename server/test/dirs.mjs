@@ -101,7 +101,7 @@ const { ORBIT_PARENT_PID: _p, CLAUDE_CONFIG_DIR: _c, ...env } = process.env;
 const server = spawn(process.execPath, [path.join(SERVER_DIR, 'index.js')], {
   stdio: 'ignore',
   env: {
-    ...env, HOME, ORBIT_HEADLESS: '1', ORBIT_HOST: '127.0.0.1', ORBIT_PORT: String(PORT), ORBIT_NO_AUTOSAVE: '1',
+    ...env, HOME, ORBIT_HEADLESS: '1', ORBIT_HOST: '127.0.0.1', ORBIT_FEEDBACK_URL: 'off', ORBIT_PORT: String(PORT), ORBIT_NO_AUTOSAVE: '1',
     ORBIT_CLAUDE_BIN: '/usr/bin/false', ORBIT_CODEX_BIN: '/usr/bin/false', ORBIT_RELAY_URL: 'https://relay.invalid',
   },
 });
