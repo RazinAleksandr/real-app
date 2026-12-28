@@ -10714,6 +10714,7 @@ try {
         await readable('a Space');
         await p.locator('[aria-label="New chat"], [aria-label="New Chat"]').first().click();
         await p.waitForSelector('.m-new-chat');
+        await same('a sheet', await ground('.m-switcher'), theme === 'dark' ? 'rgb(28, 28, 30)' : w.ground);
         await readable('New chat');
       } finally {
         await ctx.close();

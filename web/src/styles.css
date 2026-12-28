@@ -244,6 +244,12 @@
   --tour-card: #1c1c1e;
   --m-bubble-fg: #ffffff;
 }
+/* a sheet over the screen is raised, as in iOS: one step lighter, its cards too */
+:root[data-look='phone'][data-theme='dark'] :is(.m-switcher, .pv-sheet) {
+  --m-bg: #1c1c1e;
+  --m-card: #2c2c2e;
+  --m-pressed: #3a3a3c;
+}
 :root[data-look='phone'][data-theme='light'] {
   --bg-term: #fdf6e3;
   --bg-editor: #ffffff;
@@ -3777,7 +3783,8 @@ button.sb-item:hover {
   color: var(--m-tint);
 }
 
-:root[data-look='phone'] :is(.c-kbd, .c-notes) > svg {
+:root[data-look='phone'] :is(.c-kbd, .c-notes, .jn-m-btn:not(.jn-m-done, .due), .m-about-row > .icon:first-child) > svg,
+:root[data-look='phone'] .m-about-row > svg:first-child {
   color: var(--m-tint);
 }
 :root[data-look='phone'] .cc-kbd {
