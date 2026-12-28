@@ -1337,7 +1337,7 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     first, focused. The title is the place; under the message the agent with its account, the folder and Start (⌘Enter
     too). Each opens its list in the same sheet, Back or Esc leaves it. *Place*: the Spaces as chips, their projects in
     the ↑↓ order, General last; the search looks in every Space; what is typed comes along. *Agent*: one with several
-    accounts lists them, the Space's own first; another is sent as `account`, for that chat only. *Folder*: Main copy,
+    accounts lists them, one row per login (`chatAccounts` in `lib.js`, the sidebar's form too), the Space's own first; another is sent as `account`, for that chat only. *Folder*: Main copy,
     Project folder, Space folder, each with what it means; then the other `checkouts` as *Worktrees* (`worktreesOf`: the
     ones a chat last ran in first), with a search past six. **A worktree is never remembered or picked by itself**, also
     not one the sidebar form remembers in `runInCopy`: the next chat starts in the main copy. "…" has the name and the

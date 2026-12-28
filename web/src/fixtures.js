@@ -2890,6 +2890,15 @@ globalThis.__orbitFixtureInstalled = (kind, installed) => {
   emit({ type: 'spaces' });
 };
 
+// Test hook: more sign-in folders on this computer, each signed in as `like` (an account id) says, with `patch` over it.
+globalThis.__orbitFixtureFolders = (folders) => {
+  const d = getDb();
+  for (const { id, like, ...patch } of folders) {
+    d.accounts.push({ ...d.accounts.find((a) => a.id === like), id, configDir: `${HOME}/.claude-accounts/${id}`, path: `~/.claude-accounts/${id}`, ...patch });
+  }
+  emit({ type: 'spaces' });
+};
+
 // Test hook: Claude Code's warning about running without permission questions was never accepted on this computer.
 let accepted = true;
 let acceptInReal = true; // false: an older server, which cannot show it in Real
