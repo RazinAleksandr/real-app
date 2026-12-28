@@ -99,7 +99,7 @@ privacy and network, FAQ), [use cases](https://real-agents.dev/use-cases/), and
 - Claude Code sessions started interactively in another terminal are read-only in Real until you hand them over with `/bg`.
 - Idle Claude Code background sessions stop after about an hour without a client. They show as asleep and resume when
   you open or message them.
-- Real for Android (the phone page in Chrome, with notifications) isn't on Google Play yet; build it from source
+- Real for Android (a native app, like the iPhone's) isn't on Google Play yet; build it from source
   ([android/README.md](android/README.md)) or open Real in Chrome on the phone from the same QR code.
 
 </details>
