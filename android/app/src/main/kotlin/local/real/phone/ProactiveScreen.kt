@@ -206,7 +206,7 @@ private fun SheetContent(p: Proactive) {
     val away = store.away(null)
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Words("Proactive", Type.title, Modifier.weight(1f).semantics { heading() })
-        IconButton(Icons.close, "Close", tint = palette.text) { store.showing = false }
+        IconButton(Icons.close, "Close") { store.showing = false }
     }
     Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) {
         Row(Modifier.padding(horizontal = 20.dp).padding(top = 6.dp, bottom = 20.dp).semantics(mergeDescendants = true) {}, Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {

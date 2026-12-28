@@ -442,9 +442,9 @@ private fun ChatBar(agentId: String, title: String, subtitle: String, onTitle: (
             if (subtitle.isNotEmpty()) Words(subtitle, Type.small, color = palette.secondary, lines = 1)
         }
         model.agent(agentId)?.let { a ->
-            IconButton(Icons.journal, "Notes", enabled = onNotes != null, tint = palette.text) { onNotes?.invoke() }
+            IconButton(Icons.journal, "Notes", enabled = onNotes != null) { onNotes?.invoke() }
             Box {
-                IconButton(Icons.more, "More", tint = palette.text) { menu = true }
+                IconButton(Icons.more, "More") { menu = true }
                 Menu(
                     menu, { menu = false },
                     listOfNotNull(

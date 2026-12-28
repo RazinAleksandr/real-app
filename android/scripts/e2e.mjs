@@ -11,7 +11,8 @@ import os from 'node:os';
 import path from 'node:path';
 
 const android = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const repo = path.resolve(android, '..');
+// E2E_SERVER: another checkout whose server to run, for features this branch's server does not have yet
+const repo = process.env.E2E_SERVER || path.resolve(android, '..');
 const serve = process.argv.includes('--serve');
 const PORT = Number(process.env.E2E_PORT) || 47853;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -68,6 +69,10 @@ if (cmd === 'agents') {
 `);
 if (serve) world();
 fs.chmodSync(FAKE, 0o755);
+// Proactive's question to the model goes to the server's own stand-in, where it has one
+const judge = path.join(repo, 'server', 'test', 'claude-with-moments', 'judge.mjs');
+const CLAUDE = serve && fs.existsSync(judge) ? path.join(TMP, 'claude-with-moments') : FAKE;
+if (CLAUDE !== FAKE) fs.writeFileSync(CLAUDE, `#!/bin/sh\ncase "$*" in *silent_reason*) exec node '${judge}' ;; *) exec '${FAKE}' "$@" ;; esac\n`, { mode: 0o755 });
 
 /** --serve: a computer to try every screen on: a running chat, two asleep (one in a folder its agent does not trust yet),
  * a project in Git with worktrees, and files of each kind the chat names. */
@@ -119,7 +124,7 @@ const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.st
 const server = spawn(process.execPath, ['index.js'], {
   cwd: path.join(repo, 'server'), stdio: 'ignore',
   env: {
-    ...env, HOME: TMP, PATH: `${bin}:${env.PATH}`, ORBIT_CLAUDE_BIN: FAKE, ORBIT_CODEX_BIN: path.join(TMP, 'no-codex'), ORBIT_HOME: home, ORBIT_CONTEXTS_FILE: path.join(TMP, 'contexts.json'),
+    ...env, HOME: TMP, PATH: `${bin}:${env.PATH}`, ORBIT_CLAUDE_BIN: CLAUDE, ORBIT_CODEX_BIN: path.join(TMP, 'no-codex'), ORBIT_HOME: home, ORBIT_CONTEXTS_FILE: path.join(TMP, 'contexts.json'),
     ORBIT_PORT: String(PORT), ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1', ORBIT_RELAY_URL: relay.url, ORBIT_FEEDBACK_URL: 'off',
   },
 });

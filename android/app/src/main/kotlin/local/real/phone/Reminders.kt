@@ -31,8 +31,20 @@ object Reminders {
 
     private fun prefs(c: Context) = c.getSharedPreferences("reminders", Context.MODE_PRIVATE)
 
-    private fun alarm(c: Context, id: String) =
-        PendingIntent.getBroadcast(c, 0, Intent(c, ReminderReceiver::class.java).setAction(ReminderReceiver.DUE).setData(Uri.fromParts("note", id, null)), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    /** `code` keeps a note's two alarms apart. */
+    private fun alarm(c: Context, id: String, code: Int) =
+        PendingIntent.getBroadcast(c, code, Intent(c, ReminderReceiver::class.java).setAction(ReminderReceiver.DUE).setData(Uri.fromParts("note", id, null)), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+
+    /** Exact where Android lets an app be exact. Elsewhere two alarms, and the first to come takes the other off: one at most
+     * 10 minutes late, which waits while the phone sleeps deeply, and one that wakes it but may be up to an hour late. */
+    private fun set(c: Context, id: String, at: Long) {
+        val alarms = c.getSystemService(AlarmManager::class.java)
+        if (Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()) return alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, alarm(c, id, 0))
+        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, alarm(c, id, 0))
+        alarms.setWindow(AlarmManager.RTC_WAKEUP, at, 10 * 60_000L, alarm(c, id, 1))
+    }
+
+    fun cancel(c: Context, id: String) = c.getSystemService(AlarmManager::class.java).let { for (code in 0..1) it.cancel(alarm(c, id, code)) }
 
     /** The reminders to come are the alarms on this phone; one moved, done or gone takes its alarm and notification off. */
     fun sync(c: Context, notes: List<Note>) {
@@ -40,12 +52,11 @@ object Reminders {
         val next = notes.filter { it.remindAt != null }.associate { it.id to it.remindAt!!.toLong() }
         val before = set ?: prefs(c).getStringSet(TIMES, emptySet())!!.associate { it.substringBefore(' ') to it.substringAfter(' ').toLong() }
         if (next == before && set != null) return
-        val alarms = c.getSystemService(AlarmManager::class.java)
-        for ((id, _) in before) if (id !in next) { alarms.cancel(alarm(c, id)); hide(c, id) }
+        for ((id, _) in before) if (id !in next) { cancel(c, id); hide(c, id) }
         for ((id, at) in next) {
             if (before[id] != at) hide(c, id)
             // set again also when nothing changed: the phone may have been turned off meanwhile
-            if (at > now) alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, alarm(c, id))
+            if (at > now) set(c, id, at)
         }
         set = next
         prefs(c).edit { putStringSet(TIMES, next.map { "${it.key} ${it.value}" }.toSet()) }
@@ -82,7 +93,7 @@ class ReminderReceiver : BroadcastReceiver() {
         val id = i.data?.schemeSpecificPart ?: return
         val n = store.note(id) ?: return
         when (i.action) {
-            DUE -> if (n.isDue(System.currentTimeMillis() + 60_000)) Reminders.show(c, n, store.placeName(n))
+            DUE -> if (n.isDue(System.currentTimeMillis() + 60_000)) { Reminders.cancel(c, id); Reminders.show(c, n, store.placeName(n)) }
             LATER -> { Reminders.hide(c, id); store.remind(id, System.currentTimeMillis() + 3_600_000.0) }
             DONE -> { Reminders.hide(c, id); store.remind(id, null) }
         }

@@ -46,7 +46,7 @@ private fun Sheet(title: String, line: String, onClose: () -> Unit, content: @Co
                     Words(title, Type.title, Modifier.semantics { heading() })
                     Words(line, Type.note, color = palette.secondary)
                 }
-                IconButton(Icons.close, "Cancel", tint = palette.text, onClick = onClose)
+                IconButton(Icons.close, "Cancel", onClick = onClose)
             }
             content()
         }

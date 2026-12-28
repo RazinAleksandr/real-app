@@ -93,7 +93,7 @@ import realkit.NotePlace
 private const val MAX_FILE = 30L * 1024 * 1024
 
 @Composable
-fun NoteScreen(route: Route.Note, go: (Route) -> Unit, back: () -> Unit) {
+fun NoteScreen(route: Route.Note, go: (Route) -> Unit, back: () -> Unit) = Raised { // a sheet on the iPhone: grey in the dark
     val model = LocalModel.current
     val store = model.journal
     val note = store.note(route.id)
@@ -101,9 +101,8 @@ fun NoteScreen(route: Route.Note, go: (Route) -> Unit, back: () -> Unit) {
     if (note == null) {
         // deleted on another device, or an empty one after the app was closed
         LaunchedEffect(store.loaded) { if (!store.loaded) delay(4_000); back() }
-        return Busy(Modifier.background(palette.page))
-    }
-    Editor(route, note, go, back)
+        Busy(Modifier.background(palette.page))
+    } else Editor(route, note, go, back)
 }
 
 @Composable
@@ -150,7 +149,7 @@ private fun Editor(route: Route.Note, note: Note, go: (Route) -> Unit, back: () 
 
     Column(Modifier.fillMaxSize().background(palette.page).imePadding()) {
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 6.dp).heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (new) IconButton(Icons.close, "Discard Note", tint = palette.text) { if (mine.isEmpty && !recording) { store.discard(id); back() } else discarding = true }
+            if (new) IconButton(Icons.close, "Discard Note") { if (mine.isEmpty && !recording) { store.discard(id); back() } else discarding = true }
             else IconButton(Icons.back, "Back", tint = palette.text, onClick = back)
             Words(times.heading(note.createdAt, LocalNow.current), Type.headline, Modifier.weight(1f).padding(horizontal = 4.dp), lines = 1)
             if (store.actions) Choices(Icons.clock, "Remind Me", tint = if (note.remindAt == null) palette.accent else palette.needsText) { remindItems(note.remindAt, { picking = true }) { remind(it) } }
