@@ -216,5 +216,8 @@ fun AskToNotify() {
 fun AppModel.tapped(t: Tapped) {
     if (demo != null) leaveDemo()
     val m = machines.firstOrNull { it.id == t.host } ?: return
-    opening = MachineId.add(t.chat, m.suffix) ?: return
+    val chat = MachineId.add(t.chat, m.suffix)
+    // a moment's card unfolds in its chat; an idea has no chat
+    if (t.kind == "moment") { if (chat == null) proactive.showing = true else proactive.ask(chat) }
+    opening = chat ?: return
 }

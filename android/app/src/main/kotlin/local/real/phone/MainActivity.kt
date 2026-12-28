@@ -60,9 +60,11 @@ import realkit.Offer
 sealed interface Route : NavKey {
     @Serializable data object Home : Route
     @Serializable data object Search : Route
-    /** AJournal and one note (stage 4). */
+    /** AJournal, the notes of a place, one note. */
     @Serializable data object Journal : Route
-    @Serializable data class Note(val id: String) : Route
+    @Serializable data class JournalPlace(val scope: realkit.NoteScope) : Route
+    /** `locked`: written in that Space's notes, it stays in it; `chat`: opened from that chat; `from`: its recording plays from there. */
+    @Serializable data class Note(val id: String, val locked: String? = null, val chat: String? = null, val from: Double? = null) : Route
     @Serializable data object Map : Route
     @Serializable data class Space(val id: String) : Route
     @Serializable data class Project(val spaceId: String, val projectId: String?) : Route
@@ -109,6 +111,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun take(intent: Intent) {
+        if (intent.action == Reminders.OPEN) {
+            model.openingNote = intent.data?.schemeSpecificPart
+            return
+        }
         if (intent.action == Push.OPEN) return model.tapped(Tapped(intent.getStringExtra("host"), intent.getStringExtra("chat"), intent.getStringExtra("kind")))
         intent.dataString?.let { text -> Offer.parse(text)?.let { offer = it } ?: run { model.pairError = "That isn’t a Real pairing code." } }
         if (BuildConfig.DEBUG) debug(intent)
@@ -122,8 +128,17 @@ class MainActivity : ComponentActivity() {
             model.startDemo(intent.getStringExtra("teams"))
             model.demoBadge = false
         }
-        intent.getStringExtra("clip")?.let { getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("link", it)) }
+        // --ez actions true: what the computer turns on; --es note n2; --es tab JOURNAL
+        if (intent.hasExtra("actions")) model.journal.actions = intent.getBooleanExtra("actions", false)
+        // --es proactive off|quiet|paused|looking|away|none; --es moment a1: a notification about that chat's moment was tapped
+        intent.getStringExtra("proactive")?.let { s -> model.demo?.let { model.proactive.demo(it.proactive, s) } }
+        if (intent.getBooleanExtra("orb", false)) model.proactive.showing = true
+        intent.getStringExtra("moment")?.let { model.proactive.ask(it) }
+        // --es remind n9 --ei in 10: the note's own alarm, that many seconds from now
+        intent.getStringExtra("remind")?.let(model.journal::note)?.let { Reminders.sync(this, listOf(it.copy(remindAt = System.currentTimeMillis() + intent.getIntExtra("in", 10) * 1000.0))) }
         intent.getStringExtra("tab")?.let { model.tab = Tab.valueOf(it) }
+        intent.getStringExtra("note")?.let { model.openingNote = it }
+        intent.getStringExtra("clip")?.let { getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("link", it)) }
         intent.getStringExtra("map")?.let { model.mapFocus = it }
         if (intent.hasExtra("reader")) mapReader = intent.getBooleanExtra("reader", false)
         // --ez deadpush true: the push service forgets this phone's addresses
@@ -145,6 +160,8 @@ private fun App(offer: Offer?, took: () -> Unit) {
         if (model.paired) Tabs() else PairScreen(linked = offer != null)
         SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 72.dp))
     }
+    ProactiveSheet()
+    AddToChatSheet()
     if (offer == null) AskToNotify()
     model.asking?.let { ConsentDialog(model::answer) }
     if (offer != null) Ask("Pair with this computer?", "Real opened a pairing link. Pair this phone only with your own computer.", "Pair", took) { took(); model.pair(offer) }
@@ -179,6 +196,13 @@ private fun Tabs() {
         model.tab = Tab.SPACES
         spaces.open(Route.Chat(id))
     }
+    val journal = stacks.getValue(Tab.JOURNAL)
+    LaunchedEffect(model.openingNote) {
+        val id = model.openingNote ?: return@LaunchedEffect
+        model.openingNote = null
+        model.tab = Tab.JOURNAL
+        journal.open(Route.Note(id))
+    }
     LaunchedEffect(model.mapFocus) {
         if (model.mapFocus == null) return@LaunchedEffect
         // "Show on Map": the Map itself, not a chat opened from it
@@ -202,14 +226,15 @@ private fun Tabs() {
                 entry<Route.Space> { SpaceScreen(it.id, stack::open, back) }
                 entry<Route.Project> { ProjectScreen(it.spaceId, it.projectId, stack::open, back) }
                 entry<Route.Journal> { JournalScreen(stack::open) }
-                entry<Route.Note> { NoteScreen(it.id, stack::open, back) }
+                entry<Route.JournalPlace> { JournalPlaceScreen(it.scope, stack::open, back) }
+                entry<Route.Note> { NoteScreen(it, stack::open, back) }
                 entry<Route.Map> { MapScreen(stack::open) }
                 entry<Route.NewChat> { NewChatScreen { model.newChat = null; stack.remove(Route.NewChat) } }
                 entry<Route.NewSpace> { NewSpaceScreen(back) { stack.open(Route.Space(it)) } }
                 entry<Route.Chat> { ChatScreen(it.id, stack::open, back) }
             },
         )
-        if (stack.last() !is Route.Chat && stack.last() != Route.NewChat && stack.last() != Route.NewSpace) TabBar { tab ->
+        if (stack.last().let { it !is Route.Chat && it !is Route.Note && it != Route.NewChat && it != Route.NewSpace }) TabBar { tab ->
             // a second tap on the open tab goes to its first screen
             if (model.tab == tab) while (stack.size > 1) stack.removeAt(stack.size - 1) else model.tab = tab
         }
@@ -217,17 +242,19 @@ private fun Tabs() {
 }
 
 /** The tabs of the bar, in the iPhone's order. A tab joins when its screens are ready. */
-private val TABS = listOf(Tab.SPACES to Icons.layers, Tab.MAP to Icons.map, Tab.SEARCH to Icons.search)
+private val TABS = listOf(Tab.SPACES to Icons.layers, Tab.JOURNAL to Icons.journal, Tab.MAP to Icons.map, Tab.SEARCH to Icons.search)
 
 @Composable
 private fun TabBar(pick: (Tab) -> Unit) {
     val model = LocalModel.current
     val needs = model.live.count { it.state == State.NEEDS }
+    val due = model.journal.due(LocalNow.current).size
     NavigationBar(containerColor = palette.card, tonalElevation = 0.dp) {
         for ((tab, icon) in TABS) NavigationBarItem(
             model.tab == tab, { pick(tab) },
             icon = {
-                BadgedBox({ if (tab == Tab.SPACES && needs > 0) Badge(Modifier.semantics { contentDescription = "$needs need you" }, palette.badge, Color.White) { Words("$needs", Type.small.copy(fontWeight = FontWeight.Bold), color = Color.White) } }) { Glyph(icon, 24.dp, if (model.tab == tab) palette.accent else palette.text) }
+                val (count, spoken) = when (tab) { Tab.SPACES -> needs to "$needs need you"; Tab.JOURNAL -> due to plural(due, "reminder"); else -> 0 to "" }
+                BadgedBox({ if (count > 0) Badge(Modifier.semantics { contentDescription = spoken }, palette.badge, Color.White) { Words("$count", Type.small.copy(fontWeight = FontWeight.Bold), color = Color.White) } }) { Glyph(icon, 24.dp, if (model.tab == tab) palette.accent else palette.text) }
             },
             label = { Words(tab.title, Type.small.copy(fontWeight = FontWeight.Medium), color = if (model.tab == tab) palette.link else palette.text, lines = 1) },
             colors = NavigationBarItemDefaults.colors(indicatorColor = if (palette.dark) Color(0xFF3A3A3C) else Color(0xFFE8E8ED)),

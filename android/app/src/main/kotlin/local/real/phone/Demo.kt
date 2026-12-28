@@ -9,6 +9,8 @@ import realkit.Agent
 import realkit.ChatMessage
 import realkit.ChatPermissions
 import realkit.FileLink
+import realkit.Note
+import realkit.Proactive
 import realkit.RealJson
 import realkit.SlashCommand
 import realkit.Space
@@ -18,7 +20,7 @@ import realkit.TeamLink
 class Demo(context: Context, team: String? = null) {
     @Serializable
     private data class World(
-        val spaces: List<Space>, val accounts: List<Account>, val permissions: ChatPermissions, val files: Map<String, String>, val agents: List<Agent>, val plan: List<ChatMessage>, val streamingReply: String,
+        val spaces: List<Space>, val accounts: List<Account>, val permissions: ChatPermissions, val files: Map<String, String>, val agents: List<Agent>, val plan: List<ChatMessage>, val notes: List<Note>, val proactive: Proactive, val streamingReply: String,
         val links: List<TeamLink> = emptyList(),
     )
 
@@ -37,6 +39,18 @@ class Demo(context: Context, team: String? = null) {
 
     val spaces get() = world.spaces
     val agents = world.agents.map { it.copy(lastActive = at(it.lastActive), branchedAt = at(it.branchedAt)) }
+
+    /** A reminder to come is tomorrow at 9. */
+    val notes = world.notes.map { n ->
+        val morning = java.time.LocalDate.now().plusDays(1).atTime(9, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli().toDouble()
+        fun due(m: Double?) = if (m != null && m > 0) morning else at(m)
+        n.copy(createdAt = at(n.createdAt)!!, remindAt = due(n.remindAt), reminded = due(n.reminded), work = n.work?.let { it.copy(at = at(it.at)) })
+    }
+
+    /** What Proactive noticed in the demo's chats. */
+    val proactive = world.proactive.let { p ->
+        p.copy(moments = p.moments.map { it.copy(createdAt = at(it.createdAt)!!, shownAt = at(it.shownAt), snoozedUntil = at(it.snoozedUntil), answeredAt = at(it.answeredAt)) })
+    }
 
     val links = world.links.map { it.copy(since = at(it.since), at = at(it.at)) }
     val accounts get() = world.accounts

@@ -72,7 +72,7 @@ import realkit.MessageAttachments
 
 /** A message with its menu on a long press: Copy, Select Text, Share. */
 @Composable
-fun Message(text: String, mine: Boolean, content: @Composable () -> Unit) {
+fun Message(text: String, mine: Boolean, note: (() -> Unit)? = null, content: @Composable () -> Unit) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     var menu by remember { mutableStateOf(false) }
@@ -87,10 +87,11 @@ fun Message(text: String, mine: Boolean, content: @Composable () -> Unit) {
             content()
             Menu(
                 menu, { menu = false },
-                listOf(
+                listOfNotNull(
                     MenuItem("Copy", Icons.copy) { context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Message", text)) },
                     MenuItem("Select Text", Icons.select) { selecting = true },
                     MenuItem("Share", Icons.share) { context.share(text) },
+                    note?.let { MenuItem("Remember This…", Icons.bookmark, run = it) },
                 ),
             )
         }

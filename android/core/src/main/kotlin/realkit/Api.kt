@@ -45,11 +45,14 @@ private fun element(v: Any?): JsonElement = when (v) {
 fun escape(s: String): String = URLEncoder.encode(s, "UTF-8").replace("+", "%20").replace("*", "%2A").replace("%7E", "~")
 
 class RealApi(val relay: RelayClient, val suffix: String? = null) {
-    private fun local(id: String) = MachineId.strip(id, suffix)
+    internal fun local(id: String) = MachineId.strip(id, suffix)
     private fun agent(id: String) = "/api/agents/${escape(local(id))}"
 
-    suspend fun call(method: String, path: String, body: JsonObject? = null): ByteArray {
-        val r = relay.request(method, path, body?.toString()?.toByteArray())
+    suspend fun call(method: String, path: String, body: JsonObject? = null): ByteArray = raw(method, path, body?.toString()?.toByteArray(), "application/json")
+
+    /** A body that is a file. */
+    suspend fun raw(method: String, path: String, body: ByteArray?, mime: String): ByteArray {
+        val r = relay.request(method, path, body, mime)
         if (r.status !in 200..299) throw ApiException.decode(r.status, r.body)
         return r.body
     }
@@ -165,9 +168,7 @@ class RealApi(val relay: RelayClient, val suffix: String? = null) {
 
     /** A file for a chat: the computer keeps it for a week and answers its path there. */
     suspend fun upload(name: String, data: ByteArray, mime: String): String {
-        val r = relay.request("POST", "/api/uploads?name=${escape(name)}", data, mime)
-        if (r.status !in 200..299) throw ApiException.decode(r.status, r.body)
-        return RealJson.decodeFromString<Saved>(r.body.decodeToString()).path
+        return RealJson.decodeFromString<Saved>(raw("POST", "/api/uploads?name=${escape(name)}", data, mime).decodeToString()).path
     }
 
     /** The chat's terminal: its screen comes as bytes, keys go as text, `{"type":"resize",…}` fits it. */
