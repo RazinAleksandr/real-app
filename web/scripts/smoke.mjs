@@ -3428,7 +3428,8 @@ try {
     await shareOf(p);
     expect(/messages you undo with \/rewind/.test(await p.locator('.sh-hint').innerText()), 'nothing about /rewind');
     await p.click('.btn:has-text("Copy Invitation")');
-    await p.waitForSelector('.sh [role="alert"]:has-text("Write your name")');
+    await p.waitForSelector('.sh-row:has-text("Your name") [role="alert"]:has-text("Write it first")');
+    expect(await p.evaluate(() => document.activeElement?.getAttribute('aria-invalid')) === 'true', 'the keyboard is not in the name');
     expect(!(await asked()).length, 'something was made without a name');
     await p.keyboard.type('Maya');
     await p.click('.sh-row:has-text("Only what comes from now on")');
@@ -3488,6 +3489,8 @@ try {
     await p.keyboard.press('Enter');
     await p.waitForSelector('.tab.active:has-text("atlas-ui-polish")');
     await p.waitForSelector('.sc-owner:has-text("Maya")');
+    await p.waitForTimeout(500);
+    expect(!(await p.locator('.toast').count()), 'the chat is open and also told in a toast');
     expect(/Maya’s chat · Working/.test(await p.locator('.sc-head').innerText()), 'the header');
     expect(!(await p.locator('.sc textarea, .sc input, .sc .c-composer').count()), 'a guest can write');
     await p.waitForSelector('.row-shared.active');

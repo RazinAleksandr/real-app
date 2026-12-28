@@ -113,18 +113,26 @@ function ShareWindow({ chat }) {
       await loadSharing();
       await load();
     } catch (e) {
-      if (e.code === 'name_needed') field.current?.focus();
-      setError(e.message);
+      if (e.code === 'name_needed' && field.current) {
+        setNoName(true);
+        field.current.focus();
+      } else setError(e.message);
     }
     setBusy(null);
   };
   const body = { range: info?.shared ? info.range : range, hide };
-  const share = (person) => act(person, () => shareApi.share(chat, { ...body, person }));
+  // Without a name neither button does anything: it takes you to the field and says why there.
+  const [noName, setNoName] = useState(false);
+  const named = () => {
+    if (!asked || info?.shared || name.trim()) return true;
+    setNoName(true);
+    field.current?.focus();
+    field.current?.scrollIntoView({ block: 'nearest' });
+    return false;
+  };
+  const share = (person) => named() && act(person, () => shareApi.share(chat, { ...body, person }));
   const invite = () => {
-    if (asked && !name.trim()) {
-      setError('Write your name first: the other person sees who invites them.');
-      return field.current?.focus();
-    }
+    if (!named()) return undefined;
     return act('invite', async () => {
       const made = shareApi.invite(asked ? name.trim() : undefined).then(async (r) => {
         try {
@@ -162,8 +170,8 @@ function ShareWindow({ chat }) {
           {asked && !info.shared && (
             <div className="sh-box">
               <label className="sh-row">
-                <span className="sh-main">Your name<small>They see it. Asked only this once.</small></span>
-                <input ref={field} className="input" value={name} maxLength={60} autoComplete="off" spellCheck={false} onChange={(e) => setName(e.target.value)} />
+                <span className="sh-main">Your name<small id="sh-name-why" className={cx(noName && 'bad')} role={noName ? 'alert' : undefined}>{noName ? 'Write it first: they see who invites them.' : 'They see it. Asked only this once.'}</small></span>
+                <input ref={field} className="input" aria-invalid={noName} aria-describedby="sh-name-why" value={name} maxLength={60} autoComplete="off" spellCheck={false} onChange={(e) => { setName(e.target.value); setNoName(false); }} />
               </label>
             </div>
           )}

@@ -41,14 +41,12 @@ export async function loadSharing() {
     const fresh = known ? shared.filter((v) => !known.has(v.id)) : [];
     known = new Set(shared.map((v) => v.id));
     setState({ people: people.people, myName: people.name, shares, sharedChats: shared });
-    for (const v of fresh) {
-      if (justJoined.delete(v.person)) openShared(v.id); // Join: the chat it was for
-      else if (!v.muted) toast({ title: `${v.owner} shares a chat with you`, body: v.title, timeout: 8000, onClick: () => openShared(v.id) });
-    }
+    for (const v of fresh) (joining ? joining.push(v) : tell(v));
     place(shared);
   } catch {} // the next event or start asks again
 }
-const justJoined = new Set();
+const tell = (v) => !v.muted && toast({ title: `${v.owner} shares a chat with you`, body: v.title, timeout: 8000, onClick: () => openShared(v.id) });
+let joining = null; // the chats that came while Join waits for its answer: the one it is for opens, and is not told too
 setOnSharing(loadSharing);
 
 // A new one goes to the Space on screen; from there it can be moved. A Space that is gone: the same again.
@@ -79,12 +77,23 @@ export const closeShareDialog = () => getState().shareDialog && setState({ share
 export const openJoinDialog = (link = '') => !RELAY_MODE && setState({ joinDialog: { link, nonce: Date.now() }, contextMenu: null, palette: null });
 export const closeJoinDialog = () => getState().joinDialog && setState({ joinDialog: null });
 export async function joinWith(link, name) {
-  const p = await shareApi.join(link, name);
-  justJoined.add(p.id);
-  await loadSharing();
-  // The chat may have come before the answer to Join did, and been told as any new one.
-  const v = getState().sharedChats.find((x) => x.person === p.id);
-  if (v && justJoined.delete(p.id)) openShared(v.id);
+  joining = [];
+  let p = null;
+  try {
+    p = await shareApi.join(link, name);
+    await loadSharing();
+    // A chat may come a moment after the answer: its person is new here, so it can only be the one.
+    for (let n = 0; n < 20 && !getState().sharedChats.some((v) => v.person === p.id); n++) {
+      await new Promise((r) => setTimeout(r, 150));
+      await loadSharing();
+    }
+  } finally {
+    const came = joining;
+    joining = null;
+    const mine = p && getState().sharedChats.find((v) => v.person === p.id);
+    if (mine) openShared(mine.id);
+    came.filter((v) => v.id !== mine?.id).forEach(tell);
+  }
 }
 
 export function sharedMenuItems(v, { open = true } = {}) {
