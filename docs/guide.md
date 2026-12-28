@@ -791,6 +791,10 @@ Every Space starts at **Off**: nothing is looked at until you pick a level. `"fe
 - **Map**: the Spaces as regions, projects as blocks and chats as chips in their status colour. Tap a region to zoom
   in, a chat for its card; **All** and the range at the top filter it. Pinch and drag at the same time, flick to
   glide; the Map springs back so it never leaves the screen, and pinching all the way out shows the whole Map.
+  A chat that gives work to other chats has a mark with their number: tap it to see its team, with lines to its chats,
+  while the others step back; tap it again, or an empty place, for the whole Map. **Map | Team** at the top left lists
+  that work: what waits for you first, then what failed, stopped without a report, works and is done. Tap a row for the
+  chat's card. Your Mac needs a Real that has Teams on its own Map.
 - **AJournal**: the same notes as on the Mac, with photos and voice memos. A note written while the Mac is
   away waits on the iPhone and goes over when the Mac is back. Its photos and voice memos sit at the foot of the
   note, over the buttons that add them. In a chat, the book icon lists the notes of its project and its Space's

@@ -69,6 +69,8 @@ public struct Agent: Codable, Identifiable, Sendable, Hashable {
   /// up to then are that chat's.
   public let branchOf: String?
   public let branchedAt: Double?
+  /// The chat that made this one (`orbit new`): it leads it (Teams.swift).
+  public let parent: String?
   /// A chat a Mac hub passes on from another machine: that machine (the first 8 characters of its hostId).
   public let machine: String?
   /// Proactive sent it a message (ms): a violet ring on its row until the chat is looked at after that turn (`seen`).
@@ -507,6 +509,8 @@ public struct RealAPI {
     struct Sent: Decodable { let sent: Int }
     return try JSONDecoder().decode(Sent.self, from: try await call("POST", "/api/push/test", json: [:])).sent
   }
+  /// Who gave work to whom and when, with this machine's own ids; nil from a Mac from before teams.
+  public func teamLinks() async throws -> [TeamLink]? { TeamLinks.decode(try await call("GET", "/api/graph")) }
   public func spaces() async throws -> [Space] { try await get("/api/spaces", as: [Space].self).map { $0.onMachine(suffix) } }
 
   /// The Mac's accounts of every agent: a new chat can start on another one than its Space's.

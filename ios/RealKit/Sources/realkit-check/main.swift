@@ -642,6 +642,13 @@ func e2e(_ link: String, second: String? = nil) async {
       try await api.trust(path: path, agentKind: e.agent ?? "claude")
       let chat = try await api.createAgent(body)
       check("Trust and Start: POST /api/trust through the session, then New chat again starts the chat", chat.name == "trust-me", "\(chat.id) \(chat.name ?? "")")
+      // that chat makes another with a first message (`orbit new`): the phone reads the team from the Mac's graph
+      let before = Date().timeIntervalSince1970 * 1000 - 60_000
+      let helper = try await api.createAgent(body.merging(["name": "team-helper", "prompt": "TEAM", "parent": chat.id, "from": chat.id]) { _, b in b })
+      let links = try await api.teamLinks()
+      let team = Team.all(try await api.agents(), links ?? []).first
+      check("the Map's team from the Mac: who leads, the helper, when it was asked",
+        team?.id == chat.id && team?.helpers.map(\.id) == [helper.id] && (team?.helpers.first?.asked ?? 0) > before, "\(links?.count ?? -1) link(s)")
     }
   } catch {
     check("Trust and Start through the session", false, "\(error)")
@@ -886,6 +893,7 @@ do {
     chatTextChecks()
     proactiveChecks()
     journalHomeChecks()
+    teamChecks()
   }
 } catch {
   check("no exception", false, "\(error)")

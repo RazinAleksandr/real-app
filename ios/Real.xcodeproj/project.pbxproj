@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		0194160A908141E6BF346698 /* VoiceIdeasTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EEDC9498CAA337115D174F11 /* VoiceIdeasTests.swift */; };
 		0A2552433ADFF1A48258307C /* intros.json in Resources */ = {isa = PBXBuildFile; fileRef = CA1FD7F32FB611C61F21838E /* intros.json */; };
+		0B92026D2CE542D6F738D455 /* MapTeamUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7304541257E47715821B0717 /* MapTeamUITests.swift */; };
 		2984607C90658D1AB3F6BC8F /* SpaceListUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0DA9F6E86B3790176E28082 /* SpaceListUITests.swift */; };
 		2A1248F1A3CDBE52F599DD1C /* NewChatUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E980B0869173F6F774E68777 /* NewChatUITests.swift */; };
 		46357BEF35C78B55DAD2F6CB /* RealKit in Frameworks */ = {isa = PBXBuildFile; productRef = D8706EF212C889AAE9B67CD1 /* RealKit */; };
@@ -91,6 +92,7 @@
 		610D95697683A316A6192970 /* Real.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Real.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		633CE61967F8E78BBBEE4386 /* JournalUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = JournalUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		6780AE172C96A8C776264AB5 /* JournalReminders.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JournalReminders.swift; sourceTree = "<group>"; };
+		7304541257E47715821B0717 /* MapTeamUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapTeamUITests.swift; sourceTree = "<group>"; };
 		7F805A51F428FE756D426B9C /* JournalTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = JournalTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		8D144EB97CCF66283EDAA476 /* RealNotify.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = RealNotify.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		90E948209F5A43B6EF283278 /* FileLinksTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileLinksTests.swift; sourceTree = "<group>"; };
@@ -248,6 +250,7 @@
 			children = (
 				5A12FD3071188D75751E2A96 /* ArchiveUITests.swift */,
 				EE0AC39DCB82756E89D3F886 /* ConsentUITests.swift */,
+				7304541257E47715821B0717 /* MapTeamUITests.swift */,
 				E980B0869173F6F774E68777 /* NewChatUITests.swift */,
 				E3382EC3AE45F7D56A5FE4FB /* NotificationTapTests.swift */,
 				08ECB4A883E81D6FB0568CDD /* ProactiveUITests.swift */,
@@ -473,6 +476,7 @@
 			files = (
 				FCEE7C01D1D6B54347D49614 /* ArchiveUITests.swift in Sources */,
 				862D9A3BF44EE9C6285B5924 /* ConsentUITests.swift in Sources */,
+				0B92026D2CE542D6F738D455 /* MapTeamUITests.swift in Sources */,
 				2A1248F1A3CDBE52F599DD1C /* NewChatUITests.swift in Sources */,
 				D44C235053057C3882AE4D01 /* NotificationTapTests.swift in Sources */,
 				49FA733417647A81DD2D520B /* ProactiveUITests.swift in Sources */,

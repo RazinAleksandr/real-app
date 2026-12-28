@@ -11,6 +11,8 @@ final class AppModel {
   private(set) var paired = 0
   private(set) var agents: [Agent] = []
   private(set) var spaces: [Space] = []
+  /// Who gave work to whom, on every machine: the Map's teams (RealKit Teams.swift). Read when the Map shows.
+  private(set) var links: [TeamLink] = []
   private(set) var isPairing = false
   /// The Mac's chats or Spaces came in since pairing: until then the home shows a spinner, not "No chats yet".
   private(set) var loaded = false
@@ -209,6 +211,33 @@ final class AppModel {
     }
     return hits
   }
+  /// The teams on the Map: a lead chat and its helpers, in the Spaces on screen.
+  var teams: [Team] {
+    let shown = Set(visibleSpaces.map(\.id))
+    return Team.all(live.filter { shown.contains($0.spaceId ?? "") }, links)
+  }
+
+  /// Reads who gave work to whom from every machine that answers; `talk` events keep it fresh.
+  func loadLinks() async {
+    guard !isDemo else { return }
+    await withTaskGroup(of: Void.self) { g in
+      for m in machines where m.isReady {
+        g.addTask { await self.loadLinks(m) }
+      }
+    }
+    mergeLinks()
+  }
+
+  private func loadLinks(_ m: Machine) async {
+    guard let api = m.rawAPI, let links = try? await api.teamLinks() else { return }
+    m.links = links
+  }
+
+  private func mergeLinks() {
+    let all = TeamLinks.merge(machines.map { ($0.suffix, $0.links) })
+    if all != links { links = all }
+  }
+
   func space(_ id: String?) -> Space? { id.flatMap { sid in spaces.first { $0.id == sid } } }
   func accent(_ spaceId: String?) -> Color { Theme.accent(spaceId, in: spaces) }
 
@@ -582,6 +611,7 @@ final class AppModel {
     stopAll()
     pairError = nil
     (agents, spaces, done, loaded, isDemo) = (Fixtures.agents, Fixtures.spaces, [:], true, true)
+    links = Fixtures.links
     demoMachines = []
     linkedChats = [:]
     journalActions = UserDefaults.standard.bool(forKey: "RealJournalActions")
@@ -593,6 +623,9 @@ final class AppModel {
           ("personal", "~CoDeR000", MachineInfo(name: "coder-ws", online: false, status: "Offline · last seen 2h ago")),
         ]
         demoMachines = more.map { ($0.suffix, $0.info) }
+        let homes = Dictionary(agents.map { ($0.id, $0.spaceId) }, uniquingKeysWith: { a, _ in a })
+        let placed = { (id: String) in MachineId.add(id, more.first { $0.space == homes[id] }?.suffix) ?? id }
+        links = links.map { TeamLink(source: placed($0.source), target: placed($0.target), since: $0.since, at: $0.at) }
         for m in more {
           spaces = spaces.map { $0.id == m.space ? $0.onMachine(m.suffix) : $0 }
           agents = agents.map { $0.spaceId == m.space ? $0.onMachine(m.suffix) : $0 }
@@ -610,6 +643,7 @@ final class AppModel {
   func leaveDemo() {
     guard isDemo else { return }
     (isDemo, agents, spaces, done, loaded, tab, mapFocus) = (false, [], [], [:], false, .spaces, nil)
+    links = []
     demoMachines = []
     linkedChats = [:]
     drafts = NewChatDrafts(defaults: .standard)
@@ -827,6 +861,7 @@ final class AppModel {
     if list != agents { withAnimation(.snappy) { setAgents(list) } }
     let sp = MachineMerge.spaces(machines.map { ($0.suffix, $0.spaces) })
     if sp != spaces { spaces = sp }
+    mergeLinks()
     if machines.contains(where: \.loaded) { loaded = true }
   }
 
@@ -839,6 +874,8 @@ final class AppModel {
     let from: String?
     let to: String?
     let proactive: Proactive?
+    let source, target: String?
+    let at: Double?
   }
 
   private func openEvents(_ m: Machine) {
@@ -855,6 +892,12 @@ final class AppModel {
       case "agent_renamed":
         if let from = e.from, let to = e.to {
           self.rename(from: MachineId.add(from, m.suffix) ?? from, to: MachineId.add(to, m.suffix) ?? to)
+        }
+      // one chat wrote to another: the Map's teams
+      case "talk":
+        if let source = e.source, let target = e.target, let at = e.at {
+          m.links = TeamLinks.after(m.links ?? [], source: source, target: target, at: at)
+          self.mergeLinks()
         }
       // the AJournal is the first machine's
       case "note": if self.machines.first === m { self.journal.apply(note: e.note, deletedId: e.deleted == true ? e.id : nil) }

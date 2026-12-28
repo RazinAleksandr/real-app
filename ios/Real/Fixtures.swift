@@ -256,6 +256,9 @@ enum Fixtures {
 
   static var agents: [Agent] {
     if let w: [Agent] = fromWorld("agents") { return w }
+    #if DEBUG
+      if let t = teamChats { return t }
+    #endif
     return decode(
       """
       [{"id":"a1","name":"atlas-passkeys","cwd":"/Users/dev/work/northwind/atlas/atlas-passkeys","spaceId":"northwind","projectId":"atlas","status":"needs_input","agentKind":"claude","attachable":true,
