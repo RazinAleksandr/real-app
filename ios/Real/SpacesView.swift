@@ -82,7 +82,7 @@ struct SpacesTab: View {
         if model.proactive.picture != nil { ToolbarItem(placement: .topBarLeading) { OrbButton() } }
         ToolbarItem(placement: .topBarTrailing) { NewChatButton() }
         ToolbarSpacer(.fixed, placement: .topBarTrailing)
-        ToolbarItem(placement: .topBarTrailing) { MacMenu() }
+        ToolbarItem(placement: .topBarTrailing) { SettingsButton() }
       }
       // initial: a chat opened from another tab before this one was first shown (Add to Chat, a note's Open Chat)
       .onChange(of: model.opening, initial: true) { _, id in
