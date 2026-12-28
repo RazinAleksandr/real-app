@@ -128,9 +128,9 @@ private fun Editor(route: Route.Note, note: Note, go: (Route) -> Unit, back: () 
     var title by remember { mutableStateOf(TextFieldValue(note.title.orEmpty(), TextRange(note.title.orEmpty().length))) }
     var text by remember { mutableStateOf(TextFieldValue(note.text.orEmpty(), TextRange(note.text.orEmpty().length))) }
     fun TextFieldValue.with(s: String) = TextFieldValue(s, TextRange(selection.end.coerceAtMost(s.length)))
-    LaunchedEffect(note.title) { if (note.title.orEmpty() != title.text) title = title.with(note.title.orEmpty()) }
-    LaunchedEffect(note.text) { if (note.text.orEmpty() != text.text) text = text.with(note.text.orEmpty()) }
-    fun typed() { if (title.text != note.title.orEmpty() || text.text != note.text.orEmpty()) store.write(id, title.text, text.text) }
+    LaunchedEffect(note.title) { store.fresh(id, title.text) { it.title }?.let { title = title.with(it) } }
+    LaunchedEffect(note.text) { store.fresh(id, text.text) { it.text }?.let { text = text.with(it) } }
+    fun typed() = store.write(id, title.text, text.text)
 
     val first = remember { FocusRequester() }
     val scroll = rememberScrollState()

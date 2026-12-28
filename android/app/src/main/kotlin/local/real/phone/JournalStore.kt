@@ -139,6 +139,7 @@ class JournalStore(private val app: Application, private val model: AppModel, pr
 
     fun begin(place: NotePlace = NotePlace.Auto, source: Note.Source? = null) = core.begin(place, source)
     fun write(id: String, title: String, text: String) = core.write(id, title, text)
+    fun fresh(id: String, typed: String, field: (Note) -> String?) = core.fresh(id, typed, field)
     fun place(id: String, place: NotePlace) = core.place(id, place)
     fun detach(id: String, name: String) = core.detach(id, name)
     fun discard(id: String) { voice.discard(id); core.discard(id) }

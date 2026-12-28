@@ -228,6 +228,26 @@ class JournalTest {
         assertEquals("Plan B" to "mine", j.note(old.id)!!.let { it.title to it.text })
     }
 
+    @Test fun `fast typing keeps every letter while the screen is behind`() = runBlocking {
+        val j = open()
+        val id = j.begin()
+        val drawn = ArrayDeque<String>()
+        var field = ""
+        for (c in "Written offline") {
+            field += c
+            j.write(id, "", field)
+            drawn += j.note(id)!!.text.orEmpty()
+            // the screen is three letters behind: each note it drew asks the field to follow it
+            if (drawn.size > 3) { drawn.removeFirst(); j.fresh(id, field) { it.text }?.let { field = it } }
+        }
+        assertEquals("Written offline", field)
+        assertEquals("Written offline", j.note(id)!!.text)
+        // words that came from elsewhere still go into the field
+        j.write(id, "", "Split off")
+        assertEquals("Split off", j.fresh(id, field) { it.text })
+        assertNull(j.fresh(id, "Split off") { it.text })
+    }
+
     @Test fun `deleted elsewhere while it was changed here`() = runBlocking {
         val j = open().with(old)
         j.write(old.id, "Plan", "one more thing")

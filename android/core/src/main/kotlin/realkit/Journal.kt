@@ -288,6 +288,10 @@ class Journal(private val dir: File, private val demo: Boolean = false, private 
         if (u.words != words) settle(u.copy(words = words, writing = true, problem = null))
     }
 
+    /** What a field that has `typed` in it shows after a change of the note: its new words, or null to leave the field alone.
+     * It asks the note as it is now: the one on screen was drawn before the last letters, and would take them back. */
+    fun fresh(id: String, typed: String, field: (Note) -> String?): String? = note(id)?.let { field(it).orEmpty() }?.takeIf { it != typed }
+
     fun place(id: String, place: NotePlace, writing: Boolean = true) {
         val u = open(id) ?: return
         settle(u.copy(place = place.takeIf { u.isNew || it != u.note?.place }, writing = u.writing || writing, problem = null))
