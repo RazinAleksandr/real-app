@@ -56,6 +56,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
@@ -136,6 +138,9 @@ fun Orb(state: Proactive.Orb = Proactive.Orb.HAS, size: Dp = 22.dp, modifier: Mo
     }
 }
 
+/** Dimmed without a layer of its own: a layer cuts the orb's glow into a square. */
+private fun Modifier.dim(on: Boolean) = graphicsLayer { alpha = if (on) 0.45f else 1f; compositingStrategy = CompositingStrategy.ModulateAlpha }
+
 private fun words(state: Proactive.Orb, n: Int) = when (state) {
     Proactive.Orb.OFF -> "Off"
     Proactive.Orb.LOOKING -> if (n > 0) "${plural(n, "moment")} for you. Looking at your chats" else "Looking at your chats"
@@ -156,7 +161,7 @@ fun OrbButton() {
     val says = if (away) store.awayTitle else words(state, n)
     Row(
         Modifier.heightIn(min = 48.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Show what Real noticed and how much it looks") { store.showing = true }
-            .clearAndSetSemantics { contentDescription = "Proactive"; stateDescription = says; liveRegion = LiveRegionMode.Polite }.alpha(if (away) 0.45f else 1f).padding(horizontal = 13.dp),
+            .clearAndSetSemantics { contentDescription = "Proactive"; stateDescription = says; liveRegion = LiveRegionMode.Polite }.dim(away).padding(horizontal = 13.dp),
         Arrangement.spacedBy(6.dp), Alignment.CenterVertically,
     ) {
         Orb(state)
@@ -205,7 +210,7 @@ private fun SheetContent(p: Proactive) {
     }
     Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) {
         Row(Modifier.padding(horizontal = 20.dp).padding(top = 6.dp, bottom = 20.dp).semantics(mergeDescendants = true) {}, Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-            Orb(state, 38.dp, Modifier.alpha(if (away) 0.45f else 1f))
+            Orb(state, 38.dp, Modifier.dim(away))
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Words(if (away) store.awayTitle else words(if (p.waiting.isEmpty()) state else Proactive.Orb.HAS, p.waiting.size), Type.headline)
                 Words(when {

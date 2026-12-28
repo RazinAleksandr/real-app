@@ -133,6 +133,8 @@ class MainActivity : ComponentActivity() {
         intent.getStringExtra("proactive")?.let { s -> model.demo?.let { model.proactive.demo(it.proactive, s) } }
         if (intent.getBooleanExtra("orb", false)) model.proactive.showing = true
         intent.getStringExtra("moment")?.let { model.proactive.ask(it) }
+        // --es remind n9 --ei in 10: the note's own alarm, that many seconds from now
+        intent.getStringExtra("remind")?.let(model.journal::note)?.let { Reminders.sync(this, listOf(it.copy(remindAt = System.currentTimeMillis() + intent.getIntExtra("in", 10) * 1000.0))) }
         intent.getStringExtra("tab")?.let { model.tab = Tab.valueOf(it) }
         intent.getStringExtra("note")?.let { model.openingNote = it }
         intent.getStringExtra("clip")?.let { getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("link", it)) }
