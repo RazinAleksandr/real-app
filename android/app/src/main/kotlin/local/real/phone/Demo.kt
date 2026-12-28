@@ -9,12 +9,21 @@ import realkit.ChatMessage
 import realkit.RealJson
 import realkit.SlashCommand
 import realkit.Space
+import realkit.TeamLink
 
-class Demo(context: Context) {
+/** `team`: the debug builds' larger world of chats, assets/teams-<team>.json. */
+class Demo(context: Context, team: String? = null) {
     @Serializable
-    private data class World(val spaces: List<Space>, val agents: List<Agent>, val plan: List<ChatMessage>, val streamingReply: String)
+    private data class World(val spaces: List<Space>, val agents: List<Agent>, val plan: List<ChatMessage>, val streamingReply: String, val links: List<TeamLink> = emptyList())
 
-    private val world = RealJson.decodeFromString<World>(context.assets.open("demo.json").use { it.readBytes().decodeToString() })
+    @Serializable
+    private data class TeamWorld(val agents: List<Agent>, val links: List<TeamLink>)
+
+    private val world = context.assets.run {
+        fun read(name: String) = open(name).use { it.readBytes().decodeToString() }
+        val w = RealJson.decodeFromString<World>(read("demo.json"))
+        if (team == null) w else RealJson.decodeFromString<TeamWorld>(read("teams-$team.json")).let { w.copy(agents = it.agents, links = it.links) }
+    }
     private val start = System.currentTimeMillis()
 
     /** A time in demo.json is minutes ago, negative. */
@@ -22,6 +31,8 @@ class Demo(context: Context) {
 
     val spaces get() = world.spaces
     val agents = world.agents.map { it.copy(lastActive = at(it.lastActive), branchedAt = at(it.branchedAt)) }
+
+    val links = world.links.map { it.copy(since = at(it.since), at = at(it.at)) }
 
     fun messages(id: String): List<ChatMessage> {
         val a = agents.firstOrNull { it.id == id }

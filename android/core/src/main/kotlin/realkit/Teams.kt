@@ -2,6 +2,7 @@
 // as ios/RealKit Teams.swift and the web's map/team.js, so a chat stands in the same group everywhere.
 package realkit
 
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -10,6 +11,7 @@ import kotlinx.serialization.json.doubleOrNull
 
 /** The messages of one chat to another (`delegates` of GET /api/graph): the first and the last one's time (ms), when the
  * computer knows them. */
+@Serializable
 data class TeamLink(val source: String, val target: String, val since: Double? = null, val at: Double? = null)
 
 object TeamLinks {
