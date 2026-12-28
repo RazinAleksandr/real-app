@@ -1,0 +1,116 @@
+// Typed calls over a relay session, as ios/RealKit RealAPI. `suffix`: the machine's part of the ids the phone lists,
+// taken off the ids sent to it and put on the chats and Spaces it answers.
+package realkit
+
+import java.net.URLEncoder
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.decodeFromJsonElement
+
+/** A refusal as the computer answers it: `{ error, message, … }`; a body that is not JSON keeps only the status. */
+class ApiException(
+    val status: Int, val code: String?, private val said: String?, val spaceId: String? = null, val path: String? = null, val agent: String? = null,
+) : Exception(said ?: code ?: "The computer answered $status") {
+    /** The agent has to trust the chat's folder first (`path`): ask, trust it, and try again. */
+    val isUntrusted get() = status == 409 && code == "untrusted"
+
+    @Serializable
+    private data class Body(val error: String? = null, val message: String? = null, val spaceId: String? = null, val path: String? = null, val agent: String? = null)
+
+    companion object {
+        fun decode(status: Int, body: ByteArray): ApiException {
+            val e = runCatching { RealJson.decodeFromString<Body>(body.decodeToString()) }.getOrNull()
+            return ApiException(status, e?.error, e?.message, e?.spaceId, e?.path, e?.agent)
+        }
+    }
+}
+
+/** A JSON body from plain values. */
+fun json(vararg fields: Pair<String, Any?>): JsonObject = JsonObject(fields.associate { (k, v) -> k to element(v) })
+
+private fun element(v: Any?): JsonElement = when (v) {
+    null -> JsonNull
+    is JsonElement -> v
+    is Boolean -> JsonPrimitive(v)
+    is Number -> JsonPrimitive(v)
+    is Iterable<*> -> JsonArray(v.map(::element))
+    is Map<*, *> -> JsonObject(v.entries.associate { (k, x) -> k.toString() to element(x) })
+    else -> JsonPrimitive(v.toString())
+}
+
+fun escape(s: String): String = URLEncoder.encode(s, "UTF-8").replace("+", "%20").replace("*", "%2A").replace("%7E", "~")
+
+class RealApi(val relay: RelayClient, val suffix: String? = null) {
+    private fun local(id: String) = MachineId.strip(id, suffix)
+    private fun agent(id: String) = "/api/agents/${escape(local(id))}"
+
+    suspend fun call(method: String, path: String, body: JsonObject? = null): ByteArray {
+        val r = relay.request(method, path, body?.toString()?.toByteArray())
+        if (r.status !in 200..299) throw ApiException.decode(r.status, r.body)
+        return r.body
+    }
+
+    private suspend inline fun <reified T> get(path: String): T = RealJson.decodeFromString(call("GET", path).decodeToString())
+    private suspend inline fun <reified T> post(path: String, body: JsonObject): T = RealJson.decodeFromString(call("POST", path, body).decodeToString())
+
+    @Serializable
+    data class Health(val ok: Boolean = false, val version: String? = null, val features: Map<String, JsonElement>? = null)
+
+    suspend fun health(): Health = get("/api/health")
+
+    /** One chat this app cannot read never hides the others. */
+    suspend fun agents(): List<Agent> = decodeAgents(RealJson.parseToJsonElement(call("GET", "/api/agents").decodeToString())).map { it.onMachine(suffix) }
+    suspend fun spaces(): List<Space> = get<List<Space>>("/api/spaces").map { it.onMachine(suffix) }
+
+    suspend fun messages(agentId: String, after: String? = null, before: String? = null, limit: Int = 60): MessagesPage {
+        val q = listOfNotNull("limit=$limit", after?.let { "after=" + escape(it) }, before?.let { "before=" + escape(it) })
+        return get("${agent(agentId)}/messages?${q.joinToString("&")}")
+    }
+
+    /** Types into the chat; `submit` adds Enter. */
+    suspend fun send(agentId: String, text: String, submit: Boolean = true) { call("POST", "${agent(agentId)}/send", json("text" to text, "submit" to submit)) }
+
+    /** Pin, archive, rename. */
+    suspend fun patch(agentId: String, body: JsonObject) { call("PATCH", agent(agentId), body) }
+
+    /** Starts a chat that is not running, as its terminal does when it opens. */
+    suspend fun resume(agentId: String) { call("POST", "${agent(agentId)}/resume", json()) }
+
+    suspend fun seen(agentId: String) { call("POST", "${agent(agentId)}/seen", json()) }
+
+    @Serializable private data class Ok(val ok: Boolean? = null)
+
+    /** Trusts a folder for an agent: the answer to a 409 `untrusted`. */
+    suspend fun trust(path: String, agentKind: String, account: String? = null) {
+        val body = if (account == null) json("path" to path, "agentKind" to agentKind) else json("path" to path, "agentKind" to agentKind, "account" to account)
+        if (post<Ok>("/api/trust", body).ok == false) {
+            val name = AgentKind.name(agentKind)
+            throw ApiException(200, "not_trusted", "$name still doesn’t trust $path. Open it once in a terminal there and answer its question.")
+        }
+    }
+
+    @Serializable private data class Commands(val commands: List<SlashCommand> = emptyList())
+
+    suspend fun commands(agentId: String): List<SlashCommand> = get<Commands>("${agent(agentId)}/commands").commands
+
+    @Serializable private data class Saved(val path: String)
+
+    /** A file for a chat: the computer keeps it for a week and answers its path there. */
+    suspend fun upload(name: String, data: ByteArray, mime: String): String {
+        val r = relay.request("POST", "/api/uploads?name=${escape(name)}", data, mime)
+        if (r.status !in 200..299) throw ApiException.decode(r.status, r.body)
+        return RealJson.decodeFromString<Saved>(r.body.decodeToString()).path
+    }
+
+    /** The chat's terminal: its screen comes as bytes, keys go as text, `{"type":"resize",…}` fits it. */
+    fun terminal(agentId: String, cols: Int, rows: Int) = relay.socket("/ws/term?agent=${escape(local(agentId))}&cols=$cols&rows=$rows")
+
+    companion object {
+        fun decodeAgents(list: JsonElement?): List<Agent> =
+            (list as? JsonArray).orEmpty().mapNotNull { runCatching { RealJson.decodeFromJsonElement<Agent>(it) }.getOrNull() }
+    }
+}
