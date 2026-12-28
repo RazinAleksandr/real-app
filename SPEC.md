@@ -301,6 +301,7 @@ regardless.
 | POST | `/api/machines/connect` | `{host, name?}` | Connect a Server: over SSH to `host` (an alias or `user@host`), runs `orbit pair --json` there and pairs from that link (as `POST /api/machines`, `ssh: host`). This Mac only; 400 `bad_host`, `ssh_unknown_host`, `ssh_host_key`; 401 `ssh_auth`; 404 `no_real` (with `docs`); 409 `several_users` (with `users`); 502 `ssh_failed`, `no_invite`; 504 `ssh_timeout`; then the errors of `POST /api/machines` |
 | PATCH | `/api/machines/:id` | `{name}` | renames it here (400 `bad_name`); this Mac only |
 | DELETE | `/api/machines/:id` | | forgets it here and, if it answers, removes this Real from its devices; its Spaces and chats leave the lists. This Mac only |
+| * | `/api/lists…` | | Shared lists, a probe: only with `sharedLists: true` in `config.json` (404 without), this computer only. `GET`/`POST /api/lists` (`{title, name}` makes one, `{link, name}` joins), `GET /api/lists/:id`, `POST …/items`, `PATCH …/items/:item` (`{fields, agent?, resolve?}`), `POST …/invite`, `DELETE …/people/:person`, `POST …/leave`. How it works, keys and threats: [docs/shared-lists.md](docs/shared-lists.md) |
 | GET | `/api/m/:short/files?path=` | | a file of that machine's chat, through it, as `/api/files` there (inside its Spaces only), with the same sandbox headers |
 | GET | `/api/push` | | `{publicKey, subscriptions}` (VAPID) |
 | POST | `/api/push/subscribe` | `{subscription, label}` | stores a `PushSubscription` (https endpoint + keys) |

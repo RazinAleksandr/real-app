@@ -1,0 +1,24 @@
+// The relay with shared lists, for the probe (server/test/lists-relay.mjs, wrangler dev). NOT deployed: wrangler.jsonc
+// is the relay people use, and it has no lists until they ship.
+{
+  "name": "real-relay-lists-probe",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-11-01",
+  "durable_objects": {
+    "bindings": [
+      { "name": "HOSTS", "class_name": "RelayHost" },
+      { "name": "LISTS", "class_name": "SharedListRoom" },
+      { "name": "LIST_REGISTRY", "class_name": "ListRegistry" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["RelayHost"] },
+    { "tag": "v2", "new_sqlite_classes": ["SharedListRoom", "ListRegistry"] }
+  ],
+  "ratelimits": [
+    { "name": "LIST_CREATE", "namespace_id": "4701", "simple": { "limit": 30, "period": 60 } },
+    { "name": "LIST_CONNECT", "namespace_id": "4702", "simple": { "limit": 300, "period": 60 } }
+  ],
+  "vars": { "MAX_LISTS": "10000" },
+  "observability": { "enabled": false }
+}

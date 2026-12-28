@@ -32,7 +32,7 @@ import { allIPv4, isLoopback, redeemPairCode, remoteInfo, requestToken } from '.
 import { addTerminalClient } from './lib/deliver.js';
 import { listCommands } from './lib/commands.js';
 import { hasSubscriptions, notifyPayload, pushInfo, reminderPayload, sendPush, subscribe, unsubscribe } from './lib/push.js';
-import { clearDevicePush, firstStartPairing, hasPushDevices, hostIdentity, internalOk, newOffer, onRelayChange, pushToDevices, relayEnabled, relayInfo, revokeDevice, setDevicePush, setRelayEnabled, startRelay, stopRelay } from './lib/relay.js';
+import { clearDevicePush, firstStartPairing, hasPushDevices, hostCredentials, hostIdentity, internalOk, newOffer, onRelayChange, pushToDevices, relayEnabled, relayInfo, relayUrl, revokeDevice, setDevicePush, setRelayEnabled, startRelay, stopRelay } from './lib/relay.js';
 import { cleanUploads, saveUpload } from './lib/uploads.js';
 import { JournalVoice } from './lib/journal-voice.js';
 import { JournalWork } from './lib/journal-work.js';
@@ -45,6 +45,7 @@ import { starRepo, starStatus } from './lib/star.js';
 import { HEADLESS, LISTEN_HOST, PUBLIC_URL, capabilities, hasCtx } from './lib/host.js';
 import { Usage } from './lib/usage.js';
 import { machines } from './lib/machines.js';
+import { lists } from './lib/lists.js';
 import { sshHosts, fetchInvite } from './lib/ssh.js';
 import { Brain } from './lib/brain.js';
 import { initPermissions, permissionsPayload, setDefaultMode } from './lib/permissions.js';
@@ -352,6 +353,12 @@ async function api(req, res, url, auth = {}) {
   if (m === 'GET' && p === '/api/spaces') return [...spacesPayload(await getWindows().catch(() => null)), ...machines.spaces()];
   // Other machines (lib/machines.js): the list for every page; adding, renaming and removing for the owner only.
   if (p === '/api/machines' || p.startsWith('/api/machines/')) return machinesApi(req, m, p, auth);
+  // Shared lists (lib/lists.js): a probe, off unless config.sharedLists; no page uses it yet.
+  if (config.sharedLists === true && (p === '/api/lists' || p.startsWith('/api/lists/'))) {
+    if (!owner(auth)) throw new HttpError(403, { error: 'local_only', message: 'Shared lists are used on this computer only.' });
+    const done = await lists.route(m, p, m === 'GET' || m === 'DELETE' ? {} : await readBody(req), () => ({ relay: relayUrl(), host: hostCredentials() }));
+    if (done !== undefined) return done;
+  }
   // A chat or Space of another machine: to that machine, its ids rewritten both ways.
   if ((mm = p.match(/^\/api\/(agents|spaces)\/([^/]+)(\/.*)?$/))) {
     const r = machines.route(decodeURIComponent(mm[2]));
@@ -1165,6 +1172,7 @@ local.listen(config.port, listenHost, () => {
   writeCliCommand(config.port, ['0.0.0.0', '::'].includes(listenHost) ? '127.0.0.1' : listenHost);
   startRelay(config.port);
   machines.start();
+  if (config.sharedLists === true) lists.start();
   if (HEADLESS) firstStartPairing().catch((e) => console.error('[orbit] pairing code:', e.message));
 });
 
@@ -1235,6 +1243,7 @@ function shutdown() {
   closeExternal();
   stopRelay();
   machines.stop();
+  lists.stop();
   local.close();
   setTimeout(() => process.exit(0), 200).unref();
 }
