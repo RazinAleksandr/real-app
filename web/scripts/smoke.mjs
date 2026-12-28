@@ -3802,7 +3802,9 @@ try {
   });
 
   await check('A project in Git: Run in lists its copies (the main one first, picked), then its folder and the Space root; a plain clone has no folder row; the last copy is remembered per project; Codex outside the copies is told; New Space warns about a repository or a folder of copies; the texts say one folder per product', async () => {
-    const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    // Tall enough that General is in view under the Space header's seven agents: in a scrolled list the first click on
+    // its + moves the list instead.
+    const p = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
     watch(p);
     const rows = () => p.locator('.new-form .run-in .ri-opt').evaluateAll((els) => els.map((e) => `${e.querySelector('code').textContent}|${e.getAttribute('aria-checked')}`));
     const openForm = async () => {
@@ -5566,7 +5568,7 @@ try {
   });
 
   await check('Sidebar: drag a chat onto a project (its header, folded or not, or one of its chats) or onto General: Move to Project; a chat run inside a project folder is not moved and nothing lights up', async () => {
-    // Tall enough for the Space header's six agents and every project: a drag that scrolls the list is not delivered.
+    // Tall enough for the Space header's seven agents and every project: a drag that scrolls the list is not delivered.
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, colorScheme: 'dark' });
     const p = await ctx.newPage();
     watch(p);
