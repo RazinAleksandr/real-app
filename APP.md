@@ -416,7 +416,7 @@ uninstalls it; the installer of a push to `main` is the one `app/release.sh` att
 **Icon.** `Real.ico` has every size Windows asks for: 16, 20, 24, 32, 40, 48, 64, 96, 128 and 256 px. From 40 px up it
 is the Mac icon (`app/Resources/AppIcon.png`) cropped to its rounded square. At 16 to 32 px the R. is drawn again from
 `web/public/icon.svg`: flat, a little larger, the letter's height and edges on whole pixels and the dot a pixel clear
-of it, so it stays readable. It is Real.exe's icon resource (shortcuts, Settings → Apps, a pinned taskbar button), the
+of it, so it stays readable; a thin light edge shows the square on a dark taskbar. It is Real.exe's icon resource (shortcuts, Settings → Apps, a pinned taskbar button), the
 window's icon at the system's size (title bar, taskbar, Alt+Tab), the notification area's, and Setup's and the
 uninstaller's (`SetupIconFile`). The installer's pictures, Real's icon on the dark of its square for the Finished page
 and on white for the header, come from the same script. The workflow compares what Windows extracts from
