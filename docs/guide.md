@@ -947,6 +947,10 @@ Settings → About check now. Real only updates a copy in an Applications folder
 new installer and checks it against the release, and Restart to update installs it and opens Real again; Check for
 Updates… is in the notification-area menu. Real from the Microsoft Store is updated by the Store.
 
+A large new feature shows one small window after the update: what it is, **Try It** and **Not Now**. It comes once, some
+time after the start, when you are not typing and no chat on screen needs you. The iPhone app has the same. Nothing is
+sent or counted.
+
 Now and then, when a chat has just finished, Real asks for a star on GitHub ("Enjoying Real?"); What's new ends with
 the same ask in one line. **Later** asks again in two days, five times at most; **Don't ask again** ends it, and so
 does a star.

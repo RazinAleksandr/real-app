@@ -21,6 +21,9 @@ targets:
     platform: iOS
     sources:
       - path: ../app/Sources/JournalReminders.swift
+      # the new-feature sheet's entries, the same as the web UI's
+      - path: ../web/src/intros.json
+        buildPhase: resources
       - path: Real
         type: syncedFolder
     dependencies:
