@@ -53,7 +53,7 @@ final class NewChatUITests: XCTestCase {
     app.navigationBars.buttons.firstMatch.tap()
     XCTAssertEqual((app.buttons["atlas"].value as? String)?.contains("Collapsed"), true, "+ does not open the project")
     app.buttons["atlas"].tap()
-    XCTAssertTrue(row(app, "atlas-passkeys").waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["atlas-passkeys"].firstMatch.waitForExistence(timeout: 5))
     XCTAssertFalse(app.buttons["New Chat"].exists, "+ is the only button for a new chat in the project")
   }
 
