@@ -218,7 +218,7 @@ try {
     const p = await browser.newPage({ viewport: { width: 1440, height: 1100 } });
     p.setDefaultTimeout(5000);
     try {
-      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&features=journalActions`);
       await p.click('.row-agent:has-text("ledger-csv-import")');
       const quote = 'CSV import';
       await p.locator('.xterm-rows > div').filter({ hasText: 'Make the CSV import' }).first().waitFor();
@@ -494,7 +494,7 @@ try {
 
   await check('Space header shows the window state and when it was saved', async () => {
     const txt = (await page.locator('.space-windows .sw-state').innerText()).replace(/\s+/g, ' ').trim();
-    expect(/^Open · Chrome 3 · VS Code · saved (just now|\d+s ago|\d+[mh] ago)$/.test(txt), `state: ${txt}`);
+    expect(/^3 desktops · 7 windows · saved (just now|\d+s ago|\d+[mh] ago)$/.test(txt), `state: ${txt}`);
     expect(await page.locator('.sw-enter.primary:has-text("Enter")').isEnabled(), 'Enter is not a primary button');
     expect((await page.locator('.mini-btn').count()) === 0, 'old Open/Close/Save mini buttons still shown');
   });
@@ -1345,7 +1345,7 @@ try {
   await check('history lookup opens the chat from an earlier reply without drafting the search', async () => {
     const p = await browser.newPage();
     try {
-      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&demo=simple`);
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&demo=simple&features=sessionSearch`);
       await p.waitForSelector('.activity-bar');
       await p.keyboard.press('Meta+k');
       await p.keyboard.type('session where I fixed the empty cart');
@@ -1360,11 +1360,22 @@ try {
     } finally { await p.close(); }
   });
 
+  await check('proactive (on hold): with the flag off, no orb and no Proactive items in the Space and project menus', async () => {
+    expect((await page.locator('.orb-btn').count()) === 0, 'an orb without the feature');
+    await page.click('.space-menu-btn');
+    await page.waitForSelector('.cm-item:has-text("New Chat")');
+    expect((await page.locator('.cm-item:has-text("Proactive")').count()) === 0, 'the Space menu offers Proactive');
+    await page.keyboard.press('Escape');
+    await page.click('.row-project:has-text("ledger")', { button: 'right' });
+    await page.waitForSelector('.cm-item:has-text("Copy Path")');
+    expect((await page.locator('.cm-item:has-text("Proactive")').count()) === 0, 'the project menu offers Proactive');
+    await page.keyboard.press('Escape');
+  });
 
-  await check('palette search: typed words find chats by name and conversation, with the matched passage in bold; Enter opens, Cmd+Enter opens to the side', async () => {
+  await check('palette search (features=sessionSearch): typed words find chats by name and conversation, with the matched passage in bold; Enter opens, Cmd+Enter opens to the side', async () => {
     const p = await browser.newPage();
     try {
-      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&demo=simple`);
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&demo=simple&features=sessionSearch`);
       await p.waitForSelector('.activity-bar');
       await p.keyboard.press('Meta+k');
       await p.keyboard.type('empty cart');
@@ -1392,11 +1403,11 @@ try {
     } finally { await p.close(); }
   });
 
-  await check('palette: chats that come a moment later never take the place of the selected row: a command, one picked with the keys; what only resembles the words gives way to the best answer', async () => {
+  await check('palette (features=sessionSearch): chats that come a moment later never take the place of the selected row: a command, one picked with the keys; what only resembles the words gives way to the best answer', async () => {
     const p = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     p.setDefaultTimeout(5000);
     try {
-      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&features=sessionSearch`);
       await p.waitForSelector('.row-agent');
       const rows = () => p.locator('.pal-item .pal-label').allInnerTexts();
       const selected = () => p.locator('.pal-item.sel .pal-label').innerText();
@@ -1446,11 +1457,11 @@ try {
     } finally { await p.close(); }
   });
 
-  await check('palette: the whole name of a command is that command, in any case and with spaces around it: first, selected, run by Enter, nothing routed; a word more and it is a request again', async () => {
+  await check('palette (features=sessionSearch): the whole name of a command is that command, in any case and with spaces around it: first, selected, run by Enter, nothing routed; a word more and it is a request again', async () => {
     const p = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     p.setDefaultTimeout(5000);
     try {
-      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&features=sessionSearch`);
       await p.click('.row-agent:has-text("atlas-main")');
       await p.click('.row-agent:has-text("ledger-perf")');
       await p.waitForFunction(() => document.querySelectorAll('.tab').length === 2);
@@ -1479,11 +1490,12 @@ try {
     } finally { await p.close(); }
   });
 
-  // The proactive layer: one orb, its panel with the level slider, the moment card in its chat (Yes / Later / No).
+  // The proactive layer (on hold: features=proactive): one orb, its panel with the level slider, the moment card in its
+  // chat (Yes / Later / No).
   const proactivePage = async (q = '', opts = { viewport: { width: 1440, height: 900 } }) => {
     const p = await browser.newPage(opts);
     p.setDefaultTimeout(5000);
-    await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1${q}`);
+    await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&features=proactive${q}`);
     await p.waitForSelector(opts.isMobile ? '.app' : '.activity-bar');
     return p;
   };
@@ -1876,7 +1888,7 @@ try {
   await check('no orchestrators: no mode switch, no section, nothing in the menus or ⌘K', async () => {
     expect((await page.locator('.space-meta .seg').count()) === 0, 'mode switch still shown');
     const order = await page.locator('.row-section .row-label').allTextContents();
-    expect(order.join(',').startsWith('Projects,General'), `sections: ${order.join(',')}`);
+    expect(order.filter((x) => x !== 'Windows').join(',').startsWith('Projects,General'), `sections: ${order.join(',')}`);
     await page.click('.space-menu-btn');
     await page.waitForSelector('.cm-item:has-text("New Chat")');
     expect((await page.locator('.cm-item:has-text("Orchestrator")').count()) === 0, 'the Space menu offers an orchestrator');
@@ -2010,6 +2022,171 @@ try {
     await page.click('.ab-space[title^="Northwind"]');
   });
 
+  // Tidy Up on its own page and world (fixtures-tidy.js)
+  const tidyPage = async (run, { query = 'tidy=1', proactive = 'quiet', ...options } = {}) => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', ...options });
+    try {
+      const p = await ctx.newPage();
+      const errors = [];
+      p.on('pageerror', (e) => errors.push(e.message));
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&features=proactive&proactive=${proactive}&${query}`);
+      await p.waitForSelector(options.isMobile ? '.m-row, .m-card' : '.row-agent');
+      const sent = (path) => p.evaluate((x) => (globalThis.__orbitFixtureRequests || []).filter((r) => r.path.startsWith(x)).map((r) => ({ method: r.method, body: r.body })), path);
+      await run(p, sent);
+      expect(!errors.length, `page errors: ${errors}`);
+    } finally {
+      await ctx.close();
+    }
+  };
+  const untilSome = async (fn) => { for (let i = 0; i < 40; i++) { const v = await fn(); if (v) return v; await page.waitForTimeout(150); } return null; };
+  const runCommand = async (p, words) => {
+    await p.keyboard.press('Meta+k');
+    await p.waitForSelector('.pal-input');
+    await p.keyboard.type(`>${words}`);
+    await p.waitForSelector(`.pal-item:has-text("${words}")`);
+    await p.keyboard.press('Enter');
+  };
+
+  await check('Tidy Up: the card in the orb’s panel says how many and why; Archive takes them all, one Undo brings them back', () => tidyPage(async (p, sent) => {
+    await p.click('.orb-btn');
+    const card = await p.locator('.td-card').innerText();
+    const n = Number(/^(\d+) chats can go to the archive/.exec(card)?.[1]);
+    expect(n > 10 && /2 without their folder/.test(card) && /3 with one message/.test(card) && /quiet for 14 days/.test(card), card);
+    await p.click('.td-card .btn:has-text("Archive")');
+    await p.waitForSelector(`.td-done:has-text("Archived ${n} chats")`);
+    const ids = (await sent('/api/tidy/archive'))[0].body.ids;
+    expect(ids.length === n, `asked for ${ids.length}`);
+    await p.click('.td-done .link:has-text("Undo")');
+    await p.waitForSelector('.td-done', { state: 'detached' });
+    expect(!(await p.locator('.td-card').count()), 'chats brought back were suggested again');
+    expect(await p.locator('.row-agent:has-text("offsite-agenda")').count() || await p.locator('.row-more').count(), 'the chats did not come back');
+  }));
+
+  await check('Tidy Up: Review keeps the unticked ones; Not Now asks nothing for a month; ⌘K “Tidy Up Chats…” always works', () => tidyPage(async (p, sent) => {
+    await p.click('.orb-btn');
+    await p.click('.td-card .btn:has-text("Not Now")');
+    await p.waitForSelector('.td-card', { state: 'detached' });
+    await p.click('.orb-btn');
+    await runCommand(p, 'Tidy Up Chats');
+    await p.waitForSelector('.td-review');
+    const n = await p.locator('.td-review .td-row').count();
+    expect(n > 10, `${n} rows in Review`);
+    await p.click('.td-review .td-row:has-text("offsite-agenda")');
+    await p.waitForSelector('.td-foot:has-text("1 will stay")');
+    await p.click(`.td-review .btn.primary:has-text("Archive ${n - 1}")`);
+    await p.waitForSelector(`.toast:has-text("Archived ${n - 1} chats")`);
+    const { body } = (await sent('/api/tidy/archive'))[0];
+    expect(body.ids.length === n - 1 && body.keep.length === 1, JSON.stringify([body.ids.length, body.keep]));
+    await p.click('.toast:has-text("Archived") button:has-text("Undo")');
+    await p.waitForSelector('.toast:has-text("Archived")', { state: 'detached' });
+    expect((await sent('/api/tidy/undo')).length === 1, 'no Undo sent');
+  }));
+
+  await check('Tidy Up: the rows on screen fly to the orb in less than a second', () => tidyPage(async (p) => {
+    // the old chats are behind "Show N older": on screen first
+    for (let n = 0; n < 12 && await p.locator('.sidebar .row-more:has-text("older")').count(); n++) await p.locator('.sidebar .row-more:has-text("older")').first().click();
+    await p.locator('.row-agent:has-text("offsite-agenda")').first().scrollIntoViewIfNeeded();
+    await p.click('.orb-btn');
+    const ms = await p.evaluate(async () => {
+      [...document.querySelectorAll('.td-card .btn')].find((b) => b.textContent.startsWith('Archive')).click();
+      for (let i = 0; i < 300 && !document.querySelector('.tidy-pill'); i++) await new Promise((r) => setTimeout(r, 10)); // the server's answer
+      const t = performance.now();
+      const pills = document.querySelectorAll('.tidy-pill').length;
+      while (document.querySelector('.tidy-fly')) await new Promise((r) => setTimeout(r, 10));
+      return { ms: performance.now() - t, pills };
+    });
+    expect(ms.pills > 0 && ms.pills <= 14 && ms.ms < 1500, JSON.stringify(ms)); // by design 0.9 s; a busy machine is slower
+  }, { reducedMotion: 'no-preference' }));
+
+  await check('Tidy Up: this window tells what it holds: its tabs, unsent text, the chat on screen', () => tidyPage(async (p, sent) => {
+    await p.click('.row-agent:has-text("atlas-main")');
+    const id = await p.locator('.row-agent:has-text("atlas-main")').getAttribute('data-agent');
+    await p.evaluate(() => localStorage.setItem('orbit.chatDraft.some-chat', 'half a thought'));
+    const said = await untilSome(async () => (await sent('/api/tidy/held')).map((r) => r.body).find((b) => b.ids.includes(id) && b.viewing.includes(id) && b.ids.includes('some-chat')));
+    expect(said && said.client && said.window, 'no report with the tab and the draft');
+  }));
+
+  await check('Archive: when and why, find, Unarchive several; a chat found in ⌘K says Archived', () => tidyPage(async (p, sent) => {
+    await runCommand(p, 'Open Archive');
+    await p.waitForSelector('.td-arch');
+    const row = (name) => p.locator(`.td-arch:has-text("${name}")`);
+    expect(/Quiet for a while/.test(await row('contexts-icons').innerText()) && /By you/.test(await row('interview-questions').innerText()), 'why');
+    expect(/Claude Code deletes its own chats after 30 days without use/.test(await p.locator('.us-lead').innerText()), 'the line about Claude');
+    await row('atlas-0-9-notes').locator('input').check();
+    await row('tool-names-poll').locator('input').check();
+    await p.click('.td-picked .btn:has-text("Unarchive")');
+    await row('tool-names-poll').waitFor({ state: 'detached' });
+    expect((await sent('/api/archive/restore'))[0].body.ids.length === 2, 'Unarchive of two');
+    await p.locator('.td-find input').click();
+    await p.keyboard.type('proposal');
+    await p.waitForFunction(() => document.querySelectorAll('.td-arch').length === 1);
+    await p.keyboard.press('Meta+k');
+    await p.waitForSelector('.pal-input');
+    await p.keyboard.type('ledger-v1-import');
+    await p.waitForSelector('.pal-item:has-text("ledger-v1-import") .tag:has-text("Archived")');
+  }));
+
+  await check('Archive: Delete Older Than 30 Days… counts what goes, sub-agents too, names a failure, and is not there with nothing to delete', () => tidyPage(async (p, sent) => {
+    await runCommand(p, 'Open Archive');
+    await p.click('.btn:has-text("Delete Older Than 30 Days…")');
+    const q = await p.locator('.modal').innerText();
+    expect(/Delete 4 chats\?/.test(q) && /2 sub-agent chats under them will go too/.test(q) && /cannot be undone/.test(q), q);
+    await p.waitForFunction(() => document.activeElement?.textContent === 'Cancel', null, { timeout: 3000 }); // Enter must not delete
+    await p.click('.modal .btn:has-text("Delete 4")');
+    const t = await p.locator('.toast:has-text("Deleted 3")').innerText();
+    expect(/1 chat stayed/.test(t) && /proposal-2025-draft: It is open in another terminal/.test(t), t);
+    expect((await sent('/api/archive/delete'))[0].body.ids.length === 4, 'asked for 4');
+    // a chat of an agent without a command has no Delete; one that cannot go now says why
+    await p.click('.td-arch:has-text("atlas-0-9-notes")', { button: 'right' });
+    await p.waitForSelector('.cm-item:has-text("Unarchive")');
+    expect(!(await p.locator('.cm-item:has-text("Delete")').count()), 'Delete on a Claude chat');
+    await p.keyboard.press('Escape');
+    await p.click('.td-arch:has-text("hello")', { button: 'right' });
+    await p.waitForSelector('.cm-item:has-text("Delete…")[disabled]');
+    await p.keyboard.press('Escape');
+  }, { query: 'tidy=fail' }));
+
+  await check('Archive with nothing old: no Delete Older button; Settings → Chats has the period and the switch', () => tidyPage(async (p, sent) => {
+    await runCommand(p, 'Open Archive');
+    await p.waitForSelector('.td-arch:has-text("blog-draft")');
+    expect(!(await p.locator('.btn:has-text("Delete Older")').count()), 'a button with nothing to delete');
+    await p.keyboard.press('Meta+,');
+    await p.click('.sp-seg[aria-label="Tidy up chats not used for"] >> text=30 days');
+    await p.click('.sp-switch[aria-label="Archive old chats by itself"]');
+    const put = await untilSome(async () => { const r = (await sent('/api/tidy')).filter((x) => x.method === 'PUT' && ('days' in x.body || 'auto' in x.body)); return r.length === 2 && r; });
+    expect(put && put[0].body.days === 30 && put[1].body.auto === true, JSON.stringify(put));
+  }, { query: 'x=1' }));
+
+  await check('Archive: what Real archived by itself is said there, with Undo, only while there is no orb', async () => {
+    await tidyPage(async (p, sent) => {
+      expect(!(await p.locator('.orb-btn').count()), 'an orb with Proactive off');
+      await runCommand(p, 'Open Archive');
+      await p.waitForSelector('.td-by-itself:has-text("Archived 6 chats")');
+      const n = await p.locator('.td-arch').count();
+      await p.click('.td-by-itself .link:has-text("Undo")');
+      await p.waitForSelector('.td-by-itself', { state: 'detached' });
+      await p.waitForFunction((was) => document.querySelectorAll('.td-arch').length === was - 6, n);
+      expect((await sent('/api/tidy/undo'))[0].body.id === 'by-itself', 'not the batch');
+    }, { query: 'tidy=auto', proactive: 'none' });
+    await tidyPage(async (p) => {
+      await runCommand(p, 'Open Archive');
+      await p.waitForSelector('.td-arch');
+      expect(!(await p.locator('.td-by-itself').count()), 'said twice');
+      await p.click('.orb-btn');
+      await p.waitForSelector('.td-done:has-text("Archived 6 chats")');
+    }, { query: 'tidy=auto' });
+  });
+
+  await check('a pinned chat Claude Code is about to delete says so; the phone has no Tidy Up card and keeps its Archived list', async () => {
+    await tidyPage(async (p) => {
+      await p.click('.row-agent:has-text("release-checklist")');
+      await p.waitForSelector('.td-expiry:has-text("A new message keeps it")');
+    });
+    await tidyPage(async (p) => {
+      expect(!(await p.locator('.td-card').count()), 'a card on the phone');
+    }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  });
+
   await check('dormant agent: Resume then attach', async () => {
     await page.click('.row-agent:has-text("evals-report")');
     await page.waitForSelector('.agent-panel:has-text("is not running")');
@@ -2079,15 +2256,15 @@ try {
     await page.waitForSelector('.toast:has-text("Save windows")');
   });
 
-  await check('browser: Enter focuses open windows, opens closed ones; Close closes (windows API)', async () => {
+  await check('browser: Enter brings open windows forward and opens the rest; Close closes (windows API)', async () => {
     const calls = () => page.evaluate(() => globalThis.__orbitFixtureCalls || []);
-    // Northwind is open: Enter = POST .../windows/focus, with a spinner on the header meanwhile
+    // Enter = POST .../windows/open, open or not (ctx opens only what is missing), with a spinner on the header meanwhile
     await page.click('.sw-enter');
     await page.waitForSelector('.space-view .pane-title .pane-title-busy');
     await page.waitForSelector('.toast:has-text("Entering Northwind")');
     await page.waitForSelector('.toast:has-text("Entered Northwind")', { timeout: 4000 });
     await page.waitForSelector('.space-view .pane-title .pane-title-busy', { state: 'detached' });
-    expect((await calls()).includes('POST /api/spaces/northwind/windows/focus'), `calls: ${(await calls()).join(', ')}`);
+    expect((await calls()).includes('POST /api/spaces/northwind/windows/open'), `calls: ${(await calls()).join(', ')}`);
     // Personal is closed: Close is disabled, Enter = POST .../windows/open
     await page.click('.ab-space[data-space="personal"]');
     await page.waitForSelector('.space-windows .sw-state:has-text("Closed")');
@@ -2102,7 +2279,129 @@ try {
     await page.waitForSelector('.space-view .pane-title:has-text("Northwind")');
   });
 
+  await check('Windows section: the saved windows by desktop, the desktop shown now', async () => {
+    const sec = page.locator('.row-section:has-text("Windows")');
+    expect(await sec.count() === 1, 'no Windows section');
+    const desks = await page.locator('.row-desk .row-label').allTextContents();
+    expect(desks.join(',') === 'Desktop 1,Desktop 2,Desktop 3', `desktops: ${desks}`);
+    expect(await page.locator('.row-desk:has-text("Desktop 2") .desk-here').count() === 1, 'Desktop 2 is not marked here');
+    expect(await page.locator('.row-win').count() === 7, 'not 7 window rows');
+    expect((await page.locator('.row-win:has-text("agent-evals") .win-detail').innerText()) === 'Cursor · 3 files', 'Cursor row detail');
+    // the Windows section comes before Projects
+    const labels = await page.locator('.row-section .row-label').allTextContents();
+    expect(labels.indexOf('Windows') === 0 && labels.indexOf('Projects') === 1, `sections: ${labels}`);
+    // a desktop folds; the browser has no Show Window (the menu items are off)
+    await page.click('.row-desk:has-text("Desktop 1")');
+    await page.waitForFunction(() => document.querySelectorAll('.row-win').length === 5);
+    await page.click('.row-desk:has-text("Desktop 1")');
+    await page.click('.row-win:has-text("ledger")', { button: 'right' });
+    expect(await page.locator('.cm-item:has-text("Show Window")').isDisabled(), 'Show Window enabled in a browser');
+    await page.keyboard.press('Escape');
+    // Research is closed: its saved windows show, the state line says so
+    await page.click('.ab-space[data-space="research"]');
+    await page.waitForSelector('.space-windows .sw-state:has-text("Closed · 2 windows")');
+    expect(await page.locator('.row-desk').count() === 0 && await page.locator('.row-win.dim').count() === 2, 'Research windows');
+    await page.click('.ab-space[data-space="northwind"]');
+    await page.waitForSelector('.space-view .pane-title:has-text("Northwind")');
+  });
 
+  await check('Windows of a closed Space: add, move, remove, tabs and desktops, each with Undo', async () => {
+    await page.click('.ab-space[data-space="research"]');
+    await page.waitForSelector('.space-windows .sw-state:has-text("Closed · 2 windows")');
+    const rows = () => page.locator('.row-desk .row-label, .row-win .row-label, .row-tab .row-label').allTextContents().then((x) => x.join(','));
+    const until = async (want) => {
+      await page.waitForFunction((w) => [...document.querySelectorAll('.row-desk .row-label, .row-win .row-label, .row-tab .row-label')].map((e) => e.textContent).join(',') === w, want, { timeout: 4000 })
+        .catch(async () => expect(false, `rows: ${await rows()}, not ${want}`));
+    };
+    const undo = async (title) => {
+      await page.click(`.toast:has-text("${title}") .btn:has-text("Undo")`);
+      await page.waitForSelector(`.toast:has-text("${title}")`, { state: 'detached' });
+    };
+    const menu = async (row, item) => {
+      await page.click(row, { button: 'right' });
+      await page.click(`.cm-item:has-text("${item}")`);
+    };
+    const plus = async (item) => {
+      await page.hover('.row-section:has-text("Windows")');
+      await page.click('.row-section:has-text("Windows") .row-action');
+      await page.click(`.cm-item:has-text("${item}")`);
+    };
+    const start = 'Chrome,voice-agents';
+    await until(start);
+    await menu('.row-win:has-text("voice-agents")', 'Remove from Space');
+    await until('Chrome');
+    await undo('Removed voice-agents');
+    await until(start);
+    await plus('Web Page…');
+    await page.keyboard.type('docs.example/start');
+    await page.keyboard.press('Enter');
+    await until(`${start},Chrome`);
+    await undo('Added docs.example');
+    await until(start);
+    for (const [item, path, name] of [['Folder in VS Code…', '~/work/fabrikam/wiki', 'wiki'], ['Folder in Cursor…', '~/work/fabrikam/proposals', 'proposals'], ['Folder in Finder…', '~/work/fabrikam/notes', 'notes']]) {
+      await plus(item);
+      await page.keyboard.type(path);
+      await page.keyboard.press('Enter');
+      await until(`${start},${name}`);
+      await undo(`Added ${name}`);
+      await until(start);
+    }
+    await page.click('.row-win:has-text("Chrome")');
+    await until('Chrome,Voice agent papers,Latency notes,Lab dashboard,voice-agents');
+    await menu('.row-tab:has-text("Latency notes")', 'Remove Tab');
+    await until('Chrome,Voice agent papers,Lab dashboard,voice-agents');
+    await undo('Removed the tab');
+    await menu('.row-win:has-text("Chrome")', 'Add Tab…');
+    await page.keyboard.type('new.example');
+    await page.keyboard.press('Enter');
+    await until('Chrome,Voice agent papers,Latency notes,Lab dashboard,new.example,voice-agents');
+    await undo('Added the tab');
+    await page.click('.row-win:has-text("Chrome")');
+    await until(start);
+    await plus('Desktop');
+    await until(`Desktop 1,${start},Desktop 2`);
+    await menu('.row-win:has-text("voice-agents")', 'Move to Desktop 2');
+    await until('Desktop 1,Chrome,Desktop 2,voice-agents');
+    await undo('Moved voice-agents');
+    await until(`Desktop 1,${start},Desktop 2`);
+    await undo('Added Desktop 2');
+    await until(start);
+    // A wrong address says so and keeps the field.
+    await plus('Web Page…');
+    await page.keyboard.type('not a page');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.toast:has-text("Type a web address")');
+    await page.keyboard.press('Escape');
+    // A Space that was never saved has the "+" too; one open on its own desktops does not.
+    await page.click('.ab-space[data-space="personal"]');
+    await page.waitForSelector('.row-empty:has-text("No saved windows")');
+    await plus('Web Page…');
+    await page.keyboard.type('first.example');
+    await page.keyboard.press('Enter');
+    await until('Chrome');
+    await undo('Added first.example');
+    await page.click('.ab-space[data-space="northwind"]');
+    await page.waitForSelector('.space-view .pane-title:has-text("Northwind")');
+    expect((await page.locator('.row-section:has-text("Windows") .row-action').count()) === 0, '"+" on a Space that is open on its desktops');
+  });
+
+  await check('Close leaves a window with unsaved files open: the need-you dialog, Save All and Close', async () => {
+    const calls = () => page.evaluate(() => globalThis.__orbitFixtureCalls || []);
+    await page.click('.sw-close');
+    await page.waitForSelector('.need-dialog .need-row:has-text("VS Code · atlas")', { timeout: 5000 });
+    expect((await page.locator('.need-files').innerText()).startsWith('3 unsaved files: router.ts'), 'files');
+    await page.click('.need-dialog .btn:has-text("Done")');
+    await page.waitForSelector('.need-dialog', { state: 'detached' });
+    await page.waitForSelector('.space-windows .sw-need:has-text("1 window needs you")');
+    await page.click('.sw-need');
+    await page.click('.need-dialog .btn:has-text("Save All and Close")');
+    await page.waitForSelector('.need-dialog', { state: 'detached', timeout: 4000 });
+    expect((await calls()).includes('POST /api/spaces/northwind/windows/window/close'), `calls: ${(await calls()).join(', ')}`);
+    await page.waitForSelector('.space-windows .sw-state:has-text("Closed · 3 desktops · 7 windows")');
+    await page.click('.sw-enter');
+    await page.waitForSelector('.space-windows .sw-state:has-text("3 desktops · 7 windows")', { timeout: 4000 });
+    await page.waitForSelector('.toast:has-text("Entered Northwind")', { timeout: 4000 });
+  });
 
   await check('notify event raises a toast and fills the inbox', async () => {
     // fixtures send() finishes after ~9 s with a "done" notify; no toast for the agent you are looking at
@@ -3113,7 +3412,7 @@ try {
       await check('app: registers window.orbitApp and posts ready after boot', async () => {
         await a.waitForFunction(() => window.__posted.some((m) => m.type === 'ready'));
         const api = await a.evaluate(() => Object.keys(window.orbitApp || {}).sort().join(','));
-        expect(api === 'dropFiles,folderPicked,openAgent,openMap,openNote,openPalette,openSettings,openSuggestion,paletteShortcut,problemReportUrl,saveAll,selectSpace,spaceEvent,switchLayout,updateState,zoomChanged', `orbitApp: ${api}`);
+        expect(api === 'appIcon,dropFiles,folderPicked,openAgent,openMap,openNote,openPalette,openSettings,openShareLink,openSuggestion,paletteShortcut,problemReportUrl,saveAll,selectSpace,spaceEvent,spaceWindowAdded,switchLayout,updateState,zoomChanged', `orbitApp: ${api}`);
       });
 
       await check('app: Spaces switch in place (no Space windows)', async () => {
@@ -3142,6 +3441,38 @@ try {
         expect((await a.locator('.toast:has-text("Entering Northwind")').count()) === 0, 'the progress toast was not replaced');
         const calls = await a.evaluate(() => (globalThis.__orbitFixtureCalls || []).filter((c) => c.includes('/windows/')));
         expect(calls.length === 0, `the app called the windows API itself: ${calls}`);
+      });
+
+      await check('app: Enter without Accessibility: the message stays, its button opens the settings; the own-desktops button moves', async () => {
+        await a.evaluate(() => window.orbitApp.spaceEvent({ spaceId: 'northwind', phase: 'entered', message: 'Opened VS Code atlas.', action: 'accessibility' }));
+        await a.click('.toast:has-text("Entered Northwind") .btn:has-text("Open Accessibility Settings")');
+        let [m] = await lastPosted(a, 1);
+        expect(m && m.type === 'grantAccessibility', `posted: ${JSON.stringify(m)}`);
+        await a.waitForTimeout(7500); // longer than an ordinary message
+        expect((await a.locator('.toast:has-text("Opened VS Code atlas.")').count()) === 1, 'the message went away by itself');
+        await a.evaluate(() => window.orbitApp.spaceEvent({ spaceId: 'northwind', phase: 'entered', message: 'They share a desktop.', action: 'ownDesktops' }));
+        await a.click('.toast:has-text("They share a desktop.") .btn:has-text("Move to Its Own Desktops")');
+        [m] = await lastPosted(a, 1);
+        expect(m && m.type === 'moveSpaceToDesktops' && m.spaceId === 'northwind', `posted: ${JSON.stringify(m)}`);
+      });
+
+      await check('app: a window row shows the window; Remove from Space and the Undo of an added window post to the app', async () => {
+        await a.click('.row-win:has-text("ledger")');
+        let [m] = await lastPosted(a, 1);
+        expect(m && m.type === 'showSpaceWindow' && m.spaceId === 'northwind' && m.desktop === 3 && m.wid === 4106, `posted: ${JSON.stringify(m)}`);
+        await a.click('.row-desk:has-text("Desktop 1")', { button: 'right' });
+        await a.click('.cm-item:has-text("Go to Desktop 1")');
+        [m] = await lastPosted(a, 1);
+        expect(m && m.type === 'showSpaceWindow' && m.desktop === 1 && !m.wid, `posted: ${JSON.stringify(m)}`);
+        await a.click('.row-win:has-text("agent-evals")', { button: 'right' });
+        await a.click('.cm-item:has-text("Remove from Space")');
+        [m] = await lastPosted(a, 1);
+        expect(m && m.type === 'removeSpaceWindow' && m.wid === 4107, `posted: ${JSON.stringify(m)}`);
+        await a.waitForSelector('.toast:has-text("agent-evals is no longer in Northwind")');
+        await a.evaluate(() => window.orbitApp.spaceWindowAdded({ spaceId: 'northwind', wid: 4200, title: 'notes', app: 'com.apple.finder' }));
+        await a.click('.toast:has-text("notes is now in Northwind") .btn:has-text("Undo")');
+        [m] = await lastPosted(a, 1);
+        expect(m && m.type === 'removeSpaceWindow' && m.spaceId === 'northwind' && m.wid === 4200, `posted: ${JSON.stringify(m)}`);
       });
 
       await check('app: Close posts closeSpace', async () => {
@@ -3814,7 +4145,9 @@ try {
   });
 
   await check('A project in Git: Run in lists its copies (the main one first, picked), then its folder and the Space root; a plain clone has no folder row; the last copy is remembered per project; Codex outside the copies is told; New Space warns about a repository or a folder of copies; the texts say one folder per product', async () => {
-    const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    // Tall enough that General is in view under the Space header's seven agents: in a scrolled list the first click on
+    // its + moves the list instead.
+    const p = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
     watch(p);
     const rows = () => p.locator('.new-form .run-in .ri-opt').evaluateAll((els) => els.map((e) => `${e.querySelector('code').textContent}|${e.getAttribute('aria-checked')}`));
     const openForm = async () => {
@@ -4580,50 +4913,6 @@ try {
     } finally { await ctx.close(); }
   });
 
-  await check('Claude on another provider: Add Account with an address and a key, a Space picks it, Usage shows no Anthropic limits', async () => {
-    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-    const p = await ctx.newPage();
-    watch(p);
-    try {
-      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
-      await p.click('.ab-usage');
-      await p.click('.us-add');
-      await p.waitForSelector('.sign-in h3:has-text("Add a Claude account")');
-      await p.click('.si-methods .acct-opt:has-text("Another provider")');
-      expect(await p.locator('.si-methods .acct-opt.on .ao-label').evaluate((e) => e.clientWidth > 0 && e.scrollWidth <= e.clientWidth), 'the method name is not cut off by its hint');
-      expect((await p.locator('.si-email').count()) === 0 && (await p.locator('.si-start').innerText()).trim() === 'Add', 'the provider form');
-      await p.click('.si-provider-baseUrl');
-      await p.keyboard.type('api.deepseek.example');
-      await p.click('.si-provider-token');
-      await p.keyboard.type('sk-fixture');
-      await p.keyboard.press('Enter');
-      await p.waitForSelector('.sign-in .acct-error:has-text("address")');
-      await p.fill('.si-provider-baseUrl', '');
-      await p.click('.si-provider-baseUrl');
-      await p.keyboard.type('https://api.deepseek.example/anthropic');
-      await p.click('.si-provider-model');
-      await p.keyboard.type('deepseek-chat');
-      await p.click('.si-start');
-      await p.waitForSelector('.sign-in', { state: 'detached' });
-      // The toast says what was added and where to choose it.
-      const added = p.locator('.toast:has-text("Added")');
-      await added.waitFor();
-      expect((await added.locator('.toast-title').innerText()).trim() === 'Added deepseek-chat · api.deepseek.example' && /Accounts/.test(await added.innerText()), await added.innerText());
-      const sent = await p.evaluate(() => globalThis.__orbitFixtureRequests.filter((r) => r.path === '/api/accounts/provider').map((r) => r.body));
-      expect(sent.length === 2 && sent[1].baseUrl === 'https://api.deepseek.example/anthropic' && sent[1].token === 'sk-fixture' && sent[1].model === 'deepseek-chat', JSON.stringify(sent));
-      const card = p.locator('.us-card:has-text("deepseek-chat · api.deepseek.example")');
-      await card.waitFor();
-      expect((await card.innerText()).includes('limits and prices are the provider’s') && !(await card.innerText()).includes('5-hour window'), await card.innerText());
-      // A Space picks it in Accounts…
-      await p.click('.ab-space[data-space="research"]');
-      await p.click('.space-meta .acct-chip[data-agent="claude"]');
-      await p.click('.acct-dialog .acct-opt[data-acct="deepseek"]');
-      expect((await p.locator('.acct-dialog .acct-opt[data-acct="deepseek"]').innerText()).includes('Another provider'), 'the provider account in the list');
-      await p.click('.acct-dialog .acct-apply');
-      await p.waitForSelector('.space-meta .acct-chip[data-agent="claude"]:has-text("deepseek-chat")');
-    } finally { await ctx.close(); }
-  });
-
   await check('Qwen Code: one setup for every Space, a chat from the new chat form, no Branch', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const p = await ctx.newPage();
@@ -4711,6 +5000,82 @@ try {
       await p.waitForSelector('.toast:has-text("opencode -s ")');
       await p.click('.row-agent:has(.chat-agent.opencode)', { button: 'right' });
       expect(!await p.locator('.cm-item:has-text("Branch…")').count(), 'no Branch for OpenCode');
+      await p.keyboard.press('Escape');
+    } finally { await ctx.close(); }
+  });
+
+  await check('Claude on another provider: Add Account with an address and a key, a Space picks it, Usage shows no Anthropic limits', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const p = await ctx.newPage();
+    watch(p);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.click('.ab-usage');
+      await p.click('.us-add');
+      await p.waitForSelector('.sign-in h3:has-text("Add a Claude account")');
+      await p.click('.si-methods .acct-opt:has-text("Another provider")');
+      expect(await p.locator('.si-methods .acct-opt.on .ao-label').evaluate((e) => e.clientWidth > 0 && e.scrollWidth <= e.clientWidth), 'the method name is not cut off by its hint');
+      expect((await p.locator('.si-email').count()) === 0 && (await p.locator('.si-start').innerText()).trim() === 'Add', 'the provider form');
+      await p.click('.si-provider-baseUrl');
+      await p.keyboard.type('api.deepseek.example');
+      await p.click('.si-provider-token');
+      await p.keyboard.type('sk-fixture');
+      await p.keyboard.press('Enter');
+      await p.waitForSelector('.sign-in .acct-error:has-text("address")');
+      await p.fill('.si-provider-baseUrl', '');
+      await p.click('.si-provider-baseUrl');
+      await p.keyboard.type('https://api.deepseek.example/anthropic');
+      await p.click('.si-provider-model');
+      await p.keyboard.type('deepseek-chat');
+      await p.click('.si-start');
+      await p.waitForSelector('.sign-in', { state: 'detached' });
+      // The toast says what was added and where to choose it.
+      const added = p.locator('.toast:has-text("Added")');
+      await added.waitFor();
+      expect((await added.locator('.toast-title').innerText()).trim() === 'Added deepseek-chat · api.deepseek.example' && /Accounts/.test(await added.innerText()), await added.innerText());
+      const sent = await p.evaluate(() => globalThis.__orbitFixtureRequests.filter((r) => r.path === '/api/accounts/provider').map((r) => r.body));
+      expect(sent.length === 2 && sent[1].baseUrl === 'https://api.deepseek.example/anthropic' && sent[1].token === 'sk-fixture' && sent[1].model === 'deepseek-chat', JSON.stringify(sent));
+      const card = p.locator('.us-card:has-text("deepseek-chat · api.deepseek.example")');
+      await card.waitFor();
+      expect((await card.innerText()).includes('limits and prices are the provider’s') && !(await card.innerText()).includes('5-hour window'), await card.innerText());
+      // A Space picks it in Accounts…
+      await p.click('.ab-space[data-space="research"]');
+      await p.click('.space-meta .acct-chip[data-agent="claude"]');
+      await p.click('.acct-dialog .acct-opt[data-acct="deepseek"]');
+      expect((await p.locator('.acct-dialog .acct-opt[data-acct="deepseek"]').innerText()).includes('Another provider'), 'the provider account in the list');
+      await p.click('.acct-dialog .acct-apply');
+      await p.waitForSelector('.space-meta .acct-chip[data-agent="claude"]:has-text("deepseek-chat")');
+    } finally { await ctx.close(); }
+  });
+
+  await check('Orbit: one setup for every Space, a chat from the new chat form, Copy Resume Command, no Branch', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const p = await ctx.newPage();
+    watch(p);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.home');
+      const chip = p.locator('.space-meta .acct-chip[data-agent="orbit"]');
+      expect((await chip.innerText()).includes('gpt-6.2-sol') && !(await chip.getAttribute('class')).includes('signed-out'), `Orbit chip: ${await chip.innerText()}`);
+      await chip.click();
+      await p.waitForSelector('.acct-agents [data-agent="orbit"][aria-selected="true"]');
+      const dialog = p.locator('.acct-dialog');
+      expect((await dialog.innerText()).includes('codex login') && !await dialog.locator('.acct-new').count(), 'Orbit runs on the sign-in of Codex');
+      await p.keyboard.press('Escape');
+      await p.keyboard.press('Meta+n');
+      await p.click('.nf-agent [data-agent="orbit"]');
+      await p.click('.new-form .nf-prompt');
+      await p.keyboard.type('Check the build');
+      await p.click('.new-form .btn.primary');
+      await p.waitForSelector('.row-agent .chat-agent.orbit');
+      await p.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('Orbit'));
+      const creates = await p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter(r => r.path === '/api/agents' && r.method === 'POST'));
+      expect(creates.length === 1 && creates[0].body.agentKind === 'orbit' && creates[0].body.prompt === 'Check the build', 'one Orbit chat with its prompt');
+      await p.click('.row-agent:has(.chat-agent.orbit)', { button: 'right' });
+      await p.click('.cm-item:has-text("Copy Resume Command")');
+      await p.waitForSelector('.toast:has-text("orbit-agent --resume ")');
+      await p.click('.row-agent:has(.chat-agent.orbit)', { button: 'right' });
+      expect(!await p.locator('.cm-item:has-text("Branch…")').count(), 'no Branch for Orbit');
       await p.keyboard.press('Escape');
     } finally { await ctx.close(); }
   });
@@ -4828,7 +5193,7 @@ try {
       await p.keyboard.press('Meta+n');
       await p.waitForSelector('.new-form [data-agent="antigravity"][aria-checked="true"]');
       await p.click('.new-form .btn:has-text("Cancel")');
-      for (const kind of ['antigravity', 'qwen', 'kimi', 'opencode']) await installed(p, kind, false);
+      for (const kind of ['antigravity', 'qwen', 'kimi', 'opencode', 'orbit']) await installed(p, kind, false);
       await p.keyboard.press('Meta+n');
       await p.waitForSelector('.new-form [data-agent="antigravity"]:disabled');
       expect(await agent(p, 'claude').isDisabled() && await agent(p, 'codex').isDisabled(), 'an agent that is not installed can be picked');
@@ -4877,7 +5242,7 @@ try {
         expect((await p.locator('.m-new-chat .install-cli').innerText()).includes(COMMAND), `${width} px: the form does not say how to install it`);
         const wide = await p.evaluate(() => Math.max(document.documentElement.scrollWidth - innerWidth, ...[...document.querySelectorAll('.m-create-body')].map((e) => e.scrollWidth - e.clientWidth)));
         expect(wide <= 0, `${width} px: the command makes the sheet ${wide}px too wide`);
-        for (const kind of ['codex', 'antigravity', 'qwen', 'kimi', 'opencode']) await installed(p, kind, false);
+        for (const kind of ['codex', 'antigravity', 'qwen', 'kimi', 'opencode', 'orbit']) await installed(p, kind, false);
         await p.waitForSelector('.m-new-chat .btn.primary:disabled');
         await installed(p, 'claude', true);
         await p.waitForSelector('.m-nc-btn[data-agent="claude"]');
@@ -4892,7 +5257,7 @@ try {
     ({ ctx, p } = await world({ width: 1440, height: 900 }, '&demo=new'));
     try {
       await p.waitForSelector('.tour-card:has-text("Pick the folder you work in")');
-      for (const kind of ['claude', 'codex', 'antigravity', 'qwen', 'kimi', 'opencode']) await installed(p, kind, false);
+      for (const kind of ['claude', 'codex', 'antigravity', 'qwen', 'kimi', 'opencode', 'orbit']) await installed(p, kind, false);
       await p.click('.start-actions .ns-sugg:has-text("~/work/acme")');
       await p.click('.ns-create');
       await p.waitForSelector('.tour-card:has-text("Start a chat in a project")');
@@ -4905,20 +5270,52 @@ try {
     }
   });
 
-  await check('the install command is for the computer Real runs on: PowerShell in Real for Windows', async () => {
-    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
-    const p = await ctx.newPage();
-    watch(p);
-    try {
-      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&host=windows`);
-      await p.waitForSelector('.row-agent');
+  await check('texts name the computer they are about: the install command is for the one the Space is on, also from Real for Windows; a share and New Space say PC, server or Mac', async () => {
+    const at = async (query, fn) => {
+      const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+      const p = await ctx.newPage();
+      watch(p);
+      try {
+        await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1${query}`);
+        await p.waitForSelector('.row-agent');
+        await fn(p);
+      } finally {
+        await ctx.close();
+      }
+    };
+    const note = async (p) => (await p.locator('.new-form .install-cli').innerText()).replace(/\s+/g, ' ').trim();
+    await at('&machines=1&host=windows', async (p) => {
       await p.evaluate(() => globalThis.__orbitFixtureInstalled('claude', false));
       await p.keyboard.press('Meta+n');
       await p.waitForSelector('.new-form .install-cli');
-      const here = (await p.locator('.new-form .install-cli').innerText()).replace(/\s+/g, ' ').trim();
+      const here = await note(p);
       expect(here === 'Claude Code is not installed. Run this in PowerShell: irm https://claude.ai/install.ps1 | iex', `here: ${here}`);
-    } finally {
-      await ctx.close();
+      await p.keyboard.press('Escape');
+      await p.click('.ab-space[data-space="lab~Hm7kQ2xa"]');
+      await p.waitForSelector('.pane-title-machine:text-is("Homelab")');
+      await p.keyboard.press('Meta+n');
+      await p.waitForSelector('.new-form .install-cli');
+      const there = await note(p);
+      expect(there === 'Claude Code is not installed on Homelab. Run this there, in a terminal: curl -fsSL https://claude.ai/install.sh | bash', `on Homelab: ${there}`);
+      const tip = await p.locator('.new-form [data-agent="claude"]').getAttribute('title');
+      expect(tip.includes('install.sh'), `its tooltip: ${tip}`);
+      expect((await p.locator('.new-form .nf-account-pick').count()) === 0, "this computer's accounts are offered for a chat on Homelab");
+    });
+    for (const [query, name, where] of [['', 'Mac', 'This Mac'], ['&host=windows', 'PC', 'This PC'], ['&host=server', 'server', 'This computer']]) {
+      await at(`&machines=1${query}`, async (p) => {
+        await p.click('.ab-add');
+        await p.click('.cm-item:has-text("New Space…")');
+        await p.waitForSelector('.ns-dialog .ns-where');
+        const here = await p.locator('.ns-where button').first().innerText();
+        expect(here === where, `New Space: ${here}`);
+        await p.keyboard.press('Escape');
+        await p.waitForSelector('.ns-dialog', { state: 'detached' });
+        await p.locator('.row-agent').first().click({ button: 'right' });
+        await p.getByText('Share from Here…', { exact: true }).click();
+        await p.getByRole('button', { name: 'Review share' }).click();
+        const field = await p.locator('.share-field:has(#git-destination) p').innerText();
+        expect(field.endsWith(`Real remembers it on this ${name}.`), `share: ${field}`);
+      });
     }
   });
 
@@ -5210,6 +5607,111 @@ try {
       await p.waitForSelector('.new-form', { state: 'detached' });
     } finally {
       await p.close();
+    }
+  });
+
+  await check('App Icon: only in an app that has the choice; a click and the arrows change it, Try It of its window opens it; each picture is there', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 }, colorScheme: 'dark', reducedMotion: 'reduce' });
+    await ctx.addInitScript(() => {
+      window.__posted = [];
+      window.webkit = { messageHandlers: { orbit: { postMessage: (m) => {
+        window.__posted.push(m);
+        if (m.type === 'appIcon') setTimeout(() => window.orbitApp.appIcon(m.id)); // as the app answers
+      } } } };
+    });
+    const p = await ctx.newPage();
+    watch(p);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.home');
+      await p.keyboard.press('Meta+,');
+      await p.waitForSelector('[data-setting="theme"]');
+      expect(!(await p.locator('[data-setting="appIcon"]').count()), 'offered by an app without the choice');
+      await p.evaluate(() => window.orbitApp.appIcon('classic'));
+      const icons = p.locator('[data-setting="appIcon"] [role="radio"]');
+      await icons.first().waitFor();
+      expect((await icons.count()) === 10, `${await icons.count()} icons`);
+      const on = () => p.locator('[data-setting="appIcon"] [aria-checked="true"]').innerText();
+      await icons.nth(3).click();
+      await p.waitForFunction(() => document.querySelector('[data-setting="appIcon"] [aria-checked="true"]').innerText === 'Blocks');
+      await p.keyboard.press('ArrowRight');
+      await p.waitForFunction(() => document.querySelector('[data-setting="appIcon"] [aria-checked="true"]').innerText === 'Sunrise');
+      expect(await p.evaluate(() => document.activeElement?.getAttribute('aria-checked') === 'true'), 'the keyboard stayed behind');
+      const sent = await p.evaluate(() => window.__posted.filter((m) => m.type === 'appIcon').map((m) => m.id).join());
+      expect(sent === 'blocks,sunrise', `sent: ${sent}`);
+      await p.evaluate(() => window.orbitApp.appIcon('nope'));
+      expect((await on()) === 'Sunrise', 'an unknown icon was taken');
+      await p.evaluate(async () => {
+        const imgs = [...document.querySelectorAll('.sp-icons img')];
+        imgs.forEach((i) => { i.loading = 'eager'; });
+        await Promise.all(imgs.map((i) => i.decode()));
+      });
+      await p.keyboard.press('Meta+1');
+      await p.evaluate(() => window.__orbitOpenIntro({ id: 'app-icon', title: 'T', text: 'S', image: 'app-icon.png', button: 'Try It', action: 'app-icon' }));
+      await p.waitForFunction(() => document.querySelector('.intro-art img')?.naturalWidth > 0);
+      await p.click('.modal.intro .btn.primary');
+      await p.waitForFunction(() => document.activeElement?.closest('[data-setting="appIcon"]') && document.activeElement.innerText === 'Sunrise');
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  await check('new feature: the newest one once, in a quiet moment; not to someone new, not over Needs you or the palette; Esc and Not Now close it; an older one never follows', async () => {
+    const entry = (id, version, more) => ({ id, version, title: `Title ${id}`, text: 'One sentence.', image: `${id}.png`, button: 'Try It', action: id, clients: ['web'], ...more });
+    const list = [entry('old', '0.9.0'), entry('new', '0.10.0'), entry('phone', '0.11.0', { clients: ['iphone'] }), entry('server', '0.12.0', { needs: 'notThere' })];
+    const start = async (ctx, opts) => {
+      const p = await ctx.newPage();
+      watch(p);
+      await p.addInitScript((o) => { globalThis.__orbitIntros = o; }, { list, start: 300, quiet: 300, known: true, ...opts });
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.home, .settings-page'); // the tab that was open comes back
+      return p;
+    };
+    const seen = (p) => p.evaluate(() => JSON.parse(localStorage.getItem('orbit.introsSeen.fixtures') || '[]'));
+    const box = '.modal.intro';
+    const world = () => browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'dark', reducedMotion: 'reduce' });
+    const [one, two, three] = await Promise.all([world(), world(), world()]);
+    try {
+      await Promise.all([
+        (async () => {
+          let p = await start(one);
+          await wait(1200);
+          expect((await p.locator(box).count()) === 0, 'opened over Needs you');
+          await p.keyboard.press('Meta+,');
+          await p.waitForSelector(box);
+          expect((await p.locator(`${box} h3`).innerText()) === 'Title new', 'not the newest this client and server have');
+          expect(await p.evaluate(() => document.activeElement?.textContent === 'Try It'), 'Try It has no keyboard');
+          await p.keyboard.press('Escape');
+          await p.waitForSelector(box, { state: 'detached' });
+          expect((await seen(p)).join() === 'new', `seen: ${await seen(p)}`);
+          await p.close();
+          p = await start(one);
+          await p.keyboard.press('Meta+,');
+          await wait(1200);
+          expect((await p.locator(box).count()) === 0, 'shown again, or an older one after it');
+        })(),
+        (async () => {
+          const p = await start(two, { known: false });
+          await p.keyboard.press('Meta+,');
+          await wait(1200);
+          expect((await p.locator(box).count()) === 0, 'shown to someone new');
+          expect((await seen(p)).length === list.length, 'what exists does not count as seen');
+        })(),
+        (async () => {
+          const p = await start(three, { start: 1500 });
+          await p.keyboard.press('Meta+,');
+          await p.keyboard.press('Meta+k');
+          await p.waitForSelector('.pal-input');
+          await wait(2200);
+          expect((await p.locator(box).count()) === 0, 'opened over the palette');
+          await p.keyboard.press('Escape');
+          await p.waitForSelector(box);
+          await p.click(`${box} .btn:has-text("Not Now")`);
+          await p.waitForSelector(box, { state: 'detached' });
+        })(),
+      ]);
+    } finally {
+      await Promise.all([one, two, three].map((c) => c.close()));
     }
   });
 
@@ -5585,7 +6087,7 @@ try {
   });
 
   await check('Sidebar: drag a chat onto a project (its header, folded or not, or one of its chats) or onto General: Move to Project; a chat run inside a project folder is not moved and nothing lights up', async () => {
-    // Tall enough for the Space header's six agents and every project: a drag that scrolls the list is not delivered.
+    // Tall enough for the Space header's seven agents and every project: a drag that scrolls the list is not delivered.
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, colorScheme: 'dark' });
     const p = await ctx.newPage();
     watch(p);
@@ -5597,6 +6099,9 @@ try {
       const patches = () => p.evaluate(() => (globalThis.__orbitFixtureRequests || [])
         .filter((r) => r.method === 'PATCH' && 'projectId' in (r.body || {})).map((r) => `${r.path.split('/').pop().slice(0, 8)}:${r.body.projectId}`));
       await p.waitForSelector(row('query-helper'));
+      // Fold Windows, so the projects fit on screen: a drag that scrolls the list on its way is not delivered.
+      await p.click('.row-section:has(.row-label:text-is("Windows"))');
+      await p.waitForSelector('.row-desk', { state: 'detached' });
       // The move shows at once, then the server's answer may place the row again: drag only once it stays put
       // (a row that moves under the mouse is not picked up).
       const settled = async (sel) => {
@@ -5664,7 +6169,7 @@ try {
     const lines = () => p.locator(`${menu} [data-place]`).evaluateAll((l) => l.map((x) => `${x.dataset.place}${x.classList.contains('on') ? '*' : ''}`));
     const rows = () => p.locator('.journal-panel .jn-entry .jh-note-title').allTextContents();
     try {
-      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&features=journalActions`);
       await p.waitForSelector('.home');
       await p.click('.row-agent:has-text("atlas-evals")');
       await p.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('Welcome to Claude Code'));
@@ -6039,11 +6544,12 @@ try {
     const m = await ctx.newPage();
     watch(m);
     try {
-      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      // reminders are on hold (journalActions): on here, so a due note shows in Needs you
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1&features=journalActions`);
       await m.waitForSelector('.m-group[data-group="needs"]');
       const order = await m.locator('.m-group').evaluateAll((gs) => gs.map((g) => g.dataset.group));
       expect(order.join(',') === 'needs,working,open,asleep', `groups: ${order}`);
-      // a note whose reminder came waits there too, before the chats (once the notes have arrived)
+      // a note whose reminder came waits there too, before the chats (once the notes and the features have arrived)
       await m.waitForSelector('.m-group[data-group="needs"] .m-row.m-reminder');
       const needs = await m.locator('.m-group[data-group="needs"] .m-row-name').allTextContents();
       const reminders = await m.locator('.m-group[data-group="needs"] .m-row.m-reminder').count();
@@ -7200,7 +7706,7 @@ try {
     await simpleWin(async (m) => {
       await m.waitForSelector('.s-list .m-home .m-row');
       await m.waitForTimeout(2600); // the rows hold their place for 2 s
-      await m.locator('.s-list .m-home .m-row[draggable="true"]').first().dragTo(m.locator('.ab-wall')); // a chat: a note whose reminder came stands first
+      await m.locator('.s-list .m-home .m-row').first().dragTo(m.locator('.ab-wall'));
       await m.click('.ab-wall');
       await m.waitForSelector('.wall-tile');
       expect((await m.locator('.wall-tile').count()) === 1, `tiles: ${await m.locator('.wall-tile').count()}`);
@@ -7349,7 +7855,7 @@ try {
     watch(m);
     const entry = (text) => `.m-journal .jn-entry:has-text("${text}")`;
     try {
-      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1&features=journalActions`);
       await m.waitForSelector('.m-screen');
       // Home: the reminder that came is first in Needs you.
       await m.waitForSelector('.m-group[data-group="needs"] .m-card > .m-row.m-reminder:first-child:has-text("Vocoder needs 24 GB")');
@@ -7454,7 +7960,7 @@ try {
       const scrollTo = (y) => m.locator('.jh .jn-scroll').evaluate((el, to) => (el.scrollTop = to), y);
       const at = `${width} px`;
       try {
-        await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+        await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1&features=journalActions`);
         await m.click('.m-tab[data-tab="journal"]');
         await m.waitForSelector('.jh-shelf');
         expect((await texts('.jh-shelf-name')).join() === 'Northwind,Research,Personal', `${at}, the Spaces: ${await texts('.jh-shelf-name')}`);
@@ -7563,8 +8069,8 @@ try {
     const p = await ctx.newPage();
     watch(p);
     try {
-      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
-      await p.waitForSelector('.titlebar');
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&features=proactive`);
+      await p.waitForSelector('.titlebar .orb-btn');
       const drags = () => p.evaluate(() => window.__posted.splice(0).filter((m) => m.type === 'windowDrag').length);
       // what WindowBar.swift sets: 75 points of the window, in the page's pixels
       const lights = (zoom) => p.evaluate((px) => {
@@ -7575,7 +8081,7 @@ try {
         await lights(zoom);
         await p.setViewportSize({ width: Math.round(points / zoom), height: 700 });
         await p.waitForFunction((narrow) => !!document.querySelector('.app.narrow') === narrow, points / zoom < 768);
-        const seen = await p.evaluate(() => ['.brand-mark', '.brand-name', '.layout-switch', '.command-center', '.help-btn']
+        const seen = await p.evaluate(() => ['.brand-mark', '.brand-name', '.layout-switch', '.command-center', '.orb-btn', '.help-btn']
           .map((s) => [s, document.querySelector(`.titlebar ${s}`).getBoundingClientRect()]).filter(([, r]) => r.width)
           .map(([s, r]) => ({ s, left: r.left, right: r.right })));
         let edge = 75 / zoom;
@@ -7694,10 +8200,10 @@ try {
       await p.click('.journal-panel button[aria-label="New Note"]');
       await p.waitForSelector('.jn-sheet');
       await p.keyboard.type('A note in the demo');
-      await p.waitForFunction(() => localStorage.getItem('orbit.demo.noteDraft')?.includes('A note in the demo'));
+      await p.waitForFunction(() => Object.entries(localStorage).some(([k, v]) => k.startsWith('orbit.demo.noteDraft/') && v.includes('A note in the demo')));
       await p.keyboard.press('Escape');
       await p.waitForSelector('.jn-sheet', { state: 'detached' });
-      await p.waitForFunction(() => !localStorage.getItem('orbit.demo.noteDraft'));
+      await p.waitForFunction(() => !Object.keys(localStorage).some((k) => k.startsWith('orbit.demo.noteDraft')));
       await p.keyboard.press('Meta+j');
       await p.waitForSelector('.journal-panel', { state: 'detached' });
       expect(await own() === before, 'the demo changed what the user\'s Real remembers');
@@ -8266,6 +8772,43 @@ try {
       await ctx.close();
     }
   });
+
+  await check('sidebar: a long Space name ends in "…" before the header\'s buttons', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'dark' });
+    const p = await ctx.newPage();
+    watch(p);
+    const long = 'Northwind Studio Platform Migration and Billing Team';
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.click('.row-agent:has-text("atlas-main")');
+      await p.click('.ab-space[data-space="northwind"]', { button: 'right' });
+      await p.click('.cm-item:has-text("Rename Space")');
+      await p.click('#ns-title-input');
+      await p.keyboard.press('Meta+a');
+      await p.keyboard.insertText(long);
+      await p.keyboard.press('Enter');
+      await p.waitForSelector('.ns-dialog', { state: 'detached' });
+      await p.waitForSelector(`.space-view .pane-title:has-text("${long}")`);
+      const g = await p.evaluate(() => {
+        const title = document.querySelector('.space-view .pane-header .pane-title');
+        const walk = document.createTreeWalker(title, NodeFilter.SHOW_TEXT);
+        let n = walk.nextNode();
+        while (n && !n.data.includes('Northwind Studio')) n = walk.nextNode();
+        const el = n.parentElement;
+        const cs = getComputedStyle(el);
+        // "…" is drawn only by a block box that holds the text (a flex container's own text gets none)
+        return {
+          ellipsis: cs.textOverflow === 'ellipsis' && cs.overflow === 'hidden' && /^(block|inline-block|flow-root)$/.test(cs.display) && el.scrollWidth > el.clientWidth,
+          right: el.getBoundingClientRect().right,
+          buttons: document.querySelector('.space-view .pane-header .pane-actions').getBoundingClientRect().left,
+        };
+      });
+      expect(g.ellipsis, 'the long name is cut without "…"');
+      expect(g.right <= g.buttons, `the name runs under the buttons: ${g.right} > ${g.buttons}`);
+    } finally {
+      await ctx.close();
+    }
+  });
   // ---------------------------------------------------------------- Choose… in a browser: the server's folders
   // No Real.app bridge: Choose… opens the folder browser (GET /api/dirs) inside the New Space dialog.
   {
@@ -8316,43 +8859,6 @@ try {
       await ctx.close();
     }
   }
-
-  await check('sidebar: a long Space name ends in "…" before the header\'s buttons', async () => {
-    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'dark' });
-    const p = await ctx.newPage();
-    watch(p);
-    const long = 'Northwind Studio Platform Migration and Billing Team';
-    try {
-      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
-      await p.click('.row-agent:has-text("atlas-main")');
-      await p.click('.ab-space[data-space="northwind"]', { button: 'right' });
-      await p.click('.cm-item:has-text("Rename Space")');
-      await p.click('#ns-title-input');
-      await p.keyboard.press('Meta+a');
-      await p.keyboard.insertText(long);
-      await p.keyboard.press('Enter');
-      await p.waitForSelector('.ns-dialog', { state: 'detached' });
-      await p.waitForSelector(`.space-view .pane-title:has-text("${long}")`);
-      const g = await p.evaluate(() => {
-        const title = document.querySelector('.space-view .pane-header .pane-title');
-        const walk = document.createTreeWalker(title, NodeFilter.SHOW_TEXT);
-        let n = walk.nextNode();
-        while (n && !n.data.includes('Northwind Studio')) n = walk.nextNode();
-        const el = n.parentElement;
-        const cs = getComputedStyle(el);
-        // "…" is drawn only by a block box that holds the text (a flex container's own text gets none)
-        return {
-          ellipsis: cs.textOverflow === 'ellipsis' && cs.overflow === 'hidden' && /^(block|inline-block|flow-root)$/.test(cs.display) && el.scrollWidth > el.clientWidth,
-          right: el.getBoundingClientRect().right,
-          buttons: document.querySelector('.space-view .pane-header .pane-actions').getBoundingClientRect().left,
-        };
-      });
-      expect(g.ellipsis, 'the long name is cut without "…"');
-      expect(g.right <= g.buttons, `the name runs under the buttons: ${g.right} > ${g.buttons}`);
-    } finally {
-      await ctx.close();
-    }
-  });
 
   // ---------------------------------------------------------------- first start: New Space, New Project, Remove Space
   // ?demo=new: no Space yet; six earlier chats in ~/work/acme/{website,api}, ~/side-project/{mobile-app,landing} and ~.
@@ -8466,77 +8972,6 @@ try {
         await n.click('.row-add.add-space');
         await n.waitForSelector('.ns-dialog');
         await n.keyboard.press('Escape');
-      });
-    } finally {
-      await ctx.close();
-    }
-  }
-  // ---------------------------------------------------------------- Real on a server (docs/self-hosting.md)
-  // /api/health says capabilities.host = "server": no Space windows, no VS Code, no LAN mode; the sign-in screen
-  // points to `orbit access`; Codex signs in with a device code.
-  {
-    const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, colorScheme: 'dark' });
-    await ctx.routeWebSocket(/\/ws\//, () => {});
-    await ctx.route('**/api/**', (r) => {
-      const u = new URL(r.request().url());
-      const json = (status, body) => r.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
-      if (u.pathname === '/api/health') return json(200, { ok: true, version: 'test', authed: false, capabilities: { host: 'server', windows: false, vscode: false, lan: false } });
-      if (u.pathname === '/api/pair') return json(401, { error: 'bad_code' });
-      return json(401, { error: 'token_required' });
-    });
-    const pg = await ctx.newPage();
-    pg.on('pageerror', (e) => errors.push(e.message));
-    pg.on('console', (msg) => msg.type() === 'error' && !/Failed to load resource/.test(msg.text()) && errors.push(msg.text()));
-    try {
-      await check('server: the sign-in screen asks for the code from `orbit access`; a wrong code says to run it again', async () => {
-        await pg.goto(`http://127.0.0.1:${PORT}/`);
-        await pg.waitForSelector('.pair-screen h1:has-text("Sign in to Real")');
-        await pg.waitForSelector('.pair-hint code:text-is("orbit access")');
-        expect(!(await pg.locator('.pair-screen:has-text("Mac")').count()), 'the server sign-in mentions the Mac');
-        await pg.locator('.pair-input').pressSequentially('111111');
-        await pg.waitForSelector('.pair-error:has-text("Run orbit access on the server again")');
-      });
-    } finally {
-      await ctx.close();
-    }
-  }
-  {
-    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
-    const t = await ctx.newPage();
-    t.on('pageerror', (e) => errors.push(e.message));
-    try {
-      await t.goto(`http://127.0.0.1:${PORT}/?fixtures=1&host=server`);
-      await t.waitForSelector('.home');
-      await check('server: no Space windows (header, menu), no Open in VS Code', async () => {
-        await t.waitForSelector('.space-view .space-meta .acct-chip');
-        expect(!(await t.locator('.space-meta .sw-dot, .space-meta .sw-text').count()), 'the Space header shows window state');
-        await t.click('.space-menu-btn');
-        await t.waitForSelector('.cm-item:has-text("Accounts…")');
-        expect(!(await t.locator('.cm-item:has-text("Enter Space"), .cm-item:has-text("Save Windows Now")').count()), 'the Space menu offers windows');
-        await t.keyboard.press('Escape');
-        await t.click('.row-agent:has(.row-label:text-is("atlas-main"))', { button: 'right' });
-        await t.waitForSelector('.cm-item:has-text("Open to the Side")');
-        expect(!(await t.locator('.cm-item:has-text("Open in VS Code")').count()), 'the chat menu offers VS Code');
-        await t.keyboard.press('Escape');
-      });
-      await check('server: Remote has the phone relay only, no local network mode; the status bar is not "Remote on"', async () => {
-        await t.click('.ab-item[title^="Remote"]');
-        await t.waitForSelector('.relay-section .switch-row:has-text("Use from anywhere")');
-        expect(!(await t.locator('.local-access').count()), 'the local network mode shows on a server');
-        expect(!(await t.locator('.sb-item.sb-remote-on').count()), 'the status bar says Remote on with the relay off');
-        expect(!(await t.locator('.ab-item[title^="Remote"] .ab-on').count()), 'the activity bar marks Remote as on with the relay off');
-      });
-      await check('server: Codex signs in with a device code shown in the dialog', async () => {
-        await t.click('.ab-space[data-space="northwind"]');
-        await t.click('.space-meta .acct-chip[data-agent="codex"]');
-        await t.waitForSelector('.acct-dialog h3:has-text("Accounts for Northwind")');
-        await t.click('.acct-dialog .acct-new');
-        await t.click('.acct-apply:has-text("Apply and sign in")');
-        await t.waitForSelector('.sign-in .si-codex:has-text("one-time code")');
-        await t.click('.si-start');
-        await t.waitForSelector('.si-device .si-device-code:text-is("FXTR-C0DE5")', { timeout: 4000 });
-        await t.waitForSelector('.si-url .si-open');
-        await t.waitForSelector('.si-done', { timeout: 8000 });
       });
     } finally {
       await ctx.close();
@@ -8956,6 +9391,165 @@ try {
       await ctx.close();
     }
   }
+  // ---------------------------------------------------------------- Real on a server (docs/self-hosting.md)
+  // /api/health says capabilities.host = "server": no Space windows, no VS Code, no LAN mode; the sign-in screen
+  // points to `orbit access`; Codex signs in with a device code.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, colorScheme: 'dark' });
+    await ctx.routeWebSocket(/\/ws\//, () => {});
+    await ctx.route('**/api/**', (r) => {
+      const u = new URL(r.request().url());
+      const json = (status, body) => r.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+      if (u.pathname === '/api/health') return json(200, { ok: true, version: 'test', authed: false, capabilities: { host: 'server', windows: false, vscode: false, lan: false } });
+      if (u.pathname === '/api/pair') return json(401, { error: 'bad_code' });
+      return json(401, { error: 'token_required' });
+    });
+    const pg = await ctx.newPage();
+    pg.on('pageerror', (e) => errors.push(e.message));
+    pg.on('console', (msg) => msg.type() === 'error' && !/Failed to load resource/.test(msg.text()) && errors.push(msg.text()));
+    try {
+      await check('server: the sign-in screen asks for the code from `orbit access`; a wrong code says to run it again', async () => {
+        await pg.goto(`http://127.0.0.1:${PORT}/`);
+        await pg.waitForSelector('.pair-screen h1:has-text("Sign in to Real")');
+        await pg.waitForSelector('.pair-hint code:text-is("orbit access")');
+        expect(!(await pg.locator('.pair-screen:has-text("Mac")').count()), 'the server sign-in mentions the Mac');
+        await pg.locator('.pair-input').pressSequentially('111111');
+        await pg.waitForSelector('.pair-error:has-text("Run orbit access on the server again")');
+      });
+    } finally {
+      await ctx.close();
+    }
+  }
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+    const t = await ctx.newPage();
+    t.on('pageerror', (e) => errors.push(e.message));
+    try {
+      await t.goto(`http://127.0.0.1:${PORT}/?fixtures=1&host=server`);
+      await t.waitForSelector('.home');
+      await check('server: no Space windows (header, menu), no Open in VS Code', async () => {
+        await t.waitForSelector('.space-view .space-meta .acct-chip');
+        expect(!(await t.locator('.space-meta .sw-dot, .space-meta .sw-text').count()), 'the Space header shows window state');
+        await t.click('.space-menu-btn');
+        await t.waitForSelector('.cm-item:has-text("Accounts…")');
+        expect(!(await t.locator('.cm-item:has-text("Enter Space"), .cm-item:has-text("Save Windows Now")').count()), 'the Space menu offers windows');
+        await t.keyboard.press('Escape');
+        await t.click('.row-agent:has(.row-label:text-is("atlas-main"))', { button: 'right' });
+        await t.waitForSelector('.cm-item:has-text("Open to the Side")');
+        expect(!(await t.locator('.cm-item:has-text("Open in VS Code")').count()), 'the chat menu offers VS Code');
+        await t.keyboard.press('Escape');
+      });
+      await check('server: Remote has the phone relay only, no local network mode; the status bar is not "Remote on"', async () => {
+        await t.click('.ab-item[title^="Remote"]');
+        await t.waitForSelector('.relay-section .switch-row:has-text("Use from anywhere")');
+        expect(!(await t.locator('.local-access').count()), 'the local network mode shows on a server');
+        expect(!(await t.locator('.sb-item.sb-remote-on').count()), 'the status bar says Remote on with the relay off');
+        expect(!(await t.locator('.ab-item[title^="Remote"] .ab-on').count()), 'the activity bar marks Remote as on with the relay off');
+      });
+      await check('server: Codex signs in with a device code shown in the dialog', async () => {
+        await t.click('.ab-space[data-space="northwind"]');
+        await t.click('.space-meta .acct-chip[data-agent="codex"]');
+        await t.waitForSelector('.acct-dialog h3:has-text("Accounts for Northwind")');
+        await t.click('.acct-dialog .acct-new');
+        await t.click('.acct-apply:has-text("Apply and sign in")');
+        await t.waitForSelector('.sign-in .si-codex:has-text("one-time code")');
+        await t.click('.si-start');
+        await t.waitForSelector('.si-device .si-device-code:text-is("FXTR-C0DE5")', { timeout: 4000 });
+        await t.waitForSelector('.si-url .si-open');
+        await t.waitForSelector('.si-done', { timeout: 8000 });
+      });
+    } finally {
+      await ctx.close();
+    }
+  }
+  await check('a Git handoff publishes to its own destination and a received link opens a review before import', async () => {
+    const ctx = await browser.newContext();
+    try {
+      const t = await ctx.newPage();
+      await t.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await t.locator('.row-agent').first().click({ button: 'right' });
+      await t.getByText('Share from Here…', { exact: true }).click();
+      await t.getByRole('button', { name: 'Review share' }).click();
+      const url = 'git@gitlab.example:team/handoffs.git';
+      await t.getByLabel('Private handoff repository').fill(url);
+      await t.getByRole('button', { name: 'Copy Git link' }).click();
+      const link = await t.locator('#share-result').inputValue();
+      expect(link.startsWith('realhandoff://open/'), 'no usable Git link');
+      const publication = await t.evaluate(() => window.__orbitFixtureRequests.find(x => x.path === '/api/shares/publish'));
+      expect(publication.body.remote === url, 'changed the selected Git transport');
+      await t.getByRole('dialog').getByRole('button', { name: 'Done', exact: true }).click();
+      await t.evaluate(link => window.orbitApp.openShareLink(link), link);
+      await t.getByText('Invoice retry', { exact: true }).waitFor();
+      expect(!await t.evaluate(() => window.__orbitFixtureRequests.some(x => x.path === '/api/shares/import')), 'imported on opening the URL');
+      await t.getByLabel('Space', { exact: true }).selectOption('research');
+      await t.getByLabel('Project', { exact: true }).selectOption('wiki');
+      await t.getByLabel('Space', { exact: true }).selectOption('personal');
+      expect(await t.getByLabel('Project', { exact: true }).inputValue() === '', 'kept a project from another Space');
+      await t.getByLabel('Project', { exact: true }).selectOption('blog');
+      await t.getByRole('button', { name: 'Open as new chat' }).click();
+      await t.waitForFunction(() => window.__orbitFixtureRequests.some(x => x.path === '/api/shares/import'));
+      await t.locator('.tab .tab-label', { hasText: 'Invoice retry' }).first().waitFor();
+      await t.waitForFunction(() => {
+        const calls = window.__orbitFixtureRequests;
+        const { destination, requestId } = calls.find(x => x.path === '/api/shares/import').body;
+        return destination.spaceId === 'personal' && destination.projectId === 'blog' &&
+          calls.some(x => x.path === '/api/agents/' + requestId + '/resume');
+      });
+    } finally { await ctx.close(); }
+  });
+  await check('sharing an entire chat works without a repository on both Macs', async () => {
+    const ctx = await browser.newContext();
+    try {
+      const t = await ctx.newPage();
+      await t.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await t.locator('.row-agent').first().click({ button: 'right' });
+      await t.getByText('Share from Here…', { exact: true }).click();
+      await t.getByLabel('Conversation through').selectOption({ label: 'All completed turns' });
+      const files = t.getByLabel('Include project files');
+      expect(!await files.isChecked(), 'project files must be explicitly selected');
+      await t.getByRole('button', { name: 'Review share' }).click();
+      await t.getByText('No project files', { exact: true }).waitFor();
+      await t.getByRole('button', { name: 'Save to Downloads' }).click();
+      await t.getByText('Chat saved to Downloads').waitFor();
+      const plan = await t.evaluate(() => window.__orbitFixtureRequests.find(x => x.path === '/api/shares/prepare'));
+      expect(plan.body.repository === null && plan.body.turn === 'example-turn', 'whole-chat export requested the wrong scope');
+      await t.getByText('Open shared chat…', { exact: true }).first().click();
+      await t.locator('input[type=file]').setInputFiles({name:'chat.realshare',mimeType:'application/json',buffer:Buffer.from('{"version":2}')});
+      await t.getByText('Invoice retry', { exact: true }).waitFor();
+      expect(await t.getByPlaceholder('/path/to/repository').count() === 0, 'a chat without files asks for a clone');
+      await t.getByRole('button',{name:'Open as new chat'}).click();
+      await t.waitForFunction(() => window.__orbitFixtureRequests.some(x => x.path === '/api/shares/import'));
+    } finally { await ctx.close(); }
+  });
+  await check('a chat can share a completed turn and explicitly include a new file', async () => {
+    const ctx = await browser.newContext();
+    try {
+      const t = await ctx.newPage();
+      await t.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await t.locator('.row-agent').first().click({ button: 'right' });
+      await t.getByText('Share from Here…', { exact: true }).click();
+      await t.getByLabel('Conversation through').selectOption('earlier-turn');
+      await t.getByLabel('Include project files').check();
+      const folder = t.getByLabel('Git repository to include');
+      if (await folder.count()) await folder.fill('/Users/dev/billing');
+      await t.getByRole('button', { name: 'Review share' }).click();
+      await t.getByRole('button', { name: 'Select all' }).click();
+      await t.getByRole('button', { name: 'Clear selection' }).click();
+      const include = t.getByRole('checkbox', { name: /invoice.test.js/ });
+      expect(!await include.isChecked(), 'a new file should require selection');
+      await include.check();
+      await t.getByRole('button', { name: 'Save to Downloads' }).click();
+      await t.getByText('Chat saved to Downloads').waitFor();
+      const saved = await t.evaluate(() => window.__orbitFixtureRequests.find(x => x.path === '/api/shares/export'));
+      expect(saved.body.selected.join() === 'invoice.test.js', 'the selected file was omitted');
+      await t.getByText('Open shared chat…', { exact: true }).first().click();
+      await t.locator('input[type=file]').setInputFiles({name:'invoice.realshare',mimeType:'application/json',buffer:Buffer.from('{}')});
+      await t.getByText('Invoice retry', { exact: true }).waitFor();
+      await t.getByPlaceholder('/path/to/repository').pressSequentially('/Users/dev/billing');
+      await t.getByRole('button',{name:'Open as new chat'}).click();
+      await t.waitForFunction(() => window.__orbitFixtureRequests.some(x => x.path === '/api/shares/import'));
+    } finally { await ctx.close(); }
+  });
   // ---------------------------------------------------------------- tabs: which coding agent runs the chat
   {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
@@ -8994,7 +9588,7 @@ try {
     const reqs = (method, re) => p.evaluate(({ method, re }) => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === method && new RegExp(re).test(r.path)), { method, re });
     try {
       await p.clock.install();
-      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&features=journalActions`);
       await p.waitForSelector('.home');
       // Home: the reminder is a Needs you card; the Inbox has it with its clock.
       await p.waitForSelector('.home .hc-reminder:has-text("Vocoder needs 24 GB")');
@@ -9067,7 +9661,7 @@ try {
     const p = await ctx.newPage();
     watch(p);
     try {
-      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&features=journalActions`);
       await phoneChat(p, 'Northwind', 'atlas-evals');
       const bubble = p.locator('.c-bubble').first();
       await bubble.waitFor();
@@ -9087,6 +9681,63 @@ try {
       await ctx.close();
     }
   });
+  await check('features on hold are off by default: no ⇧⌘J or Remember This…, no Remind Me or Add to Chat, no reminders in Needs you, no history search', async () => {
+    const requests = (p, path) => p.evaluate((x) => (window.__orbitFixtureRequests || []).filter((r) => r.path.endsWith(x)).length, path);
+    const p = await browser.newPage({ viewport: { width: 1440, height: 1100 } });
+    p.setDefaultTimeout(5000);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.home');
+      expect(!(await p.locator('.home .hc-reminder').count()), 'Home shows a reminder in Needs you');
+      await p.click('.row-agent:has-text("ledger-csv-import")');
+      const pos = await dragSelect(p, 'Make the CSV import', 'CSV import');
+      const mac = await p.evaluate(() => /Mac/.test(navigator.platform));
+      await p.keyboard.press(mac ? 'Meta+Shift+KeyJ' : 'Control+Shift+KeyJ');
+      await p.waitForTimeout(300);
+      expect(!(await p.locator('.jn-sheet').count()), '⇧⌘J opened a note');
+      await p.mouse.click((pos.left + pos.right) / 2, pos.y, { button: 'right' });
+      await p.waitForTimeout(200);
+      expect(!(await p.locator('.cm-item:has-text("Remember This")').count()), 'the terminal offers Remember This…');
+      await p.keyboard.press('Escape');
+      await p.keyboard.press('Meta+KeyI');
+      await p.waitForSelector('.inbox-item');
+      expect(!(await p.locator('.inbox-item.inbox-reminder').count()), 'the Inbox has a reminder');
+      await p.keyboard.press('Meta+KeyJ');
+      await p.waitForSelector('.journal-panel .jh-shelf');
+      expect(!(await p.locator('.journal-panel .jh-due').count()), 'AJournal shows reminders');
+      await journalPage(p, 'All');
+      const row = p.locator('.journal-panel .jn-entry').first();
+      await row.click({ button: 'right' });
+      await p.waitForSelector('.cm-item:has-text("Delete")');
+      expect(!(await p.locator('.cm-item:has-text("Remind Me"), .cm-item:has-text("Add to"), .cm-item:has-text("Mark Done")').count()), 'a note offers Remind Me or Add to Chat');
+      expect(!(await row.getAttribute('draggable')) && !(await p.locator('.journal-panel .jn-row-add').count()), 'a row offers Add to Chat');
+      await p.keyboard.press('Escape');
+      await row.locator('.jh-note-title').click();
+      await p.waitForSelector('.jn-sheet .jn-text');
+      expect(!(await p.locator('.jn-sheet button[aria-label="Remind Me"], .jn-sheet .jn-due, .jn-sheet .jn-remind-chip').count()), 'the open note offers Remind Me');
+      await p.click('.jn-sheet button[aria-label="More"]');
+      await p.waitForSelector('.cm-item:has-text("Delete")');
+      expect(!(await p.locator('.cm-item:has-text("Add to"), .jn-sheet .jn-add-bar').count()), 'the open note offers Add to Chat');
+      await p.keyboard.press('Escape');
+      await p.click('.jn-sheet .jn-back');
+      await p.waitForSelector('.jn-sheet', { state: 'detached' });
+      await p.keyboard.press('Meta+k');
+      await p.keyboard.type('session where I fixed the empty cart');
+      await p.waitForSelector('.pal-section-title:has-text("Send to")');
+      expect(!(await p.locator('.pal-answer').count()) && !(await requests(p, '/api/agents/search')), 'the palette searched the history');
+      await p.keyboard.press('Escape');
+    } finally { await p.close(); }
+    const m = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    m.setDefaultTimeout(5000);
+    try {
+      await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      expect(!(await m.locator('.m-reminder').count()), 'the phone shows a reminder in Needs you');
+      await phoneChat(m, 'Northwind', 'atlas-evals');
+      await m.locator('.c-bubble').first().click({ button: 'right' });
+      await m.waitForTimeout(200);
+      expect(!(await m.getByText('Remember This…', { exact: true }).count()), 'a chat message offers Remember This…');
+    } finally { await m.close(); }
+  });
 
   await check('Notes in a chat\'s message stay chips when the terminal reflows (the sidebar hidden and shown, the window resized), never raw paths', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -9094,7 +9745,7 @@ try {
     watch(p);
     p.setDefaultTimeout(6000);
     try {
-      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&features=journalActions`); // Add to and Remind Me are on hold in deploy
       await p.waitForSelector('.home');
       await p.keyboard.press('Meta+KeyK');
       await p.keyboard.type('atlas-evals');
@@ -9133,7 +9784,7 @@ try {
     p.setDefaultTimeout(5000);
     try {
       await p.clock.install({ time: new Date(2026, 11, 15, 1, 13) });
-      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&features=journalActions`); // Add to and Remind Me are on hold in deploy
       await p.waitForSelector('.home');
       await p.keyboard.press('Meta+KeyJ');
       await journalPage(p, 'All');
@@ -9159,7 +9810,7 @@ try {
     const pasted = () => p.evaluate(() => (globalThis.__orbitFakePastes || []).filter((x) => /note\.md $/.test(x.text)).length);
     const due = '.journal-panel .jh-due-row:has-text("Vocoder needs 24 GB")';
     try {
-      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&features=journalActions`);
       await p.waitForSelector('.home');
       await p.click('.row-agent:has-text("atlas-evals")');
       await p.waitForFunction(() => document.querySelector('.xterm-rows')?.textContent.includes('Welcome to Claude Code'));
@@ -9217,7 +9868,7 @@ try {
     watch(p);
     p.setDefaultTimeout(5000);
     try {
-      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&features=journalActions`);
       await p.waitForSelector('.home');
       await p.locator('.sidebar input[placeholder^="Filter"]').focus();
       await p.keyboard.press('Meta+KeyJ');
@@ -9276,7 +9927,7 @@ try {
       await p.waitForSelector('.toast:has-text("Your changes to a note were saved")');
       const kept = await p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'PATCH' && /^\/api\/notes\//.test(r.path)).map((r) => r.body.text));
       expect(kept.some((t) => t?.endsWith('Also book the room.')), `the edit: ${JSON.stringify(kept)}`);
-      expect(!(await p.evaluate(() => localStorage.getItem('orbit.noteDraft'))), 'the draft stayed after it was saved');
+      expect(!(await p.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith('orbit.noteDraft')))), 'the draft stayed after it was saved');
       // A copy of words the server has already (saved as they were typed; the page went before the answer came back):
       // dropped at the next start without a word.
       await p.reload();
@@ -9291,7 +9942,7 @@ try {
       await p.evaluate((d) => localStorage.setItem('orbit.noteDraft', JSON.stringify(d)), { id: noteId, fresh: false, ...words, place: null, source: null, remindAt: null });
       await p.reload();
       await p.waitForSelector('.journal-panel .jh-bar');
-      await p.waitForFunction(() => !localStorage.getItem('orbit.noteDraft'));
+      await p.waitForFunction(() => !Object.keys(localStorage).some((k) => k.startsWith('orbit.noteDraft')));
       await p.waitForTimeout(600);
       expect(!(await p.locator('.toast:has-text("were saved"), .toast:has-text("was saved")').count()), 'a toast about words the server had');
       const sentAgain = await p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'PATCH' && /^\/api\/notes\//.test(r.path)).length);
@@ -9351,7 +10002,7 @@ try {
       await p.waitForSelector('.jn-sheet', { state: 'detached' });
       expect((await reqs('POST', `^/api/notes/${id}/place$`)).length === 1, 'Done did not place it by its words');
       expect((await reqs('POST', '^/api/notes$')).length === 1, 'Done made another note');
-      expect(!(await p.evaluate(() => localStorage.getItem('orbit.noteDraft'))), 'the draft stayed after Done');
+      expect(!(await p.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith('orbit.noteDraft')))), 'the draft stayed after Done');
       // Discard Note on a note whose words were saved already: it is gone.
       await p.click('.journal-panel button[aria-label="New Note"]');
       await p.waitForFunction(() => document.activeElement?.matches('.jn-sheet .jn-text'));
@@ -9381,7 +10032,7 @@ try {
           if (i === words.length) (clearInterval(tick), done());
         }, 60);
       }));
-      const copy = await p.evaluate(() => JSON.parse(localStorage.getItem('orbit.noteDraft') || 'null'));
+      const copy = await p.evaluate(() => JSON.parse(Object.entries(localStorage).find(([k]) => k.startsWith('orbit.noteDraft/'))?.[1] || 'null'));
       expect(copy?.text?.startsWith('Nobody answers'), `no copy on this device: ${JSON.stringify(copy)}`);
     } finally {
       await ctx.close();
@@ -9449,13 +10100,13 @@ try {
       answer = await p.evaluate(() => window.orbitApp.saveAll());
       let sent = await saves();
       expect(answer?.saved === 1 && answer.failed === 0 && sent.at(-1) === 'Ask the lab for the A100 slot', `new note: ${JSON.stringify({ answer, sent })}`);
-      expect(!(await p.evaluate(() => localStorage.getItem('orbit.noteDraft'))), 'a copy stayed on this device after the quit save');
+      expect(!(await p.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith('orbit.noteDraft')))), 'a copy stayed on this device after the quit save');
       // A note the server does not answer for: it counts as failed before the app's 2 s are up, and the copy on this
       // device stays for the next start.
       await p.keyboard.type(' on Tuesday');
       await p.evaluate(() => (globalThis.__orbitFixtureSilent = true));
       answer = await p.evaluate(() => Promise.race([window.orbitApp.saveAll(), new Promise((r) => setTimeout(() => r('waited 2 s'), 2000))]));
-      const copy = await p.evaluate(() => JSON.parse(localStorage.getItem('orbit.noteDraft') || 'null'));
+      const copy = await p.evaluate(() => JSON.parse(Object.entries(localStorage).find(([k]) => k.startsWith('orbit.noteDraft/'))?.[1] || 'null'));
       expect(answer?.failed === 1 && copy?.text === 'Ask the lab for the A100 slot on Tuesday', `silent server: ${JSON.stringify({ answer, copy })}`);
     } finally {
       await ctx.close();
@@ -11045,6 +11696,7 @@ try {
         await p.waitForSelector('.toast');
         await press(p, '.toast .btn:has-text("What\'s new")');
       }, '.whats-new'],
+      ['a new feature', (p) => p.evaluate(() => window.__orbitOpenIntro({ id: 'x', title: 'A feature', text: 'One sentence.', image: '../icon.svg', button: 'Try It' })), '.modal.intro'],
       ['a note\'s picture', async (p) => {
         await p.keyboard.press('Meta+KeyJ');
         await p.click('.journal-panel button[aria-label="New Note"]');
@@ -11096,6 +11748,16 @@ try {
         await p.waitForSelector('.fv-md');
       }, '.fv', { narrow: true, closes: true }],
     ];
+    // Share from Here… and the question about unsaved files after Close: where the build has them.
+    const p = await browser.newPage();
+    await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+    await p.locator('.row-agent').first().click({ button: 'right' });
+    if (await p.locator('.cm-item:has-text("Share from Here…")').count()) windows.push(['Share Chat', chatMenu('Share from Here…'), '.share-chat', { ring: false }]); // its own Tab (ShareChat.jsx) shows none in WebKit
+    await p.keyboard.press('Escape');
+    const close = (x) => press(x, '.sw-close');
+    await close(p);
+    if (await p.waitForSelector('.need-dialog', { timeout: 1500 }).catch(() => null)) windows.push(['Close with unsaved files', close, '.need-dialog']);
+    await p.close();
     for (const [name, open, box, o] of windows) {
       await check(`${name}: the window takes the keyboard, Tab and Shift+Tab stay in it, Esc gives it back (WebKit, Chromium)`, () => keepsKeyboard(`http://127.0.0.1:${PORT}/?fixtures=1`, open, box, o));
     }

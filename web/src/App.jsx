@@ -15,6 +15,7 @@ import Mobile from './components/Mobile.jsx';
 import { SimpleList } from './components/Simple.jsx';
 import { NewChatScreen } from './components/MobileNewChat.jsx';
 import { TitleBar, StatusBar, DemoBar } from './components/Chrome.jsx';
+import { ShareDialog } from './components/ShareChat.jsx';
 import { ContextMenu, Toasts, Dialog, QuickPick } from './components/Overlays.jsx';
 import { FileViewer } from './components/FileViewer.jsx';
 import { AccountDialog, SignInDialog } from './components/Accounts.jsx';
@@ -24,7 +25,9 @@ import { PhoneDialog } from './components/PhoneDialog.jsx';
 import { HelpLayer } from './components/Guide.jsx';
 import Tour from './components/Tour.jsx';
 import { WhatsNew } from './components/WhatsNew.jsx';
+import { Intro } from './components/Intro.jsx';
 import { ProactivePanel } from './components/Proactive.jsx';
+import { TidyReview } from './components/Tidy.jsx';
 import { ZoomHud } from './components/SettingsPage.jsx';
 import { Spinner } from './components/common.jsx';
 import PairScreen from './components/Pair.jsx';
@@ -157,7 +160,9 @@ export default function App() {
       <ContextMenu />
       <QuickPick />
       <Toasts />
+      {!isMobile && <TidyReview />}
       <Dialog />
+      <ShareDialog />
       <AccountDialog />
       <SpaceDialog />
       <ServerDialog />
@@ -166,6 +171,7 @@ export default function App() {
       <HelpLayer />
       <Tour />
       <WhatsNew />
+      <Intro />
       <ZoomHud />
       {RELAY_MODE && <AboutReal />}
       {RELAY_MODE && <ConsentSheet />}

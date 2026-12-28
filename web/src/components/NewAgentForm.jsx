@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { getState, setState, accountById, createFromForm, openChatDraft, closeNewForm, openAgent, errorToast, defaultRunIn, rememberRunIn, defaultRunInCopy, rememberRunInCopy, newChatKind, rememberAgentKind } from '../state.js';
+import { useApp, getState, setState, machineFor, accountById, createFromForm, openChatDraft, closeNewForm, openAgent, errorToast, defaultRunIn, rememberRunIn, defaultRunInCopy, rememberRunInCopy, newChatKind, rememberAgentKind } from '../state.js';
 import { MOD, cx, isSignedOut, rootLabel, projectFolderLabel, shortPath, spaceAccount, notInstalled, claudeInstall, AGENT_KINDS, AGENT_NAMES, AGENT_INSTALL } from '../lib.js';
 import { inProjectFolder, markStep, useTourExample } from '../tour.js';
 import { Spinner } from './common.jsx';
@@ -28,6 +28,7 @@ export function useNewChat(form, space, { keepCopy = true } = {}) {
   const missingCli = k => notInstalled(spaceAccount(space, k));
   const [pickedKind, setPickedKind] = useState(null);
   const agentKind = newChatKind(space, pickedKind); // follows an install while the form is open
+  const machine = useApp((s) => machineFor(space, s)); // where its agents run, when not here
   // The account picked for this chat, per agent; unset = the Space's.
   const [picked, setPicked] = useState({});
   const account = picked[agentKind] || spaceAccount(space, agentKind)?.id || null;
@@ -83,7 +84,7 @@ export function useNewChat(form, space, { keepCopy = true } = {}) {
 
   return {
     name, setName, prompt, setPrompt, projectId, setProjectId, project, copies, effectiveRunIn, checkout, choose, outside,
-    kinds, missingCli, agentKind, pickAgent: setPickedKind,
+    kinds, missingCli, machine, agentKind, pickAgent: setPickedKind,
     account, pickAccount: (id, kind = agentKind) => setPicked({ ...picked, [kind]: id }),
     permissionsInfo, permissions, pickPermissions: (v) => setAllowed({ ...allowed, [agentKind]: v }),
     toAccept: agentKind === 'claude' && toAccept?.account === account ? toAccept : null, busy, submit,
@@ -100,7 +101,7 @@ export function moveNewChat(form, spaceId, projectId) {
 export default function NewAgentForm({ form, space }) {
   const {
     name, setName, prompt, setPrompt, projectId, setProjectId, project, copies, effectiveRunIn, checkout, choose, outside,
-    kinds, missingCli, agentKind, pickAgent, account, pickAccount, permissionsInfo, permissions, pickPermissions, toAccept, busy, submit,
+    kinds, missingCli, machine, agentKind, pickAgent, account, pickAccount, permissionsInfo, permissions, pickPermissions, toAccept, busy, submit,
   } = useNewChat(form, space);
   const isCodex = agentKind === 'codex';
   const nameRef = useRef(null);
@@ -181,7 +182,7 @@ export default function NewAgentForm({ form, space }) {
                   className={cx('ri-opt', agentKind === k && 'on')}
                   disabled={missing}
                   onClick={() => pickAgent(k)}
-                  title={missing ? (k === 'claude' ? `Install Claude Code to use it here (${claudeInstall().command})` : `Install ${AGENT_NAMES[k]} to use it here (${AGENT_INSTALL[k]})`) : `Run this chat with ${AGENT_NAMES[k]}`}
+                  title={missing ? (k === 'claude' ? `Install Claude Code to use it here (${claudeInstall(machine).command})` : `Install ${AGENT_NAMES[k]} to use it here (${AGENT_INSTALL[k]})`) : `Run this chat with ${AGENT_NAMES[k]}`}
                 >
                   <span className="ri-agent">
                     <AgentMark kind={k} /> {AGENT_NAMES[k]}
@@ -195,7 +196,7 @@ export default function NewAgentForm({ form, space }) {
       {missingCli('claude') && (
         <div className="nf-field">
           <span />
-          <InstallClaude />
+          <InstallClaude machine={machine} />
         </div>
       )}
       <label className="nf-field">
@@ -257,7 +258,7 @@ export default function NewAgentForm({ form, space }) {
       />
       <NewChatAccount space={space} kind={agentKind} value={account} onChange={(id) => pickAccount(id)} />
       <PermissionsField kind={agentKind} info={permissionsInfo} value={permissions} onChange={pickPermissions} />
-      {toAccept && <AcceptPermissions where={toAccept.where} command={toAccept.command} />}
+      {toAccept && <AcceptPermissions machine={machine} where={toAccept.where} command={toAccept.command} />}
       <div className="new-form-actions" ref={endRef}>
         <span className="muted small" title={`Enter in the name field, or ${MOD}Enter in the prompt`}>Enter to create</span>
         <button type="button" className="btn" onMouseDown={(e) => e.preventDefault()} onClick={() => closeNewForm()}>

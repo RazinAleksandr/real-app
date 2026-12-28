@@ -38,6 +38,24 @@ namespace Real
         /// A bridge message was handled: (type).
         public event Action<string> BridgeMessage;
 
+        /// Settings → App Icon changed it: the notification-area icon and the shortcuts follow (RealApp).
+        public event Action<string> IconChanged;
+        string WornIcon => AppIcons.Exists(settings.AppIcon ?? AppIcons.Classic) ? settings.AppIcon ?? AppIcons.Classic : AppIcons.Classic;
+
+        void WearIcon(string id)
+        {
+            if (StorePackage.IsPackaged) return;
+            if (id != null && AppIcons.Exists(id) && id != WornIcon)
+            {
+                settings.AppIcon = id == AppIcons.Classic ? null : id;
+                settings.Save();
+                Icon = AppIcons.Load(id, SystemInformation.IconSize);
+                IconChanged?.Invoke(id);
+                if (Visible && ShowInTaskbar) AppIcons.RefreshTaskbarButton(Handle);
+            }
+            CallPageNow("appIcon", Json.Stringify(WornIcon));
+        }
+
         public bool IsPageReady => pageReady;
         public double Zoom => settings.Zoom;
         public CoreWebView2 Web => web;
@@ -49,7 +67,7 @@ namespace Real
             this.settings = settings;
             this.pickFolder = pickFolder ?? (start => FolderPicker.Pick(Handle, start));
             Text = "Real";
-            Icon = TrayIcon.AppIcon;
+            Icon = AppIcons.Load(settings.AppIcon, SystemInformation.IconSize);
             MinimumSize = new Size(640, 420);
             StartPosition = FormStartPosition.Manual;
             dark = Theme.SystemIsDark();
@@ -440,12 +458,16 @@ namespace Real
                     pageReady = true;
                     CallPageNow("zoomChanged", Json.Invariant(settings.Zoom), "{}");
                     CallPageNow("updateState", Json.Stringify(updater.State(false)));
+                    if (!StorePackage.IsPackaged) CallPageNow("appIcon", Json.Stringify(WornIcon));
                     foreach (var script in queued) _ = web.ExecuteScriptAsync(script);
                     queued.Clear();
                     PageReady?.Invoke();
                     break;
                 case "zoom":
                     ApplyZoom(msg.Str("action"), announce: true);
+                    break;
+                case "appIcon":
+                    WearIcon(msg.Str("id"));
                     break;
                 case "theme":
                     SetDark(msg.Bool("dark"));

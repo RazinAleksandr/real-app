@@ -143,7 +143,7 @@ function Notices({ space, chat }) {
   const acc = accountOf(space, chat, all);
   const others = chat.permissionsInfo?.modes.length > 1 && chat.permissions && chat.permissions !== chat.permissionsInfo.mode;
   const list = [
-    chat.missingCli('claude') && <InstallClaude key="install" />,
+    chat.missingCli('claude') && <InstallClaude key="install" machine={chat.machine} />,
     isSignedOut(acc) && (
       <p key="out" className="nf-account signed-out">
         <span className="nf-account-out">
@@ -161,7 +161,7 @@ function Notices({ space, chat }) {
     ),
     chat.outside && chat.agentKind === 'codex' && <p key="codex" className="nf-note">{CODEX_OUTSIDE}</p>,
     others && <p key="permissions" className="nf-note m-nc-permissions">{{ ask: 'Asks before edits and commands', auto: 'Asks when risky', full: 'Full Access: never asks' }[chat.permissions]}, in this chat</p>,
-    chat.toAccept && <AcceptPermissions key="accept" where={chat.toAccept.where} command={chat.toAccept.command} />,
+    chat.toAccept && <AcceptPermissions key="accept" machine={chat.machine} where={chat.toAccept.where} command={chat.toAccept.command} />,
   ].filter(Boolean);
   const end = useRef(null);
   useEffect(() => {

@@ -115,6 +115,10 @@ export async function parseRollout(file, size, mtimeMs) {
     startedAt: Date.parse(m.timestamp || meta?.timestamp || '') || 0,
     // A branch (`codex fork`, thread/fork): the thread it was branched from.
     forkedFrom: typeof m.forked_from_id === 'string' ? m.forked_from_id : null,
+    // …and whose file holds its beginning: without that thread the branch loses it.
+    baseOf: m.history_base?.thread_id || null,
+    // A sub-agent: the thread that started it.
+    spawnedBy: source?.subagent?.thread_spawn?.parent_thread_id || null,
     // Sub-agents of another session and `codex exec` runs are not chats of their own.
     sub: !!(source && typeof source === 'object') || source === 'exec' || source === 'sub_agent',
     firstPrompt: acc.firstPrompt,
@@ -195,6 +199,21 @@ export async function scanCodex(homes = [null]) {
   return out;
 }
 
+// What `codex delete` of this chat would touch besides it: the sub-agents under it (Codex deletes them with it) and the
+// chats whose beginning is in its file or theirs (they would lose it).
+export function codexFamily(id) {
+  const all = [...cache.entries()].map(([file, { info }]) => ({ ...info, file })).filter((x) => x.sessionId);
+  const family = new Set([id]);
+  for (let n = 0; n !== family.size;) {
+    n = family.size;
+    for (const x of all) if (x.spawnedBy && family.has(x.spawnedBy)) family.add(x.sessionId);
+  }
+  return {
+    subs: all.filter((x) => x.sessionId !== id && family.has(x.sessionId)).map((x) => ({ id: x.sessionId, file: x.file })),
+    branches: all.filter((x) => !family.has(x.sessionId) && x.baseOf && family.has(x.baseOf)).map((x) => x.sessionId),
+  };
+}
+
 // Rollout of one session, in a home (or in any of the given homes).
 export function findRollout(id, homes = [null]) {
   for (const home of homes) {
@@ -251,7 +270,7 @@ class CodexRuntime extends PtyRuntime {
     if (/Trust this folder\?/i.test(proc.text)) { proc.untrusted = true; proc.failStartup?.(); }
     if (EXPIRED_RE.test(proc.text.slice(-1500))) { proc.expired = true; this.onExpired(proc.home); }
   }
-  async launch({ id, cwd, home, args = [], prompt }) {
+  async launch({ id, cwd, home, args = [], prompt, shared = null }) {
     // Remote resume retains the thread's permission policy; the native CLI rejects its full-access switch here.
     args = id || this.limited.has(home || '') ? args.filter(a => a !== FULL_ACCESS) : args;
     const attempt = async launchArgs => {
@@ -260,7 +279,7 @@ class CodexRuntime extends PtyRuntime {
       let resolveBound;
       const bound = new Promise(resolve => { resolveBound = resolve; });
       try {
-        gateway = await terminalGateway(backend, { developerInstructions: developerInstructionsOf(launchArgs) }, (method, p, request) => {
+        gateway = await terminalGateway(backend, { developerInstructions: developerInstructionsOf(launchArgs), shared }, (method, p, request) => {
           if (!proc?.alive) return;
           if (method === 'bound') {
             const old = proc.id;
@@ -356,12 +375,12 @@ class CodexRuntime extends PtyRuntime {
     if (!this.resuming.has(options.id)) this.resuming.set(options.id, this.launch(options).finally(() => this.resuming.delete(options.id)));
     return this.resuming.get(options.id);
   }
-  async fork({ id, cwd, home, args = [], name }) {
+  async fork({ id, cwd, home, args = [], name, shared = null }) {
     const backend = await acquireBackend(home, cwd);
     try {
-      const { thread } = await backend.request('thread/fork', { threadId: id });
+      const { thread } = await backend.request('thread/fork', { threadId: id, ...shared });
       if (name) await backend.request('thread/name/set', { threadId: thread.id, name });
-      try { await this.resume({ id: thread.id, cwd, home, args }); }
+      try { await this.resume({ id: thread.id, cwd, home, args, shared }); }
       finally { await backend.request('thread/unsubscribe', { threadId: thread.id }).catch(() => {}); }
       return { id: thread.id, home: home || null };
     } finally { backend.release(); }

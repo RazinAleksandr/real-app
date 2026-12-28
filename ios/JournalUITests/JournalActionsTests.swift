@@ -1,11 +1,12 @@
-// Remember This, Remind Me, Needs you and Add to Chat in the app's fixture world.
+// Remember This, Remind Me, Needs you and Add to Chat in the app's fixture world. They are on hold, off unless the
+// Mac turns them on: `-RealJournalActions YES` turns them on in the demo.
 import XCTest
 
 final class JournalActionsTests: XCTestCase {
   /// Remember This keeps the message's words as a quote in a new note; Remind Me sets a time; Done keeps it.
   @MainActor func testRememberThisKeepsTheQuoteInANote() {
     let app = XCUIApplication()
-    app.launchArguments = ["-RealFixtures", "YES", "-RealOpen", "a1", "-chatMode", "chat"]
+    app.launchArguments = ["-RealFixtures", "YES", "-RealJournalActions", "YES", "-RealOpen", "a1", "-chatMode", "chat"]
     app.launch()
     let message = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Add passkey sign-in")).firstMatch
     XCTAssertTrue(message.waitForExistence(timeout: 10))
@@ -32,10 +33,30 @@ final class JournalActionsTests: XCTestCase {
     XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Check the follow-up")).firstMatch.waitForExistence(timeout: 6))
   }
 
+  /// Off unless the Mac turns them on: no Remember This on a message, no Remind Me or Add to Chat in a note.
+  @MainActor func testOffByDefaultOffersNoEntryActions() {
+    let app = XCUIApplication()
+    app.launchArguments = ["-RealFixtures", "YES", "-RealOpen", "a1", "-chatMode", "chat"]
+    app.launch()
+    let message = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Add passkey sign-in")).firstMatch
+    XCTAssertTrue(message.waitForExistence(timeout: 10))
+    if !message.isHittable { app.swipeDown() }
+    message.press(forDuration: 1.0)
+    XCTAssertFalse(app.buttons["Remember This…"].waitForExistence(timeout: 2))
+    app.terminate()
+    app.launchArguments = ["-RealFixtures", "YES", "-RealTab", "journal", "-RealRoute", "note:n1"]
+    app.launch()
+    XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 10))
+    XCTAssertFalse(app.buttons["Remind Me"].exists)
+    app.buttons["note-more"].tap()
+    XCTAssertTrue(app.buttons["Copy Text"].waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["Add to Chat…"].exists)
+  }
+
   /// A note whose reminder came is in Needs you on the home; Mark Done takes it out.
   @MainActor func testDueReminderInNeedsYou() {
     let app = XCUIApplication()
-    app.launchArguments = ["-RealFixtures", "YES"]
+    app.launchArguments = ["-RealFixtures", "YES", "-RealJournalActions", "YES"]
     app.launch()
     let row = app.buttons["reminder-n9"]
     XCTAssertTrue(row.waitForExistence(timeout: 10))
@@ -48,7 +69,7 @@ final class JournalActionsTests: XCTestCase {
   /// Add to Chat…: pick a chat; the note is attached to its message there, nothing is sent; the note says where it went.
   @MainActor func testAddToChatAttachesTheNoteToAChat() {
     let app = XCUIApplication()
-    app.launchArguments = ["-RealFixtures", "YES", "-RealTab", "journal", "-RealRoute", "note:n4", "-chatMode", "chat"]
+    app.launchArguments = ["-RealFixtures", "YES", "-RealJournalActions", "YES", "-RealTab", "journal", "-RealRoute", "note:n4", "-chatMode", "chat"]
     app.launch()
     let more = app.buttons["note-more"]
     XCTAssertTrue(more.waitForExistence(timeout: 10))
@@ -65,7 +86,7 @@ final class JournalActionsTests: XCTestCase {
   /// A note opened from a chat (Remember This): Add to This Chat comes first and puts it in that chat's message at once.
   @MainActor func testAddToThisChatFromTheChat() {
     let app = XCUIApplication()
-    app.launchArguments = ["-RealFixtures", "YES", "-RealOpen", "a1", "-chatMode", "chat"]
+    app.launchArguments = ["-RealFixtures", "YES", "-RealJournalActions", "YES", "-RealOpen", "a1", "-chatMode", "chat"]
     app.launch()
     let message = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Add passkey sign-in")).firstMatch
     XCTAssertTrue(message.waitForExistence(timeout: 10))
