@@ -1326,15 +1326,25 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     Active holds the projects, in the order of *Projects* above, with a chat active in the last 14 days, and the ones
     made on this screen; when none has one, the three with the newest chats, titled **Recent**. Older holds the rest
     (the quiet ones, then the empty ones A–Z). General shows when it has chats. There is no "Show N empty projects".
-  - *A project's screen* (`MobileProject`): the large title (the project or General, the Space under it), a pencil,
-    then **New chat** and the chats in *Chat order*; Back returns to the Space.
-  - *New chat in a project* (the web phone page and the mobile layout): a project's screen (and General's) starts with
-    a **New chat** row, and its pencil does the same; its row in the Space ends with a **+** (as in the sidebar); a long
+  - *A project's screen* (`MobileProject`): the large title (the project or General, the Space under it), a pencil
+    (the only button for a new chat there) and the chats in *Chat order*; Back returns to the Space.
+  - *New chat in a project* (the web phone page and the mobile layout): a project's row in
+    the Space (and General's) ends with a **+** (as in the sidebar), its screen has the pencil: one button each; a long
     press on the row (a right click with a mouse) opens its menu: **New Chat in <project>**, Show on Map, Copy
     Path. Each opens the New chat screen with that project (General: none) chosen. A Space's pencil starts a chat in
     its General, so a new Space's first chat can start there. Not in Other (`space.virtual`).
-  - On the web phone page and in the mobile layout these are `MobileCreate.jsx` (`NewSpaceScreen`, `NewProjectField`,
-    `NewChatScreen`: the sidebar's New chat form as a screen of its own, with a Space picker when there are several)
+  - *New chat* there (`MobileNewChat.jsx`, over the sidebar form's `useNewChat`), as in the iPhone app: the message
+    first, focused. The title is the place; under the message the agent with its account, the folder and Start (⌘Enter
+    too). Each opens its list in the same sheet, Back or Esc leaves it. *Place*: the Spaces as chips, their projects in
+    the ↑↓ order, General last; the search looks in every Space; what is typed comes along. *Agent*: one with several
+    accounts lists them, the Space's own first; another is sent as `account`, for that chat only. *Folder*: Main copy,
+    Project folder, Space folder, each with what it means; then the other `checkouts` as *Worktrees* (`worktreesOf`: the
+    ones a chat last ran in first), with a search past six. **A worktree is never remembered or picked by itself**, also
+    not one the sidebar form remembers in `runInCopy`: the next chat starts in the main copy. "…" has the name and the
+    permissions; others than the default are said over the buttons, as are a missing sign-in (with Sign in) and an
+    agent to install. On iOS the keyboard covers the page, so the sheet follows `visualViewport` and Start stays in
+    view; Android's Chrome makes the page smaller by itself (`interactive-widget`).
+  - On the web phone page and in the mobile layout the others are `MobileCreate.jsx` (`NewSpaceScreen`, `NewProjectField`)
     and `MobileSpace` / `MobileProject` in `Mobile.jsx`; the folder
     rule is `defaultSpaceFolder` / `folderSlug` in `lib.js`. The mobile layout has the desktop's New Space dialog instead of
     `NewSpaceScreen`. New Space on the phone shows no toast: the new Space's screen opens. While a list is held (`useStableGroups`), a new project's group still shows at once in its place.

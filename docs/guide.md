@@ -693,16 +693,20 @@ Every Space starts at **Off**: nothing is looked at until you pick a level. `"fe
   section's title to fold or open it; the phone remembers. **Find a project** above them finds a project by its name.
   A project's row has its newest chat and when, how many chats wait for you (amber) and work (blue), and how many it
   has; the one with the newest chat comes first (**↑↓** next to *Active*: Name or Chats; remembered on this device).
-  Tap a project for its chats: **New chat** first, pinned chats on top, then the newest; chats asleep for more than 2
+  Tap a project for its chats: pinned chats on top, then the newest; chats asleep for more than 2
   days wait behind *Show N older*.
 - **New Space** and **New project** work as in the sidebar: **+** next to Spaces on Home opens New Space (the folder
   fills in from the name until you change it; the folders of chats outside your Spaces are below), and the new Space
   opens. **+** next to *Active* in a Space puts a name field at the top; the new project stays in Active while you are
-  there; tap it for its **New chat** row. Projects without chats wait in *Older*.
-- **New chat in a project**: tap **+** at the end of the project's row, **New chat** at the top of its chats or the
-  pencil at the top, or touch and hold the project (right-click with a mouse) and choose **New Chat in
+  there. Projects without chats wait in *Older*.
+- **New chat in a project**: tap **+** at the end of the project's row, or the pencil on the project's own
+  screen, or touch and hold the project (right-click with a mouse) and choose **New Chat in
   <project>**. The New chat screen opens with that project chosen. The pencil at the top of a Space starts one in its
   General, also in a Space with no chats yet.
+- **The New chat screen**: write what the agent should do and tap the arrow. Tap the title for another project or Space;
+  what you wrote comes along. Under the message are the **agent with its account** and the **folder**: the main copy, the
+  project's or the Space's folder, or a worktree (a copy on its own branch, for this chat only; the next chat starts in the
+  main copy again). **…** has the chat's name and **Permissions**.
 - On your own network instead of the relay: Remote → **Local network and Tailscale** → **Allow on this network**. Real
   listens on your Wi‑Fi with a token and shows a QR code and a 6-digit pairing code; type the code in Real on the phone
   (an iPhone Home Screen app does not see Safari's storage). Away from home, put the Mac and the phone on the same

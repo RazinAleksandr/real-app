@@ -32,7 +32,8 @@ import { useStableGroups, useFlip } from './stable.js';
 import { SpaceWindows } from './Sidebar.jsx';
 import { dragAgent, endDrag, useChatDrop } from './drag.js';
 import { Switcher, openSwitcher, switchTo, backFromChat, nextWaiting } from './Switcher.jsx';
-import { NewSpaceScreen, NewProjectField, NewChatScreen, openNewSpaceScreen } from './MobileCreate.jsx';
+import { NewSpaceScreen, NewProjectField, openNewSpaceScreen } from './MobileCreate.jsx';
+import { NewChatScreen } from './MobileNewChat.jsx';
 import { NavBar, LargeTitle, Round, useHold, useScrolled } from './MobileBars.jsx';
 import { JournalHome } from './JournalHome.jsx';
 import { ChatMoment, Orb, ProactivePanel, useOrbState } from './Proactive.jsx';
@@ -922,8 +923,8 @@ function ProjectRow({ space, pid, title, items, now, canChat }) {
   );
 }
 
-// A project's chats (General's for `projectId` null): New chat first, the pinned ones, then the newest; the ones
-// asleep for more than two days wait behind "Show N older".
+// A project's chats (General's for `projectId` null): the pinned ones first, then the newest; the ones asleep for
+// more than two days wait behind "Show N older". The pencil at the top is the only button for a new one.
 function MobileProject({ spaceId, projectId }) {
   const space = useApp((s) => s.spaces.find((sp) => sp.id === spaceId) || null);
   const agents = useApp((s) => s.agents);
@@ -953,24 +954,21 @@ function MobileProject({ spaceId, projectId }) {
       />
       <div className="m-scroll" ref={scroll}>
         {!simple && <LargeTitle title={title} sub={space.title} />}
-        <div className="m-group">
-          <div className="m-card">
-            {newChat && (
-              <button type="button" className="m-more m-add m-new-chat-row" onClick={newChat}>
-                <Icon name="compose" size={17} strokeWidth={1.4} /> New chat
-              </button>
-            )}
-            {[...split.shown, ...openOlder].map((a) => (
-              <AgentRow key={a.id} a={a} now={now} spaces={spaces} />
-            ))}
-            {split.older.length > openOlder.length && (
-              <button type="button" className="m-more" onClick={() => setOlder(true)}>
-                Show {split.older.length - openOlder.length} older
-              </button>
-            )}
+        {list.length > 0 && (
+          <div className="m-group">
+            <div className="m-card">
+              {[...split.shown, ...openOlder].map((a) => (
+                <AgentRow key={a.id} a={a} now={now} spaces={spaces} />
+              ))}
+              {split.older.length > openOlder.length && (
+                <button type="button" className="m-more" onClick={() => setOlder(true)}>
+                  Show {split.older.length - openOlder.length} older
+                </button>
+              )}
+            </div>
           </div>
-        </div>
-        {!list.length && <div className="m-empty">No chats in {title} yet.</div>}
+        )}
+        {!list.length && <div className="m-empty">No chats in {title} yet.{newChat ? ' Start one with the pencil above.' : ''}</div>}
       </div>
     </div>
   );

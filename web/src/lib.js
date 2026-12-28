@@ -585,6 +585,20 @@ export const releaseSummary = (md) =>
 
 // Search over chats, the same on the phone page and the iPhone ("northwind atlas pass"): every word in the chat's
 // Space, project or name → 2; failing that, in its prompt or reply too → 1; else 0.
+// A project's copies besides the main one, with when a chat last ran in each (ms): the last used first, then by name
+// (as RealKit's Worktree.list on the iPhone). A chat in a copy inside another one ran in the inner.
+export function worktreesOf(project, agents) {
+  const all = project?.checkouts || [];
+  const used = new Map();
+  for (const a of agents) {
+    if (!a.cwd || !a.lastActive) continue;
+    const home = all.filter((c) => a.cwd === c.path || a.cwd.startsWith(`${c.path}/`)).sort((x, y) => y.path.length - x.path.length)[0];
+    if (home) used.set(home.path, Math.max(used.get(home.path) || 0, a.lastActive));
+  }
+  const name = (c) => c.path.split('/').pop();
+  return all.slice(1).map((c) => ({ ...c, lastUsed: used.get(c.path) || 0 }))
+    .sort((x, y) => y.lastUsed - x.lastUsed || name(x).localeCompare(name(y), undefined, { numeric: true, sensitivity: 'base' }));
+}
 export function matchChat(query, names, text) {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return 0;
