@@ -2,7 +2,7 @@
 // Writes what the Android app shares with the other clients instead of a copy kept by hand:
 //   Icons.kt           from the web app's hand-drawn line icons (web/src/icons.jsx)
 //   assets/demo.json   the demo's Spaces, chats and messages, from the iPhone app's (ios/Real/Fixtures.swift);
-//                      a time is minutes ago, written as a negative number
+//                      a time is minutes ago, written as a negative number (a reminder to come: tomorrow at 9)
 //   node scripts/generate.mjs [--ios <dir>] [--web <dir>]
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,7 +14,7 @@ const ios = arg('--ios', path.join(android, '..', 'ios'));
 const web = arg('--web', path.join(android, '..', 'web'));
 
 const USED = ['settings', 'plus', 'sort', 'info', 'close', 'chevronRight', 'chevronDown', 'back', 'search', 'pin', 'folder', 'inbox', 'chat', 'archive', 'terminal', 'people',
-  'link', 'branch', 'journal', 'image', 'trash', 'copy', 'more', 'check', 'arrowUp', 'file', 'clock', 'pencil', 'globe', 'tool', 'layers', 'map', 'keyboard', 'text', 'send', 'compose', 'command', 'moon', 'lock', 'camera', 'qr', 'paste', 'play', 'window', 'share', 'select', 'bookmark'];
+  'link', 'branch', 'journal', 'image', 'trash', 'copy', 'more', 'check', 'arrowUp', 'file', 'clock', 'pencil', 'globe', 'tool', 'layers', 'map', 'keyboard', 'text', 'send', 'compose', 'command', 'moon', 'lock', 'camera', 'qr', 'paste', 'play', 'window', 'share', 'select', 'bookmark', 'mic', 'paperclip', 'waveform', 'sparkle', 'flame', 'pause', 'stop', 'bell', 'upload', 'circle', 'updown', 'square'];
 const src = fs.readFileSync(path.join(web, 'src', 'icons.jsx'), 'utf8');
 // names of this app's own, drawn in the same way
 const OWN = {
@@ -26,6 +26,10 @@ const OWN = {
   share: '<path d="M8 10V2.500M5.500 4.800 8 2.300l2.500 2.500M4 8H3v5.500h10V8h-1" />',
   select: '<path d="M6 3h1.500M10 3H8.500M8 3v10M6 13h1.500M10 13H8.500M3 6v4M13 6v4" />',
   window: '<rect x="2" y="3" width="12" height="10" rx="1.200" /><path d="M2 6h12" />',
+  upload: '<path d="M4.800 11.500a2.900 2.900 0 0 1-.3-5.800A3.800 3.800 0 0 1 11.800 6a2.800 2.800 0 0 1-.4 5.500M8 13.500V8M6.200 9.600 8 7.800l1.800 1.800" />',
+  circle: '<circle cx="8" cy="8" r="5.500" />',
+  updown: '<path d="M5.500 6.200 8 3.700l2.500 2.500M5.500 9.800 8 12.300l2.500-2.500" />',
+  square: '<rect x="3" y="3" width="10" height="10" rx="1.500" />',
   bookmark: '<path d="M4.500 2.500h7v11L8 10.800l-3.500 2.700Z" />',
 };
 const draw = (body) => {
@@ -71,11 +75,11 @@ const block = (mark, nth = 0) => {
   let i = swift.indexOf(mark);
   if (i < 0) throw new Error(`Fixtures.swift has no "${mark}"`);
   for (let k = 0; k <= nth; k++) i = swift.indexOf('"""', i) + 3, k < nth && (i = swift.indexOf('"""', i) + 3);
-  const text = swift.slice(i, swift.indexOf('"""', i)).replace(/\\\(ago\(([-\d.]+)\)\)/g, (_, m) => String(-m)).replace(/\\\(\w+JSON\)/g, '');
+  const text = swift.slice(i, swift.indexOf('"""', i)).replace(/\\\(ago\(([-\d.]+)\)\)/g, (_, m) => String(-m)).replace(/\\\(day\(([\d.]+)\)\)/g, (_, d) => String(9 - d * 1440)).replace(/\\\(tomorrow9\)/g, '1440').replace(/\\\(\w+JSON\)/g, '');
   return JSON.parse(text.replace(/\\\\n/g, '\\n'));
 };
 const reply = swift.slice(swift.indexOf('static let streamingReply = """') + 31).split('"""')[0].replace(/\\\n\s*/g, '').split('\n').map((l) => l.trim()).join('\n').trim();
-const demo = { spaces: block('static var spaces:'), agents: block('static var agents:'), plan: block('guard agentId == "a1"', 1), streamingReply: reply };
+const demo = { spaces: block('static var spaces:'), agents: block('static var agents:'), plan: block('guard agentId == "a1"', 1), notes: block('static var notes:').notes, streamingReply: reply };
 fs.mkdirSync(path.join(android, 'app/src/main/assets'), { recursive: true });
 fs.writeFileSync(path.join(android, 'app/src/main/assets/demo.json'), JSON.stringify(demo, null, 1) + '\n');
 console.log(`${lines.length} icons${missing.length ? `, not in icons.jsx: ${missing.join(' ')}` : ''}; demo: ${demo.spaces.length} Spaces, ${demo.agents.length} chats, ${demo.plan.length} messages`);

@@ -21,7 +21,8 @@ interface NotesApi {
     /** A new note; an id the computer has already answers that note. No place: Auto. */
     suspend fun createNote(note: Unsent): Note
     suspend fun updateNote(id: String, fields: Map<String, Any?>): Note
-    suspend fun placeNote(id: String): Note
+    /** Auto; `within`: only the project, in that Space. */
+    suspend fun placeNote(id: String, within: String?): Note
     suspend fun remind(id: String, at: Double?): Note
     suspend fun addFile(id: String, name: String, data: ByteArray, mime: String, key: String): Note
     suspend fun deleteFile(id: String, name: String): Note
@@ -443,7 +444,13 @@ class Journal(private val dir: File, private val demo: Boolean = false, private 
                 apply(n)
             }
             u.place != null -> {
-                val n = gone404 { if (u.place == NotePlace.Auto) api.placeNote(id) else api.updateNote(id, u.place.fields) } ?: return removed(id)
+                val auto = u.place == NotePlace.Auto || u.place is NotePlace.Within
+                val n = try {
+                    gone404 { if (auto) api.placeNote(id, u.place.spaceId) else api.updateNote(id, u.place.fields) } ?: return removed(id)
+                } catch (e: ApiException) {
+                    if (e.code != "empty") throw e // no words to place it by: it stays where it is
+                    api.note(id)
+                }
                 unsent(id)?.let { if (it.place == u.place) put(it.copy(place = null)) }
                 apply(n)
             }

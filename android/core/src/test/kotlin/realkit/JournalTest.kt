@@ -53,7 +53,7 @@ private class FakeComputer : NotesApi {
             spaceId = fields.getOrDefault("spaceId", n.spaceId) as String?, projectId = if ("spaceId" in fields) fields["projectId"] as String? else n.projectId,
         ))
     }
-    override suspend fun placeNote(id: String) = answer("place") { save(get(id).copy(spaceId = "northwind", placedBy = "auto")) }
+    override suspend fun placeNote(id: String, within: String?) = answer("place") { save(get(id).copy(spaceId = "northwind", placedBy = "auto")) }
     override suspend fun remind(id: String, at: Double?) = answer("remind") { save(get(id).copy(remindAt = at, reminded = null)) }
     override suspend fun addFile(id: String, name: String, data: ByteArray, mime: String, key: String) = answer("file $name") {
         val n = get(id)

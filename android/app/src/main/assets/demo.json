@@ -5,21 +5,8 @@
    "title": "Northwind",
    "root": "~/work/northwind",
    "accounts": {
-    "claude": {
-     "id": "northwind",
-     "agent": "claude",
-     "loggedIn": true,
-     "email": "dev@northwind.example",
-     "orgName": "Northwind",
-     "label": "Northwind"
-    },
     "codex": {
-     "id": "codex",
-     "agent": "codex",
-     "loggedIn": true,
-     "email": "dev@northwind.example",
-     "plan": "team",
-     "label": "dev@northwind.example"
+     "id": "codex"
     },
     "antigravity": {
      "id": "antigravity",
@@ -111,7 +98,6 @@
   {
    "id": "a1",
    "name": "atlas-passkeys",
-   "cwd": "/Users/dev/work/northwind/atlas/atlas-passkeys",
    "spaceId": "northwind",
    "projectId": "atlas",
    "status": "needs_input",
@@ -188,7 +174,6 @@
   {
    "id": "a8",
    "name": "atlas-streaming",
-   "cwd": "/Users/dev/work/northwind/atlas/atlas-streaming",
    "spaceId": "northwind",
    "projectId": "atlas",
    "status": "idle",
@@ -274,28 +259,6 @@
    "attachable": true,
    "lastActive": -6,
    "lastPrompt": "Write 40 held-out questions for the retrieval evals"
-  },
-  {
-   "id": "a17",
-   "name": "atlas-old-spike",
-   "spaceId": "northwind",
-   "projectId": "atlas",
-   "status": "dormant",
-   "agentKind": "claude",
-   "archived": true,
-   "lastActive": -17300,
-   "lastPrompt": "Spike: streaming tool calls over SSE"
-  },
-  {
-   "id": "a18",
-   "name": "docs-search-draft",
-   "spaceId": "northwind",
-   "projectId": "docs",
-   "status": "dormant",
-   "agentKind": "codex",
-   "archived": true,
-   "lastActive": -23000,
-   "lastPrompt": "Draft a search page for the docs"
   },
   {
    "id": "o1",
@@ -411,6 +374,234 @@
      }
     ]
    }
+  }
+ ],
+ "notes": [
+  {
+   "id": "n10",
+   "title": "",
+   "text": "",
+   "createdAt": -20,
+   "spaceId": "northwind",
+   "projectId": "atlas",
+   "placedBy": "auto",
+   "attachments": [
+    {
+     "name": "voice-memo.m4a",
+     "kind": "audio",
+     "voice": {
+      "status": "ready",
+      "provider": "Codex Voice",
+      "title": "Evals, the vocoder node and the weekly notes",
+      "passages": [
+       {
+        "start": 0,
+        "end": 4,
+        "text": "Rerun the evals with the old system prompt before deciding."
+       },
+       {
+        "start": 4,
+        "end": 9,
+        "text": "Ask the lab which node has 24 GB for the streaming vocoder."
+       },
+       {
+        "start": 9,
+        "end": 13,
+        "text": "Attach the latency report to the weekly notes."
+       }
+      ],
+      "entries": [
+       {
+        "id": "n10",
+        "first": 0,
+        "last": 0,
+        "title": "Rerun the evals first",
+        "topic": "Evals",
+        "text": "Rerun the evals with the old system prompt before deciding.",
+        "files": []
+       },
+       {
+        "id": "memo-vocoder",
+        "first": 1,
+        "last": 1,
+        "title": "Which node has 24 GB",
+        "topic": "Vocoder",
+        "text": "Ask the lab which node has 24 GB for the streaming vocoder.",
+        "files": []
+       },
+       {
+        "id": "memo-weekly",
+        "first": 2,
+        "last": 2,
+        "title": "Latency report for the weekly notes",
+        "topic": "Weekly",
+        "text": "Attach the latency report to the weekly notes.",
+        "files": [],
+        "projectFiles": [
+         "reports/latency-report.pdf"
+        ]
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "n9",
+   "title": "Ask about the burst limit",
+   "text": "Check with billing whether 50 requests a second is per key or per account.",
+   "createdAt": -180,
+   "spaceId": "northwind",
+   "projectId": "atlas",
+   "placedBy": "user",
+   "source": {
+    "agentId": "a10",
+    "role": "assistant",
+    "quote": "The limiter allows 50 requests a second per key; bursts above that get 429 with Retry-After."
+   },
+   "remindAt": -40,
+   "reminded": -40
+  },
+  {
+   "id": "n1",
+   "title": "Passkeys: open questions",
+   "text": "- recovery when the only passkey is lost\n- one passkey per device or synced ones\n- what the admin sees in the audit log",
+   "createdAt": -63,
+   "spaceId": "northwind",
+   "projectId": "atlas",
+   "placedBy": "auto",
+   "remindAt": 1440,
+   "work": {
+    "agentId": "a1",
+    "at": -5
+   }
+  },
+  {
+   "id": "n2",
+   "title": "Whiteboard after the design review",
+   "text": "Router → tools → ranking. Keep the ranking step separate so it can be tested on its own.",
+   "createdAt": -1431,
+   "spaceId": "northwind",
+   "projectId": "atlas",
+   "placedBy": "user",
+   "attachments": [
+    {
+     "name": "board-1.jpg",
+     "kind": "image"
+    },
+    {
+     "name": "board-2.jpg",
+     "kind": "image"
+    },
+    {
+     "name": "board-3.jpg",
+     "kind": "image"
+    }
+   ]
+  },
+  {
+   "id": "n3",
+   "title": "",
+   "text": "Invoices that fail twice should land in the dead-letter queue with the reason, not only the status code.",
+   "createdAt": -2871,
+   "spaceId": "northwind",
+   "projectId": "billing",
+   "placedBy": "user",
+   "attachments": [
+    {
+     "name": "voice-billing.m4a",
+     "kind": "audio",
+     "voice": {
+      "status": "ready",
+      "passages": [
+       {
+        "start": 0,
+        "end": 3,
+        "text": "Check the invoice PDF."
+       },
+       {
+        "start": 4,
+        "end": 6,
+        "text": "Schedule the team call."
+       }
+      ],
+      "entries": [
+       {
+        "id": "topic-invoice",
+        "first": 0,
+        "last": 0,
+        "title": "Check invoice",
+        "topic": "Billing",
+        "text": "Review the latest invoice.",
+        "files": [],
+        "projectFiles": [
+         "reports/invoice.pdf"
+        ]
+       },
+       {
+        "id": "topic-call",
+        "first": 1,
+        "last": 1,
+        "title": "Arrange a call",
+        "topic": "Planning",
+        "text": "Schedule the team call.",
+        "files": [],
+        "projectFiles": []
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "n4",
+   "title": "Eval idea",
+   "text": "Score answers by whether they cite the passage, not only by the final answer.",
+   "createdAt": -4311,
+   "spaceId": "research",
+   "projectId": "evals",
+   "placedBy": "auto"
+  },
+  {
+   "id": "n5",
+   "title": "Reading list",
+   "text": "1. Long-context evaluation survey\n2. Retrieval with small models",
+   "createdAt": -12951,
+   "spaceId": "research",
+   "projectId": null,
+   "placedBy": "user"
+  },
+  {
+   "id": "n6",
+   "title": "Landing page",
+   "text": "Lighter hero, one screenshot, the install command right under it.",
+   "createdAt": -23031,
+   "spaceId": "personal",
+   "projectId": "site",
+   "placedBy": "user",
+   "attachments": [
+    {
+     "name": "sketch.jpg",
+     "kind": "image"
+    }
+   ]
+  },
+  {
+   "id": "n7",
+   "title": "",
+   "text": "Ask about the offsite dates",
+   "createdAt": -57591,
+   "spaceId": null,
+   "projectId": null
+  },
+  {
+   "id": "n8",
+   "title": "Retro notes",
+   "text": "What went well: fewer flaky tests. What to change: smaller pull requests.",
+   "createdAt": -107991,
+   "spaceId": "northwind",
+   "projectId": null,
+   "placedBy": "user"
   }
  ],
  "streamingReply": "Found it: the reader closed the stream before the last chunk was flushed. The fix is in `src/stream/flush.ts:42`, with a test in test/stream.test.ts.\n\n- How it works now: docs/streaming.md\n- Before and after on a slow connection: traces/slow-3g.png and reports/latency.pdf\n- The other readers in src/stream/ are unchanged; src/stream/legacy.ts was already gone."

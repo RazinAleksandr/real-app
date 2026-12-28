@@ -28,7 +28,7 @@ class NoteCalls(private val api: RealApi) : NotesApi {
     }
 
     override suspend fun updateNote(id: String, fields: Map<String, Any?>) = note(api.call("PATCH", at(id), json(*fields.toList().toTypedArray())))
-    override suspend fun placeNote(id: String) = post(at(id, "/place"))
+    override suspend fun placeNote(id: String, within: String?) = post(at(id, "/place"), "context" to within?.let { mapOf("within" to it) }.orEmpty())
     override suspend fun remind(id: String, at: Double?) = updateNote(id, mapOf("remindAt" to at?.toLong()))
     override suspend fun addFile(id: String, name: String, data: ByteArray, mime: String, key: String) =
         note(api.raw("POST", at(id, "/files?name=${escape(name)}&key=${escape(key)}"), data, mime))
