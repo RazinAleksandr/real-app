@@ -1,6 +1,7 @@
 # People: keys and threats
 
-A probe, not a feature yet: off unless `people: true` in `config.json`, and no page shows it. Code: `server/lib/people.js`.
+Off unless `people: true` in `config.json`; then the pages of the Mac, Windows and the phone's web page have it, the iPhone
+app not yet. Code: `server/lib/people.js`.
 
 A person is a pair of Reals: yours and theirs. One link, used once, connects them; chats and lists are then shared
 without links. Nothing is stored at the relay: the two talk only when both computers are on.

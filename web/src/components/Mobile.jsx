@@ -5,6 +5,8 @@
 import { MessagePreview } from './Markdown.jsx';
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
+import { openShared, sharedMenuItems } from '../share.js';
+import { MobileShared, sharedDot } from './Share.jsx';
 import {
   useApp, setState, getState, counts, agentById, openContextMenu, visibleSpaces, toast, errorToast,
   setJournalAt, openAgent, openNewForm, openRenameSpace, branchedFrom, projectSortMenu, openMapAt, isDue, openNote,
@@ -77,6 +79,7 @@ export default function Mobile() {
   // ⌘K opens Go to Chat
   const palette = useApp((s) => s.palette);
   const chat = useApp((s) => mobileChatId(s));
+  const shared = useApp((s) => (s.mobile.screen === 'shared' ? s.mobile.sharedId : null));
   useEffect(() => {
     if (!palette) return;
     setState({ palette: null });
@@ -97,6 +100,8 @@ export default function Mobile() {
     <>
       {chat ? (
         <MobileAgent key={chat} id={chat} />
+      ) : shared ? (
+        <MobileShared key={shared} id={shared} />
       ) : (
         <>
           <MobileScreen />
@@ -286,6 +291,31 @@ function AgentRow({ a, now, place, inSpace, spaces }) {
   );
 }
 
+// Other people's chats, shown here live (share.js).
+function SharedRows({ sid }) {
+  const list = useApp((s) => s.sharedChats);
+  const mine = list.filter((v) => !sid || v.spaceId === sid);
+  if (!mine.length) return null;
+  return (
+    <section className="m-group" data-group="shared">
+      <h2 className="m-section">Shared with me</h2>
+      <div className="m-card">{mine.map((v) => <SharedRow key={v.id} v={v} />)}</div>
+    </section>
+  );
+}
+function SharedRow({ v }) {
+  const { tapped, props } = useHold(() => sharedMenuItems(v), holds());
+  return (
+    <button type="button" className="m-row m-row-home" data-shared={v.id} onClick={() => tapped() && openShared(v.id)} {...props}>
+      <StatusDot state={sharedDot(v)} />
+      <div className="m-row-main">
+        <div className="m-row-line"><span className="m-row-name">{v.title}</span></div>
+        <div className="m-row-sub">{v.owner}’s chat</div>
+      </div>
+    </button>
+  );
+}
+
 // Home: every live chat from every Space, by what it needs from you (waiting longest first, then the busy and the open
 // ones, newest first), then the last few asleep; then the Spaces. Space chips narrow the lists in place; the choice
 // is kept.
@@ -384,6 +414,7 @@ function MobileHome() {
             </section>
           );
         })}
+        <SharedRows sid={sid} />
         {!groups.length && !due.length && <div className="m-empty">{sid ? 'No chats in this Space yet.' : 'No chats yet.'}</div>}
         <section className="m-spaces">
           <h2 className="m-section m-section-add">

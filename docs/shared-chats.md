@@ -1,6 +1,7 @@
 # Shared chats: what a guest sees
 
-A probe, not a feature yet: off unless `people: true` in `config.json`, and no page shows it. A person you know
+Off unless `people: true` in `config.json`; then the pages of the Mac, Windows and the phone's web page have it, the iPhone
+app not yet. A person you know
 ([people.md](people.md)) sees a chat live in their own Real, and cannot write. It works while your computer is on;
 nothing is kept at the relay.
 

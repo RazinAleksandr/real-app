@@ -351,7 +351,7 @@ async function api(req, res, url, auth = {}) {
   const q = url.searchParams;
   let mm;
 
-  if (m === 'GET' && p === '/api/health') return { ok: true, version: VERSION, scanMs: registry.lastScanMs, capabilities: capabilities() };
+  if (m === 'GET' && p === '/api/health') return { ok: true, version: VERSION, scanMs: registry.lastScanMs, capabilities: { ...capabilities(), people: config.people === true } };
   await ready;
 
   // A pasted image or a file dropped outside Real.app: the body is the file, ?name= its name. → { path }
@@ -444,7 +444,7 @@ async function api(req, res, url, auth = {}) {
     if (m === 'PATCH') return agents.patch(id, await readBody(req));
   }
   // Sharing a chat, and the chats shared with this Real (lib/chat-share.js): with config.people only.
-  if (config.people === true && (/^\/api\/(shared|share-policy)(\/|$)/.test(p) || /^\/api\/agents\/[^/]+\/share(\/|$)/.test(p))) return sharesApi(req, m, p, q, auth);
+  if (config.people === true && (/^\/api\/(shared|shares|share-policy)(\/|$)/.test(p) || /^\/api\/agents\/[^/]+\/share(\/|$)/.test(p))) return sharesApi(req, m, p, q, auth);
   if (m === 'GET' && (mm = p.match(/^\/api\/agents\/([^/]+)\/commands$/))) {
     return listCommands(agents.require(decodeURIComponent(mm[1])));
   }
@@ -695,10 +695,11 @@ async function sharesApi(req, m, p, q, auth) {
   if (!owner(auth) && !auth.relay) throw new HttpError(403, { error: 'local_only', message: 'Sharing is managed in Real on this computer or on your paired phone.' });
   const body = m === 'GET' || m === 'DELETE' ? {} : await readBody(req);
   let mm;
-  if ((mm = /^\/api\/agents\/([^/]+)\/share(?:\/(hide|[\w-]{12}))?$/.exec(p))) {
+  if ((mm = /^\/api\/agents\/([^/]+)\/share(?:\/(hide|keys|[\w-]{12}))?$/.exec(p))) {
     const { id } = agents.require(decodeURIComponent(mm[1]));
     if (m === 'GET' && !mm[2]) return chatShares.info(id);
     if (m === 'POST' && !mm[2]) return chatShares.share(id, body);
+    if (m === 'POST' && mm[2] === 'keys') return chatShares.keys(id, body);
     if (m === 'POST' && mm[2] === 'hide') return chatShares.hide(id, body.text);
     if (m === 'DELETE') return mm[2] ? chatShares.remove(id, mm[2]) : chatShares.stopSharing(id);
   }
@@ -713,6 +714,7 @@ async function sharesApi(req, m, p, q, auth) {
     }
   }
   if (p === '/api/shared' && m === 'GET') return sharedChats.all();
+  if (p === '/api/shares' && m === 'GET') return chatShares.mine();
   if ((mm = /^\/api\/shared\/([\w.-]+)(?:\/(messages|leave))?$/.exec(p))) {
     if (m === 'GET' && mm[2] === 'messages') return sharedChats.messages(mm[1], { feed: q.get('feed'), rev: q.get('rev'), older: q.get('older') === '1' });
     if (m === 'POST' && mm[2] === 'leave') return sharedChats.leave(mm[1]), { ok: true };
@@ -893,6 +895,7 @@ function broadcast(msg) {
 // This machine's chats and the other machines' (lib/machines.js), one list.
 const allAgents = (own = registry.list()) => [...own, ...machines.agents()];
 registry.on('agents', (list) => broadcast({ type: 'agents', agents: allAgents(list) }));
+chatShares.on('changed', () => broadcast({ type: 'shared' }));
 sharedChats.on('changed', () => broadcast({ type: 'shared' }));
 sharedChats.on('items', (id) => broadcast({ type: 'shared', id }));
 people.on('people', () => config.people === true && broadcast({ type: 'people' }));

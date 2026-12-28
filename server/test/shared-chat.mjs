@@ -125,6 +125,10 @@ try {
   check('1.1 the rest is still readable: src/a.ts, ~/notes, production', /src\/a\.ts/.test(seen) && /~\/notes\/x\.md/.test(seen) && /In production I read/.test(seen) && !seen.includes('work/atlas'));
   const own = await readMessages(chats.get('keys').file, { limit: 500 });
   check('1.1 the owner’s own Chat view is not cleaned by it', JSON.stringify(own.messages).includes(KEY.slice(0, 30)) && JSON.stringify(own.messages).includes('maya-secret-home') && JSON.stringify(own.messages).includes(ENV));
+  const found = await maya.shares.keys('keys');
+  const some = await maya.shares.keys('keys', { hide: ['Hello'] });
+  check('1.1 the owner sees what is hidden and where, without the keys', found.count > 30 && found.list.some((k) => k.who === 'step' && k.part === 'output') && found.list.some((k) => k.who === 'agent') && found.list.every((k) => k.sample.endsWith(MASK)) && !/sk-ant|plainlooking|hunter2/.test(JSON.stringify(found)) && some.count === found.count + 1, `${found.count}`);
+  check('the chats shown to others, by their people’s names', JSON.stringify(maya.shares.mine()) === JSON.stringify([{ chat: 'keys', paused: null, people: ['Ben'] }]));
   maya.shares.hide('keys', 'Hello');
   check('1.1 the owner adds a word: it goes from what the guest already has', (await until(() => items(ben, title)[0]?.text === MASK)) && !text(ben, title).includes('Hello'));
   fs.appendFileSync(path.join(WORK, '.env'), 'LATER_TOKEN=addedlater55\n');
@@ -260,6 +264,12 @@ try {
   chloe.shared.leave(view(chloe, 'open').id);
   check('1.6 Chloe leaves: nobody sees it, sharing is over', await until(() => !maya.shares.of('open')));
 
+  chat('only', [say('only one')]);
+  await maya.shares.share('only', { person: benId });
+  await until(() => words(ben, 'only') === 'only one');
+  maya.shares.remove('only', benId);
+  check('1.6 the only guest is taken out: it goes from his Real too', await until(() => !view(ben, 'only')));
+
   // ---- 1.7 cuts and restarts ----
   chat('long', Array.from({ length: 450 }, (_, i) => (i % 2 ? reply(`answer ${i}`) : say(`ask ${i}`))));
   await maya.shares.share('long', { person: benId });
@@ -358,6 +368,11 @@ try {
   more('long2', reply('after the start'));
   await until(() => words(ben, 'long2').includes('after the start'));
   check('1.7 Maya’s Real starts and does not know its chats yet: sharing waits, it does not end', meanwhile.every(Boolean) && words(ben, 'long2') === 'long2 words|after the start', `${meanwhile} ${words(ben, 'long2')}`);
+  chats.get('p11').status = 'working';
+  chats.get('p11').title = 'p11 renamed';
+  check('a chat that is not open there: its state and name are right in the list', await until(() => view(ben, 'p11 renamed')?.status === 'working'));
+  chats.get('p11').title = 'p11';
+  await until(() => view(ben, 'p11'));
   chats.delete('p11');
   await until(() => !maya.shares.of('p11'));
   check('1.7 a chat that stays away is not shared any more', !maya.shares.of('p11') && await until(() => !view(ben, 'p11')));

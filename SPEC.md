@@ -295,13 +295,15 @@ regardless.
 | POST | `/api/relay` | `{enabled}` | same; on: a fresh pairing code and the link to the relay |
 | POST | `/api/relay/pair` | | a new pairing code (this Mac only, or a signed-in page on a headless server; else 403 `local_only`) |
 | DELETE | `/api/relay/devices/:id` | | removes a paired phone and closes its sessions |
-| GET | `/api/people` | | `{name, people: [{id, name, since, seen, online, here, invite: {until} \| null}]}`: the people this Real knows ([docs/people.md](docs/people.md)). All `/api/people` routes: a probe, off unless `people: true` in `config.json`; this computer and paired phones only |
+| GET | `/api/people` | | `{name, people: [{id, name, since, seen, online, here, invite: {until} \| null}]}`: the people this Real knows ([docs/people.md](docs/people.md)). All `/api/people` routes: off unless `people: true` in `config.json` (then `capabilities.people` in `/api/health`); this computer and paired phones only |
 | POST | `/api/people/invite` | `{name?}` | `{id, link, until}`: a link for one person, once, 24 hours. `name`: what the others call you, needed the first time (409 `name_needed`) and kept; the computer's name is never sent |
 | POST | `/api/people/look`, `/api/people/join` | `{link, name?}` | who invites and to what, using nothing up; then joins. This computer only; 400 `bad_link`, `own_link`; 410 `offer_expired`, `bad_secret`, `unknown_device`; 503 `person_offline`, `relay_offline` |
 | DELETE | `/api/people/:id` | | disconnects a person on both sides, or cancels an invitation |
 | GET | `/api/agents/:id/share` | | `{shared, allowed}` or `{shared, id, range: all\|now, paused, hide, found, people}`: who sees this chat live ([docs/shared-chats.md](docs/shared-chats.md)); the routes of shared chats are part of the people probe (`people: true`), for this computer and paired phones |
 | POST | `/api/agents/:id/share` | `{person, range?}` | shows it to a person or an unused invitation; 403 `sharing_off`, 409 `empty_chat`, `other_range`, `too_many_guests` (5) |
-| POST | `/api/agents/:id/share/hide` | `{text}` | hides these words from everyone who sees it |
+| POST | `/api/agents/:id/share/keys` | `{hide?}` | `{count, list: [{who, part, step, ts, sample}]}`: what is hidden in its last 500 messages, with the words before it |
+| POST | `/api/agents/:id/share/hide` | `{text}` | hides these words from everyone who sees it (`hide: [text]` with the first share) |
+| GET | `/api/shares` | | `[{chat, paused, people: [name]}]`: the chats this Real shows to others |
 | DELETE | `/api/agents/:id/share`, `/api/agents/:id/share/:person` | | ends it for all, or for one |
 | GET, PUT | `/api/share-policy/:space` | `{allowed}` | whether chats of a Space may be shared; changed on this computer only |
 | GET | `/api/shared` | | `[{id, person, owner, title, status, paused, state: live\|owner_offline\|you_offline, until, spaceId, muted}]`: other people's chats shown here. They are not in `/api/agents` |
@@ -1508,6 +1510,15 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   can't (no key), the generic alert shows. A tap opens the chat in the Spaces tab, on the machine `h` names. Apple's 410 (the app is gone, or the
   token is not for this app) makes the Mac forget the token. Forget Mac turns notifications off on the Mac and deletes
   the key (removing one of several machines unregisters only there). A relay without the APNs secrets answers 501 `push_not_configured` and the Mac logs it once.
+
+### Shared chats (`web/src/share.js`, `Share.jsx`)
+
+Only with `capabilities.people`. **Share…** (a chat's menu) opens one window for sharing and for who sees it: the name the first
+time, the range, what looks like a key (`/share/keys`), people, a new invitation (its link goes to the clipboard, or shows
+when it cannot), Stop Sharing when more than one sees it. The chat gets the people mark in the list and a chip by its tab.
+Guests: **Open Invitation…** (the Space's menu, ⌘K), **Shared with me** first in Projects and on the phone's Home, a tab
+`shared:<id>` with no field to write in, which asks for messages on the `shared` event and every 10 s while on screen.
+A new chat goes to the Space on screen and is told in a toast, unless muted. **Sharing…** in the Space's menu closes it to sharing.
 
 ## Proactive
 

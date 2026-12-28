@@ -5,6 +5,7 @@ import { indexed, mergeElements } from '../../server/lib/board-merge.js';
 import { searchMessages } from '../../server/lib/history-rank.js';
 import { queryTerms } from '../../server/lib/history-text.js';
 import { hostCaps, slugify, IN_DEMO } from './lib.js';
+import { PEOPLE, shareRequest } from './fixtures-share.js';
 import { newElement, layoutLabel, fitText, reroute, bindEnd, emptyScene, STICKY } from './board.js';
 
 const HOME = '/Users/dev';
@@ -1823,7 +1824,11 @@ export async function fixtureRequest(method, rawPath, body, { keepalive = false 
     return { path: `${HOME}/.config/orbit/uploads/2026-12-07-fixture/${name}`, name, size: body?.size || 0 };
   }
 
-  if (method === 'GET' && path === '/api/health') return { ok: true, version: 'fixtures', capabilities: { ...hostCaps } };
+  if (method === 'GET' && path === '/api/health') return { ok: true, version: 'fixtures', capabilities: { ...hostCaps, ...(PEOPLE && { people: true }) } };
+  if (PEOPLE && (/^\/api\/(people|shares|shared|share-policy)(\/|$)/.test(path) || /^\/api\/agents\/[^/]+\/share(\/|$)/.test(path))) {
+    const r = await shareRequest(method, path, q, body, { error: (status, b) => new FixtureHttpError(status, b), emit, agents: () => d.agents });
+    if (r !== undefined) return r;
+  }
   // Report a Problem. The sample world says nothing about a computer; Real's own demo knows Real's version and the kind
   // of system from its address (app.js tryDemo). The smoke test sets globalThis.__orbitFixtureAbout (null: the request fails).
   if (method === 'GET' && path === '/api/about') {

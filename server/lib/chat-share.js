@@ -1,7 +1,7 @@
 // A chat shown to other people, live and read only (docs/shared-chats.md): the owner's half, which makes the feed and
 // sends it, and the guest's, which keeps what came. Both over lib/people.js; nothing is stored at the relay.
 //
-// Owner → guest:  chat.list { chats: [{ id, title }] }  all this person may see now; what is not in it is over
+// Owner → guest:  chat.list { chats: [{ id, title, status }] }  all this person may see now; what is not in it is over
 //                 chat.items { chat, feed, title, status, paused, more, items }   status alone when there is nothing new
 // Guest → owner:  chat.watch { chat, feed, rev } · chat.unwatch · chat.older · chat.leave { chat }
 //
@@ -16,7 +16,8 @@ import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { HttpError, ORBIT_HOME, renameReplacing } from './util.js';
 import { ChatFeed, borderAt, textKey } from './chat-feed.js';
-import { cleaner, envSecrets } from './redact.js';
+import { MASK, cleaner, envSecrets } from './redact.js';
+import { readMessages } from './chat.js';
 
 export const GUESTS = 5; // of one chat, invitations included
 const TICK = 1000;
@@ -32,6 +33,7 @@ const STATUS = { working: 'working', needs_input: 'needs_input', idle: 'open', l
 const ROLES = new Set(['owner', 'agent', 'step', 'question', 'note']);
 const ID = /^[\w-]{12}$/;
 
+const words = (list) => (Array.isArray(list) ? list : []).filter((w) => typeof w === 'string' && w.trim().length >= 3).map((w) => w.trim().slice(0, 500)).slice(0, 50);
 const newId = () => crypto.randomBytes(9).toString('base64url');
 function load(file, fallback) {
   try {
@@ -83,6 +85,7 @@ export class ChatShares extends EventEmitter {
   }
   save() {
     store(this.file, { shares: this.list, reports: this.reports });
+    this.emit('changed');
   }
 
   // ---- what the pages ask ----
@@ -98,8 +101,34 @@ export class ChatShares extends EventEmitter {
     return { shared: true, id: s.id, range: s.from ? 'now' : 'all', paused: s.paused || null, hide: s.hide.length, found: l?.feed?.clean.found ?? null,
       people: s.people.map((id) => ({ ...people.find((p) => p.id === id), watching: !!l?.watchers.has(id) })).filter((p) => p.id) };
   }
+  // Every chat shown to someone, for the marks in the list: { chat, people: [names] }
+  mine() {
+    const names = new Map(this.people.info().map((p) => [p.id, p.name]));
+    return this.list.map((s) => ({ chat: s.chat, paused: s.paused || null, people: s.people.map((id) => names.get(id)).filter(Boolean) }));
+  }
+  // What looks like a key in the chat, for the owner to see before sharing: where, and the words before it. hide: words
+  // they want hidden that are not saved yet.
+  async keys(chatId, { hide = [] } = {}) {
+    const c = this.chat(chatId);
+    if (!c) throw new HttpError(404, { error: 'not_found', message: 'no such chat' });
+    this.policy.require(c);
+    if (!c.file || !fs.existsSync(c.file)) return { count: 0, list: [] };
+    const clean = this.makeCleaner({ cwd: c.cwd, hide: [...(this.of(chatId)?.hide || []), ...words(hide)] });
+    const { messages } = await readMessages(c.file, { limit: 500, format: c.kind, clean: clean.record, index: new Map() });
+    const list = [];
+    for (const m of messages) {
+      const step = m.tool && m.role === 'tool';
+      for (const [part, t] of step ? [['step', m.tool.title], ['output', m.tool.output]] : [['text', m.text ?? m.question?.text]]) {
+        const lines = String(t || '').split('\n');
+        for (const line of lines) for (let i = line.indexOf(MASK); i >= 0; i = line.indexOf(MASK, i + MASK.length)) {
+          list.push({ who: m.role === 'user' ? 'owner' : step ? 'step' : 'agent', part, step: step ? `${m.tool.name} ${m.tool.title || ''}`.trim().slice(0, 80) : null, ts: m.ts || null, sample: `${line.slice(Math.max(0, i - 28), i).trimStart()}${MASK}` });
+        }
+      }
+    }
+    return { count: list.length, list: list.slice(-50).reverse() };
+  }
   // person: someone Real knows, or an invitation nobody has used yet
-  async share(chatId, { person, range = 'all' }) {
+  async share(chatId, { person, range = 'all', hide = [] }) {
     const c = this.chat(chatId);
     if (!c) throw new HttpError(404, { error: 'not_found', message: 'no such chat' });
     this.policy.require(c);
@@ -109,7 +138,7 @@ export class ChatShares extends EventEmitter {
     let s = this.of(chatId);
     if (!s) {
       const from = range === 'now' ? await borderAt(c.file, c.kind, this.now()) : null;
-      s = { id: newId(), chat: chatId, job: c.job || null, from, people: [], hide: [], at: this.now() };
+      s = { id: newId(), chat: chatId, job: c.job || null, from, people: [], hide: words(hide), at: this.now() };
       this.list.push(s);
     } else if ((s.from ? 'now' : 'all') !== range) throw new HttpError(409, { error: 'other_range', message: 'Everyone sees the same part of a chat. Stop sharing it first.' });
     if (!s.people.includes(person)) {
@@ -157,9 +186,9 @@ export class ChatShares extends EventEmitter {
   drop(s, person, why) {
     s.people = s.people.filter((id) => id !== person);
     this.live.get(s.id)?.watchers.delete(person);
-    if (!s.people.length) return this.end(s, why);
-    this.save();
-    this.offer(person);
+    if (s.people.length) this.save();
+    else this.end(s, why);
+    this.offer(person); // they hear it, also when they were the only one
   }
   // A chat of a closed Space sent its report to another chat (agents.js send): whoever sees that one does not see it.
   report(text) {
@@ -180,8 +209,11 @@ export class ChatShares extends EventEmitter {
     // The guest forgets what is not in the list: so none while it is not known which chats there are.
     if (all.some((s) => !this.chat(s.chat))) return void this.late.add(person);
     this.late.delete(person);
-    const chats = all.filter((s) => this.allowed(s)).map((s) => ({ id: s.id, title: this.title(s) }));
+    const chats = all.filter((s) => this.allowed(s)).map((s) => ({ id: s.id, title: this.title(s), status: this.status(s) }));
     this.people.send(person, { k: 'chat.list', chats });
+  }
+  status(s) {
+    return STATUS[this.chat(s.chat)?.status] || 'stopped';
   }
   title(s) {
     const c = this.chat(s.chat);
@@ -217,6 +249,13 @@ export class ChatShares extends EventEmitter {
       this.last = t;
       for (const s of [...this.list]) await this.lookAt(s, watched ? since : null);
       for (const id of [...this.late]) this.offer(id);
+      // Its name or state changed: also for those who do not have it open.
+      for (const s of this.list) {
+        const l = this.state(s);
+        const now = `${this.status(s)} ${this.chat(s.chat)?.title}`;
+        if (l.told && l.told !== now) s.people.forEach((id) => this.offer(id));
+        l.told = now;
+      }
     } finally {
       this.looking = false;
     }
@@ -269,8 +308,7 @@ export class ChatShares extends EventEmitter {
     const l = this.live.get(s.id);
     if (l?.watchers.get(person) !== w || l.feed !== feed) return; // meanwhile taken out, or something more is hidden
     if (w.feed !== feed.id) Object.assign(w, { feed: feed.id, rev: 0 });
-    const c = this.chat(s.chat);
-    const head = { k: 'chat.items', chat: s.id, feed: feed.id, title: this.title(s), status: STATUS[c?.status] || 'stopped', paused: s.paused || feed.paused || null, more: feed.more };
+    const head = { k: 'chat.items', chat: s.id, feed: feed.id, title: this.title(s), status: this.status(s), paused: s.paused || feed.paused || null, more: feed.more };
     const items = feed.since(w.rev);
     const said = JSON.stringify(head);
     if (!items.length && said === w.said) return;
@@ -294,7 +332,8 @@ export class ChatShares extends EventEmitter {
     if (!s) return this.offer(person);
     const l = this.state(s);
     if (m.k === 'chat.leave') return this.drop(s, person, 'left');
-    if (m.k === 'chat.unwatch') return void l.watchers.delete(person);
+    if (m.k === 'chat.unwatch') return void (l.watchers.delete(person) && this.emit('changed'));
+    if (m.k === 'chat.watch' && !l.watchers.has(person)) setImmediate(() => this.emit('changed'));
     if (m.k === 'chat.watch') l.watchers.set(person, { feed: typeof m.feed === 'string' ? m.feed : null, rev: Number.isSafeInteger(m.rev) && m.rev >= 0 ? m.rev : 0 });
     if (m.k === 'chat.older' && l.watchers.has(person) && l.feed && this.allowed(s)) await l.feed.older();
     await this.lookAt(s, this.last && this.now() - this.last < GAP ? this.last : null);
@@ -360,9 +399,9 @@ export class SharedChats extends EventEmitter {
         const key = `${person}.${c.id}`;
         const v = this.views.get(key);
         if (v?.left) this.people.send(person, { k: 'chat.leave', chat: c.id }); // left while they were off
-        else if (v) v.title = c.title.slice(0, 200);
+        else if (v) Object.assign(v, { title: c.title.slice(0, 200), status: String(c.status || '') });
         else {
-          this.views.set(key, this.blank({ person, chat: c.id, title: c.title.slice(0, 200) }));
+          this.views.set(key, this.blank({ person, chat: c.id, title: c.title.slice(0, 200), status: String(c.status || '') }));
           this.emit('new', `${person}.${c.id}`);
         }
       }
