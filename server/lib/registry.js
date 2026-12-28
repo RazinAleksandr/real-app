@@ -2,6 +2,7 @@
 // sessions (rollout files and the ones Real runs), maps cwd → Space/Project, applies state.json flags, and emits
 // changes and notify events.
 import { EventEmitter } from 'node:events';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import { listAgents, readSessionFiles } from './claude.js';
 import { SHARED_KINDS, accountDirs, claudeKeepDays, accountIdForDir } from './accounts.js';
@@ -25,6 +26,9 @@ const formerSmokeCache = path.join(HOME, '.cache', 'real', 'smoke');
 // A /branch copy: every line copied into it names the session it came from.
 const branchOf = (id, t) => (t?.forkedFrom && t.forkedFrom !== id ? t.forkedFrom : null);
 export const GENERAL = '__general__'; // projectSet value for "no project" chosen by the user
+
+// A digest of a message's beginning: tells whether a chat's last prompt is this message, without keeping its text.
+export const requestMark = (text) => crypto.createHash('sha256').update(String(text).replace(/\s+/g, ' ').trim().slice(0, 80)).digest('hex').slice(0, 16);
 
 // Saved flags keep `pinned` as the time of pinning (older saves: true, no time).
 const pinnedAtOf = (f) => (typeof f.pinned === 'number' ? f.pinned : null);
@@ -133,7 +137,7 @@ export class Registry extends EventEmitter {
     const excluded = (cwd) => !isUnder(cwd, smokeWorkspaces) &&
       (isUnder(cwd, REAL_ORBIT_HOME) || isUnder(cwd, ORBIT_HOME) || isUnder(cwd, formerSmokeCache));
 
-    const add = (id, { cwd, name, status, attachable, pid, startedAt, kind, state, inAgentList, configDir, job, t: tx }) => {
+    const add = (id, { cwd, name, status, attachable, pid, startedAt, kind, state, inAgentList, configDir, job, shell, t: tx }) => {
       if (excluded(cwd)) return;
       const t = tx || transcripts.get(id);
       const isCodex = kind === 'codex';
@@ -208,7 +212,7 @@ export class Registry extends EventEmitter {
         agentKind: native ? kind : 'claude',
         ...((kind === 'antigravity' ? antigravityRuntime : kind === 'kimi' ? kimiRuntime : null)?.get(id)?.pending && { pending: true }),
       });
-      meta.set(id, { kind, state: state || null, inAgentList: !!inAgentList, transcript: t?.file || null, userCount: t?.userCount ?? 0 });
+      meta.set(id, { kind, state: state || null, shell: !!shell, inAgentList: !!inAgentList, transcript: t?.file || null, userCount: t?.userCount ?? 0 });
     };
 
     // Which session each background job runs: after /branch (or /clear) the job keeps its id (the first 8 characters
@@ -239,7 +243,7 @@ export class Registry extends EventEmitter {
         const file = sessByld.get(e.sessionId);
         const own = file && file.pid === e.pid ? file.status : null;
         const status = alive ? bgStatus(own === 'shell' ? 'shell' : e.status, e.state) : e.state === 'failed' ? 'failed' : 'dormant';
-        add(e.sessionId, { ...e, pid: alive ? e.pid : null, status, attachable: alive, kind: 'background', inAgentList: true, job: e.id });
+        add(e.sessionId, { ...e, shell: alive && own === 'shell', pid: alive ? e.pid : null, status, attachable: alive, kind: 'background', inAgentList: true, job: e.id });
       }
     }
     for (const s of sessions) {
@@ -451,14 +455,43 @@ export class Registry extends EventEmitter {
 
   // One chat wrote to another (`orbit send` from inside a chat, or `orbit new` with a first message): who, to whom, the
   // first and the last time, never what. For the Map's teams. An older Real kept only the last time (a number).
-  addLink(from, to, at = Date.now()) {
+  // `text` leaves only its `mark`, and `starts` when it began the chat's turn (lib/no-report.js). Writing back is the
+  // report: it closes the request the other way.
+  addLink(from, to, at = Date.now(), { text, starts } = {}) {
     if (!from || !to || from === to || !this.agents.has(from) || !this.agents.has(to)) return;
     if (!this.state.links) this.state.links = {};
     const key = `${from}>${to}`;
     const old = this.state.links[key];
-    this.state.links[key] = { first: old ? old.first || null : at, last: at };
+    this.state.links[key] = { first: old ? old.first || null : at, last: at, ...(text && { mark: requestMark(text), ...(starts && { starts: true }) }) };
+    const back = this.state.links[`${to}>${from}`];
+    if (back?.mark) this.forget(back);
     saveState(this.state);
     this.emit('talk', { source: from, target: to, at });
+  }
+
+  forget(link) {
+    delete link.mark;
+    delete link.starts;
+  }
+
+  // Nothing more to tell a lead about: these requests (link keys), or all to one chat (its id: a person stopped it).
+  closeRequests(what) {
+    const keys = Array.isArray(what) ? what : Object.keys(this.state.links || {}).filter((k) => k.endsWith(`>${what}`));
+    const open = keys.map((k) => this.state.links?.[k]).filter((l) => l?.mark);
+    open.forEach((l) => this.forget(l));
+    if (open.length) saveState(this.state);
+  }
+
+  // Whether `from` leads `to`, as on the Map (web/src/components/map/team.js): it made it, or wrote to it first.
+  leads(from, to) {
+    const flags = this.state.agents;
+    if (flags[to]?.parent === from) return true;
+    if (flags[from]?.parent === to) return false;
+    const links = this.state.links || {};
+    const there = links[`${from}>${to}`];
+    const back = links[`${to}>${from}`];
+    if (!back) return !!there;
+    return !!there?.first && !!back.first && there.first < back.first;
   }
 
   // → [{ from, to, first, last }]; `first` is null when it is not known

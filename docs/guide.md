@@ -103,6 +103,10 @@ without a report, what is working and what is done. Each row has the chat's ques
 the request to now. Click a row for the chat's card, double-click to open the chat, Esc to go back to the Map. The phone page
 has it too, without the lines of time.
 
+If a chat fails or stops without reporting back, Real tells the chat that gave it the work, once: after a minute for a
+failure, after 10 minutes when it only finished. The message says it comes from Real. Real stays quiet when you stopped
+the chat, wrote to it yourself, or it waits for you.
+
 Hover over a branch or its original chat to see the arrow between them. In the branch's card, click the name next to
 **Branched from** to open the original chat.
 

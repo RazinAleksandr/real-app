@@ -92,7 +92,7 @@ which the existing `ctx` tool already handles.
   stays. A cwd outside every Space whose repository is a project's (a worktree of the Codex app or Conductor) belongs
   to that project, not to Other. Folders not in Git stay one project each.
 - `~/.config/orbit/state.json` (server-owned):
-  `{ agents: { [sessionId]: { pinned?, archived?, archivedAt?, archivedWhy?, archivedMark? /* the user's last message then */, keptAt? /* kept from Tidy Up */, parent?: sessionId, name? /* Codex */, permissions? /* what it was created with */ } }, links: {["from>to"]: {first, last}} /* one chat wrote to another: when, never what */, settings: {...}, routerExamples: [...], proactive: { spaces: {[spaceId]: level}, projects: {["space/project"]: level}, muted: {[spaceId]: [kind]}, quiet: {from, to} \| null }, tidy: { days?, auto?, snoozedUntil?, autoAt?, batch?: {id, at, auto, ids, open?}, undone?, windows: {["client/window"]: {at, ids}}, unseen: {[sessionId]: ms}, unsent: {[sessionId]: ms} } /* "Tidy Up" */ }`
+  `{ agents: { [sessionId]: { pinned?, archived?, archivedAt?, archivedWhy?, archivedMark? /* the user's last message then */, keptAt? /* kept from Tidy Up */, parent?: sessionId, name? /* Codex */, permissions? /* what it was created with */ } }, links: {["from>to"]: {first, last, mark?, starts?}} /* one chat wrote to another: when, never what; mark: a digest of a request that is still open, starts: it began a turn ("No report") */, settings: {...}, routerExamples: [...], proactive: { spaces: {[spaceId]: level}, projects: {["space/project"]: level}, muted: {[spaceId]: [kind]}, quiet: {from, to} \| null }, tidy: { days?, auto?, snoozedUntil?, autoAt?, batch?: {id, at, auto, ids, open?}, undone?, windows: {["client/window"]: {at, ids}}, unseen: {[sessionId]: ms}, unsent: {[sessionId]: ms} } /* "Tidy Up" */ }`
 - `~/.config/orbit/config.json` (optional): `{ port: 47800, permissions: "ask"|"auto"|"full", claudeArgs?: [...], codexArgs?: [...], activeDays: 21, remote: {enabled:false, token:"...", pushWhen:"away"|"always"}, features: {journalActions: true, sessionSearch: true, proactive: true} }`
 - **Features with a switch** (`features` in config.json, `CONFIG_DEFAULTS.features` in `lib/util.js`): on by default;
   `false` turns one off (restart the server, or Real.app); `GET /api/health` tells the pages and the iPhone app which are on, and they show only those.
@@ -749,6 +749,19 @@ The CLI sends the token from `config.json` (or `ORBIT_TOKEN`); a headless server
 These are thin HTTP clients of the server. A chat is found by name or id in every Space (`--space` by id or title
 narrows `send` and `tail`); an ambiguous name is an error listing the matches with Space · project and status. Any chat
 can use them when asked ("start a chat in alpha for …", "give this to the chat site-chat").
+
+**No report** (`lib/no-report.js`): a chat gave work to another (`orbit new` with a first message, `orbit send`) and that
+one stopped without writing back. Real types one short message into the lead chat, as `orbit send` would: which chat, what
+happened and the last line of its reply as a quotation. It says that it is automatic and that nothing needs doing.
+- *When*: one minute after the chat failed or its process went away in the middle of a turn; 10 minutes after its turn
+  ended, only if the request began that turn. Working again starts over. Chats of one lead that stopped before the first
+  is due share its message; a failure does not wait for those that only finished.
+- *Silent* when it reported, works, or waits for a person (needs input, Claude's `blocked`, a last reply that ends with
+  `?`); when a person stopped or archived it, interrupted its turn (Claude, Codex) or wrote to it since (its last
+  prompt is no longer the request); when Claude left a command, a subagent or a monitor running; when the lead is stopped,
+  failed or archived (it is not woken, nor told later). A lead with an open question gets it after the answer.
+- *Once*: only the lead hears of its helper, never the other way, and Real's message is no request or report. The
+  request is closed in state.json before the send. After a restart only chats that Real then sees working count.
 
 ## UI (web/, served by the server from web/dist)
 

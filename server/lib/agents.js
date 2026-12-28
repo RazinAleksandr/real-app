@@ -143,7 +143,7 @@ export class Agents {
         projectSet: project ? (runIn === 'root' ? project.id : undefined) : GENERAL, // made in General: stays there, no guess
       });
       await this.registry.refresh(true);
-      if (String(prompt ?? '').trim()) this.registry.addLink(parentId, r.id);
+      if (String(prompt ?? '').trim()) this.registry.addLink(parentId, r.id, undefined, { text: prompt, starts: true });
       return this.require(r.id);
     }
     // New chats run on the Space's Claude account, or the one picked in the form.
@@ -157,7 +157,7 @@ export class Agents {
       projectSet: project ? (runIn === 'root' ? project.id : undefined) : GENERAL, // made in General: stays there, no guess
     });
     await this.registry.refresh(true);
-    if (String(prompt ?? '').trim()) this.registry.addLink(parentId, entry.sessionId);
+    if (String(prompt ?? '').trim()) this.registry.addLink(parentId, entry.sessionId, undefined, { text: prompt, starts: true });
     return this.require(entry.sessionId);
   }
 
@@ -260,6 +260,7 @@ export class Agents {
     const args = jobArgs(job, configDir) || this.transcriptArgs(a);
     const wasRunning = !!other?.attachable;
     if (wasRunning) {
+      this.registry.closeRequests(other.id);
       closeSenderFor(other.id);
       await stopSession(job, other.pid, configDir);
     }
@@ -324,6 +325,7 @@ export class Agents {
     // Real keeps the chat from now on: one typed prompt (a chat started with a task, working on its own) would otherwise
     // hide it once its process ends, and there would be nothing to continue.
     this.registry.setFlags(a.id, { movedHere: true });
+    this.registry.closeRequests(a.id);
     if (pid) {
       if (a.agentKind === 'codex' && await isSharedCodexBackend(pid)) throw new HttpError(409, { error: 'shared_codex_backend', message: 'This Codex backend serves other chats. Close this chat in its original terminal, then open it here.' });
       const r = await endProcess(pid);
@@ -367,6 +369,7 @@ export class Agents {
     if (a.status === 'live_elsewhere') {
       throw new HttpError(409, { error: 'live_elsewhere', message: `${a.name} is an interactive session; stop it in its terminal` });
     }
+    this.registry.closeRequests(a.id); // stopped on purpose: its lead is not told (lib/no-report.js)
     const runtime = terminalRuntime(a.agentKind);
     if (runtime) {
       const r = await runtime.stop(a.id);
@@ -382,6 +385,7 @@ export class Agents {
   async send(id, text, submit, from) {
     if (typeof text !== 'string') throw new HttpError(400, { error: 'bad_text', message: 'text must be a string' });
     const cur = this.require(id);
+    const starts = cur.status !== 'working' && cur.status !== 'needs_input'; // else it joins the turn that runs
     let a;
     let via;
     const runtime = terminalRuntime(cur.agentKind);
@@ -416,7 +420,7 @@ export class Agents {
     }
     if (from) {
       const r = this.registry.resolve(from);
-      if (r.agent) this.registry.addLink(r.agent.id, a.id);
+      if (r.agent) this.registry.addLink(r.agent.id, a.id, undefined, submit ? { text, starts } : {});
     }
     return { ok: true, via };
   }
