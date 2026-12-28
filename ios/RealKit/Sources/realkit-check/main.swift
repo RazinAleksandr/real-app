@@ -173,6 +173,18 @@ func offline() throws {
   check("a project: asleep chats older than two days hide behind Show older", atlasList.older.map(\.id) == ["stale"], atlasList.older.map(\.id).joined(separator: ","))
   let quiet = ChatOrder.project((1...5).map { chat("q\($0)", "dormant", Double($0) * 4000) }, now: now)
   check("a project with only old chats still shows its newest three", quiet.shown.map(\.id) == ["q1", "q2", "q3"] && quiet.older.count == 2)
+  func flagged(_ id: String, _ space: String, _ last: Double, _ archived: Bool?) -> Agent {
+    var o: [String: Any] = ["id": id, "status": "dormant", "spaceId": space, "lastActive": last]
+    if let archived { o["archived"] = archived }
+    return try! JSONDecoder().decode(Agent.self, from: JSONSerialization.data(withJSONObject: o))
+  }
+  let kept = [flagged("early", "n", 1, true), flagged("live", "n", 9, false), flagged("late", "n", 5, true), flagged("else", "r", 7, true), flagged("plain", "r", 8, nil)]
+  check("a Space's archived chats: only its own, the newest first", ChatOrder.archived(kept, in: "n").map(\.id) == ["late", "early"])
+  check("a Mac that does not say archived: no archived chats, and its chats are listed",
+    ChatOrder.archived([kept[4]], in: "r").isEmpty && ChatOrder.home([kept[4]]).recent.count == 1)
+  let homes = ["n", "other"].map { Space(id: $0, title: $0, root: nil, projects: nil, virtual: $0 == "other", accounts: nil) }
+  check("the home lists Other while it has chats, only archived ones too",
+    ChatOrder.visibleSpaces(homes, chats: kept).map(\.id) == ["n"] && ChatOrder.visibleSpaces(homes, chats: [flagged("o", "other", 1, true)]).map(\.id) == ["n", "other"])
   let titles = ["z": "zeta", "a": "Alpha", "b": "beta"]
   check("projects by name, General last", ChatOrder.projects(["z", nil, "b", "a"]) { titles[$0]! } == ["a", "b", "z", nil])
   // a Space's projects: those with chats by the chosen order, then the empty ones by name, General last
