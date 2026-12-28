@@ -31,11 +31,12 @@ const KEYS = [
 // the case turns there (dbPass, compass).
 const NAME = new RegExp(`(?:${[
   'password', 'passwords', 'passwd', 'passphrase', 'passcode', '(?:store|key|db|root|user|admin|my|ssh|ftp|smtp|mail|redis|pg|sql|web|ldap|bind)pass', 'passin', 'passout', 'pass', 'pwd', 'psw', 'pw', 'otp',
+  'пасс', 'pin', 'пин', 'pin[- ]?code', 'пин[- ]?код', '(?:verification|security|confirmation|login|sms|auth|one[- ]time|2fa|mfa) code', 'код подтверждения', 'код из смс', 'convertto-securestring(?: -string)?',
   'secret', 'secrets', 'credential', 'credentials', 'creds', 'token', 'jwt', 'bearer', 'signature', 'sig', 'sessionid', 'session[-_ ]id', 'sessid', 'identified by', 'account ?key', 'shared ?access ?key',
   '(?:api|app|access|private|auth|encryption|encrypt|signing|master|license|licence|deploy|service|session|recovery|backup|admin|root|storage|webhook|cookie|jwt|hmac|aes|client|consumer|subscription)[-_ ]?key', 'connection[-_ ]?string',
   'пароль', 'пароля', 'паролем', 'пароли', 'секрет', 'токен', 'токена', 'ключ доступа', 'ключ api', 'api ключ', 'кодовая фраза', '密码', '口令', '密钥', 'contraseña', 'mot de passe', 'passwort', 'kennwort', 'senha', 'hasło',
 ].sort((x, y) => y.length - x.length).join('|')})`, 'giu');
-const STRONG = /^(?:.*pass(?:word|wd|phrase|code|wort|words)|.*secret|cred|identified|парол|секрет|кодовая|密码|口令|contra|mot|kenn|senha|has|.+pass$|passin|passout|connection)/i;
+const STRONG = /^(?:.*pass(?:word|wd|phrase|code|wort|words)|.*secret|cred|identified|парол|секрет|кодовая|密码|口令|contra|mot|kenn|senha|has|.+pass$|passin|passout|connection|пасс|p.?in|пин|код|convertto|.* code)/i;
 // Names too common to count by themselves; what follows must look like a secret.
 const COMMON = /(?<=[?&;"'\s,{(_-])(?:key|auth|code|hash|salt|nonce|sid|session|pin|state|assertion|credential)(?=["'\\]{0,3}\s{0,2}[=:])/gi;
 
@@ -54,9 +55,17 @@ const classOf = (ch) => (ch >= '0' && ch <= '9' ? 0 : ch >= 'a' && ch <= 'z' ? 1
 const mixed = (v) => v.length >= 5 && /\d/.test(v) && /[A-Za-zА-я]/.test(v) && !/^\d+(?:\.\d+)*[a-z]{0,3}$/i.test(v) && !/^v?\d+(?:\.\d+)+/.test(v);
 const looksSecret = (v) => mixed(v) || (v.length >= 6 && /[^\p{L}\d\s.,:;()/_-]/u.test(v.slice(0, -1)));
 
+// Ten letters and more, as password generators make them: capitals, small ones and digits, most next to another kind.
+function isShort(v) {
+  if (!/^[A-Za-z0-9]+$/.test(v) || (v.match(/\d/g) || []).length < 2 || !/[a-z]/.test(v) || !/[A-Z]/.test(v)) return false;
+  let turns = 0;
+  for (let i = 1; i < v.length; i++) if (classOf(v[i]) !== classOf(v[i - 1])) turns += 1;
+  return turns / v.length >= 0.5 && !/[a-z]{4,}|[A-Z]{4,}|\d{4,}/.test(v);
+}
 // By its look alone, without a name near: random letters and digits. Not a commit, a checksum, a UUID, a model's or a
 // file's name, nor a name in code (most of it is words).
 function isRandom(v) {
+  if (v.length >= 10 && v.length < 16) return isShort(v);
   if (v.length < 16 || /^[0-9a-f]+$/i.test(v) && (v.length === 40 || v.length === 64 || v.length === 96 || v.length === 128 || v.length < 32) || /^\d+$/.test(v)) return false;
   let turns = 0;
   const n = [0, 0, 0, 0];
@@ -261,41 +270,91 @@ function common(t, m) {
   return taken(t, end + sep[0].length, { url: /[?&]/.test(t[m.index - 1]) }, (v) => /^[\w+/=.~%-]+$/.test(v) && isRandom(v.replace(/%[0-9A-F]{2}/gi, '')));
 }
 
-// | Name | Password |  over a table's rows: that column. One pass over the lines.
+// A table's column under a name: | Name | Password | in Markdown, name,password in CSV (also ; and tabs). One pass over
+// the lines.
 function tables(t, out) {
-  if (!t.includes('|')) return;
   let cols = null;
+  let by = '';
+  let count = 0;
   let head = '';
+  const under = (cells) => cells.map((h, i) => (h.search(NAME) >= 0 && !/count|limit|usage/i.test(h) ? i : -1)).filter((i) => i >= 0);
   for (let at = 0; at < t.length; ) {
     const stop = t.indexOf('\n', at);
     const end = stop < 0 ? t.length : stop;
     const row = t.slice(at, Math.min(end, at + 4000));
-    if (!/^[ \t]*\|/.test(row)) cols = null;
-    else if (/^[ \t|:-]+$/.test(row) && row.includes('--')) {
-      cols = head.split('|').map((h, i) => (h.search(NAME) >= 0 && !/count|limit|usage/i.test(h) ? i : -1)).filter((i) => i > 0);
-    } else if (cols?.length) {
+    const bar = /^[ \t]*\|/.test(row);
+    if (cols && (by === '|' ? !bar : row.split(by).length !== count)) cols = null;
+    if (bar && /^[ \t|:-]+$/.test(row) && row.includes('--')) [cols, by] = [under(head.split('|')), '|'];
+    else if (cols) {
       let k = at;
-      row.split('|').forEach((cell, i) => {
+      row.split(by).forEach((cell, i) => {
         const v = cell.trim();
-        if (cols.includes(i) && v && !v.startsWith(MASK) && !TYPES.test(v) && !/^[-–—]+$/.test(v)) out.push([k + cell.indexOf(v), k + cell.indexOf(v) + v.length]);
+        if (cols.includes(i) && v && !v.startsWith(MASK) && !TYPES.test(v) && !/^[-–—"']+$/.test(v)) out.push([k + cell.indexOf(v), k + cell.indexOf(v) + v.length]);
         k += cell.length + 1;
       });
+    } else if (!bar && row.length < 400) {
+      const sep = /^["']?[A-Za-z][\w .-]{0,30}["']?([,;\t])/.exec(row)?.[1];
+      const cells = sep ? row.split(sep) : [];
+      if (cells.length > 1 && cells.every((x) => /^\s?["']?[A-Za-z][\w .-]{0,30}["']?\s?$/.test(x))) {
+        const c = under(cells);
+        if (c.length) [cols, by, count] = [c, sep, cells.length];
+      }
     }
     head = row;
     at = end + 1;
   }
 }
 
-const RANDOM = /(?<![\w+=-])[A-Za-z0-9_+=-]{16,}/g;
+const RANDOM = /(?<![\w+=-])[A-Za-z0-9_+=-]{10,}/g;
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 function random16(t, m) {
   const v = m[0];
   if (v.length > 600 || UUID.test(v) || /sha\d{1,3}-[\w+/=]{0,110}$/.test(t.slice(Math.max(0, m.index - 118), m.index)) || /^sha\d{1,3}[-=]/.test(v)) return null;
+  if (v.length < 16) return isShort(v) ? [m.index, m.index + v.length] : null;
   const parts = v.split(/[-_]/);
   return isRandom(v.replace(/[-_=+]/g, '')) && parts.some((p) => p.length >= 10 && isRandom(p.length >= 16 ? p : p.padEnd(20, p))) ? [m.index, m.index + v.length] : null;
 }
 
-const PLACES = [[/:\/\//g, userinfo], [HEADER, header], [FLAG, flagged], [STDIN, piped], [NAME, named], [COMMON, common], [RANDOM, random16]];
+// login("maya", "PASSWORD"), auth=("maya", "PASSWORD")
+const CALL = /(?:login|log_in|logIn|signin|sign_in|signIn|auth|Auth|authenticate|connect|credential|Credential|credentials)\w{0,20}\s{0,2}=?\s{0,2}\(\s{0,4}(?:\\{0,3}"[^"\n\\]{0,80}\\{0,3}"|'[^'\n]{0,80}')\s{0,3},\s{0,4}(?=\\{0,3}["'])/g;
+const quotedNext = (t, m) => taken(t, m.index + m[0].length, {}, (v, quoted) => quoted && v.length > 2 && !v.startsWith(MASK) && !/^(?:https?:|\/|\$)/.test(v));
+// .netrc, and what a script types where a password is asked for
+const TYPED = /login[ \t]{1,4}\S{1,80}\s{1,8}password[ \t]{1,4}|assword[^\n]{0,20}\n[ \t]{0,8}(?:exp_)?send\w{0,6}[ \t]{1,4}(?:--[ \t])?/g;
+const typed = (t, m) => taken(t, m.index + m[0].length, {}, (v) => !!v && !v.startsWith(MASK) && !isCode(v));
+
+// Recovery codes and a wallet's words: the lines after their name.
+const LIST = /(?:(?:recovery|backup|scratch|emergency|one[- ]time)[ -](?:codes?|keys?)|(?:seed|recovery|secret|mnemonic|backup)[ -]?(?:phrase|words)|mnemonic|(?:резервные|аварийные|одноразовые) коды|(?:сид|секретная|мнемоническая)[- ]?фраза)[^\n:=]{0,40}(?:[:=]|\n|\\n)\s{0,4}/gi;
+function listed(t, m) {
+  const from = m.index + m[0].length;
+  const w = t.slice(from, from + 1200);
+  const code = /^(?:[\s"'`,•|*-]|\d{1,2}[.)][ \t]|\\n|(?=[a-z0-9-]*\d)[A-Za-z0-9]{3,12}(?:-[A-Za-z0-9]{3,12}){0,5}(?![\w-]))+/i.exec(w)?.[0].trimEnd() || '';
+  if (/\d/.test(code)) return [from, from + code.length];
+  const words = /^["'`]?(?:(?:\d{1,2}[.)][ \t]?)?[a-z]{3,8}[\s,]{1,4}){8,30}[a-z]{3,8}/.exec(w);
+  return words ? [from, from + words[0].length] : null;
+}
+
+// INSERT INTO users (email, password) VALUES ('…', '…'), (…)
+const INSERT = /\(([^()\n]{1,600})\)\s{0,10}VALUES\s{0,10}(?=\()/gi;
+function inserted(t, m) {
+  const cols = m[1].split(',').map((x) => x.search(NAME) >= 0);
+  if (!cols.includes(true)) return null;
+  const cuts = [];
+  const end = Math.min(t.length, m.index + m[0].length + 4000);
+  let n = 0;
+  for (let k = m.index + m[0].length; k < end && t[k] !== ';'; k++) {
+    if (t[k] === '(') n = 0;
+    else if (t[k] === ',') n += 1;
+    else if (t[k] === "'" || t[k] === '"') {
+      let e = k + 1;
+      while (e < end && t[e] !== t[k]) e += 1;
+      if (cols[n] && e > k + 1) cuts.push([k + 1, e]);
+      k = e;
+    }
+  }
+  return cuts;
+}
+
+const PLACES = [[CALL, quotedNext], [TYPED, typed], [LIST, listed], [INSERT, inserted], [/:\/\//g, userinfo], [HEADER, header], [FLAG, flagged], [STDIN, piped], [NAME, named], [COMMON, common], [RANDOM, random16]];
 
 // Replaces what the places point at. A place inside what is already taken is passed over, so a long value is read once.
 function hideAt(t, count) {
@@ -308,9 +367,10 @@ function hideAt(t, count) {
       for (let m; (m = re.exec(t)); ) {
         if (m.index < done) continue;
         const cut = fn(t, m);
-        if (!cut || cut[1] <= cut[0]) continue;
-        cuts.push(cut);
-        done = cut[1];
+        if (!cut?.length || cut[1] <= cut[0]) continue;
+        const some = Array.isArray(cut[0]) ? cut : [cut];
+        cuts.push(...some);
+        done = some.at(-1)[1];
         re.lastIndex = Math.max(re.lastIndex, done);
       }
     }
