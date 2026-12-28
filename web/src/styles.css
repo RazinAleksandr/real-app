@@ -2021,6 +2021,16 @@ button.hs-latest:hover .hs-latest-name { color: var(--fg-strong); text-decoratio
 .guide-modal-foot { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .guide-modal-foot .spacer { flex: 1; }
 
+/* Send Feedback (components/Feedback.jsx) */
+.feedback-text { width: 100%; box-sizing: border-box; padding: 7px 8px; line-height: 1.45; }
+.feedback-soft { font-weight: 400; color: var(--fg-muted); }
+.feedback-foot { align-items: center; justify-content: flex-end; }
+.feedback .link { padding: 0; border: 0; background: none; font: inherit; }
+:root .feedback .link.feedback-public { margin-right: auto; font-size: 12px; color: var(--fg-muted); }
+@media (hover: none) and (pointer: coarse) {
+  .feedback .input { font-size: 16px; } /* iOS zooms the page into a smaller field */
+}
+
 /* What's New (components/WhatsNew.jsx): the notes of the update on offer */
 .whats-new { width: min(540px, calc(100vw - 32px)); padding: 18px 20px 4px; }
 .whats-new .wn-body { max-height: 52vh; overflow-y: auto; margin-right: -8px; padding-right: 8px; }
@@ -2038,7 +2048,7 @@ button.hs-latest:hover .hs-latest-name { color: var(--fg-strong); text-decoratio
 .wn-section li::marker { color: var(--fg-faint); }
 .wn-section li strong { font-weight: 600; color: var(--fg-strong); }
 .wn-section li code { font-size: 11px; word-break: normal; }
-.wn-star {
+.wn-star, .wn-feedback {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -2048,7 +2058,9 @@ button.hs-latest:hover .hs-latest-name { color: var(--fg-strong); text-decoratio
   font-size: 12px;
   color: var(--fg-muted);
 }
-.wn-star > .icon { flex: none; color: var(--status-needs); }
+.wn-star > .icon, .wn-feedback > .icon { flex: none; color: var(--status-needs); }
+.wn-feedback > .icon { color: var(--fg-muted); }
+.wn-feedback .btn { flex: none; }
 .wn-star-text { flex: 1; min-width: 0; }
 .wn-star-btn, .wn-star-thanks { flex: none; }
 .wn-star-thanks { color: var(--fg); line-height: 20px; } /* the button's height: the dialog does not jump */

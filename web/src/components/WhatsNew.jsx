@@ -6,6 +6,7 @@ import { useApp, closeWhatsNew } from '../state.js';
 import { updateApp } from '../app.js';
 import { parseReleaseNotes } from '../lib.js';
 import { useFocusReturn } from '../focus.js';
+import { FEEDBACK_LABEL, canSendFeedback, openFeedback } from '../feedback.js';
 import { starLineMode, starFromLine } from '../star.js';
 import Icon from '../icons.jsx';
 
@@ -92,6 +93,13 @@ export function WhatsNew() {
             </section>
           ))}
         </div>
+        {canSendFeedback() && (
+          <div className="wn-feedback">
+            <Icon name="chat" size={12} />
+            <span className="wn-star-text">Something missing? A person reads every message.</span>
+            <button type="button" className="btn small" onClick={openFeedback}>{FEEDBACK_LABEL}</button>
+          </div>
+        )}
         <StarLine after={last} />
         <div className="btn-row wn-foot">
           <button type="button" className="btn small wn-page" onClick={() => updateApp('notes')}>
