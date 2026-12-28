@@ -7,7 +7,7 @@ Real puts the chats that wait for you on its first screen, each with the agent's
 <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>I</kbd> opens the one that has waited longest. When you are away from the computer, you get a
 notification on your iPhone and answer there.
 
-<p><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/needs-you-phone.webp"><img width="100%" src="demo/assets/readme/needs-you.webp" alt="Home in Real, the block Needs you: chats that wait for an answer. Each card has the chat’s name, how long ago it stopped, the agent’s last message, and its client and project."></picture></p>
+<p><a href="docs/guide.md"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/needs-you-phone.webp"><img width="100%" src="demo/assets/readme/needs-you.webp" alt="Home in Real, the block Needs you: chats that wait for an answer. Each card has the chat’s name, how long ago it stopped, the agent’s last message, and its client and project."></picture></a></p>
 
 **Real** is a free, open-source app for Mac and Windows. It keeps the chats of your coding agents by project, next to a
 journal and a whiteboard the agents can use too. It runs Claude Code, Codex, Google Antigravity, Qwen Code, Kimi Code and
@@ -35,14 +35,14 @@ wrong, you move the note. The recording is transcribed by OpenAI through your Co
 your computer if neither is available. If you talked about several things, it offers to split the recording. Any note can be added to a
 chat, and agents read the project's notes when you ask them to. They can write in the journal too: the top note in the picture is what one of them found out about logins.
 
-<p><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/journal-phone.webp"><img width="100%" src="demo/assets/readme/journal.webp" alt="A Claude Code chat with the journal open beside it. The project’s notes: one the agent wrote about how long a login lasts, a 13-second voice recording with three ideas, and a quote kept from a chat."></picture></p>
+<p><a href="docs/guide.md#ajournal"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/journal-phone.webp"><img width="100%" src="demo/assets/readme/journal.webp" alt="A Claude Code chat with the journal open beside it. The project’s notes: one the agent wrote about how long a login lasts, a 13-second voice recording with three ideas, and a quote kept from a chat."></picture></a></p>
 
 ## A whiteboard next to the chat
 
 Draw a page or a data flow and press **Add to Chat**. The agent gets the picture and a list of the words and arrows on it.
 It can also answer on the board, with sticky notes joined to your boxes. The green one here is from Codex.
 
-<p><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/board-phone.webp"><img width="100%" src="demo/assets/readme/board.webp" alt="A board with the plan of a launch page: boxes, arrows and a yellow sticky note. Beside it a Codex chat got the board and built the page. It left a green sticky note next to the first box."></picture></p>
+<p><a href="docs/guide.md#board"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/board-phone.webp"><img width="100%" src="demo/assets/readme/board.webp" alt="A board with the plan of a launch page: boxes, arrows and a yellow sticky note. Beside it a Codex chat got the board and built the page. It left a green sticky note next to the first box."></picture></a></p>
 
 ## Work that stopped halfway
 
@@ -54,7 +54,7 @@ This is called Proactive, and it is off until you turn it on for a Space. To fin
 of the recent ones to Claude Haiku on your own account (or to Codex if Claude is signed out). You choose how often: up to
 4, 8 or 16 times a day. One check costs about $0.002 to $0.004 at API prices, and Real shows the total.
 
-<p><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/proactive-phone.webp"><img width="100%" src="demo/assets/readme/proactive.webp" alt="A chat where the agent finished the signup and orders tests and wrote “Login is next”. Over it, a card: Write the login tests, the message to send, and the buttons Yes, send, Edit first, Later and No."></picture></p>
+<p><a href="docs/guide.md#proactive"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/proactive-phone.webp"><img width="100%" src="demo/assets/readme/proactive.webp" alt="A chat where the agent finished the signup and orders tests and wrote “Login is next”. Over it, a card: Write the login tests, the message to send, and the buttons Yes, send, Edit first, Later and No."></picture></a></p>
 
 ## Also
 

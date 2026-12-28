@@ -2,9 +2,9 @@
 
 你同时开着六个智能体。一个十分钟前就做完了；另一个午饭前问了你一个只需回答“是”或“否”的问题，之后一直停着。为了找到它，你只能一个个翻标签页。
 
-Real 把等你回复的聊天放在首页，每个都能看到智能体的最后一条消息。<kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>I</kbd> 打开等得最久的那个。你不在电脑前时，iPhone 会收到通知，可以直接在手机上回复。
+Real 把等你回复的聊天放在首页，每个聊天都显示智能体的最后一条消息。<kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>I</kbd> 打开等得最久的那个。你不在电脑前时，iPhone 会收到通知，可以直接在手机上回复。
 
-<p><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/needs-you-phone.webp"><img width="100%" src="demo/assets/readme/needs-you.webp" alt="Real 首页的 Needs you 区域：等待回复的聊天。每张卡片上有聊天名称、停了多久、智能体的最后一条消息，以及所属客户和项目。"></picture></p>
+<p><a href="docs/guide.md"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/needs-you-phone.webp"><img width="100%" src="demo/assets/readme/needs-you.webp" alt="Real 首页的 Needs you 区域：等待回复的聊天。每张卡片上有聊天名称、停了多久、智能体的最后一条消息，以及所属客户和项目。"></picture></a></p>
 
 **Real** 是一款免费、开源的 Mac 和 Windows 应用。它按项目整理编程智能体的聊天，还提供智能体也能使用的日志和白板。支持 Claude Code、Codex、Google
 Antigravity、Qwen Code、Kimi Code 和 OpenCode。
@@ -25,13 +25,13 @@ Antigravity、Qwen Code、Kimi Code 和 OpenCode。
 
 可以用手机录音记笔记。Real 会把录音转成文字，保存到日志中，并自动判断属于哪个项目；判断错了，你可以自己移动。录音通过你登录的 Codex 或你的 API 密钥交给 OpenAI 转写；两者都没有时，用你电脑上的 Whisper。如果你说了好几件事，它会提议拆成几条笔记。任何笔记都可以加到聊天里；你也可以让智能体自己去读项目的笔记。智能体也能写日志：图中最上面那条，是其中一个智能体查到的登录有效期。
 
-<p><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/journal-phone.webp"><img width="100%" src="demo/assets/readme/journal.webp" alt="Claude Code 聊天，旁边打开着日志。项目里的笔记：一条是智能体写的登录有效期说明，一条是包含三个想法的 13 秒录音，一条是从聊天中保留的引文。"></picture></p>
+<p><a href="docs/guide.md#ajournal"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/journal-phone.webp"><img width="100%" src="demo/assets/readme/journal.webp" alt="Claude Code 聊天，旁边打开着日志。项目里的笔记：一条是智能体写的登录有效期说明，一条是包含三个想法的 13 秒录音，一条是从聊天中保留的引文。"></picture></a></p>
 
 ## 聊天旁边的白板
 
 画出页面或数据流，点 **Add to Chat**，智能体会收到图片，以及图中文字和箭头的列表。它也可以直接在白板上回复，把便签连到你画的方框上。图中绿色的便签来自 Codex。
 
-<p><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/board-phone.webp"><img width="100%" src="demo/assets/readme/board.webp" alt="白板上是发布页的规划：方框、箭头和一张黄色便签。Codex 在旁边的聊天中收到白板后做好了页面，并在第一个方框旁贴了一张绿色便签。"></picture></p>
+<p><a href="docs/guide.md#board"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/board-phone.webp"><img width="100%" src="demo/assets/readme/board.webp" alt="白板上是发布页的规划：方框、箭头和一张黄色便签。Codex 在旁边的聊天中收到白板后做好了页面，并在第一个方框旁贴了一张绿色便签。"></picture></a></p>
 
 ## 做到一半停下的任务
 
@@ -39,7 +39,7 @@ Antigravity、Qwen Code、Kimi Code 和 OpenCode。
 
 这个功能叫 Proactive，默认关闭，需要为每个 Space 单独开启。为了找到这样的聊天，Real 会用你自己的账号，把最近聊天的片段发给 Claude Haiku（没有登录 Claude 时发给 Codex）。频率由你选择：每天最多 4、8 或 16 次。按 API 价格计算，每次约 0.002 到 0.004 美元，Real 会显示总花费。
 
-<p><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/proactive-phone.webp"><img width="100%" src="demo/assets/readme/proactive.webp" alt="聊天中，智能体完成了注册和订单的测试，并写道接下来是登录。上方的卡片：“Write the login tests”、要发送的消息，以及 Yes, send、Edit first、Later、No 按钮。"></picture></p>
+<p><a href="docs/guide.md#proactive"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/proactive-phone.webp"><img width="100%" src="demo/assets/readme/proactive.webp" alt="聊天中，智能体完成了注册和订单的测试，并写道接下来是登录。上方的卡片：“Write the login tests”、要发送的消息，以及 Yes, send、Edit first、Later、No 按钮。"></picture></a></p>
 
 ## 另外
 
@@ -71,7 +71,7 @@ Real 也能运行在 Linux 服务器上（Docker、家用服务器、Coder 工�
 
 ## 安装之前
 
-- 应用无需注册，没有遥测。它会到 GitHub 检查新版本。本页的下载链接会统计下载次数（[保存哪些信息](https://real-agents.dev/privacy/)）。手机通过我们的中继连接，端到端加密。
+- 应用无需注册，没有遥测。它会到 GitHub 检查新版本。本页的下载链接会统计下载次数（[保存哪些信息](https://real-agents.dev/privacy/)）。手机通过我们的中继服务器连接电脑，端到端加密。
 - 新安装的 Real 中，智能体以自带的 Auto 模式启动：常规操作直接做，它认为有风险的操作会先问你。每个新聊天都可以选择其他模式。
 - 已经在其他终端打开的会话显示为“runs elsewhere”，Real 无法判断它是否在等你回复。点 **Move here** 会关闭原终端里的会话，并在 Real 中继续。如果是 Claude Code，也可以在那个终端里输入 `/bg`，不关闭会话就交给 Real。
 - 聊天仍是智能体自己的会话，例如，不用 Real 也能通过 `claude --resume` 打开 Claude Code 的聊天。

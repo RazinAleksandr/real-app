@@ -7,7 +7,7 @@
 <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>I</kbd> открывает тот, что ждёт дольше всех. Если вы отошли от компьютера, на iPhone придёт
 уведомление, и ответить можно оттуда.
 
-<p><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/needs-you-phone.webp"><img width="100%" src="demo/assets/readme/needs-you.webp" alt="Главный экран Real, блок Needs you: чаты, которые ждут ответа. На карточке имя чата, сколько он ждёт, последнее сообщение агента, клиент и проект."></picture></p>
+<p><a href="docs/guide.md"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/needs-you-phone.webp"><img width="100%" src="demo/assets/readme/needs-you.webp" alt="Главный экран Real, блок Needs you: чаты, которые ждут ответа. На карточке имя чата, сколько он ждёт, последнее сообщение агента, клиент и проект."></picture></a></p>
 
 **Real** — бесплатное приложение с открытым кодом для Mac и Windows. Чаты ваших ИИ-агентов разложены в нём по проектам, а
 рядом журнал и доска, которыми агенты тоже могут пользоваться. Работает с Claude Code, Codex, Google Antigravity, Qwen Code,
@@ -31,18 +31,19 @@ Kimi Code и OpenCode.
 ## Заметки, которые читают и агенты
 
 Заметку можно надиктовать в телефон. Real расшифрует запись, положит её в журнал и сам подберёт проект; если ошибся,
-переложите. Запись расшифровывает OpenAI через ваш аккаунт Codex или API-ключ, а если ни того, ни другого нет, то Whisper на
-вашем компьютере. Если вы говорили о разном, предложит разделить запись на несколько заметок. Любую заметку можно добавить в чат, а по вашей просьбе агент сам прочитает заметки проекта.
-Агенты тоже пишут в журнал: верхнюю заметку на снимке, про вход на сайт, оставил один из них.
+переложите. Запись расшифровывает OpenAI через ваш аккаунт Codex или API-ключ, а если ни того, ни другого нет, то
+Whisper на вашем компьютере. Если вы говорили о разном, предложит разделить запись на несколько заметок. Любую заметку
+можно добавить в чат, а по вашей просьбе агент сам прочитает заметки проекта. Агенты тоже пишут в журнал: верхнюю
+заметку на снимке, про вход на сайт, оставил один из них.
 
-<p><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/journal-phone.webp"><img width="100%" src="demo/assets/readme/journal.webp" alt="Чат Claude Code, рядом открыт журнал. В нём заметки проекта: одну написал агент — о том, через сколько сайт просит войти снова, вторая — голосовая запись на 13 секунд с тремя мыслями, третья — цитата из чата."></picture></p>
+<p><a href="docs/guide.md#ajournal"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/journal-phone.webp"><img width="100%" src="demo/assets/readme/journal.webp" alt="Чат Claude Code, рядом открыт журнал. В нём заметки проекта: одну написал агент — о том, через сколько сайт просит войти снова, вторая — голосовая запись на 13 секунд с тремя мыслями, третья — цитата из чата."></picture></a></p>
 
 ## Доска рядом с чатом
 
 Нарисуйте страницу или схему и нажмите **Add to Chat**. Агент получит картинку, а к ней текстом все надписи и стрелки. Ответить он
 может прямо на доске, стикерами у ваших блоков. Зелёный стикер на снимке — от Codex.
 
-<p><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/board-phone.webp"><img width="100%" src="demo/assets/readme/board.webp" alt="Доска с планом страницы запуска: блоки, стрелки и жёлтый стикер. Рядом чат Codex, который получил доску и собрал страницу. Рядом с первым блоком он оставил зелёный стикер."></picture></p>
+<p><a href="docs/guide.md#board"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/board-phone.webp"><img width="100%" src="demo/assets/readme/board.webp" alt="Доска с планом страницы запуска: блоки, стрелки и жёлтый стикер. Рядом чат Codex, который получил доску и собрал страницу. Рядом с первым блоком он оставил зелёный стикер."></picture></a></p>
 
 ## Работа, брошенная на полпути
 
@@ -55,7 +56,7 @@ Kimi Code и OpenCode.
 часто, решаете вы: до 4, 8 или 16 раз в день. Одна проверка стоит примерно 0,002–0,004 доллара по ценам API, общую сумму
 Real показывает.
 
-<p><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/proactive-phone.webp"><img width="100%" src="demo/assets/readme/proactive.webp" alt="Чат, в котором агент закончил тесты регистрации и заказов и написал, что дальше вход. Поверх карточка: «Write the login tests», текст сообщения и кнопки Yes, send, Edit first, Later и No."></picture></p>
+<p><a href="docs/guide.md#proactive"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/proactive-phone.webp"><img width="100%" src="demo/assets/readme/proactive.webp" alt="Чат, в котором агент закончил тесты регистрации и заказов и написал, что дальше вход. Поверх карточка: «Write the login tests», текст сообщения и кнопки Yes, send, Edit first, Later и No."></picture></a></p>
 
 ## Ещё
 
