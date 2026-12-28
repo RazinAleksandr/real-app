@@ -299,6 +299,14 @@ regardless.
 | POST | `/api/people/invite` | | `{id, link, until}`: a link for one person, once, 24 hours |
 | POST | `/api/people/look`, `/api/people/join` | `{link, name?}` | who invites and to what, using nothing up; then joins. This computer only; 400 `bad_link`, `own_link`; 410 `offer_expired`, `bad_secret`, `unknown_device`; 503 `person_offline`, `relay_offline` |
 | DELETE | `/api/people/:id` | | disconnects a person on both sides, or cancels an invitation |
+| GET | `/api/agents/:id/share` | | `{shared, allowed}` or `{shared, id, range: all\|now, paused, hide, found, people}`: who sees this chat live ([docs/shared-chats.md](docs/shared-chats.md)); the routes of shared chats are part of the people probe (`people: true`), for this computer and paired phones |
+| POST | `/api/agents/:id/share` | `{person, range?}` | shows it to a person or an unused invitation; 403 `sharing_off`, 409 `empty_chat`, `other_range`, `too_many_guests` (5) |
+| POST | `/api/agents/:id/share/hide` | `{text}` | hides these words from everyone who sees it |
+| DELETE | `/api/agents/:id/share`, `/api/agents/:id/share/:person` | | ends it for all, or for one |
+| GET, PUT | `/api/share-policy/:space` | `{allowed}` | whether chats of a Space may be shared; changed on this computer only |
+| GET | `/api/shared` | | `[{id, person, owner, title, status, paused, state: live\|owner_offline\|you_offline, until, spaceId, muted}]`: other people's chats shown here. They are not in `/api/agents` |
+| GET | `/api/shared/:id/messages?feed=&rev=&older=1` | | `{…, feed, rev, more, items}`: what changed since `rev` |
+| PATCH, POST | `/api/shared/:id`, `/api/shared/:id/leave` | `{spaceId?, muted?}` | its place here; leaving it |
 | GET | `/api/machines` | | `[{id, short, name, ssh, status: connecting\|online\|offline\|failed, error, lastSeen, version}]`: the other machines in this Real ([Machines](#machines)); no tokens |
 | POST | `/api/machines` | `{link, name?}` | pairs with another Real from the link `orbit pair` printed there → the machine. This Mac only (403 `local_only`); 400 `bad_link`, `own_machine` (this Real's own link), `offer_expired`/`bad_secret` (a used or old link), `too_many_devices`; 504 `machine_unreachable`. The same machine again replaces its token |
 | GET | `/api/machines/hosts` | | `[{host, hostName, user, machine}]`: the concrete `Host` names of `~/.ssh/config` (`ORBIT_SSH_CONFIG` names another file; its `Include`s in place, relative ones from its folder; no patterns, no `Match` blocks, no Git hosting such as github.com; the first block of a host wins), `machine` the id of the computer connected from it (or added by its link under that name). The files are read, ssh never runs for it. New Space's Where and Add Computer…. This Mac only |
