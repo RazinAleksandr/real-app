@@ -67,6 +67,8 @@ class RealApi(val relay: RelayClient, val suffix: String? = null) {
 
     /** One chat this app cannot read never hides the others. */
     suspend fun agents(): List<Agent> = decodeAgents(RealJson.parseToJsonElement(call("GET", "/api/agents").decodeToString())).map { it.onMachine(suffix) }
+    /** Who gave work to whom, with this computer’s own ids; null from one that does not know the times. */
+    suspend fun teamLinks(): List<TeamLink>? = TeamLinks.decode(call("GET", "/api/graph").decodeToString())
     suspend fun spaces(): List<Space> = get<List<Space>>("/api/spaces").map { it.onMachine(suffix) }
 
     suspend fun messages(agentId: String, after: String? = null, before: String? = null, limit: Int = 60): MessagesPage {
@@ -124,6 +126,18 @@ class RealApi(val relay: RelayClient, val suffix: String? = null) {
     /** A new chat: its Space and folder (`RunFolder.body`), the agent, its first message and a name (both optional). */
     suspend fun createAgent(spaceId: String, fields: Map<String, String>): Agent =
         post<Agent>("/api/agents", json(*(fields + ("spaceId" to local(spaceId))).toList().toTypedArray())).onMachine(suffix)
+
+    @Serializable private data class PushInfo(val publicKey: String)
+
+    /** The key this computer signs its notifications with: the push service takes them from it alone. */
+    suspend fun pushKey(): String = get<PushInfo>("/api/push").publicKey
+
+    /** Notifications to this phone at `endpoint`, sealed for its keys. */
+    suspend fun subscribePush(endpoint: String, keys: WebPush.Keys, label: String) {
+        call("POST", "/api/push/subscribe", json("subscription" to json("endpoint" to endpoint, "keys" to json("p256dh" to keys.p256dh, "auth" to keys.auth)), "label" to label))
+    }
+
+    suspend fun unsubscribePush(endpoint: String) { call("POST", "/api/push/unsubscribe", json("endpoint" to endpoint)) }
 
     /** A new chat with this one's conversation so far; this one goes on. */
     suspend fun branch(agentId: String, name: String): Agent =

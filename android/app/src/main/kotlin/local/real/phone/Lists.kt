@@ -290,7 +290,10 @@ fun SpaceScreen(spaceId: String, go: (Route) -> Unit, onBack: () -> Unit) {
     // searching: every project whose name has each word, in the list's order (General last), with no sections
     val q = query.trim()
     val hits = if (q.isEmpty()) emptyList() else (rows.shown + rows.older + if (rows.general) listOf(null) else emptyList()).filter { ChatOrder.match(q, listOf(space?.projectTitle(it) ?: it ?: "General"), emptyList()) > 0 }
-    ListScreen(space?.title ?: "Space", place, onBack, { if (space?.isOther == false) NewChatButton(spaceId) }) {
+    ListScreen(space?.title ?: "Space", place, onBack, {
+        IconButton(Icons.map, "Show on Map") { model.mapFocus = spaceId }
+        if (space?.isOther == false) NewChatButton(spaceId)
+    }) {
         fun projectRows(ids: List<String?>) = card(ids, { "project:" + (it ?: "") }, 56.dp) { id ->
             val title = space?.projectTitle(id) ?: id ?: "General"
             ProjectRow(title, id == null, byProject[id].orEmpty().map(model::current), if (space?.isOther != false) null else ({ model.newChat = NewChat(spaceId, id, exact = true) }), model.readyFor(spaceId)) { go(Route.Project(spaceId, id)) }

@@ -39,6 +39,7 @@ import realkit.FileLinkCache
 import realkit.MachineId
 import realkit.Moment
 import realkit.MomentPlan
+import realkit.MapRange
 import realkit.NewChatDrafts
 import realkit.NewSpace
 import realkit.Offer
@@ -53,6 +54,8 @@ import realkit.RelaySocket
 import realkit.RelayStatus
 import realkit.RelayStatus.State
 import realkit.Space
+import realkit.TeamLink
+import realkit.TeamLinks
 import realkit.Times
 import realkit.json
 
@@ -70,6 +73,8 @@ class Machine(pairing: Pairing, val nickname: String?) {
     var status by mutableStateOf(RelayStatus())
     var agents: List<Agent> = emptyList()
     var spaces: List<Space> = emptyList()
+    /** Who gave work to whom, with its own ids; null until it says (or from an older Real). */
+    var links: List<TeamLink>? = null
     var loaded = false
     var problem by mutableStateOf<String?>(null)
     internal var watching: Job? = null
@@ -99,6 +104,8 @@ class AppModel(private val app: Application) {
     val machines = mutableStateListOf<Machine>()
     var agents by mutableStateOf(emptyList<Agent>()); private set
     var spaces by mutableStateOf(emptyList<Space>()); private set
+    /** Who gave work to whom, for the Map's teams. */
+    var links by mutableStateOf(emptyList<TeamLink>()); private set
     /** The lists came at least once. */
     var loaded by mutableStateOf(false); private set
     var demo by mutableStateOf<Demo?>(null); private set
@@ -117,6 +124,9 @@ class AppModel(private val app: Application) {
     var tab by mutableStateOf(Tab.SPACES)
     /** A chat to open in the Spaces tab, from a link or another screen. */
     var opening by mutableStateOf<String?>(null)
+    /** A Space to show on the Map, from "Show on Map". */
+    var mapFocus by mutableStateOf<String?>(null)
+    var mapRange by pref("mapRange", MapRange.ALL.name)
     var homeSpace by pref("homeSpace", "")
     /** AJournal's Spaces that are folded, one a line. */
     var journalFolded by pref("journalFolded", "")
@@ -310,6 +320,11 @@ class AppModel(private val app: Application) {
             "spaces" -> runCatching { m.relay?.let { RealApi(it).spaces() } }.getOrNull()?.let { m.spaces = it; rebuild() }
             "note", "reminder" -> if (m === machines.firstOrNull()) ownJournal.event(e)
             "proactive" -> proactive.event(e["proactive"], m)
+            "talk" -> {
+                val (from, to) = (str("source") ?: return) to (str("target") ?: return)
+                m.links = TeamLinks.after(m.links.orEmpty(), from, to, str("at")?.toDoubleOrNull() ?: return)
+                mergeLinks()
+            }
             "agent_renamed" -> {
                 val from = MachineId.add(str("from"), m.suffix) ?: return
                 val to = MachineId.add(str("to"), m.suffix) ?: return
@@ -335,8 +350,18 @@ class AppModel(private val app: Application) {
         rebuild()
     }
 
+    /** Reads who gave work to whom from every computer that answers; its `talk` events keep it fresh. */
+    suspend fun loadLinks() = coroutineScope {
+        machines.filter { it.ready }.forEach { m -> launch { runCatching { m.relay?.let { RealApi(it).teamLinks() } }.getOrNull()?.let { m.links = it; mergeLinks() } } }
+    }
+
+    private fun mergeLinks() {
+        if (demo == null) TeamLinks.merge(machines.map { it.suffix to it.links }).let { if (it != links) links = it }
+    }
+
     private fun rebuild() {
         if (demo != null) return
+        mergeLinks()
         val list = MachineId.agents(machines.map { it.suffix to it.agents })
         val before = agents.associate { it.id to it.status }
         for (a in list) if (before[a.id] == "working" && a.status != "working" && a.status != "needs_input") done[a.id] = true
@@ -515,9 +540,10 @@ class AppModel(private val app: Application) {
 
     // the demo
 
-    fun startDemo() {
+    /** `team`: one of the larger teams of debug builds. */
+    fun startDemo(team: String? = null) {
         machines.forEach { it.stop() }
-        val d = Demo(app)
+        val d = Demo(app, team)
         demo = d
         demoBadge = true
         demoJournal = JournalStore(app, this, d)
@@ -526,6 +552,7 @@ class AppModel(private val app: Application) {
         pairError = null
         agents = d.agents
         spaces = d.spaces
+        links = d.links
         loaded = true
         done.clear()
         tab = Tab.SPACES
@@ -536,7 +563,7 @@ class AppModel(private val app: Application) {
         demoJournal = null
         proactive.reset()
         attachments.clear()
-        agents = emptyList(); spaces = emptyList(); loaded = false
+        agents = emptyList(); spaces = emptyList(); links = emptyList(); loaded = false
         tab = Tab.SPACES
         machines.forEach { m -> connect(m, client(m)) }
         rebuild()

@@ -846,5 +846,25 @@
    }
   ]
  },
- "streamingReply": "Found it: the reader closed the stream before the last chunk was flushed. The fix is in `src/stream/flush.ts:42`, with a test in test/stream.test.ts.\n\n- How it works now: docs/streaming.md\n- Before and after on a slow connection: traces/slow-3g.png and reports/latency.pdf\n- The other readers in src/stream/ are unchanged; src/stream/legacy.ts was already gone."
+ "streamingReply": "Found it: the reader closed the stream before the last chunk was flushed. The fix is in `src/stream/flush.ts:42`, with a test in test/stream.test.ts.\n\n- How it works now: docs/streaming.md\n- Before and after on a slow connection: traces/slow-3g.png and reports/latency.pdf\n- The other readers in src/stream/ are unchanged; src/stream/legacy.ts was already gone.",
+ "links": [
+  {
+   "source": "a14",
+   "target": "a4",
+   "since": -260,
+   "at": -260
+  },
+  {
+   "source": "a4",
+   "target": "a14",
+   "since": -190,
+   "at": -190
+  },
+  {
+   "source": "a14",
+   "target": "a16",
+   "since": -95,
+   "at": -95
+  }
+ ]
 }

@@ -451,6 +451,7 @@ private fun ChatBar(agentId: String, title: String, subtitle: String, onTitle: (
                         MenuItem(if (a.pinned == true) "Unpin" else "Pin", Icons.pin) { model.pin(a) },
                         // a chat with no message yet has nothing to copy
                         if (a.canBranch) MenuItem("Branch…", Icons.branch, enabled = !a.lastPrompt.isNullOrEmpty() || !a.lastReply.isNullOrEmpty()) { branching = true } else null,
+                        MenuItem("Show on Map", Icons.map, enabled = a.spaceId != null) { model.mapFocus = a.spaceId },
                     ) + listOf(
                         null,
                         if (a.archived == true) MenuItem("Unarchive", Icons.archive) { model.unarchive(a) } else MenuItem("Archive", Icons.archive, danger = true) { model.archive(a); onBack() },
