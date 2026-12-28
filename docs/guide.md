@@ -94,6 +94,10 @@ click it to see its team: lines go to its chats and the rest of the Map steps ba
 it stopped without a report. The card lists the team; click a row to go to that chat. When one chat writes to another,
 a short spark runs along the line between them.
 
+If a chat fails or stops without reporting back, Real tells the chat that gave it the work, once: after a minute for a
+failure, after 10 minutes when it only finished. The message says it comes from Real. Real stays quiet when you stopped
+the chat, wrote to it yourself, or it waits for you.
+
 Hover over a branch or its original chat to see the arrow between them. In the branch's card, click the name next to
 **Branched from** to open the original chat.
 

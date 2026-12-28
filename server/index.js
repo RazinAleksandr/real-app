@@ -12,6 +12,7 @@ import {
 } from './lib/util.js';
 import { Registry } from './lib/registry.js';
 import { Agents, branchFlags, terminalRuntime, trustFolder } from './lib/agents.js';
+import { NoReport } from './lib/no-report.js';
 import { searchChats, stopSearch } from './lib/history-search.js';
 import { Router } from './lib/router.js';
 import {
@@ -63,6 +64,9 @@ if (HEADLESS) {
 const state = loadState();
 const registry = new Registry({ config, state });
 const agents = new Agents({ registry, config });
+// A chat that stopped without reporting back: its lead chat hears of it once.
+const wait = (process.env.ORBIT_NO_REPORT_MS || '').split(',').map(Number); // tests: "<gone>,<finished>"
+const noReport = new NoReport({ registry, send: (id, text) => agents.send(id, text, true), gone: wait[0] || undefined, finished: wait[1] || undefined });
 const router = new Router({ registry, config, state });
 const journal = new Journal({ registry, config }).load();
 const journalWork = new JournalWork(journal);
@@ -112,6 +116,7 @@ const ready = registry.refresh().catch((e) => console.error('[orbit] first scan 
 cleanUploads();
 setInterval(cleanUploads, 6 * 3600 * 1000).unref();
 registry.start(2000);
+noReport.start();
 
 // ---- auth -----------------------------------------------------------------------------------
 
@@ -1224,6 +1229,7 @@ function shutdown() {
   if (stopping) return;
   stopping = true;
   stopProjectPolling();
+  noReport.stop();
   registry.stop();
   stopSearch();
   flushCache();
