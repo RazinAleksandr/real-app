@@ -51,6 +51,7 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import realkit.ChatState as State
 import realkit.Offer
@@ -108,6 +109,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun take(intent: Intent) {
+        if (intent.action == Push.OPEN) return model.tapped(Tapped(intent.getStringExtra("host"), intent.getStringExtra("chat"), intent.getStringExtra("kind")))
         intent.dataString?.let { text -> Offer.parse(text)?.let { offer = it } ?: run { model.pairError = "That isn’t a Real pairing code." } }
         if (BuildConfig.DEBUG) debug(intent)
     }
@@ -124,6 +126,8 @@ class MainActivity : ComponentActivity() {
         intent.getStringExtra("tab")?.let { model.tab = Tab.valueOf(it) }
         intent.getStringExtra("map")?.let { model.mapFocus = it }
         if (intent.hasExtra("reader")) mapReader = intent.getBooleanExtra("reader", false)
+        // --ez deadpush true: the push service forgets this phone's addresses
+        if (intent.getBooleanExtra("deadpush", false)) model.scope.launch { model.machines.forEach { model.push.kill(it.id) }; model.registerPush() }
         intent.getStringExtra("open")?.let { model.opening = it }
     }
 }
@@ -134,13 +138,14 @@ private fun App(offer: Offer?, took: () -> Unit) {
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(model.notice) {
         val n = model.notice ?: return@LaunchedEffect
-        if (snack.showSnackbar(n.text, n.action, duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) n.run()
+        if (snack.showSnackbar(n.text, n.action, duration = if (n.long) SnackbarDuration.Long else SnackbarDuration.Short) == SnackbarResult.ActionPerformed) n.run()
         if (model.notice === n) model.notice = null
     }
     Box(Modifier.fillMaxSize().background(palette.ground).semantics { testTagsAsResourceId = true }) {
         if (model.paired) Tabs() else PairScreen(linked = offer != null)
         SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 72.dp))
     }
+    if (offer == null) AskToNotify()
     model.asking?.let { ConsentDialog(model::answer) }
     if (offer != null) Ask("Pair with this computer?", "Real opened a pairing link. Pair this phone only with your own computer.", "Pair", took) { took(); model.pair(offer) }
 }

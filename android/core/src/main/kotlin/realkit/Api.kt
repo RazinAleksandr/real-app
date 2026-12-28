@@ -134,6 +134,12 @@ class RealApi(val relay: RelayClient, val suffix: String? = null) {
         call("POST", "/api/push/subscribe", json("subscription" to json("endpoint" to endpoint, "keys" to json("p256dh" to keys.p256dh, "auth" to keys.auth)), "label" to label))
     }
 
+    /** What came of a message sent to a phone: `removed` when its push service no longer knows the address. */
+    @Serializable data class Sent(val sent: Int = 0, val failed: Int = 0, val removed: Int = 0)
+
+    /** The computer sends a test message to that address. */
+    suspend fun testPush(endpoint: String): Sent = post("/api/push/test", json("endpoint" to endpoint))
+
     suspend fun unsubscribePush(endpoint: String) { call("POST", "/api/push/unsubscribe", json("endpoint" to endpoint)) }
 
     /** A new chat with this one's conversation so far; this one goes on. */

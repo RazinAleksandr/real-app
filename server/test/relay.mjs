@@ -248,7 +248,12 @@ try {
 
   // ---- revoke ----
   const devs = (await api('GET', '/api/relay')).data.devices;
+  const pushTo = (n) => ({ subscription: { endpoint: `https://push.example/${n}`, keys: { p256dh: 'p', auth: 'a' } }, label: n });
+  await p2.c.request('POST', '/api/push/subscribe', { ct: 'application/json', body: JSON.stringify(pushTo('paired')) });
+  const both = (await api('POST', '/api/push/subscribe', pushTo('page'))).data.subscriptions;
   const rv = await api('DELETE', `/api/relay/devices/${devs[0].id}`);
+  const left = (await api('GET', '/api/push')).data.subscriptions;
+  check('Remove on the Mac ends that phone’s Web Push, and only its own', both === 2 && left === 1, `${both} → ${left}`);
   await until(() => p2.c.state === 'failed', 8000);
   check('Remove on the Mac cuts the phone off for good', rv.status === 200 && p2.c.state === 'failed' && p2.c.error === 'unknown_device', `${p2.c.state} ${p2.c.error}`);
   p2.c.stop();

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // A stand-in `claude` for scripts/e2e.mjs --serve: it starts, resumes, branches, stops and shows chats as Claude Code
-// does, asks to trust a folder, and answers every message with "Heard: …". Its chats live in the folder it is copied to.
+// does, asks to trust a folder, and answers every message with "Heard: …". After "Ask me" it works 4 seconds, then waits for
+// an answer. Its chats live in the folder it is copied to.
 const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
@@ -17,13 +18,15 @@ const say = (cwd, id, type, content) => {
   fs.appendFileSync(f, JSON.stringify({ type, uuid: randomUUID(), cwd, sessionId: id, timestamp: new Date().toISOString(), message: { role: type, content } }) + '\n');
 };
 const turn = (cwd, id, text) => { say(cwd, id, 'user', text); say(cwd, id, 'assistant', [{ type: 'text', text: 'Heard: ' + text }]); };
-const update = (f) => write(LIST, f(read(LIST, [])));
+// Real asks for the list again when a job's file changes
+const JOB = path.join(HOME, '.claude', 'jobs', 'list', 'state.json');
+const update = (f) => { write(LIST, f(read(LIST, []))); fs.mkdirSync(path.dirname(JOB), { recursive: true }); write(JOB, { at: Date.now() }); };
 
 const args = process.argv.slice(2);
 const value = (...names) => { const i = args.findIndex((a) => names.includes(a)); return i < 0 ? null : args[i + 1]; };
 const cwd = process.cwd();
 
-if (args[0] === 'agents') console.log(JSON.stringify(read(LIST, []).map((s) => ({ ...s, kind: 'background', pid: process.ppid, status: 'idle' }))));
+if (args[0] === 'agents') console.log(JSON.stringify(read(LIST, []).map((s) => ({ kind: 'background', status: 'idle', ...s, pid: process.ppid }))));
 else if (args[0] === 'stop' || args[0] === 'rm') update((l) => l.filter((s) => s.id !== args[1]));
 else if (args[0] === 'attach') attach(read(LIST, []).find((s) => s.id === args[1]));
 else if (args.includes('--bg')) {
@@ -98,6 +101,8 @@ function attach(session) {
       else if (draft.trim()) {
         const text = draft.trim();
         draft = ''; up = 0;
+        const status = (v) => update((l) => l.map((x) => (x.sessionId === session.sessionId ? { ...x, status: v } : x)));
+        if (/^ask me/i.test(text)) { status('busy'); setTimeout(status, 4000, 'waiting'); } else status('idle');
         turn(session.cwd, session.sessionId, text);
         show('user', text); show('assistant', 'Heard: ' + text);
       }
