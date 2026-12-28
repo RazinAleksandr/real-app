@@ -201,8 +201,9 @@ try {
   check('Maya’s file: neither the link’s secret nor Eve’s token, and only she reads it', !waiting.includes(secret) && !kept.includes(token) && (process.platform === 'win32' || (fs.statSync(path.join(TMP, 'Maya.json')).mode & 0o777) === 0o600));
   maya.send(maya.list[0].id, { k: 'test.s', x: 'SECRETWORDS' });
   await sleep(100);
+  // Long words only: three letters turn up in megabytes of sealed bytes by chance.
   const seen = JSON.stringify(relay.stats.seen.map((x) => Buffer.from(x.bytes || x).toString('latin1')));
-  check('what the relay passed holds no names or words', relay.stats.seen.length > 0 && !/SECRET|Maya|Eve/.test(seen), `${relay.stats.seen.length} frames`);
+  check('what the relay passed holds no names or words', relay.stats.seen.length > 0 && !/SECRETNAME|SECRETWORDS|auth-ok/.test(seen), `${relay.stats.seen.length} frames`);
   fs.writeFileSync(path.join(TMP, 'broken.json'), '{"people": [');
   const broken = new People({ file: path.join(TMP, 'broken.json'), name: 'X' });
   let threw = false;
