@@ -56,8 +56,11 @@ when the console says something else.
 
 ### Data safety
 
-- **Does the app collect or share any of the required user data types?** No.
-- Why: what the phone sends goes end-to-end encrypted to the user's own computer. The relay passes ciphertext, stores
+- **Does the app collect or share any of the required user data types?** Yes, collected and not shared, only what a person
+  writes in Send Feedback and sends themselves: **Email address** (Personal info) and **Other user-generated content**
+  (App activity). Both optional; purposes: App functionality (the answer to the person) and Developer communications for
+  the email. Encrypted in transit: yes. Deletion on request: yes, by email. Not processed ephemerally.
+- Nothing else is: what the phone sends goes end-to-end encrypted to the user's own computer. The relay passes ciphertext, stores
   nothing and keeps no request logs, and Google's form
   [does not count](https://support.google.com/googleplay/android-developer/answer/10787469) data that nobody between the
   sender and the recipient can read. The app has no analytics, ads or crash reports.
