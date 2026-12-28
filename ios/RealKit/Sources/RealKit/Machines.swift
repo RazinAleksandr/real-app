@@ -78,3 +78,63 @@ public enum MachineMerge {
     return lists.flatMap { l in l.spaces.filter { $0.machine == nil || !direct.contains($0.machine!) }.map { $0.onMachine(l.suffix) } }
   }
 }
+
+// MARK: the proactive layer
+
+extension Moment {
+  public func onMachine(_ suffix: String?) -> Moment {
+    guard let suffix else { return self }
+    return rewritten { m in
+      for k in ["spaceId", "agentId"] { if let id = m[k] as? String { m[k] = MachineId.add(id, suffix) } }
+    }
+  }
+}
+
+extension MomentPlan {
+  public func onMachine(_ suffix: String?) -> MomentPlan {
+    MomentPlan(
+      action: action, agentId: MachineId.add(agentId, suffix), spaceId: MachineId.add(spaceId, suffix) ?? spaceId, projectId: projectId, draft: draft, name: name)
+  }
+}
+
+extension Proactive {
+  public func onMachine(_ suffix: String?) -> Proactive { suffix == nil ? self : placed { _ in suffix } }
+
+  /// The picture with the suffix of each Space's machine on every id (a moment's own id is unique as it is).
+  public func placed(_ suffix: (String) -> String?) -> Proactive {
+    func space(_ id: String) -> String { MachineId.add(id, suffix(id)) ?? id }
+    func keys<V>(_ d: [String: V]) -> [String: V] { Dictionary(uniqueKeysWithValues: d.map { (space($0.key), $0.value) }) }
+    var p = self
+    p.spaces = keys(spaces)
+    p.projects = projects.map { d in
+      Dictionary(uniqueKeysWithValues: d.map { key, level in  // "space/project"
+        guard let i = key.firstIndex(of: "/") else { return (key, level) }
+        return (space(String(key[..<i])) + key[i...], level)
+      })
+    }
+    p.muted = muted.map(keys)
+    p.today = today.map { .init(spaces: keys($0.spaces)) }
+    p.looking = looking?.map(space)
+    p.moments = moments.map { $0.onMachine(suffix($0.spaceId)) }
+    return p
+  }
+}
+
+extension MachineMerge {
+  /// One picture from every machine that has the layer; nil when none has. Quiet hours are each machine's own: the
+  /// picture has them only when they are the same everywhere.
+  public static func proactive(_ lists: [(suffix: String?, picture: Proactive?)]) -> Proactive? {
+    let all = lists.compactMap { $0.picture?.onMachine($0.suffix) }
+    guard var out = all.first else { return nil }
+    for p in all.dropFirst() {
+      out.spaces.merge(p.spaces) { a, _ in a }
+      out.projects = (out.projects ?? [:]).merging(p.projects ?? [:]) { a, _ in a }
+      out.muted = (out.muted ?? [:]).merging(p.muted ?? [:]) { a, _ in a }
+      out.today = .init(spaces: (out.today?.spaces ?? [:]).merging(p.today?.spaces ?? [:]) { a, _ in a })
+      out.looking = (out.looking ?? []) + (p.looking ?? [])
+      out.moments += p.moments
+      if p.quiet != out.quiet { out.quiet = nil }
+    }
+    return out
+  }
+}

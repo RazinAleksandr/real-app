@@ -6,6 +6,8 @@ enum Theme {
   static let accent = Color(hex: 0x3794FF)
   static let working = Color(hex: 0x3794FF)
   static let needs = Color(hex: 0xE0B000)
+  /// The amber of `needs` for small text, dark enough to read on white.
+  static let needsText = dynamic(dark: 0xE0B000, light: 0x8A6400)
   static let open = Color(hex: 0x3FB950)
   static let failed = Color(hex: 0xF14C4C)
 

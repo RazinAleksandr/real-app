@@ -44,10 +44,10 @@ services:
   real:
     environment:
       ORBIT_PUBLIC_URL: ${BASE}
-      ORBIT_CODEX_BIN: /opt/fake/fake-codex.mjs
+      ORBIT_CODEX_BIN: /opt/real/server/test/fake-codex.mjs
       FAKE_CODEX_TURN_MS: "800"
     volumes:
-      - ${path.join(REPO, 'server', 'test', 'fake-codex.mjs')}:/opt/fake/fake-codex.mjs:ro
+      - ${path.join(REPO, 'server', 'test')}:/opt/real/server/test:ro
   caddy:
     ports: !override
       - "127.0.0.1:${PORT}:${PORT}"

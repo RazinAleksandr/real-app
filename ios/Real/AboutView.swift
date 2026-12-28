@@ -11,9 +11,24 @@ enum Links {
   static let license = URL(string: "https://github.com/RazinAleksandr/real-app/blob/main/LICENSE")!
 }
 
+/// About Real on its own (the pairing screen's ⓘ); in Settings it is a page.
+struct AboutSheet: View {
+  @Environment(\.dismiss) private var dismiss
+
+  var body: some View {
+    NavigationStack {
+      AboutView { dismiss() }
+        .toolbar {
+          ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+        }
+    }
+  }
+}
+
 /// About Real: the version, the privacy policy, support, the source code, and the open-source code inside the app.
 struct AboutView: View {
-  @Environment(\.dismiss) private var dismiss
+  /// Closes the window it is in, for the tour and the checklist under it.
+  let close: () -> Void
   @Environment(AppModel.self) private var model
   @Environment(GettingStarted.self) private var tour
 
@@ -25,67 +40,62 @@ struct AboutView: View {
   }
 
   var body: some View {
-    NavigationStack {
-      List {
-        Section {
-          VStack(spacing: 10) {
-            Image("Mark")
-              .resizable()
-              .frame(width: 72, height: 72)
-              .clipShape(.rect(cornerRadius: 16, style: .continuous))
-              .accessibilityHidden(true)
-            Text("Real").font(.title2.weight(.bold))
-            Text(version)
-              .font(.subheadline)
-              .foregroundStyle(.secondary)
-              .textSelection(.enabled)
-            Text("Your Mac’s Spaces, chats and AJournal on your iPhone. It works with Real on your Mac, through an end-to-end encrypted relay. No account, and nothing is collected.")
-              .font(.footnote)
-              .foregroundStyle(.secondary)
-              .multilineTextAlignment(.center)
-              .padding(.top, 4)
-          }
-          .frame(maxWidth: .infinity)
-          .listRowBackground(Color.clear)
+    List {
+      Section {
+        VStack(spacing: 10) {
+          Image("Mark")
+            .resizable()
+            .frame(width: 72, height: 72)
+            .clipShape(.rect(cornerRadius: 16, style: .continuous))
+            .accessibilityHidden(true)
+          Text("Real").font(.title2.weight(.bold))
+          Text(version)
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .textSelection(.enabled)
+          Text("Your Mac’s Spaces, chats and AJournal on your iPhone. It works with Real on your Mac, through an end-to-end encrypted relay. No account, and nothing is collected.")
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .padding(.top, 4)
         }
-        if model.hasMachines {  // the steps are about a paired Mac (or the demo)
-          Section("Getting Started") {
-            Button("Take the Tour", systemImage: "scope") {
-              model.tab = .spaces
-              tour.take()
-              dismiss()
-            }
-            Button("Show Checklist", systemImage: "checklist") {
-              tour.showList()
-              dismiss()
-            }
+        .frame(maxWidth: .infinity)
+        .listRowBackground(Color.clear)
+      }
+      if model.hasMachines {  // the steps are about a paired Mac (or the demo)
+        Section("Getting Started") {
+          Button("Take the Tour", systemImage: "scope") {
+            model.tab = .spaces
+            tour.take()
+            close()
           }
-        }
-        Section {
-          NavigationLink { ConsentSettings() } label: {
-            LabeledContent {
-              Text(AIConsent.shared.allowed ? "Allowed" : "Not Allowed")
-            } label: {
-              Label("AI Services", systemImage: "sparkles")
-            }
+          Button("Show Checklist", systemImage: "checklist") {
+            tour.showList()
+            close()
           }
-          .accessibilityIdentifier("ai-services")
-          Link(destination: Links.privacy) { Label("Privacy Policy", systemImage: "hand.raised") }
-          Link(destination: Links.support) { Label("Support", systemImage: "questionmark.circle") }
-          Link(destination: Links.site) { Label("Real for Mac", systemImage: "laptopcomputer") }
-          Link(destination: Links.source) { Label("Source Code", systemImage: "chevron.left.forwardslash.chevron.right") }
-        }
-        Section("Open Source") {
-          NavigationLink("SwiftTerm") { License(name: "SwiftTerm", text: Self.swiftTerm) }
-          Link(destination: Links.license) { Label("Real · MIT License", systemImage: "doc.text") }
         }
       }
-      .navigationTitle("About")
-      .navigationBarTitleDisplayMode(.inline)
-      .toolbar {
-        ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+      Section {
+        NavigationLink { ConsentSettings() } label: {
+          LabeledContent {
+            Text(AIConsent.shared.allowed ? "Allowed" : "Not Allowed")
+          } label: {
+            Label("AI Services", systemImage: "sparkles")
+          }
+        }
+        .accessibilityIdentifier("ai-services")
+        Link(destination: Links.privacy) { Label("Privacy Policy", systemImage: "hand.raised") }
+        Link(destination: Links.support) { Label("Support", systemImage: "questionmark.circle") }
+        Link(destination: Links.site) { Label("Real for Mac", systemImage: "laptopcomputer") }
+        Link(destination: Links.source) { Label("Source Code", systemImage: "chevron.left.forwardslash.chevron.right") }
+      }
+      Section("Open Source") {
+        NavigationLink("SwiftTerm") { License(name: "SwiftTerm", text: Self.swiftTerm) }
+        Link(destination: Links.license) { Label("Real · MIT License", systemImage: "doc.text") }
       }
     }
+    .navigationTitle("About")
+    .navigationBarTitleDisplayMode(.inline)
   }
 
   private struct License: View {

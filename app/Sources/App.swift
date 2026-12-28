@@ -35,6 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let events: EventStream
     private let desktops = Desktops()
     private let spaceController: SpaceController
+    private let windowWatcher: WindowWatcher
     private let notifications = NotificationController()
     private let loginItem = LoginItem()
     private let zoom = InterfaceZoom()
@@ -43,6 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let palette: PaletteController
     private var statusMenu: StatusMenuController?
     private var paletteShortcut: PaletteShortcut?
+    private let appIcon = AppIcon()
     private var spacesPoll: Task<Void, Never>?
     private var hasReachedServer = false
     private var launchedAsLoginItem = false
@@ -56,6 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         server = ServerController(client: client, paths: paths)
         events = EventStream(endpoint: endpoint)
         spaceController = SpaceController(api: client, desktops: desktops)
+        windowWatcher = WindowWatcher(desktops: desktops, store: spaceController.store, file: paths.desktopMap)
         mainWindow = MainWindowController(endpoint: endpoint)
         palette = PaletteController(endpoint: endpoint)
         super.init()
@@ -92,6 +95,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if let seconds = options.uiSmokeSeconds { scheduleSmokeReport(after: seconds) } else { updater.start() }
     }
 
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard let link = urls.first(where: isShareLink) else { return }
+        showMainWindow()
+        mainWindow.bridge.call(.openShareLink(link.absoluteString))
+    }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         showMainWindow() // Dock icon, Finder, `open -a Orbit`
         return false
@@ -102,6 +111,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         paletteShortcut?.stop()
         events.stop()
+        windowWatcher.stop()
         Task {
             // First the page saves what it has not saved yet (a board's last strokes, the note being written): a
             // WKWebView page gets no pagehide when the app quits, and the server it saves to stops next.
@@ -136,6 +146,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         spaceController.onEvent = { [weak self] event in self?.spaceEvent(event) }
         spaceController.onSelectSpace = { [weak self] id in self?.mainWindow.bridge.call(.selectSpace(id)) }
+        spaceController.onBusyChange = { [weak self] id, busy in self?.windowWatcher.setBusy(id, busy) }
+        windowWatcher.onChanged = { [weak self] id in self?.autosaveSpace(id) }
+        windowWatcher.onTick = { [weak self] ids in ids.forEach { self?.spaceController.tidyIfDone($0) } }
+        windowWatcher.onWindowAdded = { [weak self] id, wid, title, app in
+            guard let self else { return }
+            self.mainWindow.bridge.call(.spaceWindowAdded(spaceId: id, wid: wid, title: title, app: app))
+        }
 
         updater.onChange = { [weak self] phase, announce in self?.updateChanged(phase, announce: announce) }
 
@@ -172,7 +189,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             openAgent: { [weak self] id in self?.openAgent(id) },
             refresh: { [weak self] in self?.refreshSpaces() },
             toggleLaunchAtLogin: { [weak self] in self?.loginItem.toggle() },
-            grantAccessibility: { [weak self] in self?.desktops.requestAccess() },
+            grantAccessibility: { [weak self] in self?.grantAccessibility() },
             openServerLog: { [weak self] in
                 guard let self else { return }
                 NSWorkspace.shared.open(self.paths.serverLog)
@@ -217,6 +234,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         events.reconnectNow()
         refreshSpaces()
         startSpacesPoll()
+        if options.uiSmokeSeconds == nil { windowWatcher.start() } // a test run never writes the user's desktops.json
     }
 
     /// The only modal alert: the server could not be started at all.
@@ -289,16 +307,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case .openAgent(let id, let draft, let viewOnly):
             palette.hide(restoreFocus: false)
             openAgent(id, draft: draft, viewOnly: viewOnly)
+        case .copyShareLink(let link):
+            guard page == .main else { return }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(link, forType: .string)
         case .closePalette:
             palette.hide(restoreFocus: true)
         case .zoom(let action):
             zoom.apply(action)
         case .update(let action):
             update(action)
-        case .pickFolder(let requestId, let start):
+        case .pickFolder(let requestId, let start, let message):
             // only the main window has the New Space dialog; the palette panel gets no picker
             guard page == .main else { return palette.bridge.call(.folderPicked(requestId: requestId, path: nil)) }
-            mainWindow.pickFolder(start: start) { [weak self] url in
+            mainWindow.pickFolder(start: start, message: message) { [weak self] url in
                 self?.mainWindow.bridge.call(.folderPicked(requestId: requestId, path: url?.path))
             }
         case .previewFile(let path):
@@ -307,8 +329,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             FilePreview.shared.open(path)
         case .openFolder(let path):
             FilePreview.shared.openFolder(path)
+        case .showSpaceWindow(let id, let desktop, let wid):
+            if let wid, let w = windowWatcher.window(wid) {
+                Task { [weak self] in
+                    guard let self else { return }
+                    self.spaceController.show(id, desktop: desktop)
+                    await self.spaceController.idle()
+                    self.desktops.raise(wid: w.wid, pid: w.pid)
+                }
+            } else {
+                spaceController.show(id, desktop: desktop)
+            }
+        case .removeSpaceWindow(let id, let wid):
+            windowWatcher.exclude(wid: wid, from: id)
+            autosaveSpace(id)
         case .layout(let layout):
             if page == .main { pageLayout = layout }
+        case .grantAccessibility: grantAccessibility()
+        case .moveSpaceToDesktops(let id): spaceController.moveToOwnDesktops(id)
         case .windowDrag:
             if page == .main { mainWindow.barPressed() }
         case .theme(let dark):
@@ -316,12 +354,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case .paletteShortcut(let change):
             guard page == .main, let paletteShortcut else { return }
             sendPaletteShortcut(refused: paletteShortcut.apply(change))
+        case .appIcon(let id):
+            guard page == .main else { return }
+            if appIcon.choose(id) {
+                appIcon.apply()
+                appIcon.announce()
+            }
+            mainWindow.bridge.call(.appIcon(appIcon.current))
         case .ready(let name):
             Log.bridge.info("\(page == .main ? "main" : "palette") page ready (page=\(name ?? "-"))")
             if page == .main {
                 mainWindow.bridge.call(.zoomChanged(zoom.level, announce: false))
                 updateChanged(updater.phase, announce: false) // a reloaded page learns where the update is
                 sendPaletteShortcut(refused: nil)
+                mainWindow.bridge.call(.appIcon(appIcon.current))
             }
         }
     }
@@ -362,18 +408,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         spaceController.enter(id)
     }
 
+    /// Puts Real in the Accessibility list (macOS may show its own question) and opens that page of System Settings.
+    private func grantAccessibility() {
+        desktops.requestAccess()
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
     private func closeSpace(_ id: String) {
         guard !state.isRemoteSpace(id) else { return Log.spaces.info("close \(id) ignored: another machine's Space") }
         spaceController.close(id)
     }
 
+    /// A Space's windows changed: ctx saves it (only if something did change), then the sidebar refreshes.
+    private func autosaveSpace(_ id: String) {
+        Task { [weak self] in
+            guard let self else { return }
+            _ = try? await self.client.windows(.autosave, space: id)
+            self.refreshSpaces()
+        }
+    }
+
     /// Progress goes to both pages (the palette can start Enter/Close too) and to the menu.
     private func spaceEvent(_ event: SpaceController.Event) {
         state.setPhase(event.phase, for: event.spaceId)
-        let call = BridgeCall.spaceEvent(spaceId: event.spaceId, phase: event.phase, message: event.message)
+        let call = BridgeCall.spaceEvent(spaceId: event.spaceId, phase: event.phase, message: event.message, action: event.action?.rawValue)
         mainWindow.bridge.call(call)
         palette.bridge.call(call)
         if !event.phase.isBusy { refreshSpaces() }
+        // The message has a button, and the Space's windows just came in front of it.
+        if event.action != nil { showMainWindow() }
     }
 
     // MARK: Windows and activation
@@ -386,6 +451,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     private func showMainWindow() {
         NSApp.setActivationPolicy(.regular)
+        appIcon.apply()
         NSApp.unhide(nil)
         mainWindow.show()
     }
@@ -394,7 +460,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func updateActivationPolicy() {
         let shown = mainWindow.isShown
         let policy: NSApplication.ActivationPolicy = shown ? .regular : .accessory
-        if NSApp.activationPolicy() != policy { NSApp.setActivationPolicy(policy) }
+        if NSApp.activationPolicy() != policy {
+            NSApp.setActivationPolicy(policy)
+            appIcon.apply()
+        }
         // With no window left, give the keyboard back to the app below instead of keeping an invisible focus.
         if !shown, NSApp.isActive, !palette.isVisible { NSApp.hide(nil) }
     }

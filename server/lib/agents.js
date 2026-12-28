@@ -1,7 +1,8 @@
 // Write-path actions on agents: create, resume, stop, send, patch, trust.
-// Claude Code uses its background service. Codex, Antigravity and Qwen Code share Real's terminal lifecycle.
+// Claude Code uses its background service. The other agents share Real's terminal lifecycle.
 import fs from 'node:fs';
 import path from 'node:path';
+import { sharedCodexOptions, sharedLaunchArgs } from './share-settings.js';
 import { claudeByHand, createBackground, forkBackground, jobActivity, jobArgs, removeSession, resumeBackground, stopSession } from './claude.js';
 import { findProject, getSpace, loadSpaces, locate, OTHER_SPACE, spaceBrief } from './spaces.js';
 import { AGENT_TITLES, SHARED_KINDS, accountDirs, agentChoices, getAccount, requireSignedIn } from './accounts.js';
@@ -9,6 +10,7 @@ import { claudeProcess, codexHolder, endProcess } from './takeover.js';
 import { codexRuntime } from './codex.js';
 import { defaultMode, modeArgs, pickMode, startArgs } from './permissions.js';
 import { antigravityRuntime } from './antigravity.js';
+import { orbitElsewhere, orbitRuntime } from './orbit-agent.js';
 import { qwenElsewhere, qwenRuntime } from './qwen.js';
 import { kimiElsewhere, kimiRuntime } from './kimi.js';
 import { opencodeRuntime } from './opencode.js';
@@ -20,17 +22,17 @@ import { GENERAL } from './registry.js';
 import { readMessages } from './chat.js';
 import { deliverToTerminal, terminalClients } from './deliver.js';
 import { hasCtx } from './host.js';
+import { NOT_ARCHIVED, archivedFlags } from './tidy.js';
 import { CLAUDE_BIN, CLAUDE_DIR, CLI_COMMAND, CODEX_DIR, CTX_BIN, HOME, HttpError, claudeEnv, isUnder, readJson, realPath, run, sleep, stripAnsi } from './util.js';
 
 export function terminalRuntime(kind) {
-  return { codex: codexRuntime, antigravity: antigravityRuntime, qwen: qwenRuntime, kimi: kimiRuntime, opencode: opencodeRuntime }[kind] || null;
+  return { codex: codexRuntime, antigravity: antigravityRuntime, qwen: qwenRuntime, kimi: kimiRuntime, opencode: opencodeRuntime, orbit: orbitRuntime }[kind] || null;
 }
 
-// Where Claude Code keeps a session's transcript: ~/.claude/projects/<cwd with non-alphanumerics as '-'>/<id>.jsonl
-// (`projects` is shared by every account).
+// Claude stores transcripts under the account's projects folder.
 function transcriptPath(a) {
   if (!a.cwd) return null;
-  return path.join(CLAUDE_DIR, 'projects', a.cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${a.id}.jsonl`);
+  return path.join(a.configDir || CLAUDE_DIR, 'projects', a.cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${a.id}.jsonl`);
 }
 
 // A branch keeps the source's logical location. Names, pins and other choices belong to individual chats.
@@ -48,6 +50,10 @@ export class Agents {
     this.registry = registry;
     this.config = config;
     this.resuming = new Map(); // sessionId -> Promise
+  }
+
+  launchArgs(a, localArgs) {
+    return sharedLaunchArgs(a.agentKind || 'claude', this.registry.state?.agents?.[a.id], localArgs);
   }
 
   require(id) {
@@ -120,7 +126,7 @@ export class Agents {
       let r;
       if (agentKind === 'antigravity') {
         r = await antigravityRuntime.start({ cwd, prompt: String(prompt ?? ''), args: modeArgs(agentKind, mode) });
-      } else if (agentKind === 'qwen' || agentKind === 'kimi' || agentKind === 'opencode') {
+      } else if (agentKind === 'qwen' || agentKind === 'kimi' || agentKind === 'opencode' || agentKind === 'orbit') {
         r = await terminalRuntime(agentKind).start({ cwd, prompt: String(prompt ?? ''), args: modeArgs(agentKind, mode) });
       } else {
         const home = acc ? acc.configDir : space.codexHome;
@@ -170,18 +176,23 @@ export class Agents {
     if (!a.cwd || !fs.existsSync(a.cwd)) throw new HttpError(400, { error: 'bad_root', message: `${a.name}'s folder ${a.cwd || ''} no longer exists.` });
     // Every line the copy has is older than this and every message it gets is newer: the chat view's branch mark.
     const flags = { ...branchFlags(a), permissions: this.madeWith(a.id) };
+    const parentFlags = this.registry.state?.agents?.[a.id];
+    if (parentFlags?.sharedPreferences || parentFlags?.sharedArgs) {
+      flags.sharedPreferences = parentFlags.sharedPreferences || {};
+      flags.sharedAccount = a.configDir || null;
+    }
     if (a.agentKind === 'codex') {
       await requireSignedIn(a.configDir, 'codex');
-      const r = await codexRuntime.fork({ id: a.id, cwd: a.cwd, home: a.configDir, args: withCodexBrief(this.config.codexArgs || [], briefFor(a), a.configDir), name: name || undefined });
+      const r = await codexRuntime.fork({ id: a.id, cwd: a.cwd, home: a.configDir, shared: sharedCodexOptions(this.registry.state?.agents?.[a.id]), args: this.launchArgs(a, withCodexBrief(this.config.codexArgs || [], briefFor(a), a.configDir)), name: name || undefined });
       this.registry.setFlags(r.id, { ...flags, name: name || undefined });
       await this.registry.refresh(true);
       return this.require(r.id);
     }
     const known = this.registry.meta.get(a.id)?.kind === 'background';
-    const configDir = known ? a.configDir : (getSpace(a.spaceId)?.claudeConfigDir || null);
+    const configDir = known || this.registry.state?.agents?.[a.id]?.sharedPreferences ? a.configDir : (getSpace(a.spaceId)?.claudeConfigDir || null);
     await requireSignedIn(configDir);
     const args = withClaudeBrief((a.job && jobArgs(a.job, configDir)) || this.transcriptArgs(a), briefFor(a));
-    const entry = await forkBackground({ sessionId: a.id, cwd: a.cwd, name: name || undefined, args, configDir });
+    const entry = await forkBackground({ sessionId: a.id, cwd: a.cwd, name: name || undefined, args: this.launchArgs(a, args), configDir });
     this.registry.setFlags(entry.sessionId, flags);
     await this.registry.refresh(true);
     return this.require(entry.sessionId);
@@ -203,7 +214,7 @@ export class Agents {
         await this.registry.refresh(true);
         return this.require(a.id);
       }
-      if (a.agentKind === 'qwen' || a.agentKind === 'kimi' || a.agentKind === 'opencode') {
+      if (a.agentKind === 'qwen' || a.agentKind === 'kimi' || a.agentKind === 'opencode' || a.agentKind === 'orbit') {
         await terminalRuntime(a.agentKind).start({ id: a.id, cwd: a.cwd, args: modeArgs(a.agentKind, this.madeWith(a.id)) });
         await this.registry.refresh(true);
         return this.require(a.id);
@@ -212,8 +223,11 @@ export class Agents {
       const known = this.registry.meta.get(a.id)?.kind === 'background';
       // A session a background service knows is resumed there (elsewhere it would start a copy); a chat from history
       // resumes on its Space's current account.
-      const configDir = known ? a.configDir : (getSpace(a.spaceId)?.claudeConfigDir || null);
+      const configDir = known || this.registry.state?.agents?.[a.id]?.sharedPreferences ? a.configDir : (getSpace(a.spaceId)?.claudeConfigDir || null);
       await requireSignedIn(configDir);
+      if (known && this.registry.state?.agents?.[a.id]?.sharedArgs && !this.registry.state.agents[a.id].sharedPreferences) {
+        throw new HttpError(409, { error: 'share_reimport', message: 'Open the share again to continue with the updated permissions.' });
+      }
       const held = this.registry.heldBy(a);
       if (held) {
         const other = held.agent?.name || held.job;
@@ -228,7 +242,7 @@ export class Agents {
       const project = a.projectId ? findProject(getSpace(a.spaceId), a.projectId) : null;
       // A known session keeps the options it started with; a chat from history starts with them now.
       await withInstructions(known ? null : project, cwd, withClaudeBrief(this.transcriptArgs(a), briefFor(a)),
-        (args) => resumeBackground({ sessionId: a.id, cwd, name: a.name, args, known, configDir }));
+        (args) => resumeBackground({ sessionId: a.id, cwd, name: a.name, args: this.launchArgs(a, args), known, configDir }));
       await this.registry.refresh(true);
       return this.require(a.id);
     })().finally(() => this.resuming.delete(a.id));
@@ -254,10 +268,10 @@ export class Agents {
       await this.registry.refresh(true);
       throw new HttpError(409, { error: 'job_not_removed', message: `Claude did not remove job ${job}${wasRunning ? ` (${other.name} is stopped now)` : ''}: ${rm.output.split('\n')[0] || 'no reason given'}` });
     }
-    await resumeBackground({ sessionId: a.id, cwd, name: a.name, args: withClaudeBrief(args, briefFor(a)), known: false, configDir });
+    await resumeBackground({ sessionId: a.id, cwd, name: a.name, args: this.launchArgs(a, withClaudeBrief(args, briefFor(a))), known: false, configDir });
     if (wasRunning) {
       const otherCwd = other.cwd && fs.existsSync(other.cwd) ? other.cwd : HOME;
-      await resumeBackground({ sessionId: other.id, cwd: otherCwd, name: other.name, args: withClaudeBrief(args, briefFor(other)), known: false, configDir })
+      await resumeBackground({ sessionId: other.id, cwd: otherCwd, name: other.name, args: this.launchArgs(other, withClaudeBrief(args, briefFor(other))), known: false, configDir })
         .catch((e) => console.error(`[orbit] ${other.name} did not start again: ${e.message}`));
     }
     await this.registry.refresh(true);
@@ -276,7 +290,7 @@ export class Agents {
       }
       const cwd = a.cwd && fs.existsSync(a.cwd) ? a.cwd : HOME;
       await requireSignedIn(a.configDir, 'codex');
-      await codexRuntime.resume({ id: a.id, cwd, home: a.configDir, args: withCodexBrief(this.config.codexArgs || [], briefFor(a), a.configDir), prompt }); // the thread keeps its permissions
+      await codexRuntime.resume({ id: a.id, cwd, home: a.configDir, shared: sharedCodexOptions(this.registry.state?.agents?.[a.id]), args: this.launchArgs(a, withCodexBrief(this.config.codexArgs || [], briefFor(a), a.configDir)), prompt });
       await this.registry.refresh(true);
       return this.require(a.id);
     })().finally(() => this.resuming.delete(a.id));
@@ -289,6 +303,7 @@ export class Agents {
   async externalProcess(a) {
     if (a.agentKind === 'antigravity' || a.agentKind === 'opencode') return null;
     if (a.agentKind === 'qwen') return qwenRuntime.get(a.id) ? null : qwenElsewhere().get(a.id) || null;
+    if (a.agentKind === 'orbit') return orbitRuntime.get(a.id) ? null : orbitElsewhere().get(a.id) || null;
     if (a.agentKind === 'kimi') return kimiRuntime.get(a.id) ? null : kimiElsewhere().get(a.id) || null;
     if (a.agentKind === 'codex') {
       if (codexRuntime.get(a.id)?.alive) return null;
@@ -432,7 +447,8 @@ export class Agents {
     // The pin keeps when it was made (pinned chats stand at the top of their project in pin order); pinning a pinned chat
     // again keeps its place.
     if ('pinned' in body) patch.pinned = body.pinned ? (a.pinned ? undefined : Date.now()) : null;
-    if ('archived' in body) patch.archived = !!body.archived;
+    if (body.archived && !a.archived) patch.archived = true; // when and why: below, after it stopped
+    else if ('archived' in body && !body.archived && a.archived) Object.assign(patch, NOT_ARCHIVED, { keptAt: a.lastActive || Date.now() });
     if ('spaceId' in body) {
       // Move to Space: any chat, from any folder, into a Space; "auto" (or its folder's Space) goes back to the folder.
       // Its project was the old Space's, so it starts over in the new one (inferred from the files it touched).
@@ -475,6 +491,7 @@ export class Agents {
       const r = await this.stop(a.id);
       if (!r.ok) throw new HttpError(502, { error: 'stop_failed', message: r.output || `Could not stop ${a.name}` });
     }
+    if (patch.archived) Object.assign(patch, archivedFlags(this.registry.agents.get(a.id) || a, 'you'));
     const out = this.registry.setFlags(a.id, patch);
     if (!('projectSet' in patch) && !('spaceSet' in patch)) return out;
     await this.registry.refresh(true); // spaceId and projectId are derived in build()
