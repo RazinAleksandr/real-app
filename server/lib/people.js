@@ -10,7 +10,6 @@
 // State: ORBIT_HOME/people.json (0600). host: we made the door { secret, key, invite, hash }; guest: we were invited
 // { door, pub, token }. bye: disconnected here; kept a month so that the other Real hears it, then forgotten.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
@@ -257,7 +256,9 @@ const REFUSED = {
 const notLink = () => new HttpError(400, { error: 'bad_link', message: 'This is not a whole invitation link. Copy it again.' });
 
 export class People extends EventEmitter {
-  constructor({ file = FILE, now = Date.now, name = os.hostname().replace(/\.local$/, '') } = {}) {
+  // name: what this person is called by the others. Theirs to say the first time they invite or join; never the computer's
+  // name, which often holds the whole name of its owner.
+  constructor({ file = FILE, now = Date.now, name = null } = {}) {
     super();
     Object.assign(this, { file, now, name, list: [], links: new Map(), kinds: new Map(), counts: new Map(), tried: new Map() });
     this.about = () => null; // what an invitation is for, for whoever looks at its link (lib/chat-share.js sets it)
@@ -271,7 +272,7 @@ export class People extends EventEmitter {
     try {
       const d = JSON.parse(fs.readFileSync(this.file, 'utf8'));
       this.list = Array.isArray(d.people) ? d.people : [];
-      if (d.name) this.name = d.name;
+      if (cleanName(d.name)) this.name = cleanName(d.name);
     } catch (e) {
       // A file that does not parse is kept as it is: writing over it would lose everyone.
       if (e.code !== 'ENOENT') throw e;
@@ -371,9 +372,18 @@ export class People extends EventEmitter {
   room() {
     if (this.list.filter((r) => !r.bye).length >= MAX_PEOPLE) throw new HttpError(409, { error: 'too_many_people', message: `Real keeps up to ${MAX_PEOPLE} people. Disconnect someone first.` });
   }
-  invite(relay, { ttl = INVITE_TTL } = {}) {
+  // Said once, kept, and sent with every invitation after.
+  setName(name) {
+    const n = cleanName(name);
+    if (n) this.name = n;
+    if (!this.name) throw new HttpError(409, { error: 'name_needed', message: 'Write your name first: the other person sees who invites them.' });
+    this.save();
+    return this.name;
+  }
+  invite(relay, { ttl = INVITE_TTL, name } = {}) {
     if (!relay) throw new HttpError(400, { error: 'no_relay', message: 'No relay is set.' });
     this.room();
+    this.setName(name);
     const secret = random(16);
     const rec = { id: random(9), relay, secret: random(32), key: toB64url(nodePrims.randomPriv()), invite: { hash: sha(secret), exp: this.now() + ttl } };
     this.list.push(rec);
@@ -413,7 +423,8 @@ export class People extends EventEmitter {
     const had = this.list.find((r) => r.door === o.hostId && !r.bye);
     if (had) return this.info().find((p) => p.id === had.id);
     this.room();
-    const rec = { id: random(9), relay: o.relay, door: o.hostId, pub: o.key, token: this.tried.get(o.hostId) || random(32), me: cleanName(name) || this.name, name: null, since: this.now() };
+    this.setName(name);
+    const rec = { id: random(9), relay: o.relay, door: o.hostId, pub: o.key, token: this.tried.get(o.hostId) || random(32), me: this.name, name: null, since: this.now() };
     // Saved before it is sent: if the answer is lost, the next start is still this person.
     this.list.push(rec);
     this.save();
@@ -460,7 +471,7 @@ export class People extends EventEmitter {
     if (!mm) return undefined;
     const [, id] = mm;
     if (m === 'GET' && !id) return { name: this.name, people: this.info() };
-    if (m === 'POST' && id === 'invite') return this.invite(relay());
+    if (m === 'POST' && id === 'invite') return this.invite(relay(), { name: body.name });
     // Letting this Real into someone else's is for this computer only.
     if (m === 'POST' && (id === 'look' || id === 'join')) {
       if (!local) throw new HttpError(403, { error: 'local_only', message: 'Open the invitation in Real on your computer.' });

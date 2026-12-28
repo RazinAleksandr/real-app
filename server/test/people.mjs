@@ -33,6 +33,8 @@ const fails = async (p) => {
   }
 };
 
+const code2 = (fn) => fails(Promise.resolve().then(fn));
+
 const relay = await startDevRelay();
 const url = relay.url || `http://127.0.0.1:${relay.port}`;
 let clock = 0;
@@ -65,6 +67,23 @@ async function rogue(rec, first, then = []) {
 }
 
 try {
+  // ---- a name of one's own ----
+  const nobody = new People({ file: path.join(TMP, 'nobody.json') });
+  nobody.start();
+  const { hostname } = os;
+  const asked = await code2(() => nobody.invite(url));
+  const spaces = await code2(() => nobody.invite(url, { name: ' \u200B ' }));
+  check('an invitation without a name: asked for one, nothing is made; the computer’s name is not used', asked === 'name_needed' && spaces === 'name_needed' && !nobody.list.length && nobody.name === null);
+  const first = nobody.invite(url, { name: 'Maya' });
+  const shown = await ben.look(first.link);
+  nobody.invite(url);
+  check('said once: whoever looks sees it, the next time it is not asked, and it is kept', shown.name === 'Maya' && nobody.list.length === 2 && JSON.parse(fs.readFileSync(path.join(TMP, 'nobody.json'), 'utf8')).name === 'Maya' && !JSON.stringify([shown, nobody.info(), fs.readFileSync(path.join(TMP, 'nobody.json'), 'utf8')]).includes(hostname().replace(/\.local$/, '')));
+  const quiet = new People({ file: path.join(TMP, 'quiet.json') });
+  quiet.start();
+  check('the same for the one who joins', (await fails(quiet.join(first.link))) === 'name_needed' && !quiet.list.length);
+  nobody.stop();
+  quiet.stop();
+
   // ---- the invitation ----
   const inv = maya.invite(url);
   check('a link: the part after # holds the door, its key and one secret, and no name', parseLink(inv.link)?.relay === url && !/Maya|chat/i.test(inv.link), inv.link.length);

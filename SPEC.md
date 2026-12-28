@@ -296,7 +296,7 @@ regardless.
 | POST | `/api/relay/pair` | | a new pairing code (this Mac only, or a signed-in page on a headless server; else 403 `local_only`) |
 | DELETE | `/api/relay/devices/:id` | | removes a paired phone and closes its sessions |
 | GET | `/api/people` | | `{name, people: [{id, name, since, seen, online, here, invite: {until} \| null}]}`: the people this Real knows ([docs/people.md](docs/people.md)). All `/api/people` routes: a probe, off unless `people: true` in `config.json`; this computer and paired phones only |
-| POST | `/api/people/invite` | | `{id, link, until}`: a link for one person, once, 24 hours |
+| POST | `/api/people/invite` | `{name?}` | `{id, link, until}`: a link for one person, once, 24 hours. `name`: what the others call you, needed the first time (409 `name_needed`) and kept; the computer's name is never sent |
 | POST | `/api/people/look`, `/api/people/join` | `{link, name?}` | who invites and to what, using nothing up; then joins. This computer only; 400 `bad_link`, `own_link`; 410 `offer_expired`, `bad_secret`, `unknown_device`; 503 `person_offline`, `relay_offline` |
 | DELETE | `/api/people/:id` | | disconnects a person on both sides, or cancels an invitation |
 | GET | `/api/agents/:id/share` | | `{shared, allowed}` or `{shared, id, range: all\|now, paused, hide, found, people}`: who sees this chat live ([docs/shared-chats.md](docs/shared-chats.md)); the routes of shared chats are part of the people probe (`people: true`), for this computer and paired phones |
