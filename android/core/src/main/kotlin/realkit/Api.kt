@@ -122,6 +122,18 @@ class RealApi(val relay: RelayClient, val suffix: String? = null) {
     suspend fun createAgent(spaceId: String, fields: Map<String, String>): Agent =
         post<Agent>("/api/agents", json(*(fields + ("spaceId" to local(spaceId))).toList().toTypedArray())).onMachine(suffix)
 
+    @Serializable private data class PushInfo(val publicKey: String)
+
+    /** The key this computer signs its notifications with: the push service takes them from it alone. */
+    suspend fun pushKey(): String = get<PushInfo>("/api/push").publicKey
+
+    /** Notifications to this phone at `endpoint`, sealed for its keys. */
+    suspend fun subscribePush(endpoint: String, keys: WebPush.Keys, label: String) {
+        call("POST", "/api/push/subscribe", json("subscription" to json("endpoint" to endpoint, "keys" to json("p256dh" to keys.p256dh, "auth" to keys.auth)), "label" to label))
+    }
+
+    suspend fun unsubscribePush(endpoint: String) { call("POST", "/api/push/unsubscribe", json("endpoint" to endpoint)) }
+
     /** A new chat with this one's conversation so far; this one goes on. */
     suspend fun branch(agentId: String, name: String): Agent =
         post<Agent>("${agent(agentId)}/branch", if (name.isEmpty()) json() else json("name" to name)).onMachine(suffix)
