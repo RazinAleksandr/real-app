@@ -710,7 +710,7 @@ Every Space starts at **Off**: nothing is looked at until you pick a level. `"fe
   *Trust <folder>?* with its path. **Trust and Start** trusts it for that agent (and the chat's account) on the
   computer the chat runs on, then starts, resumes or sends again; **Cancel** leaves everything as it was.
 - **New project**: in a Space, **+** next to *Projects*. Type a name and **Create**: the Mac makes the folder in the
-  Space's folder, and the project shows open in the list with **New Chat** in it.
+  Space's folder, and the project shows open in the list.
 - **From chat to chat**: tap a chat's title for **Go to Chat**: back to the chat you had open before, the other
   chats of its project, the ones that need you and the ones you opened last; type to search Space, project and chat
   names together ("northwind atlas pass") and what was said in every chat, older ones too. **Next** beside
