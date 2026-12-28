@@ -141,7 +141,7 @@ export function AcceptPermissions({ where, command }) {
   return (
     <p className="install-cli accept-cli" role="alert">
       <b>Claude Code has a warning for you to accept first.</b> With Full Access it edits files and
-      runs commands without asking. On the computer with Real, run this in {where}, accept if you agree, then press Create again:
+      runs commands without asking. On the computer with Real, run this in {where}, accept if you agree, then try again:
       <button type="button" title="Copy" onClick={() => copy(command, 'Copied')}>
         <code>{command}</code>
       </button>
