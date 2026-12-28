@@ -692,6 +692,12 @@ can use them when asked ("start a chat in alpha for …", "give this to the chat
 ## UI (web/, served by the server from web/dist)
 
 VS Code-like, dense, professional. Dark and light themes; light is close to Solarized Light, which the user uses in VS Code.
+The phone's page, the narrow window and the mobile layout have the **phone look** in both themes: the iPhone app's
+colours (iOS's grouped grounds, cards and separators, `ios/Real/Theme.swift`), as tokens of their own under
+`:root[data-look='phone']` in `styles.css` (`applyLook()` in `state.js` sets it), so the computer's themes don't change.
+The terminal keeps the computer's two themes there, as on the iPhone, and in the Terminal view the whole chat screen has
+its ground. Words reach 4.5:1: a status or the accent as words is `--status-*-text`, `--m-tint-text`, darker in light than
+its dot or icon. On the phone `theme-color` follows the screen.
 
 - **Activity bar** (left, 48px): one badge per Space (initials tinted with the Space's colour, plus a counter of agents needing input), a dashed **+** (New Space),
   then AJournal, Map, Board, Inbox and Remote/Settings. Right-click a Space: Open, Open Beside, New Space…, Remove Space….
