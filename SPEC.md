@@ -1111,13 +1111,17 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   motion the line only shows for a moment). A branch's arrow from its source shows the same way, on hover or pick.
   The tooltip names the source and the card opens it through *Branched from*.
   **Map | Team** (`map/TeamView.jsx`; the switch shows once some chat leads others): Team is one lead chat and its
-  helpers as a list, grouped by needs you, failed, no report, working, reported back (5, then *Show more*), idle. A row has the
+  helpers as a list: needs you, failed, working, recent (reported or silent, active within the last day), then *Show N older*
+  for the rest, failed and unreported ones too; what needs you or works is never folded, and a team with old chats only
+  shows them. Newest first inside a group. While the view is open a row keeps its place until its chat changes group. A row has the
   chat, its project, its question or last reply, a time line from the request to now on a scale that gives the last hours
   the most room, and how long it waits, works or is silent; on the phone page and in a narrow window there is no time line. It opens on
-  the picked chat's team, else the largest; names above the list switch teams. Click = the chat's card, double-click or
+  the picked chat's team, else the first: teams where someone waits or works, then by last activity; names above the list
+  switch teams, and the team shown stays until the person picks another. The wheel, a trackpad and a finger scroll the list
+  and the chat's card, never the map under them; a pinch there does nothing. Click = the chat's card, double-click or
   Enter opens the chat, arrows walk the rows, Esc closes the card, then goes back to the Map.
   **The iPhone app** (`RealKit/Teams.swift`, `RealKit/MapRoutes.swift`, `MapView.swift`, `TeamList.swift`) has the same
-  leads, groups and words from the same `/api/graph` (read when the Map shows and when chats come or go) and `talk`
+  leads and words (its groups are still needs you, failed, no report, working, reported back) from the same `/api/graph` (read when the Map shows and when chats come or go) and `talk`
   events. A lead's chip has the mark with its number (no bar). A tap on the mark shows the team: its lines, everyone else
   back; the Map moves only when a part of the team is off screen. The mark again, or a tap beside the chats, shows the
   whole Map where it was. A tap on the chat itself opens its card as before. **Map | Team** is at the top left; a row opens

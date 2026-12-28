@@ -208,6 +208,31 @@ const AGENT_DEFS = [
 
 const FILLER_WORDS = ['cache', 'flags', 'retry', 'schema', 'metrics', 'docs', 'review', 'export', 'tests', 'perf', 'auth', 'ui', 'logs', 'deploy', 'notes', 'spike'];
 
+// ?bigteam=1: two lead chats after weeks of work. research-planning has 44 chats: three work, one has waited for days,
+// a few stopped today, most are old. jira-triage has more, all of them done long ago.
+const BIG_TEAM = new URLSearchParams(globalThis.location?.search || '').has('bigteam');
+function bigTeamDefs() {
+  const at = (i) => [['research', 'voice-agents'], ['research', 'lab-dashboard'], ['research', 'wiki'], ['northwind', 'atlas'], ['northwind', 'ledger']][i % 5];
+  const helper = (parent, name, i, status, ago, asked, replied, reply) =>
+    [...at(i), name, status, ago, `${name.replace(/-/g, ' ')}: make the change, test it and report back`, { run: 'root', uc: 4 + (i % 9), parent, asked, ...(replied && { replied }), reply }];
+  const lead = 'research-planning';
+  return [
+    helper(lead, 'speech-cache', 0, 'working', 1, 26, null, 'Two of three caches are in.'),
+    helper(lead, 'usage-charts', 1, 'working', 3, 12, null, 'Drawing the weekly chart.'),
+    helper(lead, 'search-titles', 2, 'working', 6, 75, null, 'Checking the ranking on old pages.'),
+    helper(lead, 'pricing-question', 3, 'needs_input', 3 * D, 4 * D, null, 'Is the yearly discount 15% or 20%?'),
+    helper(lead, 'nightly-import', 4, 'failed', 5 * H, 6 * H, null, 'The import stopped at row 1200.'),
+    helper(lead, 'old-import', 0, 'failed', 6 * D, 7 * D, null, 'The import stopped at the first row.'),
+    ...['wake-words', 'panel-colors', 'page-links', 'invoice-dates'].map((n, i) => helper(lead, n, i, i % 2 ? 'dormant' : 'idle', (2 + 4 * i) * H, (4 + 4 * i) * H, (2 + 4 * i) * H, 'Done, the tests pass.')),
+    ...['noise-filter', 'glossary-terms'].map((n, i) => helper(lead, n, i + 2, 'dormant', (3 + 6 * i) * H, (5 + 6 * i) * H, null, 'I have the first half.')),
+    ...Array.from({ length: 30 }, (_, i) => {
+      const ago = (2 + 0.6 * i) * D;
+      return helper(lead, `${FILLER_WORDS[i % FILLER_WORDS.length]}-sprint-${1 + Math.floor(i / FILLER_WORDS.length)}`, i, 'dormant', ago, ago + 5 * H, i % 3 ? ago : null, i % 3 ? 'Done and checked.' : 'I started with the tests.');
+    }),
+    ...Array.from({ length: 48 }, (_, i) => helper('jira-triage', `ticket-${101 + i}`, i, 'dormant', (3 + 0.3 * i) * D, (4 + 0.3 * i) * D, (3 + 0.3 * i) * D, 'Fixed and closed.')),
+  ];
+}
+
 function defaultReply(status, prompt) {
   if (status === 'failed' || !prompt) return null;
   const topic = prompt.replace(/[.:].*$/, '').toLowerCase();
@@ -309,7 +334,7 @@ function buildState() {
     byName[name] = a;
     return a;
   };
-  const agents = (NEW_USER ? NEW_USER_AGENT_DEFS : DEMO ? DEMO_AGENT_DEFS : MACHINES ? [...AGENT_DEFS, ...LAB_AGENT_DEFS] : TIDY ? [...AGENT_DEFS, ...TIDY_AGENT_DEFS] : AGENT_DEFS).map(makeAgent);
+  const agents = (NEW_USER ? NEW_USER_AGENT_DEFS : DEMO ? DEMO_AGENT_DEFS : MACHINES ? [...AGENT_DEFS, ...LAB_AGENT_DEFS] : TIDY ? [...AGENT_DEFS, ...TIDY_AGENT_DEFS] : BIG_TEAM ? [...AGENT_DEFS, ...bigTeamDefs()] : AGENT_DEFS).map(makeAgent);
   // ?scale=N pads the demo with dormant root chats (performance checks with 125-210 chats)
   const scale = Math.min(400, Number(new URLSearchParams(globalThis.location?.search || '').get('scale')) || 0);
   for (let i = 0; agents.length < scale; i++) {
@@ -346,7 +371,7 @@ function buildState() {
     authMethod: null, signIn: 'terminal' };
   // who wrote to whom and when (state.links on the server), from the minutes in the chats' definitions
   const links = [];
-  const defs = NEW_USER ? NEW_USER_AGENT_DEFS : DEMO ? DEMO_AGENT_DEFS : AGENT_DEFS;
+  const defs = NEW_USER ? NEW_USER_AGENT_DEFS : DEMO ? DEMO_AGENT_DEFS : BIG_TEAM ? [...AGENT_DEFS, ...bigTeamDefs()] : AGENT_DEFS;
   for (const [, , name, , , , x] of defs) {
     const pair = x?.asked && [byName[x.parent].id, byName[name].id];
     if (pair) links.push({ from: pair[0], to: pair[1], first: now - x.asked * 60000, last: now - x.asked * 60000 });

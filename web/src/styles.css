@@ -13085,7 +13085,10 @@ body.mod-held .wall-index {
 .map-view.mobile .map-mode { height: 38px; border-radius: 19px; border: 0.5px solid var(--m-glass-border); background: var(--m-glass); box-shadow: var(--m-glass-shadow); -webkit-backdrop-filter: blur(16px) saturate(1.6); backdrop-filter: blur(16px) saturate(1.6); }
 .map-view.mobile .map-mode button { padding: 0 13px; font-size: 15px; }
 .map-view.mobile .map-mode button.on { box-shadow: none; }
-.team-view { position: absolute; inset: 0; overflow: auto; padding: 58px 28px 24px; background: var(--bg-editor); }
+/* a panel over the map scrolls by itself: its end does not move the page, two fingers do not zoom it */
+.team-view, .map-card { overscroll-behavior: contain; touch-action: pan-x pan-y; }
+/* the border is the strip of the Map | Team switch: rows scroll under its edge, not under the switch */
+.team-view { position: absolute; inset: 0; overflow: auto; border-top: 46px solid var(--bg-editor); padding: 12px 28px 24px; background: var(--bg-editor); }
 .team-view.with-card { padding-right: 372px; }
 .tv-teams { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 10px; }
 .tv-lead { display: grid; grid-template-columns: 10px auto minmax(0, 1fr); gap: 2px 9px; align-items: center; width: 100%; max-width: 1180px; padding: 10px 14px 10px 17px; border-radius: 8px; border: 1px solid var(--border-widget); background: var(--bg-widget); text-align: left; }
@@ -13127,7 +13130,7 @@ body.mod-held .wall-index {
 .tv-axis b { position: absolute; top: -18px; transform: translateX(-50%); font-size: 10px; font-style: normal; font-weight: 400; color: var(--fg-faint); }
 .team-view.compact { padding-inline: 14px; }
 .team-view.compact.with-card { padding-right: 372px; }
-.team-view.phone { padding-bottom: 110px; }
+.team-view.phone { border-top-width: 54px; padding: 4px 14px 110px; }
 .compact .tv-lead { grid-template-columns: 10px minmax(0, 1fr); }
 .compact .tv-lead-sum { grid-column: 2; white-space: normal; }
 .compact .tv-row { grid-template: 'dot name place when' 18px '. says says says' 16px / 10px auto minmax(0, 1fr) auto; gap: 2px 8px; align-content: center; }
@@ -13136,7 +13139,7 @@ body.mod-held .wall-index {
 .compact .tv-place { grid-area: place; }
 .compact .tv-says { grid-area: says; }
 .compact .tv-when { grid-area: when; }
-.compact .tv-row.tv-more { display: flex; }
+.compact .tv-row.tv-more { display: flex; align-items: flex-start; padding-top: 6px; line-height: 18px; }
 
 /* ------------------------------------------------------------------ Tidy Up and the archive (Tidy.jsx, tidy.js) */
 
