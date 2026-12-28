@@ -178,7 +178,7 @@ fun PairScreen() {
         dismissButton = { TextButton({ cameraOff = false }) { Words("Cancel", Type.headline, color = p.link) } },
         title = { Words("Camera access is off", Type.title) },
         text = { Words("Allow the camera for Real in Settings to scan the code. Or copy the pairing link (on your computer: + → Connect iPhone…, the copy button) and tap Paste Link.", Type.sub) },
-        containerColor = p.card,
+        containerColor = p.menu,
     )
 }
 

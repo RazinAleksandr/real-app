@@ -73,7 +73,7 @@ fun Message(text: String, mine: Boolean, content: @Composable () -> Unit) {
     var selecting by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth(), contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
         Box(
-            Modifier.clip(RoundedCornerShape(20.dp)).combinedClickable(
+            (if (mine) Modifier.clip(RoundedCornerShape(20.dp)) else Modifier).combinedClickable(
                 interactionSource = null, indication = null, onLongClickLabel = "Copy, select or share",
                 onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); menu = true }, onClick = {},
             ),
@@ -96,7 +96,7 @@ private fun Context.share(text: String) = startActivity(Intent.createChooser(Int
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SelectText(text: String, onClose: () -> Unit) = ModalBottomSheet(onClose, containerColor = palette.page) {
+private fun SelectText(text: String, onClose: () -> Unit) = ModalBottomSheet(onClose, containerColor = if (palette.dark) palette.card else palette.page) {
     Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Words("Select Text", Type.title, Modifier.weight(1f).semantics { heading() })
         IconButton(Icons.check, "Done", onClick = onClose)

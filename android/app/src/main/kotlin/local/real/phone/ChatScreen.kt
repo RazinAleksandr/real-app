@@ -203,7 +203,7 @@ fun ChatScreen(agentId: String, go: (Route) -> Unit, onBack: () -> Unit) {
             if (term.phase == TerminalSession.Phase.Connecting || (termOpen && !term.hasOutput)) Busy()
             (term.phase as? TerminalSession.Phase.Closed)?.let { closed ->
                 Row(
-                    Modifier.align(Alignment.BottomCenter).padding(12.dp).clip(CircleShape).background(palette.fill).padding(start = 18.dp), verticalAlignment = Alignment.CenterVertically,
+                    Modifier.align(Alignment.BottomCenter).padding(12.dp).clip(CircleShape).background(palette.menu).padding(start = 18.dp), verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Words(if (closed.code == 1000) "The session detached" else "Disconnected", Type.note.copy(fontWeight = FontWeight.Medium))
                     // 4409: the computer could not start it (a folder to trust, …): Resume says why
@@ -234,7 +234,7 @@ fun ChatScreen(agentId: String, go: (Route) -> Unit, onBack: () -> Unit) {
     fun key(seq: String) = model.sending { acts(); if (!(termOpen && term.key(seq))) scope.launch { chat.key(seq) } }
 
     @Composable
-    fun bottomBar() = Column(Modifier.fillMaxWidth().background(palette.page).padding(top = 6.dp), Arrangement.spacedBy(6.dp)) {
+    fun bottomBar() = Column(Modifier.fillMaxWidth().padding(top = 6.dp), Arrangement.spacedBy(6.dp)) {
         val list = commands?.let { all -> if (draft.text.startsWith("$")) all.filter { it.trigger == "$" } else all }
         if (focused && list != null && (browsing || query != null)) SlashList(Slash.sections(list, if (browsing) "" else query.orEmpty()), ::pick)
         val error = chat.error
@@ -242,7 +242,7 @@ fun ChatScreen(agentId: String, go: (Route) -> Unit, onBack: () -> Unit) {
             error, Type.note, Modifier.fillMaxWidth().clickable(onClickLabel = "Hide") { chat.error = null }.padding(horizontal = 24.dp, vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }, palette.failed, align = TextAlign.Center,
         )
         // the keys a phone keyboard lacks are the terminal's; Chat answers with its own buttons
-        if (terminal && (termOpen || chat.log.keysAllowed)) KeyRow(KEYS, ::key)
+        if (showsTerminal || (terminal && chat.log.keysAllowed)) KeyRow(KEYS, ::key)
         val placeholder = if (chat.log.loaded && !canSend) chat.log.reason ?: "Read-only" else "Message"
         Composer(
             draft, { draft = it }, Modifier.focusRequester(field).onFocusChanged { focused = it.isFocused; if (it.isFocused) acted++ else browsing = false },
@@ -256,7 +256,8 @@ fun ChatScreen(agentId: String, go: (Route) -> Unit, onBack: () -> Unit) {
 
     // the screen
 
-    Column(Modifier.fillMaxSize().background(palette.page).statusBarsPadding().navigationBarsPadding().imePadding()) {
+    // the terminal's own ground from edge to edge, as on the iPhone
+    Column(Modifier.fillMaxSize().background(if (showsTerminal) termColors.background else palette.page).statusBarsPadding().navigationBarsPadding().imePadding()) {
         val place = model.space(agent?.spaceId)?.let { if (agent?.projectId == null) it.title else it.projectTitle(agent.projectId) }
         val via = when (chat.log.sendVia) {
             "attach" -> null
@@ -286,13 +287,13 @@ fun ChatScreen(agentId: String, go: (Route) -> Unit, onBack: () -> Unit) {
         if (showsTerminal && term.typing) KeyRow(TERM_KEYS, { term.key(it) }, term) else bottomBar()
     }
 
-    if (switching) ModalBottomSheet({ switching = false }, sheetState = rememberModalBottomSheetState(), containerColor = palette.ground) {
+    if (switching) ModalBottomSheet({ switching = false }, sheetState = rememberModalBottomSheetState(), containerColor = if (palette.dark) palette.card else palette.ground) {
         var q by remember { mutableStateOf("") }
-        Column(Modifier.fillMaxHeight()) {
+        Raised { Column(Modifier.fillMaxHeight()) {
             Words("Go to Chat", Type.title, Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp))
             SearchField(q, { q = it }, Modifier.padding(horizontal = 16.dp))
             ChatFinder(agentId, q, Modifier.weight(1f)) { switching = false; go(Route.Chat(it)) }
-        }
+        } }
     }
     refusal?.let { e ->
         val folder = e.path?.trimEnd('/')?.substringAfterLast('/')?.ifEmpty { null } ?: "this folder"
@@ -301,7 +302,7 @@ fun ChatScreen(agentId: String, go: (Route) -> Unit, onBack: () -> Unit) {
             dismissButton = { TextButton({ refusal = null; after = null }) { Words("Cancel", Type.headline, color = palette.link) } },
             title = { Words("Trust $folder?", Type.title) },
             text = { Words("${e.path.orEmpty()}\n${AgentKind.name(e.agent ?: agent?.kind ?: "claude")} will be able to read and run code in this folder.", Type.sub) },
-            containerColor = palette.card,
+            containerColor = palette.menu,
         )
     }
 }
@@ -343,7 +344,7 @@ private fun ChatBar(agentId: String, title: String, subtitle: String, onTitle: (
 fun Segments(items: List<Pair<String, String>>, selected: String, modifier: Modifier = Modifier, pick: (String) -> Unit) =
     Row(modifier.fillMaxWidth().clip(CircleShape).background(palette.fill).padding(3.dp)) {
         for ((id, title) in items) Box(
-            Modifier.weight(1f).clip(CircleShape).background(if (id == selected) (if (palette.dark) Color(0xFF636366) else Color.White) else Color.Transparent)
+            Modifier.weight(1f).clip(CircleShape).background(if (id == selected) palette.picked else Color.Transparent)
                 .clickable(role = Role.Tab) { pick(id) }.semantics { this.selected = id == selected }.heightIn(min = 42.dp).padding(horizontal = 8.dp),
             contentAlignment = Alignment.Center,
         ) { Words(title, Type.sub.copy(fontWeight = if (id == selected) FontWeight.SemiBold else FontWeight.Medium), lines = 1) }
@@ -425,7 +426,7 @@ private val TERM_KEYS = listOf(ESC, TAB, UP, DOWN, Key("\u2190", "Left", "\u001B
 /** The keys a phone keyboard lacks, one tap each. */
 @Composable
 private fun KeyRow(keys: List<Key>, onKey: (String) -> Unit, term: TerminalSession? = null) =
-    Row(Modifier.fillMaxWidth().background(palette.page).padding(horizontal = 8.dp).height(48.dp), Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(48.dp), Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
         // seven keys in one row: a larger font would cut their names
         val d = androidx.compose.ui.platform.LocalDensity.current
         androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, d.fontScale.coerceAtMost(1.2f))) {
@@ -457,7 +458,7 @@ private fun Composer(
             decorationBox = { inner -> Box(Modifier.heightIn(min = 48.dp).padding(vertical = 12.dp), Alignment.CenterStart) { if (text.text.isEmpty()) Words(placeholder, Type.body, color = palette.secondary, lines = 2); inner() } },
         )
         Box(Modifier.size(48.dp).clip(CircleShape).clickable(can && !busy, role = Role.Button, onClick = onSend).semantics { contentDescription = "Send" }, contentAlignment = Alignment.Center) {
-            Box(Modifier.size(34.dp).background(if (can) Color(0xFF1F6FD6) else palette.secondary.copy(alpha = 0.2f), CircleShape), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(34.dp).background(if (can) palette.accent else palette.fill, CircleShape), contentAlignment = Alignment.Center) {
                 if (busy) CircularProgressIndicator(Modifier.size(18.dp), palette.text, 2.dp) else Glyph(Icons.arrowUp, 19.dp, if (can) Color.White else palette.secondary)
             }
         }

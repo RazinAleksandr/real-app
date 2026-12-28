@@ -159,18 +159,10 @@ class TerminalSession(private val model: AppModel, val agentId: String, private 
     }
 
     private fun feed(data: ByteArray) {
-        dots(data)
+        TerminalStream.plainGlyphs(data)
         emulator.writeInput(data, 0, data.size)
         stream.feed(data.decodeToString())
         hasOutput = true
-    }
-
-    /** Claude Code's step mark ⏺ is an emoji in Android's fonts: ● instead, as many bytes. */
-    private fun dots(b: ByteArray) {
-        for (i in 0..b.size - 3) if (b[i] == 0xE2.toByte() && b[i + 1] == 0x8F.toByte() && b[i + 2] == 0xBA.toByte()) {
-            b[i + 1] = 0x97.toByte()
-            b[i + 2] = 0x8F.toByte()
-        }
     }
 
     private fun resize(cols: Int, rows: Int) = """{"type":"resize","cols":$cols,"rows":$rows}"""
@@ -182,7 +174,7 @@ class TerminalSession(private val model: AppModel, val agentId: String, private 
         if (first) return connect()
         resizing?.cancel()
         // the last size of a moving keyboard or a turn, not every step of it
-        resizing = scope.launch { delay(120); if (phase == Phase.Open) socket?.send(resize(cols, rows)) }
+        resizing = scope.launch { delay(250); if (phase == Phase.Open) socket?.send(resize(cols, rows)) }
     }
 
     /** Keys and the terminal's own answers. Typed before sending is allowed: it asks once, and what was typed waits. */
@@ -192,8 +184,10 @@ class TerminalSession(private val model: AppModel, val agentId: String, private 
         held?.let { it.append(text); return }
         val h = StringBuilder(text)
         held = h
+        val was = typing
         scope.launch {
-            if (model.maySend()) socket?.send(h.toString())
+            // the question takes the keyboard away: it comes back with the answer
+            if (model.maySend()) { socket?.send(h.toString()); typing = was }
             held = null
         }
     }

@@ -91,7 +91,7 @@ fun Glyph(icon: ImageVector, size: Dp = 20.dp, tint: Color = palette.secondary, 
 
 /** A round button of a bar: an icon in a 48 dp target. */
 @Composable
-fun IconButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, enabled: Boolean = true, tint: Color = palette.link, onClick: () -> Unit) =
+fun IconButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, enabled: Boolean = true, tint: Color = palette.accent, onClick: () -> Unit) =
     Box(
         modifier.size(48.dp).clip(CircleShape).clickable(enabled, role = Role.Button, onClick = onClick).alpha(if (enabled) 1f else 0.4f),
         contentAlignment = Alignment.Center,
@@ -99,8 +99,7 @@ fun IconButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, 
 
 @Composable
 fun MainButton(text: String, modifier: Modifier = Modifier, icon: ImageVector? = null, busy: Boolean = false, enabled: Boolean = true, quiet: Boolean = false, onClick: () -> Unit) {
-    // white on the accent is too faint for text; this blue is the same hue, darker
-    val ground = if (quiet) palette.fill else Color(0xFF1F6FD6)
+    val ground = if (quiet) palette.fill else palette.button
     val ink = if (quiet) palette.text else Color.White
     Row(
         modifier.clip(CircleShape).background(ground).clickable(enabled && !busy, role = Role.Button, onClick = onClick).alpha(if (enabled) 1f else 0.5f)
@@ -173,7 +172,7 @@ fun Busy(modifier: Modifier = Modifier) = Box(modifier.fillMaxSize(), contentAli
 class MenuItem(val label: String, val icon: ImageVector, val danger: Boolean = false, val enabled: Boolean = true, val run: () -> Unit)
 
 @Composable
-fun Menu(open: Boolean, onClose: () -> Unit, items: List<MenuItem?>) = DropdownMenu(open, onClose, shape = RoundedCornerShape(16.dp), containerColor = palette.card) {
+fun Menu(open: Boolean, onClose: () -> Unit, items: List<MenuItem?>) = DropdownMenu(open, onClose, shape = RoundedCornerShape(16.dp), containerColor = palette.menu) {
     items.forEach { i ->
         if (i == null) return@forEach Line()
         val ink = if (i.danger) palette.failed else palette.text
@@ -240,23 +239,24 @@ fun ChatRow(agent: Agent, place: PlaceText? = null, text: RowText = RowText.PROM
         agent.title, statusLabel(agent.dot), if (agent.pinned == true) "Pinned" else null, agent.mark, model.space(agent.spaceId)?.let { "${it.title}, ${it.projectTitle(agent.projectId)}" }.takeIf { place != null },
         spokenAgo(agent.lastActive, now), words?.let { preview(it).text },
     ).joinToString(", ")
-    Row(Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = spoken }.padding(horizontal = 14.dp, vertical = 11.dp), Arrangement.spacedBy(12.dp)) {
+    Row(Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = spoken }.padding(horizontal = 14.dp, vertical = 12.dp), Arrangement.spacedBy(12.dp)) {
         StatusDot(agent.dot, modifier = Modifier.padding(top = 7.dp))
-        Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+              Row(Modifier.weight(1f), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
                 if (agent.pinned == true) Glyph(Icons.pin, 14.dp)
                 if (agent.branchOf != null) Glyph(Icons.branch, 14.dp)
                 Words(agent.title, Type.headline, Modifier.weight(1f, fill = false), lines = 1)
                 if (place == PlaceText.INLINE && !largeText) Words(model.space(agent.spaceId)?.projectTitle(agent.projectId).orEmpty(), Type.sub, Modifier.weight(0.6f, fill = false), palette.secondary, 1)
                 agent.mark?.let { Words(it, Type.small.copy(fontWeight = FontWeight.SemiBold), Modifier.background(palette.fill, CircleShape).border(0.7.dp, palette.line, CircleShape).padding(horizontal = 6.dp), palette.secondary, 1) }
-                Spacer(Modifier.weight(0.01f))
-                Words(ago(agent.lastActive, now), Type.sub, color = palette.secondary, lines = 1)
+              }
+              Words(ago(agent.lastActive, now), Type.sub, color = palette.secondary, lines = 1)
             }
             if (place == PlaceText.FULL) Place(agent) else if (place == PlaceText.PROJECT || (place == PlaceText.INLINE && largeText)) Place(agent, project = true)
             when {
                 passage != null -> Words(passage, Type.sub, color = palette.secondary, lines = 2)
                 finished -> Words(AnnotatedString("Finished · ") + preview(words.orEmpty()), Type.sub, color = palette.openText, lines = 1)
-                !words.isNullOrEmpty() -> Words(preview(words), Type.sub, color = palette.secondary, lines = lines)
+                !words.isNullOrEmpty() -> Words(preview(words), Type.sub, color = palette.secondary, lines = if (text == RowText.EVENT) 1 else lines)
             }
         }
     }

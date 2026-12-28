@@ -218,8 +218,10 @@ private fun SpaceCard(space: Space, onOpen: () -> Unit) {
             Line()
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 StatusDot(latest.dot, 7.dp)
-                Words(latest.title, Type.sub.copy(fontWeight = FontWeight.Medium), Modifier.weight(1f, fill = false), lines = 1)
-                Words(preview(latest.lastPrompt.orEmpty()), Type.sub, Modifier.weight(1.4f), palette.secondary, 1)
+                Row(Modifier.weight(1f), Arrangement.spacedBy(8.dp)) {
+                    Words(latest.title, Type.sub.copy(fontWeight = FontWeight.Medium), lines = 1)
+                    Words(preview(latest.lastPrompt.orEmpty()), Type.sub, Modifier.weight(1f), palette.secondary, 1)
+                }
                 Words(ago(latest.lastActive, LocalNow.current), Type.note, color = palette.secondary)
             }
         }
@@ -303,9 +305,9 @@ fun SpaceScreen(spaceId: String, go: (Route) -> Unit, onBack: () -> Unit) {
 private fun Note(text: String) = Card(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { Words(text, Type.sub, Modifier.padding(16.dp), palette.secondary) }
 
 /** A section whose header folds and opens it: a chevron, the name, how many rows it has. */
-private fun LazyListScope.section(key: String, title: String, count: Int?, open: Boolean, toggle: () -> Unit, tools: (@Composable () -> Unit)? = null) = item("section:$key") {
+private fun LazyListScope.section(key: String, title: String, count: Int?, open: Boolean, toggle: () -> Unit, tools: (@Composable () -> Unit)? = null) = item("section:$key") { Column(Modifier.animateItem()) {
     val turn by animateFloatAsState(if (open) 90f else 0f, label = "chevron")
-    Row(Modifier.animateItem().fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(
             Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = if (open) "Fold" else "Open", role = Role.Button, onClick = toggle)
                 .semantics(mergeDescendants = true) { heading(); stateDescription = if (open) "Open" else "Folded" }.padding(horizontal = 4.dp),
@@ -315,9 +317,11 @@ private fun LazyListScope.section(key: String, title: String, count: Int?, open:
             Words(title, Type.headline, lines = 1)
             if (count != null) Words("$count", Type.sub, color = palette.secondary)
         }
-        tools?.invoke()
+        if (!largeText) tools?.invoke()
     }
-}
+    // the largest text: the header's buttons go under its name
+    if (largeText) Box(Modifier.padding(start = 16.dp)) { tools?.invoke() }
+} }
 
 @Composable
 private fun SortButton(sort: ChatOrder.ProjectSort, pick: (ChatOrder.ProjectSort) -> Unit) {
@@ -375,7 +379,7 @@ fun ProjectScreen(spaceId: String, projectId: String?, go: (Route) -> Unit, onBa
 fun SearchField(text: String, onText: (String) -> Unit, modifier: Modifier = Modifier) = BasicTextField(
     text, onText, modifier.fillMaxWidth(), textStyle = Type.body.copy(color = palette.text), singleLine = true, cursorBrush = SolidColor(palette.link),
     decorationBox = { field ->
-        Row(Modifier.clip(CircleShape).background(if (palette.dark) palette.card else Color(0xFFE6E6EB)).heightIn(min = 48.dp).padding(start = 14.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+        Row(Modifier.clip(CircleShape).background(palette.fill).heightIn(min = 48.dp).padding(start = 14.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
             Glyph(Icons.search)
             Box(Modifier.weight(1f)) {
                 if (text.isEmpty()) Words("Search chats", Type.body, color = palette.secondary, lines = 1)

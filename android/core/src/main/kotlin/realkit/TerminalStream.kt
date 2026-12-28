@@ -45,8 +45,16 @@ class TerminalStream {
         if (sgr) "\u001B[<$button;$col;$row${if (release) 'm' else 'M'}"
         else "\u001B[M" + (32 + if (release) 3 else button).toChar() + (32 + col.coerceAtMost(223)).toChar() + (32 + row.coerceAtMost(223)).toChar()
 
-    private companion object {
-        val MODE = Regex("\u001B\\[\\?([\\d;]+)([hl])")
-        val PARTIAL = Regex("\u001B(?:\\[(?:\\?[\\d;]*)?)?")
+    companion object {
+        /** Marks that Android draws as emoji or not at all, as plain ones of the same width and as many bytes
+         * (web/src/android-glyphs.js): ⏺ ✳ ⏵ ⏴ ⏸ ⏹ → ● ✱ ▶ ◀ ‖ ■. */
+        private val GLYPHS = "⏺●✳✱⏵▶⏴◀⏸‖⏹■".chunked(2).associate { it[0].toString().toByteArray().toList() to it[1].toString().toByteArray() }
+
+        fun plainGlyphs(b: ByteArray) {
+            for (i in 0..b.size - 3) if (b[i] == 0xE2.toByte()) GLYPHS[listOf(b[i], b[i + 1], b[i + 2])]?.copyInto(b, i)
+        }
+
+        private val MODE = Regex("\u001B\\[\\?([\\d;]+)([hl])")
+        private val PARTIAL = Regex("\u001B(?:\\[(?:\\?[\\d;]*)?)?")
     }
 }

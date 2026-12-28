@@ -244,6 +244,7 @@ class TextTest {
         assertTrue(s.waking)
         s.feed("\u276F ")
         assertFalse(s.waking)
+        assertEquals("a ● ▶ é", "a ⏺ ⏵ é".toByteArray().also(TerminalStream::plainGlyphs).decodeToString())
         assertEquals("Hello", ChatText.revealed("Hello world again", 300).take(5))
     }
 }

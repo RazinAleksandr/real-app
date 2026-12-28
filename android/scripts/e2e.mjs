@@ -46,6 +46,39 @@ const line = ${line.toString().replace('WORK', JSON.stringify(WORK)).replace('SE
 if (cmd === 'agents') {
   console.log(JSON.stringify([{ sessionId: ${JSON.stringify(SESSION)}, id: 'e2ejob01', kind: 'background', pid: process.ppid,
     cwd: ${JSON.stringify(WORK)}, status: 'idle', name: 'e2e-term', startedAt: ${Date.now()} }]));
+} else if (cmd === 'attach' && ${serve}) {
+  // --serve: a full-screen program as Claude Code draws it, with a message field; the mouse wheel scrolls its text
+  const out = ['\\x1b[90m> Say hello.\\x1b[0m', '', '\\x1b[1m\\u23fa\\x1b[0m Hello from the scratch computer.', ''];
+  for (let i = 1; i <= 60; i++) out.push('\\x1b[32m\\u23fa\\x1b[0m \\x1b[1mRead\\x1b[0m(src/page-' + i + '.ts)');
+  out.push('', 'https://real-agents.dev is the site.', '');
+  let draft = '', up = 0;
+  const draw = () => {
+    const [w, h] = [process.stdout.columns, process.stdout.rows - 4];
+    up = Math.max(0, Math.min(up, out.length - h));
+    const rows = out.slice(Math.max(0, out.length - h - up), out.length - up);
+    while (rows.length < h) rows.push('');
+    process.stdout.write('\\x1b[H' + rows.map((r) => r + '\\x1b[K').join('\\r\\n') + '\\r\\n\\x1b[90m' + '\\u2500'.repeat(w) + '\\x1b[0m\\r\\n\\u276f ' + draft.replace(/\\n/g, ' ').slice(-(w - 4)) + '\\x1b[K\\x1b7\\r\\n\\x1b[90m' + '\\u2500'.repeat(w) + '\\r\\n  ? for shortcuts  ' + process.stdout.columns + 'x' + process.stdout.rows + '\\x1b[0m\\x1b[K\\x1b8');
+  };
+  process.stdout.write('\\x1b[?1049h\\x1b[?1000h\\x1b[?1006h');
+  draw();
+  process.on('SIGWINCH', () => { process.stdout.write('\\x1b[2J'); draw(); });
+  process.on('SIGHUP', () => process.exit(0));
+  process.stdin.setRawMode(true);
+  process.stdin.on('data', (d) => {
+    let s = String(d).replace(/\\x1b\\[<(\\d+);\\d+;\\d+[Mm]/g, (_, b) => { if (b === '64') up += 3; if (b === '65') up -= 3; return ''; }).replace(/\\x1b\\[20[01]~/g, '');
+    for (const c of s.startsWith('\\x1b') ? '' : s) {
+      if (c === '\\x7f') draft = draft.slice(0, -1);
+      else if (c !== '\\r') draft += c;
+      else if (draft.trim()) {
+        const text = draft.trim();
+        draft = ''; up = 0;
+        fs.appendFileSync(${JSON.stringify(transcript)}, line('user', text) + line('assistant', [{ type: 'text', text: 'Heard: ' + text }], 1));
+        out.push('\\x1b[90m> ' + text + '\\x1b[0m', '', '\\x1b[1m\\u23fa\\x1b[0m Heard: ' + text, '');
+      }
+    }
+    draw();
+  });
+  setInterval(() => {}, 1000);
 } else if (cmd === 'attach') {
   const size = () => process.stdout.columns + 'x' + process.stdout.rows;
   process.stdout.write('\\x1b[32m\\u23fa\\x1b[0m attached ' + size() + '\\r\\n\\u276f ');
@@ -68,12 +101,17 @@ if (cmd === 'agents') {
 `);
 fs.chmodSync(FAKE, 0o755);
 
+// This computer's name stays out of screenshots and logs.
+const bin = path.join(TMP, 'bin');
+fs.mkdirSync(bin);
+fs.writeFileSync(path.join(bin, 'scutil'), '#!/bin/sh\necho "MacBook Pro"\n', { mode: 0o755 });
+
 // Nothing of the Real this runs inside: with its ORBIT_PARENT_PID the scratch server would stop with that Real.app.
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('ORBIT_') && k !== 'CLAUDE_CONFIG_DIR'));
 const server = spawn(process.execPath, ['index.js'], {
   cwd: path.join(repo, 'server'), stdio: 'ignore',
   env: {
-    ...env, HOME: TMP, ORBIT_CLAUDE_BIN: FAKE, ORBIT_CODEX_BIN: path.join(TMP, 'no-codex'), ORBIT_HOME: home, ORBIT_CONTEXTS_FILE: path.join(TMP, 'contexts.json'),
+    ...env, HOME: TMP, PATH: `${bin}:${env.PATH}`, ORBIT_CLAUDE_BIN: FAKE, ORBIT_CODEX_BIN: path.join(TMP, 'no-codex'), ORBIT_HOME: home, ORBIT_CONTEXTS_FILE: path.join(TMP, 'contexts.json'),
     ORBIT_PORT: String(PORT), ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1', ORBIT_RELAY_URL: relay.url, ORBIT_FEEDBACK_URL: 'off',
   },
 });

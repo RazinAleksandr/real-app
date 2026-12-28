@@ -25,8 +25,12 @@ data class Palette(
     val card: Color,
     /** A chat's page, a sheet. */
     val page: Color,
-    /** A bubble, a field, a code box on the page. */
+    /** A bubble, a field, a code box: a tint over any ground. */
     val fill: Color,
+    /** What lies over other things: a menu, a short message. */
+    val menu: Color,
+    /** The picked half of a switch. */
+    val picked: Color,
     val text: Color,
     val secondary: Color,
     val faint: Color,
@@ -35,12 +39,15 @@ data class Palette(
     val needsText: Color,
 ) {
     val accent = Color(0xFF3794FF)
-    /** The accent for words and small marks: darker on white, so it has the contrast text needs. */
-    val link = if (dark) Color(0xFF4DA0FF) else Color(0xFF0A66D6)
+    /** The accent for words, dark enough to read on white, and under white words. */
+    val link = if (dark) accent else Color(0xFF0063D4)
+    val button = Color(0xFF006FEF)
     val needs = Color(0xFFE0B000)
     val open = Color(0xFF3FB950)
-    val openText = if (dark) Color(0xFF3FB950) else Color(0xFF1F7F33)
-    val failed = if (dark) Color(0xFFF14C4C) else Color(0xFFD02B2B)
+    val openText = if (dark) open else Color(0xFF287734)
+    val failed = if (dark) Color(0xFFFF6961) else Color(0xFFCB1010)
+    /** A tab's count, as iOS shows it. */
+    val badge = Color(0xFFD70015)
 
     fun status(status: String) = when (status) {
         "working" -> accent
@@ -64,14 +71,22 @@ data class Palette(
     }
 }
 
+// the iPhone's, measured on its screens for the phone page (web/src/styles.css, data-look='phone')
 private val Dark = Palette(
-    dark = true, ground = Color.Black, card = Color(0xFF1C1C1E), page = Color.Black, fill = Color(0xFF1C1C1E), text = Color.White,
-    secondary = Color(0xFF98989F), faint = Color(0xFF636369), line = Color(0xFF38383A), needsText = Color(0xFFE0B000),
+    dark = true, ground = Color.Black, card = Color(0xFF1C1C1E), page = Color.Black, fill = Color(0x3D767680), menu = Color(0xFF2C2C2E), picked = Color(0xFF5A5A5F),
+    text = Color.White, secondary = Color(0xFFA0A0A7), faint = Color(0xFF636366), line = Color(0x99545458), needsText = Color(0xFFE0B000),
 )
 private val Light = Palette(
-    dark = false, ground = Color(0xFFF2F2F7), card = Color.White, page = Color.White, fill = Color(0xFFF0F0F4), text = Color.Black,
-    secondary = Color(0xFF6A6A70), faint = Color(0xFFAEAEB4), line = Color(0xFFD8D8DC), needsText = Color(0xFF8A6400),
+    dark = false, ground = Color(0xFFF2F2F7), card = Color.White, page = Color.White, fill = Color(0x1F767680), menu = Color.White, picked = Color.White,
+    text = Color.Black, secondary = Color(0xFF636366), faint = Color(0xFFB1B1B5), line = Color(0x333C3C43), needsText = Color(0xFF7A6000),
 )
+
+/** A sheet over the screen is raised in the dark, as in iOS: one step lighter, its cards too. */
+@Composable
+fun Raised(content: @Composable () -> Unit) {
+    val p = palette
+    CompositionLocalProvider(LocalPalette provides if (p.dark) p.copy(ground = p.card, page = p.card, card = p.menu) else p, content = content)
+}
 
 /** The iPhone's text styles at Android's usual body size; all of them grow with the system's font size. */
 object Type {
@@ -96,7 +111,7 @@ fun RealTheme(theme: AppTheme = AppTheme.SYSTEM, content: @Composable () -> Unit
     val scheme = (if (dark) darkColorScheme() else lightColorScheme()).copy(
         primary = p.link, onPrimary = Color.White, background = p.ground, onBackground = p.text, surface = p.ground, onSurface = p.text,
         onSurfaceVariant = p.secondary, surfaceContainerLowest = p.card, surfaceContainerLow = p.card, surfaceContainer = p.card, surfaceContainerHigh = p.card,
-        surfaceContainerHighest = p.fill, outline = p.faint, outlineVariant = p.line, error = p.failed, secondaryContainer = p.fill, onSecondaryContainer = p.text,
+        surfaceContainerHighest = p.menu, inverseSurface = if (dark) p.menu else Color(0xFF1C1C1E), inverseOnSurface = Color.White, inversePrimary = p.accent, outline = p.faint, outlineVariant = p.line, error = p.failed, secondaryContainer = p.menu, onSecondaryContainer = p.text,
     )
     val type = Typography(bodyLarge = Type.body, bodyMedium = Type.sub, bodySmall = Type.small, titleMedium = Type.headline, labelLarge = Type.sub.copy(fontWeight = FontWeight.SemiBold))
     CompositionLocalProvider(LocalPalette provides p) { MaterialTheme(scheme, typography = type, content = content) }

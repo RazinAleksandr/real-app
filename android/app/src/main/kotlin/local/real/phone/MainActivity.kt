@@ -112,6 +112,7 @@ class MainActivity : ComponentActivity() {
             model.startDemo()
             model.demoBadge = false
         }
+        intent.getStringExtra("clip")?.let { getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("link", it)) }
         intent.getStringExtra("open")?.let { model.opening = it }
     }
 }
@@ -137,7 +138,7 @@ private fun App(offer: Offer?, took: () -> Unit) {
 fun Ask(title: String, text: String, yes: String, onClose: () -> Unit, danger: Boolean = false, run: () -> Unit) = AlertDialog(
     onClose, { TextButton(run) { Words(yes, Type.headline, color = if (danger) palette.failed else palette.link) } },
     dismissButton = { TextButton(onClose) { Words("Cancel", Type.headline, color = palette.link) } },
-    title = { Words(title, Type.title) }, text = { Words(text, Type.sub) }, containerColor = palette.card,
+    title = { Words(title, Type.title) }, text = { Words(text, Type.sub) }, containerColor = palette.menu,
 )
 
 /** Pushes a screen; one that is already on the way back is returned to instead. */
@@ -191,10 +192,10 @@ private fun TabBar(pick: (Tab) -> Unit) {
         for ((tab, icon) in listOf(Tab.SPACES to Icons.layers, Tab.SEARCH to Icons.search)) NavigationBarItem(
             model.tab == tab, { pick(tab) },
             icon = {
-                BadgedBox({ if (tab == Tab.SPACES && needs > 0) Badge(Modifier.semantics { contentDescription = "$needs need you" }, palette.needs, Color.Black) { Words("$needs", Type.small.copy(fontWeight = FontWeight.Bold), color = Color.Black) } }) { Glyph(icon, 24.dp, if (model.tab == tab) palette.link else palette.secondary) }
+                BadgedBox({ if (tab == Tab.SPACES && needs > 0) Badge(Modifier.semantics { contentDescription = "$needs need you" }, palette.badge, Color.White) { Words("$needs", Type.small.copy(fontWeight = FontWeight.Bold), color = Color.White) } }) { Glyph(icon, 24.dp, if (model.tab == tab) palette.accent else palette.text) }
             },
-            label = { Words(tab.title, Type.small.copy(fontWeight = FontWeight.Medium), color = if (model.tab == tab) palette.link else palette.secondary, lines = 1) },
-            colors = NavigationBarItemDefaults.colors(indicatorColor = palette.link.copy(alpha = 0.14f)),
+            label = { Words(tab.title, Type.small.copy(fontWeight = FontWeight.Medium), color = if (model.tab == tab) palette.link else palette.text, lines = 1) },
+            colors = NavigationBarItemDefaults.colors(indicatorColor = if (palette.dark) Color(0xFF3A3A3C) else Color(0xFFE8E8ED)),
         )
     }
 }

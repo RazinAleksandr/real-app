@@ -31,7 +31,8 @@ const OWN = {
 const draw = (body) => {
   const n = (tag, k, d = '0') => tag.match(new RegExp(`\\b${k}="([^"]+)"`))?.[1] ?? d;
   return [...body.matchAll(/<(path|circle|rect)\b([^>]*)\/>/g)].map(([, kind, a]) => {
-    if (kind === 'path') return n(a, 'd');
+    // each shape starts from its own place, not from the end of the one before
+    if (kind === 'path') return n(a, 'd').replace(/^m(-?[\d.]+)[ ,]?(-?[\d.]+) ?/, 'M$1 $2l');
     if (kind === 'circle') { const [x, y, r] = ['cx', 'cy', 'r'].map((k) => +n(a, k)); return `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`; }
     const [x, y, w, h, r] = ['x', 'y', 'width', 'height', 'rx'].map((k) => +n(a, k));
     return `M${x + r} ${y}h${w - 2 * r}a${r} ${r} 0 0 1 ${r} ${r}v${h - 2 * r}a${r} ${r} 0 0 1 ${-r} ${r}h${-(w - 2 * r)}a${r} ${r} 0 0 1 ${-r} ${-r}v${-(h - 2 * r)}a${r} ${r} 0 0 1 ${r} ${-r}Z`;

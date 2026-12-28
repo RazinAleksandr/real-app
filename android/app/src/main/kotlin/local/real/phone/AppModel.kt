@@ -195,7 +195,7 @@ class AppModel(private val app: Application) {
         pairing = true
         movedFromWeb = false
         val got = CompletableDeferred<Pairing>()
-        val c = RelayClient(offer.base, offer.hostId, offer.key, RelayAuth.Pair(offer.secret, "Android phone"), { allowed }) { got.complete(it) }
+        val c = RelayClient(offer.base, offer.hostId, offer.key, RelayAuth.Pair(offer.secret, label), { allowed }) { got.complete(it) }
         c.start()
         scope.launch {
             val end = c.whenSettled(20_000)
@@ -414,6 +414,8 @@ class AppModel(private val app: Application) {
     }
 
     companion object {
+        /** How the computer's list of phones names this one: its model tells it from an older pairing of the web version. */
+        private val label = listOf("Android phone", android.os.Build.MODEL.orEmpty()).filter { it.isNotBlank() }.joinToString(" · ").take(40)
         private const val CONSENT = "aiConsentVersion"
 
         fun explain(error: String?, waiting: Boolean) = when (error) {
