@@ -180,7 +180,7 @@ function Pages({ page }) {
             <div className="m-card">
               {consentApplies() && <Row icon="sparkle" label="AI Services" value={allowed ? 'Allowed' : 'Not Allowed'} onClick={() => setState({ aboutReal: 'ai' })} />}
               <Row icon="lock" label="Privacy Policy" href={PRIVACY} />
-              <Row icon="chat" label="Support" href={SUPPORT} />
+              <Row icon="help" label="Support" href={SUPPORT} />
               <Row icon="desktop" label="Real for Mac" href={SITE} />
               <Row icon="file" label="Source Code · MIT License" href={SOURCE} />
             </div>

@@ -293,7 +293,7 @@ function AgentRow({ a, now, place, inSpace, spaces }) {
       {place !== 'full' && <Icon name="chevronRight" size={13} strokeWidth={1.8} className="m-row-chev" />}
     </button>
   );
-  return phone ? <SwipeRow agent={a}>{row}</SwipeRow> : row;
+  return phone && !a.archived ? <SwipeRow agent={a}>{row}</SwipeRow> : row;
 }
 
 // Home: every live chat from every Space, by what it needs from you (waiting longest first, then the busy and the open
