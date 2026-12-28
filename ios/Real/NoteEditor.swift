@@ -152,24 +152,29 @@ struct NoteEditor: View {
         }
       }
     }
-    ToolbarItem(placement: .primaryAction) {
-      Menu {
-        RemindPresets(current: reminder, pick: { picking = true }) { setReminder($0) }
-      } label: {
-        Label("Remind Me", systemImage: reminder == nil ? "clock" : "clock.fill")
+    // Remind Me and Add to Chat are on hold: only when the Mac's server has them on (journalActions)
+    if model.journalActions {
+      ToolbarItem(placement: .primaryAction) {
+        Menu {
+          RemindPresets(current: reminder, pick: { picking = true }) { setReminder($0) }
+        } label: {
+          Label("Remind Me", systemImage: reminder == nil ? "clock" : "clock.fill")
+        }
       }
     }
     ToolbarItem(placement: .primaryAction) {
       Menu("More", systemImage: "ellipsis") {
-        // Opened from a chat: that chat first, then any other.
-        if let chat = compose.chat {
-          Button("Add to This Chat", systemImage: "text.bubble") { Task { await addToChat(chat) } }
-            .disabled(isEmpty)
+        if model.journalActions {
+          // Opened from a chat: that chat first, then any other.
+          if let chat = compose.chat {
+            Button("Add to This Chat", systemImage: "text.bubble") { Task { await addToChat(chat) } }
+              .disabled(isEmpty)
+          }
+          Button(compose.chat == nil ? "Add to Chat…" : "Add to Another Chat…", systemImage: compose.chat == nil ? "text.bubble" : "bubble.left.and.bubble.right") {
+            Task { await addToChat(nil) }
+          }
+          .disabled(isEmpty)
         }
-        Button(compose.chat == nil ? "Add to Chat…" : "Add to Another Chat…", systemImage: compose.chat == nil ? "text.bubble" : "bubble.left.and.bubble.right") {
-          Task { await addToChat(nil) }
-        }
-        .disabled(isEmpty)
         Button("Copy Text", systemImage: "doc.on.doc") {
           UIPasteboard.general.string = [title, text].filter { !$0.isEmpty }.joined(separator: "\n\n")
         }
@@ -199,8 +204,8 @@ struct NoteEditor: View {
 
   @ViewBuilder private var header: some View {
     let now = Date.now
-    let due = note?.isDue(now) == true
-    if let at = reminder, !due {
+    let due = model.journalActions && note?.isDue(now) == true
+    if let at = reminder, !due, model.journalActions {
       HStack(spacing: 6) {
         Label(whenLabel(at, now: now), systemImage: "clock")
           .font(.footnote.weight(.medium))

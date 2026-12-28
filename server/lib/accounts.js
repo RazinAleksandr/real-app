@@ -290,6 +290,18 @@ export function accountDirs(kind = 'claude') {
   return listAccounts(kindOf(kind)).map((a) => a.configDir);
 }
 
+// How long Claude Code keeps a chat nobody uses (its own setting cleanupPeriodDays, 30 days unless the user changed it).
+// The accounts share the chats, so the shortest one counts. Real only says it; the setting is the user's.
+let keepDays = { at: 0, days: 30 };
+export function claudeKeepDays(now = Date.now()) {
+  if (now - keepDays.at > 60_000) {
+    const own = accountDirs('claude').map((dir) => readJson(path.join(dir || CLAUDE_DIR, 'settings.json'), null)?.cleanupPeriodDays);
+    keepDays = { at: now, days: Math.min(...own.map((d) => (Number.isFinite(d) && d >= 1 ? d : 30)), Infinity) };
+    if (!Number.isFinite(keepDays.days)) keepDays.days = 30;
+  }
+  return keepDays.days;
+}
+
 // The Claude accounts with the login each folder has now: one that changed since its last check is checked first (the
 // list alone shows the old one until a check in the background ends). `claude` runs only for those.
 export async function claudeAccountsNow() {

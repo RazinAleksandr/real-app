@@ -11,7 +11,8 @@ node site/tools/serve.mjs     # preview at http://127.0.0.1:47830/ (the same pat
 node site/tools/home-check.mjs http://127.0.0.1:47830/ [chromium|webkit]   # the home page in a browser, as a visitor uses it
 node site/tools/home-media.mjs   # re-make the home page's pictures and og.png (after a build; then build again)
 node site/tools/live-app.mjs     # re-make the live windows' copy of the app, static/live/ (see its README)
-node site/tools/make-media.mjs --only shots,phone,icons   # the other pages' pictures, the icons, the READMEs' cards
+node app/tools/make-icon.mjs   # the icons (icon.svg, favicon.ico, apple-touch-icon.png, app-icon-512.png) from app/Resources/AppIcon.svg
+node site/tools/make-media.mjs --only shots,phone,icons   # the other pages' pictures, social-preview.png, the READMEs' cards
 node site/tools/make-media.mjs --only iphone   # the iPhone page's screens, from ios/AppStore/screenshots.mjs (raw/)
 ```
 

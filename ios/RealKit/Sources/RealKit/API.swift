@@ -10,10 +10,16 @@ public struct ChatHit: Decodable, Sendable, Identifiable {
     /// user · assistant
     public let role: String
   }
-  public let agent: Agent
+  public private(set) var agent: Agent
   public let nameRanges: [[Int]]?
   public let snippet: Passage?
   public var id: String { agent.id }
+  /// The hit as the phone names a second Mac's chats.
+  func onMachine(_ suffix: String?) -> ChatHit {
+    var hit = self
+    hit.agent = agent.onMachine(suffix)
+    return hit
+  }
 }
 
 public struct ChatSearch: Decodable, Sendable { public let results: [ChatHit] }
@@ -320,10 +326,10 @@ public struct Note: Codable, Identifiable, Sendable, Hashable {
     public let kind: String
     public let mime: String?
     public let size: Int?
-    /// Where it is on the Mac (what a chat's message names).
-    public let path: String?
     public var voice: Voice?
     public var excerpt: Bool?
+    /// Where it is on the Mac (what a chat's message names).
+    public let path: String?
     public init(name: String, kind: String, mime: String? = nil, size: Int? = nil, path: String? = nil) {
       (self.name, self.kind, self.mime, self.size, self.path) = (name, kind, mime, size, path)
     }
@@ -448,7 +454,7 @@ public struct RealAPI {
   }
 
   /// An id as this machine knows it.
-  private func local(_ id: String) -> String { MachineId.strip(id, suffix) }
+  func local(_ id: String) -> String { MachineId.strip(id, suffix) }
 
   @discardableResult
   public func call(_ method: String, _ path: String, json: [String: Any]? = nil) async throws -> Data {
@@ -462,7 +468,24 @@ public struct RealAPI {
     try JSONDecoder().decode(T.self, from: try await call("GET", path))
   }
 
+  /// The Mac's server: its version, and the features on hold it has on (config.json "features" on the Mac).
+  public struct Health: Decodable, Sendable {
+    public struct Features: Decodable, Sendable { public let journalActions: Bool; public let sessionSearch: Bool }
+    public let ok: Bool
+    public let version: String?
+    public let features: Features?
+  }
+  public func health() async throws -> Health { try await get("/api/health") }
+
   public func agents() async throws -> [Agent] { try await get("/api/agents", as: [Agent].self).map { $0.onMachine(suffix) } }
+
+  /// The chat search (`POST /api/agents/search`): names and conversations of every chat on the Mac, older ones too,
+  /// best first. `prefix`: the last word may be the start of a word, while typing.
+  public func searchChats(_ q: String, includeOther: Bool = false, prefix: Bool = true) async throws -> [ChatHit] {
+    let body: [String: Any] = ["q": q, "includeOther": includeOther, "prefix": prefix]
+    return try JSONDecoder().decode(ChatSearch.self, from: try await call("POST", "/api/agents/search", json: body)).results
+      .map { $0.onMachine(suffix) }
+  }
 
   /// Notifications on this phone: its APNs token, the app id, Apple's sandbox for development builds, and its key.
   public func registerPush(token: String, topic: String, sandbox: Bool, key: Data) async throws {
@@ -473,12 +496,6 @@ public struct RealAPI {
   public func testPush() async throws -> Int {
     struct Sent: Decodable { let sent: Int }
     return try JSONDecoder().decode(Sent.self, from: try await call("POST", "/api/push/test", json: [:])).sent
-  }
-  /// The chat search (`POST /api/agents/search`): names and conversations of every chat on the Mac, older ones too,
-  /// best first. `prefix`: the last word may be the start of a word, while typing.
-  public func searchChats(_ q: String, includeOther: Bool = false, prefix: Bool = true) async throws -> [ChatHit] {
-    let body: [String: Any] = ["q": q, "includeOther": includeOther, "prefix": prefix]
-    return try JSONDecoder().decode(ChatSearch.self, from: try await call("POST", "/api/agents/search", json: body)).results
   }
   public func spaces() async throws -> [Space] { try await get("/api/spaces", as: [Space].self).map { $0.onMachine(suffix) } }
 
@@ -611,7 +628,7 @@ public struct RealAPI {
   /// Starts a chat that is not running (`POST /api/agents/:id/resume`), as its terminal does when it opens; the Mac's
   /// refusal (`untrusted`, …) comes back as `APIError`.
   public func resume(_ agentId: String) async throws {
-    try await call("POST", "/api/agents/\(Self.escape(agentId))/resume", json: [:])
+    try await call("POST", "/api/agents/\(Self.escape(local(agentId)))/resume", json: [:])
   }
 
   /// Trusts a folder for an agent (`POST /api/trust`), as answering yes to its own "Do you trust this folder?": the

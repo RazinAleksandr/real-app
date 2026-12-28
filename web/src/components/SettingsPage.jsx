@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import { useApp, setTheme, updateSettings, resetSettings, setDefaultPermissions, toast, openWhatsNew, openAddAccount, openUsage, openConnectServer, openConnectPhone, renameMachine, removeMachine, machineStatus } from '../state.js';
 import { RELAY_MODE } from '../api.js';
+import { TIDY_DAYS, setTidy } from '../tidy.js';
 import { DEFAULTS, LIMITS, FONT_PRESETS, fontLabel, clampSetting, isFontInstalled, termFontFamily } from '../settings.js';
 import {
   appHost, isApp, zoomApp, updateApp, canTryDemo, tryDemo, leaveDemo, setPaletteShortcut, shortcutKeys, clearPaletteShortcutMessage, PALETTE_SHORTCUT,
@@ -303,6 +304,7 @@ function useRows() {
   const reason = useApp((st) => st.fixturesReason);
   const events = useApp((st) => st.events);
   const machines = useApp((st) => st.machines);
+  const tidy = useApp((st) => st.tidy);
   const lang = useGuideLang();
   const paletteKeys = useApp((st) => st.paletteShortcut);
   const app = isApp();
@@ -506,6 +508,21 @@ function useRows() {
         keywords: 'permissions ask auto full access approve sandbox yolo dangerously skip bypass',
         control: <Segmented label="Permissions of new chats" value={permissions?.mode} options={PERMISSIONS} onChange={setDefaultPermissions} />,
       },
+...(tidy ? [{
+        section: 'chats',
+        id: 'tidyDays',
+        label: 'Tidy up chats not used for',
+        desc: 'Real suggests to archive them, and tries with one message or chats without their folder after 3 days. Pinned chats and the ones you have open always stay. Nothing is deleted.',
+        keywords: 'archive old clean tidy up quiet days never',
+        control: <Segmented label="Tidy up chats not used for" value={tidy.days} options={TIDY_DAYS} onChange={(days) => setTidy({ days })} />,
+      }, {
+        section: 'chats',
+        id: 'tidyAuto',
+        label: 'Archive old chats by itself',
+        desc: 'Once a day, without asking. The orb’s panel shows one line, with Undo.',
+        keywords: 'archive automatic tidy up daily',
+        control: <Toggle label="Archive old chats by itself" checked={tidy.auto && tidy.days > 0} onChange={(auto) => tidy.days > 0 && setTidy({ auto })} />,
+      }] : []),
       setting('showAll', {
         section: 'chats',
         id: 'showAll',

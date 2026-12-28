@@ -7,7 +7,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import {
-  CLAUDE_BIN, CLAUDE_DIR, CODEX_DIR, HttpError, ORBIT_HOME, VERSION, WEB_DIST, claudeEnv, isUnder, loadConfig, loadState, newToken,
+  CLAUDE_BIN, CLAUDE_DIR, CODEX_DIR, HttpError, ORBIT_HOME, VERSION, WEB_DIST, claudeEnv, isUnder, loadConfig, loadState, newToken, requireFeature,
   run, saveRemoteConfig, saveState, writeCliCommand,
 } from './lib/util.js';
 import { Registry } from './lib/registry.js';
@@ -15,13 +15,13 @@ import { Agents, branchFlags, terminalRuntime, trustFolder } from './lib/agents.
 import { searchChats, stopSearch } from './lib/history-search.js';
 import { Router } from './lib/router.js';
 import {
-  OTHER_SPACE, createProject, createSpace, ctxAction, discoverProjects, inspectFolder, getSpace, getWindows, loadSpaces, locate, removeSpace, renameSpace, startAutosave, startProjectPolling,
+  OTHER_SPACE, createProject, createSpace, ctxAction, ctxEdit, ctxWindowAction, discoverProjects, inspectFolder, getSpace, getWindows, loadSpaces, locate, removeSpace, renameSpace, startAutosave, startProjectPolling,
 } from './lib/spaces.js';
 import { addViewer, closeAllSenders, refit, spawnAttach } from './lib/pty.js';
 import { flushCache } from './lib/transcripts.js';
 import { flushTopics } from './lib/topics.js';
 import {
-  AGENT_KINDS, SHARED_KINDS, accountEvents, agentChoices, accountForSpace, cancelLogin, claudeAccountsNow, claudeStateFile, getLogin, keepLoginChange, listAccounts, loginChanges, markCodexExpired, refreshStatus, saveProviderAccount, sendLoginCode, setSpaceAccount, startLogin, stopAllLogins,
+  AGENT_KINDS, SHARED_KINDS, accountEvents, agentChoices, accountForSpace, cancelLogin, claudeAccountsNow, claudeKeepDays, claudeStateFile, getLogin, keepLoginChange, listAccounts, loginChanges, markCodexExpired, refreshStatus, saveProviderAccount, sendLoginCode, setSpaceAccount, startLogin, stopAllLogins,
 } from './lib/accounts.js';
 import { codexRuntime } from './lib/codex.js';
 import { antigravityRuntime } from './lib/antigravity.js';
@@ -50,7 +50,12 @@ import { sshHosts, fetchInvite } from './lib/ssh.js';
 import { Brain } from './lib/brain.js';
 import { initPermissions, permissionsPayload, setDefaultMode } from './lib/permissions.js';
 import { acceptTerminal } from './lib/accept.js';
+import { Tidy } from './lib/tidy.js';
+import { deletable, deleteChats } from './lib/chat-delete.js';
+import { codexHolder } from './lib/takeover.js';
+import { ownsCodexBackend } from './lib/codex-protocol.js';
 import { judge as brainJudge, makeContext as brainContext } from './lib/brain-io.js';
+import { ChatShares } from './lib/shares.js';
 
 const config = loadConfig();
 initPermissions(config);
@@ -64,6 +69,9 @@ if (HEADLESS) {
 const state = loadState();
 const registry = new Registry({ config, state });
 const agents = new Agents({ registry, config });
+const shares = new ChatShares(registry);
+void shares.git.cleanup();
+setInterval(() => shares.git.cleanup(), 3600000).unref();
 const router = new Router({ registry, config, state });
 const journal = new Journal({ registry, config }).load();
 const journalWork = new JournalWork(journal);
@@ -93,8 +101,8 @@ const usage = new Usage({
 codexRuntime.onExpired = (home) => markCodexExpired(home);
 // The proactive layer. It reads the chats of the Spaces and projects where it is on and finds moments; it never
 // starts or types into a chat (a moment's Yes does, below). Its budget is the 5-hour window of the account it would
-// call: the Space's Claude account, else its Codex account. A server can turn it off: "features": {"proactive": false}.
-const proactiveOn = () => config.features?.proactive !== false;
+// call: the Space's Claude account, else its Codex account. "features": {"proactive": false} turns it off.
+const proactiveOn = () => config.features?.proactive === true;
 const brain = new Brain({
   registry, state, saveState,
   judge: brainJudge,
@@ -108,6 +116,21 @@ const brain = new Brain({
   },
 });
 if (proactiveOn()) brain.start();
+// Old and junk chats to the archive (lib/tidy.js).
+const tidy = new Tidy({
+  registry, state,
+  stop: (id) => agents.stop(id),
+  reminders: () => [...journal.notes.values()].filter((n) => n.remindAt && n.source?.agentId).map((n) => n.source.agentId),
+  moments: () => brain.moments.filter((mo) => mo.agentId && ['pending', 'shown', 'snoozed'].includes(mo.status)).map((mo) => mo.agentId),
+  // Codex says nothing about a chat open in another terminal: whoever has its file open does.
+  elsewhere: async (list) => {
+    const out = [];
+    const todo = list.filter((a) => a.agentKind === 'codex' && !a.attachable);
+    const next = async () => { for (let a; (a = todo.shift());) if (await codexHolder(registry.meta.get(a.id)?.transcript, ownsCodexBackend)) out.push(a.id); };
+    await Promise.all(Array.from({ length: 8 }, next));
+    return out;
+  },
+});
 startAutosave(process.env.ORBIT_NO_AUTOSAVE || !hasCtx() ? 0 : config.autosaveSeconds);
 const ready = registry.refresh().catch((e) => console.error('[orbit] first scan failed:', e.message));
 cleanUploads();
@@ -176,13 +199,13 @@ function sendJson(res, status, body, extraHeaders = {}) {
   res.end(data);
 }
 
-function readBody(req, max = 1024 * 1024) {
+function readBody(req, limit = 1024 * 1024) {
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks = [];
     req.on('data', (c) => {
       size += c.length;
-      if (size > max) { reject(new HttpError(413, 'body too large')); req.destroy(); return; }
+      if (size > limit) { chunks.length = 0; reject(new HttpError(413, 'body too large')); req.destroy(); return; }
       chunks.push(c);
     });
     req.on('end', () => {
@@ -338,9 +361,27 @@ async function api(req, res, url, auth = {}) {
   const q = url.searchParams;
   let mm;
 
-  if (m === 'GET' && p === '/api/health') return { ok: true, version: VERSION, scanMs: registry.lastScanMs, capabilities: capabilities() };
+  // features: which features with a switch are on (config.json "features"); the pages and the phone show only those.
+  if (m === 'GET' && p === '/api/health') return { ok: true, version: VERSION, scanMs: registry.lastScanMs, features: config.features, capabilities: capabilities() };
   await ready;
 
+  if (p.startsWith('/api/shares/')) {
+    if (!auth.local || (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host)) {
+      throw new HttpError(403, { error: 'local_only', message: 'Open Real on this Mac to share or import a chat.' });
+    }
+    if (m === 'POST' && !/^application\/json(?:;|$)/i.test(req.headers['content-type'] || '')) throw new HttpError(415, 'JSON required');
+    if (m === 'GET' && p === '/api/shares/destination') return { remote: shares.git.destination() };
+    if (m === 'POST' && p === '/api/shares/publish') { const b = await readBody(req); return shares.publish(b.token, b.selected, b.remote); }
+    if (m === 'POST' && p === '/api/shares/open-link') { const b = await readBody(req); return shares.openLink(b.link, b.remote); }
+    if (m === 'GET' && p === '/api/shares/turns') return shares.turns(q.get('id'));
+    if (m === 'POST' && p === '/api/shares/prepare') { const b = await readBody(req); return shares.prepare(b.id, b.turn, b.repository); }
+    if (m === 'POST' && p === '/api/shares/export') { const b = await readBody(req); return shares.export(b.token, b.selected); }
+    if (m === 'POST' && p === '/api/shares/inspect') return shares.inspect((await readBody(req, 180 * 1024 * 1024)).handoff);
+    if (m === 'POST' && p === '/api/shares/import') {
+      const b = await readBody(req, 180 * 1024 * 1024);
+      return shares.receive(b.handoff, b.repository, b.requestId, b.destination);
+    }
+  }
   // A pasted image or a file dropped outside Real.app: the body is the file, ?name= its name. → { path }
   if (m === 'POST' && p === '/api/uploads') return saveUpload(req, q.get('name'));
   // Report a Problem: this computer's system and installed agents, with their versions
@@ -397,7 +438,10 @@ async function api(req, res, url, auth = {}) {
     broadcast({ type: 'spaces' });
     return { project };
   }
-  if (m === 'POST' && p === '/api/agents/search') return searchChats(registry, await readBody(req));
+  if (m === 'POST' && p === '/api/agents/search') {
+    requireFeature(config, 'sessionSearch');
+    return searchChats(registry, await readBody(req));
+  }
   if (m === 'GET' && p === '/api/agents') {
     const all = q.get('all') === '1' || q.get('all') === 'true';
     const r = machines.route(q.get('space'));
@@ -409,6 +453,7 @@ async function api(req, res, url, auth = {}) {
     const theirs = await Promise.all(online.map((mc) => mc.call('GET', '/api/agents?all=1').catch(() => mc.agents)));
     return [...own, ...theirs.flat()];
   }
+  if (p === '/api/tidy' || p.startsWith('/api/tidy/') || p === '/api/archive' || p.startsWith('/api/archive/')) return tidyApi(req, m, p, q);
   if (m === 'GET' && p === '/api/graph') return graphPayload(q.get('space') || undefined);
   if (m === 'POST' && p === '/api/agents') {
     const b = await readBody(req);
@@ -429,6 +474,7 @@ async function api(req, res, url, auth = {}) {
   }
   if (m === 'GET' && (mm = p.match(/^\/api\/agents\/([^/]+)\/messages$/))) {
     const q = url.searchParams;
+    if (auth.relay) tidy.seen(decodeURIComponent(mm[1])); // the phone has it on screen
     return agents.messages(decodeURIComponent(mm[1]), { at: q.get('at'), after: q.get('after'), before: q.get('before'), limit: q.get('limit') });
   }
   // Paths in a chat as links (lib/files.js): which are files or folders that exist; relative ones from the chat's
@@ -457,7 +503,9 @@ async function api(req, res, url, auth = {}) {
     if (mm[2] === 'resume') return agents.resume(id, { free: !!(await readBody(req)).free });
     if (mm[2] === 'stop') return agents.stop(id);
     const b = await readBody(req);
-    return agents.send(id, b.text, b.submit, b.from);
+    const sent = await agents.send(id, b.text, b.submit, b.from);
+    if (typeof b.text === 'string' && b.text) tidy.mark('unsent', agents.require(id).id, !b.submit);
+    return sent;
   }
   // Journal (lib/journal.js): notes with attachments, placed in Space → project
   if (p === '/api/notes') {
@@ -467,11 +515,14 @@ async function api(req, res, url, auth = {}) {
     }
     if (m === 'POST') {
       const b = await readBody(req);
+      // On hold (journalActions): a reminder is set only with the feature on; one set before can still be cleared.
+      if (b.remindAt != null) requireFeature(config, 'journalActions');
       return journal.create({ id: b.id, source: b.source, title: b.title, text: b.text, spaceId: b.spaceId, projectId: b.projectId, agentId: b.agentId, within: b.within, context: b.context, createdAt: b.createdAt, remindAt: b.remindAt, writing: b.writing === true });
     }
   }
   if ((mm = p.match(/^\/api\/notes\/([^/]+)\/work$/))) {
     const id = decodeURIComponent(mm[1]);
+    requireFeature(config, 'journalActions');
     if (m === 'GET') return journalWork.plan(id);
     if (m === 'POST') return journalWork.handoff(id, (await readBody(req)).agentId);
   }
@@ -486,8 +537,8 @@ async function api(req, res, url, auth = {}) {
       return keep === true ? journalVoice.keep(id, name) : journalVoice.start(id, name);
     }
   }
-  // The proactive layer: levels and quiet hours, its moments and the user's answers, a look now. Off on a server whose
-  // config says "features": {"proactive": false}.
+  // The proactive layer: levels and quiet hours, its moments and the user's answers, a look now. Not there where
+  // config.json says "features": {"proactive": false}.
   if (p === '/api/proactive' || p.startsWith('/api/proactive/')) {
     if (!proactiveOn()) throw new HttpError(404, { error: 'feature_off', message: 'The proactive layer is off on this server.' });
     if (m === 'GET' && p === '/api/proactive') return brain.snapshot({ space: q.get('space') || undefined });
@@ -524,7 +575,11 @@ async function api(req, res, url, auth = {}) {
   if ((mm = p.match(/^\/api\/notes\/([^/]+)$/))) {
     const id = decodeURIComponent(mm[1]);
     if (m === 'GET') return journal.view(journal.require(id));
-    if (m === 'PATCH') return journal.update(id, await readBody(req));
+    if (m === 'PATCH') {
+      const b = await readBody(req);
+      if (b.remindAt != null) requireFeature(config, 'journalActions');
+      return journal.update(id, b);
+    }
     if (m === 'DELETE') return journal.remove(id);
   }
   // The note (or, with text, a part of it) as a file to attach to a chat's message.
@@ -570,11 +625,27 @@ async function api(req, res, url, auth = {}) {
   }
   if (m === 'POST' && p === '/api/route') return router.route(await readBody(req));
   if (m === 'POST' && p === '/api/route/feedback') return router.feedback(await readBody(req));
-  if (m === 'POST' && (mm = p.match(/^\/api\/spaces\/([^/]+)\/windows\/(open|close|save|focus)$/))) {
+  if (m === 'POST' && (mm = p.match(/^\/api\/spaces\/([^/]+)\/windows\/(open|close|save|focus|autosave)$/))) {
     const space = getSpace(decodeURIComponent(mm[1]));
     if (!space) throw new HttpError(404, { error: 'not_found', message: 'unknown Space' });
     if (!hasCtx()) throw new HttpError(404, { error: 'not_available', message: 'Space windows need Real on a Mac.' });
-    return ctxAction(space.id, mm[2]);
+    const b = mm[2] === 'open' ? await readBody(req) : {};
+    return ctxAction(space.id, mm[2], { desktop: b.desktop });
+  }
+  if (m === 'POST' && (mm = p.match(/^\/api\/spaces\/([^/]+)\/windows\/edit$/))) {
+    const space = getSpace(decodeURIComponent(mm[1]));
+    if (!space) throw new HttpError(404, { error: 'not_found', message: 'unknown Space' });
+    if (!hasCtx()) throw new HttpError(404, { error: 'not_available', message: 'Space windows need Real on a Mac.' });
+    const result = await ctxEdit(space.id, await readBody(req));
+    broadcast({ type: 'spaces' });
+    return result;
+  }
+  if (m === 'POST' && (mm = p.match(/^\/api\/spaces\/([^/]+)\/windows\/window\/(show|close)$/))) {
+    const space = getSpace(decodeURIComponent(mm[1]));
+    if (!space) throw new HttpError(404, { error: 'not_found', message: 'unknown Space' });
+    if (!hasCtx()) throw new HttpError(404, { error: 'not_available', message: 'Space windows need Real on a Mac.' });
+    const b = await readBody(req);
+    return ctxWindowAction(space.id, mm[2], { folder: b.folder, save: !!b.save });
   }
   // The folder picker of a page without Real.app: folder names in one folder of the home folder or a Space.
   if (m === 'GET' && p === '/api/dirs') return listDirs(q.get('path') || '', { hidden: q.get('hidden') === '1' });
@@ -800,6 +871,50 @@ async function pairDevice(req, res, cors) {
   return sendJson(res, 200, { token: config.remote.token }, { ...cors, 'set-cookie': tokenCookie(req) });
 }
 
+// Tidy Up and the archive (lib/tidy.js, lib/chat-delete.js). This computer's chats only: another one tidies its own.
+async function tidyApi(req, m, p, q) {
+  await ready;
+  const body = m === 'GET' ? {} : await readBody(req, 4 * 1024 * 1024);
+  const ids = () => {
+    if (!Array.isArray(body.ids) || body.ids.some((x) => typeof x !== 'string')) throw new HttpError(400, { error: 'bad_ids', message: 'ids is a list of chat ids.' });
+    return body.ids;
+  };
+  const both = async (extra) => ({ agents: allAgents(), tidy: await tidy.view(), ...extra });
+  if (m === 'GET' && p === '/api/tidy') return tidy.view({ look: q.get('look') === '1' });
+  if (m === 'PUT' && p === '/api/tidy') { tidy.set(body); return tidy.view(); }
+  if (m === 'PUT' && p === '/api/tidy/held') return reportHeld(body);
+  if (m === 'POST' && p === '/api/tidy/snooze') { tidy.snooze(); return tidy.view(); }
+  if (m === 'POST' && p === '/api/tidy/archive') return both(await tidy.archive(ids(), { keep: Array.isArray(body.keep) ? body.keep : [] }));
+  if (m === 'POST' && p === '/api/tidy/undo') { await tidy.undo(String(body.id || '')); return both(); }
+  if (m === 'GET' && p === '/api/archive') {
+    const list = registry.list({ all: true }).filter((a) => a.archived);
+    return { claudeDays: list.some((a) => a.agentKind === 'claude') ? claudeKeepDays() : null, chats: await Promise.all(list.map(async (a) => ({ ...a, ...(await deletable(a, registry)) }))) };
+  }
+  if (m === 'POST' && p === '/api/archive/restore') { await tidy.restore(ids()); return both(); }
+  if (m === 'POST' && p === '/api/archive/delete') {
+    const r = await tidy.serial(() => deleteChats(ids(), registry));
+    broadcast({ type: 'tidy' });
+    return both(r);
+  }
+  throw new HttpError(404, { error: 'not_found', message: 'not found' });
+}
+
+// What a window holds: its own computer's chats stay here, another computer's are told to that one.
+function reportHeld(body) {
+  const mine = { ...body, ids: [], viewing: [] };
+  const theirs = new Map();
+  for (const k of ['ids', 'viewing']) {
+    for (const id of Array.isArray(body[k]) ? body[k] : []) {
+      const r = typeof id === 'string' && machines.route(id);
+      if (!r) { mine[k].push(id); continue; }
+      if (!theirs.has(r.machine)) theirs.set(r.machine, { ...body, ids: [], viewing: [] });
+      theirs.get(r.machine)[k].push(r.id);
+    }
+  }
+  for (const [mc, b] of theirs) if (mc.status === 'online') mc.call('PUT', '/api/tidy/held', b).catch(() => {}); // an older Real there has no such route
+  return tidy.report(mine);
+}
+
 // ---- WebSockets -----------------------------------------------------------------------------
 
 const wss = new WebSocketServer({ noServer: true, perMessageDeflate: false });
@@ -978,10 +1093,15 @@ registry.on('notify', (ev) => {
     phoneNotify(ev).catch((e) => console.error('[orbit] push:', e.message));
   }
 });
+tidy.on('changed', () => broadcast({ type: 'tidy' }));
+// The windows get ten minutes after a start to say what they hold; then once a day, when the user turned it on.
+setInterval(() => tidy.tick().catch((e) => console.error('[orbit] tidy up:', e.message)), Number(process.env.ORBIT_TIDY_TICK_MS) || 10 * 60e3).unref();
 journal.startReminders();
 
 // Push to the phone only while nobody is at the Mac (no keyboard/mouse for 2 minutes), unless
 // config.remote.pushWhen is "always".
+// A push to the phone when nobody is at the Mac: Web Push to the phone page, and the Real iPhone app's chats and
+// moments through the relay (it schedules note reminders itself).
 async function phoneNotify(ev, payload = notifyPayload(ev)) {
   if ((!config.remote.enabled && !relayEnabled()) || (!hasSubscriptions() && !hasPushDevices())) return;
   if (config.remote.pushWhen !== 'always' && (await macIdleSeconds()) < 120) return;
@@ -996,7 +1116,7 @@ function momentPayload(mo) {
 }
 
 async function macIdleSeconds() {
-  if (HEADLESS || process.platform !== 'darwin') return Infinity; // nobody sits at a server; elsewhere no ioreg: push as if nobody were there
+  if (HEADLESS || process.platform !== 'darwin') return Infinity; // nobody sits at a server
   try {
     const out = await run('ioreg', ['-c', 'IOHIDSystem', '-d', '4', '-r', '-k', 'HIDIdleTime'], { timeout: 3000 });
     const m = /"HIDIdleTime" = (\d+)/.exec(typeof out === 'string' ? out : out?.stdout || '');
@@ -1092,6 +1212,7 @@ async function termSocket(ws, url) {
         }
       } catch {}
     }
+    tidy.typed(registry.get(id)?.id || id, s);
     if (p) p.write(s);
     else pending.push(s);
   });
@@ -1117,6 +1238,7 @@ async function termSocket(ws, url) {
     return;
   }
   if (closed) return;
+  tidy.seen(agent.id);
   const runtime = terminalRuntime(agent.agentKind);
   if (runtime) return runtimeTerm(runtime, agent.id, ws, { cols, rows }, pending, (t) => { p = t; });
   try {

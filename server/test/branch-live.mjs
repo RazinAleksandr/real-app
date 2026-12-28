@@ -48,6 +48,20 @@ const until = async (fn, ms) => {
   return null;
 };
 
+// Stops and removes this test's sessions and transcripts: after the run, before it (a run that was killed left them)
+// and when it is stopped by a signal.
+async function clean() {
+  for (const e of ours()) {
+    // An interactive one (a Real that ran `claude --resume` in a PTY) ends with its PTY; background ones are stopped.
+    if (e.kind === 'interactive') { try { process.kill(e.pid, 'SIGHUP'); } catch {} continue; }
+    for (const cmd of ['stop', 'rm']) try { execFileSync('claude', [cmd, e.id || e.sessionId.slice(0, 8)], { env: ENV, cwd: os.homedir(), stdio: 'ignore', timeout: 20000 }); } catch {}
+  }
+  await sleep(1000);
+  removeSandboxTranscripts(SB);
+}
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { clean().finally(() => process.exit(1)); });
+await clean();
+
 try {
   const out = claude(['--bg', '-n', 'live-first', '--model', 'haiku', '--dangerously-skip-permissions', 'Reply with exactly: ONE']);
   const job = out.match(/backgrounded\s*·\s*([0-9a-f]{8})/)?.[1];
@@ -123,16 +137,9 @@ try {
   failed++;
   console.log(`FAIL ${e.message}`);
 } finally {
-  for (const e of ours()) {
-    // An interactive one (a Real that ran `claude --resume` in a PTY) ends with its PTY; background ones are stopped.
-    if (e.kind === 'interactive') { try { process.kill(e.pid, 'SIGHUP'); } catch {} continue; }
-    for (const cmd of ['stop', 'rm']) try { execFileSync('claude', [cmd, e.id || e.sessionId.slice(0, 8)], { env: ENV, cwd: os.homedir(), stdio: 'ignore', timeout: 20000 }); } catch {}
-  }
-  await sleep(1000);
-  const left = ours().length;
-  removeSandboxTranscripts(SB);
+  await clean();
   fs.rmSync(SANDBOX, { recursive: true, force: true });
-  console.log(`cleanup: sessions left ${left}`);
+  console.log(`cleanup: sessions left ${ours().length}`);
 }
 console.log(`\n${total - failed}/${total} passed`);
 process.exit(failed ? 1 : 0);

@@ -6,6 +6,7 @@ import { ChatMoment } from './Proactive.jsx';
 import Home from './Home.jsx';
 import SettingsPage from './SettingsPage.jsx';
 import UsagePage from './UsagePage.jsx';
+import { ArchivePage, ExpiryLine } from './Tidy.jsx';
 import {
   useApp, getState, editChatDraft, sendChatDraft, agentById, rememberHistoryAgent, activateTab, closeTab, closeOtherTabs, closeTabsToRight, closeAllTabs, focusGroup, moveTab,
   moveTabToOtherGroup,
@@ -238,6 +239,7 @@ function EditorGroup({ gi, group, active, count, pair, accent, flex, foldedPeer 
             {simple && touch && chatMode !== 'chat' && group.active.startsWith('agent:') && <TouchKeys id={group.active.slice(6)} />}
             {group.active === 'settings' && <SettingsPage />}
             {group.active === 'usage' && <UsagePage />}
+            {group.active === 'archive' && <ArchivePage />}
             {group.active === 'home' && <Home />}
           </div>
         )}
@@ -286,6 +288,7 @@ export function tabInfo(key, agents, historyAgents, spaceId) {
   if (key === 'board') return { label: 'Board', icon: <Icon name="board" size={14} className="tab-icon" /> };
   if (key === 'settings') return { label: 'Settings', icon: <Icon name="settings" size={14} className="tab-icon" /> };
   if (key === 'usage') return { label: 'Usage', icon: <Icon name="gauge" size={14} className="tab-icon" /> };
+  if (key === 'archive') return { label: 'Archive', icon: <Icon name="archive" size={14} className="tab-icon" /> };
   if (key === 'home') return { label: 'Home', icon: <Icon name="home" size={14} className="tab-icon" /> };
   const id = key.slice(6);
   const a = agentById(id, { agents, historyAgents });
@@ -548,6 +551,7 @@ export function AgentView({ id, active, mobile, fontSize, wall = false }) {
   // over a terminal the card floats (the terminal keeps its size); above a panel it takes its place in the flow
   return (
     <div className={cx('agent-view', proactiveMarked(agent) && 'proactive')}>
+      <ExpiryLine agent={agent} />
       {!agent.attachable && <ChatMoment agentId={agent.id} inline />}
       {panel}
       {agent.attachable && <ChatMoment agentId={agent.id} />}
