@@ -29,3 +29,4 @@ AGENTS.local.md
 windows/build/
 windows/bin/
 windows/obj/
+dl/.wrangler/

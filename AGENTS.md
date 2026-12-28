@@ -95,6 +95,7 @@ or `git stash pop`.
 | server, live `/branch` | resume, job ids or names of Claude chats changed | `node test/branch-live.mjs` (a signed-in Claude; one haiku prompt in `.sandbox/`, cleaned up after) |
 | relay | `server/lib/relay.js`, `relay-client.js`, `noise*.js`, `relay-wire.js`, `relay/`, `web/src/relay.js` | `node test/noise.mjs`, `node test/relay.mjs`, `cd web && npm run relay-smoke` |
 | machines | `server/lib/machines.js`, `relay-client.js`, the routes of other machines' ids in `server/index.js` | `node test/machines.mjs` (a local relay, two servers, one headless; offline and back) |
+| download link | `dl/`, the site's `?from=` | `cd dl && npm test` (a stand-in D1; also in CI), `node site/tools/home-check.mjs <address> --only from` |
 | web | build always; smoke: the checks the change touches, the whole smoke when it is broad (below) | `cd web && npm run build`, then `SMOKE_ONLY='<words of the check names>' npm run smoke`, or `npm run smoke` for all (once: `npx playwright install chromium webkit`) |
 | app | always (it bundles the web UI) | `cd app && ./build.sh`, then `build/Real.app/Contents/MacOS/Real --self-test` |
 | ctx | `app/ctx/` | `python3 app/ctx/test_ctx.py` (fake windows: it opens nothing and asks no app; also in CI) |

@@ -1,6 +1,6 @@
 // The home page's checks: the built page in a browser, as a visitor uses it. It loads nothing from outside its own address.
 //   node site/build.mjs && node site/tools/serve.mjs   (or any static server over site/dist), then
-//   node site/tools/home-check.mjs http://127.0.0.1:47830/real-app/ [chromium|webkit] [--only first,rail,dot,board,proactive,ask,duo,page,head,old,windows,phone,widths,newyear]
+//   node site/tools/home-check.mjs http://127.0.0.1:47830/real-app/ [chromium|webkit] [--only first,rail,dot,board,proactive,ask,duo,page,head,old,windows,phone,widths,newyear,from]
 // Playwright comes from web/node_modules, or from the folder in PLAYWRIGHT_FROM (its package.json's folder), so a clean
 // clone can be checked without npm install. Prints one line per check; exits 1 when one fails.
 import { createRequire } from 'node:module';
@@ -394,6 +394,39 @@ await part('old', async () => {
       await p.context().close();
     }
   }
+});
+
+// ?from= of a post's link goes to the download buttons and through the site's pages, and leaves nothing in the browser
+await part('from', async () => {
+  const dl = (p) => p.evaluate(() => [...document.querySelectorAll('a[href^="https://dl."]')].map((a) => a.href));
+  const p = await open({}, { lang: '?from=Reddit&utm_source=x' });
+  const links = await dl(p);
+  t('every download link says from=reddit and where it is', links.length > 0 && links.every((x) => /\/(mac|windows)\?src=(hero|end)&from=reddit$/.test(x)), links);
+  await p.route('https://dl.real-agents.dev/**', (r) => r.fulfill({ status: 204 }));
+  const [asked] = await Promise.all([p.waitForRequest(/dl\.real-agents\.dev/), p.locator('.first a[data-dl]:visible').first().click()]);
+  t('the click asks for that address', /src=hero&from=reddit$/.test(asked.url()), asked.url());
+  errors.splice(0, errors.length, ...errors.filter((e) => !e.startsWith('outside: https://dl.')));
+  t('#links of the page stay as they are', await p.evaluate(() => [...document.querySelectorAll('.nav a[href*="#"]')].every((a) => a.getAttribute('href').startsWith('#'))));
+  await p.locator('.langs a').first().click();
+  await p.waitForURL(/\/ru\/\?from=reddit$/);
+  t('the other language keeps it', (await dl(p)).every((x) => x.endsWith('&from=reddit')));
+  await p.goto(`${base}blog/many-coding-agents/?from=habr`);
+  const home = await p.evaluate(() => [...document.querySelectorAll('a[href]')].map((a) => a.href).find((x) => /#download$/.test(x)) || document.querySelector('.bar a[href]').href);
+  await p.goto(home);
+  t('from an article to the home page too', /[?]from=habr/.test(p.url()) && (await dl(p)).every((x) => x.endsWith('&from=habr')), p.url());
+  const kept = await p.evaluate(() => ({ cookie: document.cookie, stored: JSON.stringify([{ ...localStorage }, { ...sessionStorage }]) }));
+  t('no cookie and nothing about it in the storage', !kept.cookie && !/reddit|habr/.test(kept.stored), kept);
+  await p.goto(`${base}lab/?from=hn`);
+  t('an old address passes it on', await until(p, (u) => location.href === u, `${base}?from=hn`, 5000), p.url());
+  await p.goto(`${base}?from=%22%3E%3Cb%3E`);
+  t('a word that is not a word is dropped', (await dl(p)).every((x) => !x.includes('from=')));
+  await p.goto(base);
+  t('without ?from the links are as before', (await dl(p)).every((x) => /\?src=(hero|end)$/.test(x)));
+  await p.context().close();
+  const m = await open(PHONE, { lang: '?from=v2ex', init: () => { navigator.share = async (x) => { window.shared = x.url; }; } });
+  await m.locator('[data-share]:visible').first().click();
+  t('a phone sends the computer a link with it', (await m.evaluate(() => window.shared)) === `${site}?from=v2ex`, await m.evaluate(() => window.shared));
+  await m.context().close();
 });
 
 await part('phone', async () => {

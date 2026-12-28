@@ -50,6 +50,8 @@ jobs:
             echo "::endgroup::"
           done
           if [ -n "$failed" ]; then echo "::error::failed:$failed"; exit 1; fi
+      - name: dl (the download link, on a stand-in D1)
+        run: node dl/test/worker.mjs
       # Fake windows, no Mac needed: it fails if ctx tries to run a program.
       - name: python3 app/ctx/test_ctx.py
         run: python3 app/ctx/test_ctx.py
