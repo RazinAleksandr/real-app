@@ -296,8 +296,9 @@ try {
   ben = real('Ben');
   await until(() => inOrder().length >= 200);
   check('1.7 Ben’s Real restarts: the chat is there again', view(ben, 'long') && inOrder().at(-1) === i - 1);
+  // Long words only: short ones turn up in sealed bytes by chance.
   const crowd = relay.stats.seen.map((b) => b.toString('latin1')).join('');
-  check('what the relay passed holds no words', !/ask \d|answer|OLD|work/.test(crowd));
+  check('what the relay passed holds no words', !/still here|after clear|after the rewind|from the copy|open chat|chat\.items/.test(crowd));
 
   // ---- 1.8 a closed Space ----
   const open = async (id, o = {}, extra = {}) => { chat(id, [say(`${id} words`)], extra); return code(() => maya.shares.share(id, { person: benId, ...o })); };
