@@ -53,7 +53,13 @@ final class AppModel {
     var prompt = ""
     var name = ""
     var momentId: String?
+    /// From a project's own +: it starts there. Otherwise the draft's place comes back with it.
+    var exact = false
+    /// What it is about, for a draft of its own.
+    var about: String? { note.map { "note/" + $0.id } ?? momentId.map { "idea/" + $0 } }
   }
+  /// The new chats written here and not started. The demo's are kept in memory only.
+  private(set) var drafts = NewChatDrafts(defaults: .standard)
   /// An idea's New chat, until the orb's sheet is gone.
   var ideaChat: NewChat?
   /// What Real noticed in the chats, and how much it looks (ProactiveStore.swift).
@@ -317,6 +323,19 @@ final class AppModel {
     return (try? await api(for: spaceId)?.accounts()) ?? []
   }
 
+  /// What new chats may do on a Space's machine; nil from a Mac without the choice.
+  func permissions(for spaceId: String) async -> ChatPermissions? {
+    if isDemo { return Fixtures.permissions }
+    return try? await api(for: spaceId)?.permissions(spaceId: spaceId)
+  }
+
+  /// A Space's machine as the drafts name it, and what the ids of its Spaces end with here.
+  func computer(of spaceId: String?) -> (id: String, suffix: String?) {
+    if isDemo { return spaceId.flatMap { MachineId.machine(of: $0) }.map { ($0, "~" + $0) } ?? ("demo", nil) }
+    let m = machine(for: spaceId)
+    return (m?.id ?? "", m?.suffix)
+  }
+
   /// One machine's Spaces again: its projects' worktrees and its logins as they are now.
   func reloadSpaces(for spaceId: String) async {
     guard !isDemo, let m = machine(for: spaceId), let list = try? await m.rawAPI?.spaces() else { return }
@@ -562,6 +581,7 @@ final class AppModel {
         }
       }
     #endif
+    drafts = NewChatDrafts(defaults: nil)
     journal = JournalStore(demo: true)
     journal.set(Fixtures.notes)
     proactive.reset()
@@ -574,6 +594,7 @@ final class AppModel {
     (isDemo, agents, spaces, done, loaded, tab, mapFocus) = (false, [], [], [:], false, .spaces, nil)
     demoMachines = []
     linkedChats = [:]
+    drafts = NewChatDrafts(defaults: .standard)
     journal = JournalStore()
     proactive.reset()
     machines = MachineStore.load().map { Machine(pairing: $0.pairing, nickname: $0.nickname) }
@@ -635,6 +656,7 @@ final class AppModel {
       }
     }
     m.stop()
+    drafts.remove(m.id)
     machines.removeAll { $0 === m }
     save()
     if machines.isEmpty {

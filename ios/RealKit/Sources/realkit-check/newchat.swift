@@ -59,4 +59,36 @@ func newChatChecks() {
   check(
     "new chat: only the Space's account on a hub's other machine and on a Mac that names no ids",
     hub.accounts(of: "claude", known: known).map(\.id) == ["default"] && old.accounts(of: "claude", known: known).count == 1)
+
+  let allowed: ChatPermissions = decode(
+    #"{"mode":"auto","agents":{"claude":{"modes":["ask","auto","full"],"mode":"auto"},"qwen":{"modes":["ask","auto","full"],"mode":null},"codex":{"modes":[],"mode":null,"custom":true},"opencode":{"modes":[],"mode":null}}}"#)
+  check(
+    "new chat: permissions with the computer's default; none for an agent without the choice",
+    allowed.choice("claude")?.mode == "auto" && allowed.choice("qwen")?.modes.count == 3 && allowed.choice("qwen")?.mode == nil
+      && allowed.choice("codex") == nil && allowed.choice("opencode") == nil && allowed.choice("other") == nil && ChatPermissions.title("full") == "Full Access")
+
+  let suite = "realkit-check-\(UUID().uuidString)"
+  let defaults = UserDefaults(suiteName: suite)!
+  defer { defaults.removePersistentDomain(forName: suite) }
+  func draft(_ words: String) -> NewChatDraft {
+    .init(spaceId: "n", projectId: "atlas", prompt: words, name: "", agentKind: "codex", accountId: "work", folder: RunFolder.worktree("/w/atlas/zeta").saved, permissions: "ask")
+  }
+  let drafts = NewChatDrafts(defaults: defaults)
+  drafts["mac"] = draft("one")
+  drafts["server"] = draft("two")
+  drafts["mac", about: "note/1"] = draft("three")
+  let again = NewChatDrafts(defaults: defaults)
+  check(
+    "new chat: a draft is there after the app was closed, whole, and only at its own computer",
+    again["mac"] == draft("one") && again["server"] == draft("two") && again["other"] == nil && RunFolder(saved: again["mac"]!.folder) == .worktree("/w/atlas/zeta")
+      && [RunFolder.main, .project, .root].allSatisfy { RunFolder(saved: $0.saved) == $0 })
+  check(
+    "new chat: a chat about a note has a draft of its own; the last one written comes first",
+    again["mac", about: "note/1"] == draft("three") && again["mac", about: "note/2"] == nil && again.latest(of: ["mac", "server"]) == "server"
+      && again.latest(of: ["mac"]) == "mac" && again.latest(of: ["other"]) == nil)
+  again.remove("mac")
+  again["server"] = nil
+  check(
+    "new chat: a removed computer takes its drafts along, a discarded one is gone",
+    NewChatDrafts(defaults: defaults).latest(of: ["mac", "server"]) == nil && again["mac", about: "note/1"] == nil && defaults.data(forKey: "newChatDrafts") == nil)
 }

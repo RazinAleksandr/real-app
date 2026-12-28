@@ -19,7 +19,7 @@ SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the cont
 - **New chat**: **+** at a project (or its New Chat row), or the pencil on Spaces and a Space: the message first; the
   title is the Space and project; over the keyboard the agent with its account (Claude Code, Codex, Antigravity, Qwen
   Code, Kimi Code, OpenCode, as the computer has them), the folder (main copy, project, Space, or a worktree from a
-  list with a search) and Start; a name under "…". `POST /api/agents`, as the Mac's New chat.
+  list with a search) and Start; a name and the permissions under "…"; what is not started stays as a draft. `POST /api/agents`, as the Mac's New chat.
 - **A chat**: **Terminal** (the default, as on the Mac: the session's own screen, SwiftTerm over the Mac's `/ws/term`;
   tap it to type, with Esc, Ctrl and the arrows above the keyboard) or **Chat** (the transcript: Markdown, tool steps
   folded, a question's options as one-tap answers; the files a message names are links, a tap shows the file read-only:

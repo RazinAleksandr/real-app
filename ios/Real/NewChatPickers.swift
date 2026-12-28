@@ -122,7 +122,7 @@ struct AgentPicker: View {
         Section {
           let list = space.accounts(of: k, known: known)
           ForEach(Array(list.enumerated()), id: \.offset) { i, a in
-            PickRow(title: a.who ?? "Default account", detail: line(k, a, own: i == 0), warning: isOut(a), on: k == kind && a.id == account?.id) {
+            PickRow(title: a.who ?? "Default account", detail: line(k, a, own: i == 0), warning: a.isOut, on: k == kind && a.id == account?.id) {
               pick(k, a)
               dismiss()
             } icon: {
@@ -140,7 +140,7 @@ struct AgentPicker: View {
       Section(several.isEmpty ? "" : "Other Agents") {
         ForEach(kinds.filter { !several.contains($0) }, id: \.self) { k in
           let a = space.accounts?[k]
-          PickRow(title: AgentKind.name(k), detail: a.flatMap { isOut($0) ? problem(k, $0) : $0.who }, warning: a.map(isOut) == true, on: k == kind) {
+          PickRow(title: AgentKind.name(k), detail: a.flatMap { $0.isOut ? problem(k, $0) : $0.who }, warning: a?.isOut == true, on: k == kind) {
             pick(k, a)
             dismiss()
           } icon: {
@@ -152,15 +152,13 @@ struct AgentPicker: View {
     .pickerBar("Agent")
   }
 
-  private func isOut(_ a: Space.Account) -> Bool { a.isSignedOut || a.problem == "expired" }
-
   private func problem(_ k: String, _ a: Space.Account) -> String {
-    if a.signsInInChat { return "Not set up: type \(AgentKind.signInCommand(k)) in its chat" }
+    if a.signsInInChat { return "Not set up: sign in inside its chat" }
     return a.problem == "expired" ? "Signed out: sign in on the computer" : "Not signed in: sign in on the computer"
   }
 
   private func line(_ k: String, _ a: Space.Account, own: Bool) -> String? {
-    if isOut(a) { return problem(k, a) }
+    if a.isOut { return problem(k, a) }
     return [own && a.detail == space.title ? nil : a.detail, own ? "\(space.title)’s account" : nil].compactMap { $0 }.joined(separator: " · ")
   }
 }
@@ -247,11 +245,12 @@ struct FolderLabel {
     case .worktree: copy?.name ?? "Worktree"
     }
   }
-  /// On the button: the copy by its folder's name.
+  /// In a sentence: the copy by its folder's name.
   var short: String { copy?.name ?? title }
+  /// Under the title on the button.
   var chip: String {
     switch folder {
-    case .main: copy?.branch.map { "Main copy · \($0)" } ?? "Main copy"
+    case .main: copy?.name ?? ""
     case .project: project?.title ?? ""
     case .root: space?.title ?? ""
     case .worktree: copy?.branch ?? "Worktree"
@@ -308,7 +307,7 @@ private struct PickRow<Icon: View>: View {
           if let detail, !detail.isEmpty {
             Text(detail)
               .font(.footnote)
-              .foregroundStyle(warning ? AnyShapeStyle(Theme.needs) : AnyShapeStyle(.secondary))
+              .foregroundStyle(warning ? AnyShapeStyle(Theme.needsText) : AnyShapeStyle(.secondary))
               .lineLimit(typeSize.isAccessibilitySize || warning ? 2 : 1)
               .truncationMode(.middle)
           }

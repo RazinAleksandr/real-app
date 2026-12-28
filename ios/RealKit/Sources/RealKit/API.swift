@@ -493,6 +493,11 @@ public struct RealAPI {
     return try await get("/api/accounts", as: Out.self).accounts
   }
 
+  /// What new chats may do without asking on a Space's computer.
+  public func permissions(spaceId: String) async throws -> ChatPermissions {
+    try await get("/api/permissions?space=\(Self.escape(local(spaceId)))", as: ChatPermissions.self)
+  }
+
   /// New Space: a name and a folder on the Mac (`~/…` or a full path), created when missing. The Mac's refusals
   /// (title_required, bad_root, too_broad, exists, not_a_folder) come back as `APIError` with its message.
   public func createSpace(title: String, root: String) async throws -> Space {

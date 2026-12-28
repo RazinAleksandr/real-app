@@ -42,6 +42,10 @@ public enum RunFolder: Hashable, Sendable {
     }
   }
 
+  /// As a draft keeps it: a worktree by its path.
+  public var saved: String { if case .worktree(let path) = self { path } else { remembered ?? "" } }
+  public init(saved: String) { self = Self.named(saved) ?? .worktree(saved) }
+
   private static func named(_ s: String) -> RunFolder? { ["main": .main, "project": .project, "root": .root][s] }
 
   /// Still there: a worktree removed on the Mac is not in the project's list any more.
@@ -100,6 +104,9 @@ extension Space.Account {
   /// Known to be signed out. An account the Mac has not checked yet is not.
   public var isSignedOut: Bool { loggedIn == false }
 
+  /// It cannot answer before someone signs in.
+  public var isOut: Bool { isSignedOut || problem == "expired" }
+
   /// Which account it is, in one line: the e-mail, else what the Mac calls it; nil when it says neither.
   public var who: String? { [signsInInChat ? nil : email, label].compactMap { $0 }.first { !$0.isEmpty } }
   /// The organization or plan, when it is not said already.
@@ -117,5 +124,93 @@ extension Space {
     let rest = machine != nil ? [] : known.filter { $0.agent == kind && $0.id != nil && $0.id != own?.id && $0.problem != "not_installed" && $0.problem != "outdated" }
     guard let own else { return [] }
     return [own] + (own.id == nil ? [] : rest)
+  }
+}
+
+/// What a new chat may do without asking (`GET /api/permissions`, server/lib/permissions.js).
+public struct ChatPermissions: Decodable, Sendable, Equatable {
+  public struct ForAgent: Decodable, Sendable, Equatable {
+    /// "ask" · "auto" · "full", the ones the agent can start in; empty: it has no such choice.
+    public let modes: [String]
+    /// The computer's default; nil: as the agent itself is set up.
+    public let mode: String?
+  }
+  public let agents: [String: ForAgent]
+
+  /// The choice for an agent; nil when there is none.
+  public func choice(_ kind: String) -> ForAgent? { agents[kind].flatMap { $0.modes.count > 1 ? $0 : nil } }
+
+  public static func title(_ mode: String) -> String { ["ask": "Ask", "auto": "Auto", "full": "Full Access"][mode] ?? mode }
+  public static func hint(_ mode: String) -> String {
+    ["ask": "Asks before edits and commands", "auto": "Asks when something is risky", "full": "Never asks"][mode] ?? ""
+  }
+}
+
+/// A new chat that was written and not started: everything its page holds.
+public struct NewChatDraft: Codable, Equatable, Sendable {
+  /// The Space as its own computer calls it (no machine suffix).
+  public var spaceId: String
+  public var projectId: String?
+  public var prompt: String
+  public var name: String
+  public var agentKind: String
+  public var accountId: String?
+  /// `RunFolder.saved`
+  public var folder: String
+  public var permissions: String?
+
+  public init(
+    spaceId: String, projectId: String?, prompt: String, name: String, agentKind: String, accountId: String?, folder: String, permissions: String?
+  ) {
+    (self.spaceId, self.projectId, self.prompt, self.name) = (spaceId, projectId, prompt, name)
+    (self.agentKind, self.accountId, self.folder, self.permissions) = (agentKind, accountId, folder, permissions)
+  }
+}
+
+/// The drafts of New chat on this phone, one per computer, so one computer's never shows at another. A chat about a
+/// note or an idea (`about`) has its own beside it: its words belong to that note.
+public final class NewChatDrafts {
+  private struct Kept: Codable {
+    var draft: NewChatDraft
+    var at: Date
+  }
+  private static let key = "newChatDrafts"
+  private let defaults: UserDefaults?
+  private var all: [String: Kept]
+
+  /// `defaults` nil: kept in memory only (the demo).
+  public init(defaults: UserDefaults?) {
+    self.defaults = defaults
+    all = defaults?.data(forKey: Self.key).flatMap { try? JSONDecoder().decode([String: Kept].self, from: $0) } ?? [:]
+  }
+
+  private static func slot(_ computer: String, _ about: String?) -> String { computer + "\n" + (about ?? "") }
+
+  public subscript(computer: String, about about: String? = nil) -> NewChatDraft? {
+    get { all[Self.slot(computer, about)]?.draft }
+    set {
+      let slot = Self.slot(computer, about)
+      guard all[slot]?.draft != newValue else { return }
+      all[slot] = newValue.map { Kept(draft: $0, at: .now) }
+      // the ones about notes and ideas that never came back
+      for old in all.sorted(by: { $0.value.at > $1.value.at }).dropFirst(20) { all[old.key] = nil }
+      save()
+    }
+  }
+
+  /// The computer whose draft was written last, of these.
+  public func latest(of computers: [String]) -> String? {
+    computers.compactMap { c in all[Self.slot(c, nil)].map { (c, $0.at) } }.max { $0.1 < $1.1 }?.0
+  }
+
+  /// A computer removed from this phone takes its drafts with it.
+  public func remove(_ computer: String) {
+    all = all.filter { !$0.key.hasPrefix(computer + "\n") }
+    save()
+  }
+
+  private func save() {
+    guard let defaults else { return }
+    if all.isEmpty { defaults.removeObject(forKey: Self.key) } else { defaults.set(try? JSONEncoder().encode(all), forKey: Self.key) }
   }
 }

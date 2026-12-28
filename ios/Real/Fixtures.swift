@@ -129,6 +129,13 @@ enum Fixtures {
       """)
   }
 
+  static let permissions: ChatPermissions = decode(
+    """
+    {"mode":"auto","agents":{"claude":{"modes":["ask","auto","full"],"mode":"auto"},"codex":{"modes":["ask","auto","full"],"mode":"auto"},
+     "antigravity":{"modes":["ask","auto","full"],"mode":"auto"},"qwen":{"modes":["ask","auto","full"],"mode":"auto"},
+     "kimi":{"modes":["ask","auto","full"],"mode":"auto"},"opencode":{"modes":[],"mode":null}}}
+    """)
+
   /// The proactive layer, as the web's fixture world: Northwind on High, Research on Light, Personal off; a fix left
   /// on a failing check, a check by hand the user owes, the next step after finished work, an idea, one for later and
   /// one answered.

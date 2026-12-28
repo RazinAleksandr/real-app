@@ -4,11 +4,12 @@ import SwiftUI
 /// New chat: a page for the first message. Where it goes is the title (Space and project, as "To:" in Mail); over the
 /// keyboard stand the agent with its account, the folder it runs in, and Start. Each opens its own list
 /// (NewChatPickers.swift), and each starts at what this project most likely needs, so opening it from a project, writing
-/// and Start is all there is to do. Start runs it on the Mac and opens it here.
+/// and Start is all there is to do. Start runs it on the Mac and opens it here. Closed before that, it stays as a draft.
 struct NewChatSheet: View {
   @Environment(AppModel.self) private var model
   @Environment(\.dismiss) private var dismiss
   @Environment(\.dynamicTypeSize) private var typeSize
+  @Environment(\.scenePhase) private var scenePhase
   let start: AppModel.NewChat
 
   @State private var prompt = ""
@@ -23,6 +24,14 @@ struct NewChatSheet: View {
   @State private var accountId: String?
   /// The accounts on the Space's computer (`GET /api/accounts`); empty until they come, or from a Mac without it.
   @State private var known: [Space.Account] = []
+  /// What a new chat may do there without asking; nil until it comes, or from a Mac without the choice.
+  @State private var allowed: ChatPermissions?
+  /// Picked for this chat; nil: the computer's default.
+  @State private var permissions: String?
+  /// The computer that keeps this page's draft.
+  @State private var keptAt: String?
+  /// Started or left for good: nothing more is kept.
+  @State private var finished = false
   @State private var busy = false
   @State private var error: String?
   /// Start was refused: the agent hasn't trusted the folder yet (asked as Trust and Start).
@@ -30,7 +39,8 @@ struct NewChatSheet: View {
   @State private var picking: Pick?
   /// A list was opened: the keyboard comes back when it closes.
   @State private var picked = false
-  @State private var discarding = false
+  /// Start on an agent that signs in inside its chat: asks to open it for that.
+  @State private var signingIn = false
   @FocusState private var focus: Field?
 
   private enum Field { case prompt, name }
@@ -49,8 +59,10 @@ struct NewChatSheet: View {
   private var trimmedPrompt: String { prompt.trimmingCharacters(in: .whitespacesAndNewlines) }
   private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
   private var online: Bool { model.isReachable(spaceId) }
-  private var canStart: Bool { space != nil && !busy && online }
-  /// Something was written here: closing asks first.
+  /// Signed out on the computer: the chat could not answer, and the Mac would refuse it.
+  private var signedOut: Bool { account?.isOut == true && account?.signsInInChat == false }
+  private var canStart: Bool { space != nil && !busy && online && !signedOut && account?.problem != "not_installed" }
+  /// Something was written here: it is kept.
   private var written: Bool { (!trimmedPrompt.isEmpty && prompt != start.prompt) || (!trimmedName.isEmpty && name != start.name) }
 
   var body: some View {
@@ -63,7 +75,7 @@ struct NewChatSheet: View {
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
       .safeAreaInset(edge: .bottom, spacing: 0) { bar }
       .background(
-        PageEvents(asks: written && !busy, ask: { discarding = true }) {
+        PageEvents {
           // back from a list: only once it is gone, else the bar stays behind the keyboard that comes up
           if picked { (picked, focus) = (false, .prompt) }
         }
@@ -73,13 +85,9 @@ struct NewChatSheet: View {
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
-          Button("Cancel", systemImage: "xmark", role: .cancel, action: close)
+          Button("Close", systemImage: "xmark", role: .cancel) { dismiss() }
             .disabled(busy)
-            // from the button that asked; a swipe down asks the same
-            .confirmationDialog("Discard this message?", isPresented: $discarding, titleVisibility: .visible) {
-              Button("Discard", role: .destructive) { dismiss() }
-              Button("Keep Writing", role: .cancel) { focus = .prompt }
-            }
+            .accessibilityHint(written ? "Keeps the draft." : "")
         }
         ToolbarItem(placement: .principal) {
           PlaceTitle(space: space, project: project) { picking = .place }.disabled(busy)
@@ -90,16 +98,21 @@ struct NewChatSheet: View {
               withAnimation(.snappy) { naming = true }
               focus = .name
             }
-            Text("Without one, \(agentName) names the chat.")
+            if let choice = allowed?.choice(kind) { permissionsMenu(choice) }
+            if written {
+              Divider()
+              Button("Discard Draft", systemImage: "trash", role: .destructive, action: discard)
+            }
           }
           .disabled(busy)
+          .accessibilityIdentifier("new-chat-more")
         }
       }
       // in this sheet, not a second one over it (HIG: one sheet at a time)
       .navigationDestination(item: $picking) { pick in
         switch pick {
         case .place:
-          PlacePicker(spaceId: spaceId, projectId: projectId) { place($0, $1) }
+          PlacePicker(spaceId: spaceId, projectId: projectId) { move($0, $1) }
         case .agent:
           if let space { AgentPicker(space: space, known: known, kind: kind, account: account) { choose($0, $1) } }
         case .folder:
@@ -109,11 +122,16 @@ struct NewChatSheet: View {
         }
       }
     }
-    .interactiveDismissDisabled(busy || written)
+    .interactiveDismissDisabled(busy)
     .onAppear(perform: open)
+    .onChange(of: form) { _, _ in keep() }
     .task(id: spaceId) { await load() }
+    // Start turns on by itself once someone signs in on the computer
+    .task(id: signedOut && scenePhase == .active) {
+      while signedOut && scenePhase == .active, (try? await Task.sleep(for: .seconds(5))) != nil { await reload() }
+    }
     // a worktree removed on the Mac while this is open
-    .onChange(of: project?.checkouts) { _, _ in if !folder.isOffered(in: project) { folder = defaultFolder } }
+    .onChange(of: project?.checkouts) { _, _ in if !folder.isOffered(in: project) { folderGone() } }
     #if DEBUG
       .task {
         if let p = Fixtures.newChatPick { picking = Pick(rawValue: p) }
@@ -139,7 +157,7 @@ struct NewChatSheet: View {
         if prompt.isEmpty {
           VStack(alignment: .leading, spacing: 6) {
             Text(start.note == nil ? "What should it do?" : "What should it do with the note?").font(.title3)
-            Text("Or start without a message and write in the chat.").font(.subheadline)
+            if !typeSize.isAccessibilitySize { Text("Or start without a message and write in the chat.").font(.subheadline) }
           }
           .foregroundStyle(Color(.placeholderText))
           .padding(.horizontal, 20)
@@ -190,6 +208,13 @@ struct NewChatSheet: View {
       } else if let hint {
         NewChatNotice(text: hint, color: Theme.needs)
       }
+      if let permissions, permissions != allowed?.choice(kind)?.mode {
+        Label("\(ChatPermissions.title(permissions)) for this chat", systemImage: "hand.raised")
+          .font(.subheadline)
+          .foregroundStyle(.secondary)
+          .padding(.horizontal, 4)
+          .accessibilityIdentifier("new-chat-permissions")
+      }
       if typeSize.isAccessibilitySize {
         agentChip
         HStack(spacing: 8) {
@@ -200,7 +225,7 @@ struct NewChatSheet: View {
       } else {
         HStack(spacing: 6) {
           agentChip.layoutPriority(1)  // an e-mail cut in the middle says little
-          folderChip.frame(minWidth: 130, alignment: .leading)
+          folderChip.frame(minWidth: 122, alignment: .leading)  // "Main copy" whole
           Spacer(minLength: 0)
           startButton.layoutPriority(2)
         }
@@ -212,13 +237,14 @@ struct NewChatSheet: View {
   }
 
   private var agentChip: some View {
-    let out = account.map { $0.isSignedOut || $0.problem == "expired" } == true
+    let out = account?.isOut == true
     return NewChatChip(
       icon: .agent(kind), title: agentName,
       detail: out ? (account?.signsInInChat == true ? "Not set up" : "Not signed in") : account?.who,
       warning: out, picks: picksAgent
     ) { picking = .agent }
-    .disabled(busy || !picksAgent)
+    .disabled(busy)
+    .allowsHitTesting(picksAgent)  // the only one: said, not dimmed
     .accessibilityLabel("Agent")
     .accessibilityValue([agentName, out ? "Not signed in" : account?.who].compactMap { $0 }.joined(separator: ", "))
     .accessibilityIdentifier("new-chat-agent")
@@ -228,16 +254,18 @@ struct NewChatSheet: View {
   @ViewBuilder private var folderChip: some View {
     if let project {
       let label = FolderLabel(folder, project: project, space: space)
-      NewChatChip(icon: .symbol(label.symbol), title: label.short, detail: label.chip, picks: true) { picking = .folder }
+      NewChatChip(icon: .symbol(label.symbol), title: label.title, detail: typeSize.isAccessibilitySize ? nil : label.chip, picks: true) { picking = .folder }
         .disabled(busy)
         .accessibilityLabel("Runs in")
-        .accessibilityValue([label.short, label.chip].joined(separator: ", "))
+        .accessibilityValue([label.title, label.chip].joined(separator: ", "))
         .accessibilityIdentifier("new-chat-folder")
     }
   }
 
   private var startButton: some View {
-    Button { Task { await create() } } label: {
+    Button {
+      if account?.isOut == true { signingIn = true } else { Task { await create() } }
+    } label: {
       Group {
         if busy {
           ProgressView().tint(.white)
@@ -257,20 +285,49 @@ struct NewChatSheet: View {
     .accessibilityHint("Starts the chat in \(project?.title ?? space?.title ?? "the Space").")
     // from Start, as the system's own confirmations come from the button that asked
     .trustDialog($untrusted, agentKind: kind) { e in Task { await trustAndStart(e) } }
+    .confirmationDialog("\(agentName) isn’t set up", isPresented: $signingIn, titleVisibility: .visible) {
+      Button("Open Chat to Sign In") { Task { await create(toSignIn: true) } }
+      Button("Cancel", role: .cancel) {}
+    } message: {
+      Text("Its chat opens empty. Type \(AgentKind.signInCommand(kind)) there to sign in.\(written ? " Your message isn’t sent, it stays here as a draft." : "")")
+    }
   }
+
+  private var computer: String { model.machineInfo(for: spaceId)?.name ?? model.machineName(for: spaceId) }
 
   /// Why Start is off or will not work, and what to do.
   private var hint: String? {
-    guard let space else { return nil }
-    let computer = model.machineInfo(for: space.id)?.name ?? model.machineName(for: space.id)
+    guard space != nil else { return nil }
     if !online { return "\(computer) is offline. Open Real on it to start this chat." }
     if account?.problem == "not_installed" { return "\(agentName) isn’t installed on \(computer)." }
-    if account?.isSignedOut == true || account?.problem == "expired" {
-      return account?.signsInInChat == true
-        ? "\(agentName) isn’t set up yet. Start the chat, then type \(AgentKind.signInCommand(kind)) in it."
-        : "\(agentName) isn’t signed in. Sign in on \(computer): open Real, then Accounts…"
+    guard account?.isOut == true else { return nil }
+    if account?.signsInInChat == true { return "\(agentName) isn’t set up, so it can’t answer yet. Start opens a chat to sign in." }
+    let other = accounts.contains { !$0.isOut } ? ", or pick another account" : ""
+    return "\(agentName) isn’t signed in, so it can’t answer. On \(computer), open Real, then Accounts…, and sign in\(other)."
+  }
+
+  /// Ask, Auto or Full Access, for this chat; the computer's default is ticked until then.
+  private func permissionsMenu(_ choice: ChatPermissions.ForAgent) -> some View {
+    let now = permissions ?? choice.mode
+    let usual = "As set in \(agentName)"
+    return Menu {
+      if choice.mode == nil {
+        Toggle(usual, isOn: Binding(get: { now == nil }, set: { _ in permissions = nil }))
+      }
+      ForEach(choice.modes, id: \.self) { mode in
+        Toggle(isOn: Binding(get: { now == mode }, set: { _ in permissions = mode == choice.mode ? nil : mode })) {
+          Text(ChatPermissions.title(mode))
+          Text(ChatPermissions.hint(mode))
+        }
+      }
+    } label: {
+      Label {
+        Text("Permissions")
+        Text(now.map(ChatPermissions.title) ?? usual)
+      } icon: {
+        Image(systemName: "hand.raised")
+      }
     }
-    return nil
   }
 
   // MARK: what is picked
@@ -280,7 +337,65 @@ struct NewChatSheet: View {
     let first = start.spaceId.flatMap { id in spaces.first { $0.id == id } } ?? spaces.first { $0.id == model.lastSpace } ?? spaces.first
     (prompt, name, naming) = (start.prompt, start.name, !start.name.isEmpty)
     place(first?.id, start.projectId)
+    // from the home: the draft written last, at its own computer
+    let computers = start.spaceId == nil && start.about == nil ? Set(spaces.map { model.computer(of: $0.id).id }) : []
+    let at = model.drafts.latest(of: Array(computers)) ?? model.computer(of: spaceId).id
+    if let draft = model.drafts[at, about: start.about] { restore(draft, at: at) }
     if start.momentId == nil { focus = .prompt }  // an idea's message is there to read first
+  }
+
+  /// The draft kept at a computer: its words, and what was picked as far as it fits the place. A project's own + keeps
+  /// its place; so does another Space than the draft's.
+  private func restore(_ draft: NewChatDraft, at computer: String, moved: Bool = false) {
+    keptAt = computer
+    (prompt, name, naming) = (draft.prompt, draft.name, !draft.name.isEmpty)
+    guard let home = spaces.first(where: { sp in
+      let c = model.computer(of: sp.id)
+      return c.id == computer && MachineId.strip(sp.id, c.suffix) == draft.spaceId
+    }) else { return }
+    if !moved, !start.exact, start.spaceId == nil || start.spaceId == home.id,
+      draft.projectId == nil || home.projects?.contains(where: { $0.id == draft.projectId }) == true
+    {
+      place(home.id, draft.projectId)
+    }
+    guard spaceId == home.id else { return }
+    (agentKind, accountId, permissions) = (draft.agentKind, draft.accountId, draft.permissions)
+    guard projectId == draft.projectId else { return }
+    folder = RunFolder(saved: draft.folder)
+    if !folder.isOffered(in: project) { folderGone() }
+  }
+
+  /// Another place from the list. Words written here go along; with none, that computer's own draft comes back.
+  private func move(_ space: String?, _ project: String?) {
+    place(space, project)
+    let at = model.computer(of: space).id
+    if !written, start.about == nil, at != keptAt, let draft = model.drafts[at] { restore(draft, at: at, moved: true) }
+  }
+
+  /// The page as a draft; nil while nothing is written.
+  private var form: NewChatDraft? {
+    guard written, let spaceId else { return nil }
+    return NewChatDraft(
+      spaceId: MachineId.strip(spaceId, model.computer(of: spaceId).suffix), projectId: projectId, prompt: prompt, name: name,
+      agentKind: agentKind, accountId: accountId, folder: folder.saved, permissions: permissions)
+  }
+
+  /// Kept at every change, so closing, a swipe or the app being closed loses nothing.
+  private func keep() {
+    guard !finished else { return }
+    let at = form == nil ? nil : model.computer(of: spaceId).id
+    if let keptAt, keptAt != at { model.drafts[keptAt, about: start.about] = nil }
+    if let at { model.drafts[at, about: start.about] = form }
+    keptAt = at
+  }
+
+  /// Discard Draft: the page as it opens without one, in the same place.
+  private func discard() {
+    withAnimation(.snappy) { (prompt, name, naming) = (start.prompt, start.name, !start.name.isEmpty) }
+    usual()
+    folder = defaultFolder
+    error = nil
+    focus = .prompt
   }
 
   /// Another Space or project: the folder and agent usual there.
@@ -290,10 +405,14 @@ struct NewChatSheet: View {
     if self.project == nil { projectId = nil }
     folder = defaultFolder
     error = nil
-    guard moved else { return }
-    accountId = nil
+    if moved { usual() }
+  }
+
+  /// The agent used last in the Space, on the Space's account, with the computer's permissions.
+  private func usual() {
+    (accountId, permissions) = (nil, nil)
     let d = UserDefaults.standard
-    agentKind = d.string(forKey: "newChatAgent.\(space ?? "")") ?? d.string(forKey: "newChatAgent") ?? "claude"
+    agentKind = d.string(forKey: "newChatAgent.\(spaceId ?? "")") ?? d.string(forKey: "newChatAgent") ?? "claude"
   }
 
   private var folderKey: String { "newChatRunIn.\(spaceId ?? "")/\(projectId ?? "")" }
@@ -301,8 +420,16 @@ struct NewChatSheet: View {
     .initial(project, remembered: UserDefaults.standard.string(forKey: folderKey), runsIn: model.live.filter { $0.spaceId == spaceId }.map(\.runsIn))
   }
 
+  /// The picked copy is not on the Mac any more: the usual folder instead, and never without a word.
+  private func folderGone() {
+    let gone = if case .worktree(let path) = folder { (path as NSString).lastPathComponent } else { "That folder" }
+    folder = defaultFolder
+    error = "\(gone) isn’t there any more. Start runs it in \(FolderLabel(folder, project: project, space: space).short)."
+  }
+
   private func choose(_ kind: String, _ account: Space.Account?) {
     error = nil
+    if kind != self.kind { permissions = nil }  // each agent has its own
     agentKind = kind
     // the Space's own needs no id: the Mac takes it by itself
     accountId = account?.id == space?.accounts?[kind]?.id ? nil : account?.id
@@ -310,29 +437,38 @@ struct NewChatSheet: View {
 
   /// The lists as the Mac has them now: worktrees come and go, logins change.
   private func load() async {
-    known = []
+    (known, allowed) = ([], nil)
     guard let spaceId else { return }
-    known = await model.accounts(for: spaceId)
+    async let may = model.permissions(for: spaceId)
+    await reload()
+    allowed = await may
+  }
+
+  private func reload() async {
+    guard let spaceId else { return }
+    let list = await model.accounts(for: spaceId)
+    guard spaceId == self.spaceId else { return }
+    if !list.isEmpty { known = list }
     await model.reloadSpaces(for: spaceId)
   }
 
-  private func close() { if written { discarding = true } else { dismiss() } }
-
   // MARK: start
 
-  /// `trusted`: again after Trust and Start, so a second refusal shows as it is.
-  private func create(trusted: Bool = false) async {
+  /// `trusted`: again after Trust and Start, so a second refusal shows as it is. `toSignIn`: an empty chat to sign the
+  /// agent in; what is written stays a draft.
+  private func create(trusted: Bool = false, toSignIn: Bool = false) async {
     guard trusted || canStart, let spaceId else { return }
     busy = true
     error = nil
     // an empty chat sends nothing; a message, a note or a name does
-    if !trimmedPrompt.isEmpty || !trimmedName.isEmpty || start.note != nil, !(await model.maySend()) { return busy = false }
+    if !toSignIn, !trimmedPrompt.isEmpty || !trimmedName.isEmpty || start.note != nil, !(await model.maySend()) { return busy = false }
     var body: [String: Any] = ["spaceId": spaceId, "agentKind": kind]
     body.merge(folder.body(in: project)) { _, new in new }
     if let project { body["projectId"] = project.id }
     if let accountId, account?.id == accountId { body["account"] = accountId }
-    var first = trimmedPrompt
-    if let note = start.note {
+    if let permissions { body["permissions"] = permissions }
+    var first = toSignIn ? "" : trimmedPrompt
+    if let note = start.note, !toSignIn {
       do {
         first = [try await noteWord(note), first].filter { !$0.isEmpty }.joined(separator: " ")
       } catch {
@@ -342,24 +478,33 @@ struct NewChatSheet: View {
       }
     }
     if !first.isEmpty { body["prompt"] = first }
-    if !trimmedName.isEmpty { body["name"] = trimmedName }
-    let copy = folder.checkout(in: project)?.name
+    if !trimmedName.isEmpty, !toSignIn { body["name"] = trimmedName }
     do {
       let id = try await model.createChat(body)
-      if project != nil, let folder = folder.remembered { UserDefaults.standard.set(folder, forKey: folderKey) }
-      UserDefaults.standard.set(kind, forKey: "newChatAgent.\(spaceId)")
-      if let note = start.note { await model.journal.handoff(note, to: id, api: model.api) }
-      if let moment = start.momentId { model.ideaStarted(moment, chat: id) }
+      finished = true
+      if !toSignIn {
+        if project != nil, let folder = folder.remembered { UserDefaults.standard.set(folder, forKey: folderKey) }
+        UserDefaults.standard.set(kind, forKey: "newChatAgent.\(spaceId)")
+        if let keptAt { model.drafts[keptAt, about: start.about] = nil }
+        if let note = start.note { await model.journal.handoff(note, to: id, api: model.api) }
+        if let moment = start.momentId { model.ideaStarted(moment, chat: id) }
+      }
       dismiss()
       model.opening = id
       return
     } catch let e as APIError where e.isUntrusted && !trusted {
       untrusted = e
     } catch let e as APIError where e.code == "bad_checkout" {
-      // removed on the Mac since the list came: never another folder without a word
+      // removed on the Mac since the list came
+      let tried = folder
       await model.reloadSpaces(for: spaceId)
-      folder = defaultFolder
-      self.error = "\(copy ?? "That worktree") isn’t there any more. Start again to run in \(FolderLabel(folder, project: project, space: space).short)."
+      if folder == tried { folderGone() }  // else the list that came has said it
+    } catch let e as APIError where e.code == "not_signed_in" {
+      // it expired since the list came; the Mac made no chat
+      await reload()
+      if account?.isOut != true { self.error = "\(agentName) isn’t signed in. Sign in on \(computer): open Real, then Accounts…" }
+    } catch let e as APIError where e.code == "permissions_not_accepted" {
+      self.error = "Claude Code has a warning about Full Access to accept once. Start a chat with Full Access in Real on \(computer), or pick Auto here: ••• → Permissions."
     } catch {
       self.error = error.localizedDescription
     }
@@ -461,25 +606,27 @@ private struct NewChatChip: View {
   var body: some View {
     Button(action: action) {
       HStack(spacing: 6) {
-        Group {
-          switch icon {
-          case .agent(let kind): AgentMark(kind: kind)
-          case .symbol(let name): Image(systemName: name).font(.subheadline)
+        if !typeSize.isAccessibilitySize {
+          Group {
+            switch icon {
+            case .agent(let kind): AgentMark(kind: kind)
+            case .symbol(let name): Image(systemName: name).font(.subheadline)
+            }
           }
+          .foregroundStyle(.secondary)
+          .frame(width: 17)
         }
-        .foregroundStyle(.secondary)
-        .frame(width: 17)
         VStack(alignment: .leading, spacing: 1) {
           Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
           if let detail {
-            Text(detail).font(.caption).foregroundStyle(warning ? AnyShapeStyle(Theme.needs) : AnyShapeStyle(.secondary))
+            Text(detail).font(.caption).foregroundStyle(warning ? AnyShapeStyle(Theme.needsText) : AnyShapeStyle(.secondary))
           }
         }
         .lineLimit(1)
         .truncationMode(.middle)
       }
-      .padding(.leading, 10)
-      .padding(.trailing, 12)
+      .padding(.leading, typeSize.isAccessibilitySize ? 16 : 10)
+      .padding(.trailing, typeSize.isAccessibilitySize ? 16 : 12)
       .padding(.vertical, 6)
       .frame(minHeight: 46)
       .contentShape(.capsule)
@@ -533,38 +680,18 @@ private struct NoteLine: View {
   }
 }
 
-/// What SwiftUI does not tell a sheet's page. `ask`: a swipe down on a sheet that may not close, which
-/// `interactiveDismissDisabled` blocks without a word where the system's way is to ask (the sheet's own delegate keeps
-/// everything else). `shown`: the page is on screen, its transition over.
+/// What SwiftUI does not tell a page: `shown`, on screen with its transition over.
 private struct PageEvents: UIViewControllerRepresentable {
-  let asks: Bool
-  let ask: () -> Void
   let shown: () -> Void
 
   func makeUIViewController(context: Context) -> Probe { Probe() }
-  func updateUIViewController(_ c: Probe, context: Context) { (c.asker.asks, c.asker.ask, c.shown) = (asks, ask, shown) }
+  func updateUIViewController(_ c: Probe, context: Context) { c.shown = shown }
 
   final class Probe: UIViewController {
-    let asker = Asker()
     var shown: () -> Void = {}
     override func viewDidAppear(_ animated: Bool) {
       super.viewDidAppear(animated)
       shown()
-      var top: UIViewController = self
-      while let p = top.parent { top = p }
-      guard let sheet = top.presentationController, sheet.delegate !== asker else { return }
-      asker.owner = sheet.delegate
-      sheet.delegate = asker
     }
-  }
-
-  final class Asker: NSObject, UIAdaptivePresentationControllerDelegate {
-    var asks = false
-    var ask: () -> Void = {}
-    weak var owner: UIAdaptivePresentationControllerDelegate?
-
-    func presentationControllerDidAttemptToDismiss(_ c: UIPresentationController) { if asks { ask() } }
-    override func responds(to s: Selector!) -> Bool { super.responds(to: s) || owner?.responds(to: s) == true }
-    override func forwardingTarget(for s: Selector!) -> Any? { owner?.responds(to: s) == true ? owner : super.forwardingTarget(for: s) }
   }
 }

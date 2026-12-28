@@ -70,7 +70,7 @@ public enum ChatOrder {
       older = Array(older.dropFirst(keepNewest))
     }
     // one or two left over are shown: a row that hides them takes as much room
-    if pinned.count + shown.count > limit + 2 {
+    if pinned.count + shown.count - 2 > limit {
       var room = max(0, limit - pinned.count - shown.filter { $0.state == .needs || $0.state == .working }.count)
       var kept: [Agent] = []
       var rest: [Agent] = []

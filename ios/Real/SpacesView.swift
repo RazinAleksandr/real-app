@@ -555,7 +555,7 @@ struct SpaceView: View {
     let folded = ChatOrder.folded(key, empty: list.isEmpty, collapsed: lines(collapsedRaw), opened: lines(openedRaw))
     let order = ChatOrder.project(list, now: Date.now.timeIntervalSince1970 * 1000, limit: 6)
     let title = model.projectTitle(space, pid)
-    let new: (() -> Void)? = canStart(space) ? { model.newChat = .init(spaceId: spaceId, projectId: pid) } : nil
+    let new: (() -> Void)? = canStart(space) ? { model.newChat = .init(spaceId: spaceId, projectId: pid, exact: true) } : nil
     ProjectRow(title: title, chats: list.map(model.current), folded: folded, canStart: model.isReachable(spaceId), new: new) {
       withAnimation(.snappy) { setFolded(key, !folded) }
     }
@@ -635,6 +635,7 @@ private struct ProjectRow: View {
             Text("\(chats.count)").font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
           }
         }
+        .padding(.vertical, 8)
         .frame(maxHeight: .infinity)
         .contentShape(.rect)
       }

@@ -1393,10 +1393,24 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     the default back and says so instead of starting elsewhere.
   - *Agent and account*: the agents the computer has; one with several accounts (`GET /api/accounts`) lists them, the
     Space's own first. Another account goes as `account` of `POST /api/agents`, for that chat only; the Space keeps its
-    own. The agent is remembered per Space (`newChatAgent.<space>`). Signed out: said on the button, in the list, and
-    over the buttons with what to do. A Mac without the route, or a Space passed on by a hub, offers the Space's account.
-  - *More → Add a Name*. No message is needed; without a name the agent names the chat. Closing (✕ or a swipe down)
-    with something written asks first. An offline computer turns Start off and says so.
+    own. The agent is remembered per Space (`newChatAgent.<space>`). A Mac without the route, or a Space passed on by a
+    hub, offers the Space's account.
+  - *Signed out*: said on the button, in the list, and over the buttons with what to do. Claude Code, Codex and
+    Antigravity sign in on the computer: Start is off (the server would answer 401 `not_signed_in`, or open Google's
+    sign-in in a terminal), and the accounts are read every 5 s until it can turn on. A login that expired since comes
+    back as that 401; no chat is made. Qwen Code, Kimi Code and OpenCode sign in inside a chat: Start asks, then opens
+    an empty one; the message is not sent and stays the draft.
+  - *… → Permissions*: Ask, Auto, Full Access from `GET /api/permissions?space=`, the computer's default ticked; hidden
+    for an agent without the choice and from a server without the route. Another one goes as `permissions` of `POST
+    /api/agents`, for that chat only, and is said over the buttons. 409 `permissions_not_accepted` says to accept Claude
+    Code's warning on the computer, or to pick Auto.
+  - *… → Add a Name*. No message is needed; without a name the agent names the chat. An offline computer turns Start off
+    and says so.
+  - *Draft* (`NewChatDrafts`, `UserDefaults` `newChatDrafts`): message, name, place, agent, account, folder and
+    permissions, kept at every change while something is written; one per computer (its hostId), so it never shows at
+    another. The pencil on the home opens the one written last; + at a project keeps that project and takes the words.
+    Words moved to another computer in the form become its draft. A chat about a note or an idea has a draft of its
+    own. Start and *… → Discard Draft* clear it, removing the computer too. The demo keeps drafts in memory only.
 - **iPhone app AJournal** (`ios/Real/JournalView.swift`, `JournalHome.swift`, `NoteCard.swift`; rules in `Navigation.swift`
   `JournalHome`, checked by `realkit-check`): the home is the notes by place. From the top: the search; Insights in one
   line (weeks in a row with a note, Monday first, up to this week or the last one; this year's notes and the days they

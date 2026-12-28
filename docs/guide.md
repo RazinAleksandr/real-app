@@ -589,12 +589,16 @@ Every Space starts at **Off**: nothing is looked at until you pick a level. `"fe
   should do and tap the arrow: the chat starts on the Mac and opens. You can also start without a message.
   - The title says where the chat goes. Tap it for another project or Space.
   - Over the keyboard is the **agent with its account**. Tap it for another agent. When the computer has several
-    accounts, you can pick another for this chat; the Space keeps its own. If the agent isn't signed in, it says so
-    there and tells you what to do.
+    accounts, you can pick another for this chat; the Space keeps its own. An agent that isn't signed in can't answer,
+    so the arrow stays off until you sign in on the computer (it turns on by itself). Qwen Code, Kimi Code and OpenCode
+    sign in inside a chat: the arrow offers to open one for that, and your message stays as a draft.
   - Next to it is the **folder** the chat runs in. A project in Git starts in its main copy. Tap it for the project's
     folder, the Space folder or one of the worktrees, the ones used last first; type to find one by name or branch. A
     worktree is for that chat only: the next one starts in the usual folder again.
-  - **…** adds a name; without one the agent names the chat. Closing with something written asks first.
+  - **…** adds a name (without one the agent names the chat) and sets the chat's **Permissions**: Ask, Auto or Full
+    Access, with the computer's default ticked (see [Permissions of the agents](#permissions-of-the-agents)).
+  - What you wrote is kept when you close it: the next New Chat has it again, with its project, agent and folder. Each
+    computer has its own draft. **…** → **Discard Draft** clears it.
 - **Branch…** in a chat's **…** menu starts a new chat
   with its conversation so far, as on the Mac.
 - **A Space**: one row per project: its name, its newest chat and when, then how many chats wait for you (amber) and

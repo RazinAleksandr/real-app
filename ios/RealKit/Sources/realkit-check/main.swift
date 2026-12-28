@@ -584,6 +584,16 @@ func e2e(_ link: String, second: String? = nil) async {
   } catch {
     check("a new chat from the phone reaches POST /api/agents", false, "\(error)")
   }
+  do {
+    let accounts = try await api.accounts()
+    let may = try await api.permissions(spaceId: "phone-space")
+    check(
+      "New chat's lists: the accounts with their agent, and Ask, Auto and Full Access with the computer's default",
+      accounts.contains { $0.agent == "claude" && $0.id != nil } && may.choice("claude")?.modes == ["ask", "auto", "full"] && may.choice("claude")?.mode != nil,
+      "\(accounts.count) accounts, \(may.choice("claude")?.mode ?? "no default")")
+  } catch {
+    check("New chat's lists: accounts and permissions", false, "\(error)")
+  }
   // A folder the agent has not trusted yet (the stand-in `claude --bg` of scripts/e2e.mjs refuses it): 409 untrusted
   // with that folder, POST /api/trust through the same session, then the same New chat again starts it.
   do {
