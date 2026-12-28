@@ -1363,20 +1363,57 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   inset grouped section (*A project's row* above; the order of the ↑↓ menu, `ChatOrder.ProjectSort`, Recent activity
   by default), General last, with room under the last row for the floating tab bar. In a project: pinned chats first (in the order pinned, by `pinnedAt`; pins without it first, by name), then by
   `lastActive`; asleep chats (dormant, or idle and not attachable: a grey dot) older than 2 days behind "Show N older"
-  (a project left empty shows its 3 newest). A tap on a project's row folds it (`UserDefaults` `collapsedProjects`), and new
-  activity does not unfold it. While a list is touched or
+  (a project left empty shows its 3 newest). In a Space a project shows about 6 (`limit`): past 8, the newest that fit
+  plus every pinned, waiting and working one; the rest join the older ones, and **Show less** hides them again. A
+  project's row starts with the chevron: a tap folds it (`UserDefaults` `collapsedProjects`), and new activity does not
+  unfold it. It ends with **+** (its own button, at least 44 pt), a new chat in that project, folded or open, and the
+  only button for it there. An open project without chats says "No chats yet". General is listed also without chats. Other has neither. While a list is touched or
   scrolled and 2 s after (`onScrollPhaseChange`), its order is held: rows show the live status in place, and the new
   order comes in animated. New Space (`NewSpaceSheet` in `ios/Real/NewSpaceView.swift`, folder rules in `NewSpace`),
   New project (`NewProjectField`) and the projects' order and folding (`ChatOrder.spaceProjects`, `ChatOrder.folded`;
   `UserDefaults` `collapsedProjects` and `openedProjects`) as in "Phone navigation"; in the demo they change only the
-  demo, with the server's messages (`AppModel.demoCheck`). New chat's *Runs in* for a project with `checkouts` lists
-  them ("atlas-main · main", the main one first), *Project folder* when that is not one, *Space folder*; the default is
-  the choice last made in that project (`UserDefaults` `newChatRunIn.<space>/<project>`), else the main copy; it sends
-  `runIn:"checkout", checkout`, and the footer says what the agent reads there. The picker shows sign-in status for
-  the chosen agent on the Mac. New chat needs no first message for Claude Code, Codex or Antigravity.
+  demo, with the server's messages (`AppModel.demoCheck`).
   A refusal (`prompt_required` from a Mac without it) shows in its words. On `agent_renamed {from, to}` (a Codex or Antigravity chat
   started without a message gets its real id) the tabs move a screen on `from` to `to` (`followsRenames`), and Recent
   follows; the demo does the same with its own Codex chats.
+- **iPhone app New chat** (`ios/Real/NewChatView.swift`, `NewChatPickers.swift`; rules in
+  `ios/RealKit/Sources/RealKit/NewChat.swift`, checked by `realkit-check`): a sheet with the message's field, focused.
+  The title is the place (project over Space, with the computer when there are several); over the keyboard stand the
+  agent with its account, the folder, and Start, one under another at the accessibility text sizes. Each opens its list
+  inside the same sheet; a tap picks and goes back.
+  - *Place*: the Spaces as chips, General and the Space's projects in its own screen's order; the search looks in every
+    Space. From the home the chat starts in the chip's Space, else the Space of the chat opened last.
+  - *Folder* (`RunFolder`): *Main copy*, *Project folder* (when it is not a copy itself), *Space folder*, each with what
+    it means; then *Worktrees*, the project's other `checkouts`, the ones a chat last ran in first (from the chats'
+    `cwd`), then by name, with a search when there are more than six. The default is the folder picked last in this
+    project (`UserDefaults` `newChatRunIn.<space>/<project>`: `main`, `project`, `root`), else the main copy; outside
+    Git, where most chats of the Space run, as on the Mac. **A worktree is never remembered** (the Mac's form does
+    remember it): it was picked for one chat, and the next one would start on that branch unseen. The Spaces are read
+    again when the sheet opens; a worktree that is gone stops being the choice, and a 400 `bad_checkout` at Start puts
+    the default back and says so instead of starting elsewhere.
+  - *Agent and account*: the agents the computer has; one with several accounts (`GET /api/accounts`) lists them, the
+    Space's own first. The route lists sign-in folders; the list has one row per login (agent, e-mail without case,
+    `orgId`: `identityOf`): the Space's folder for its own login, else the first folder that works, an expired one last.
+    A folder without an e-mail and another provider's key stay rows of their own. A draft that kept a folder without a
+    row starts on its login's row (`Space.account(of:picked:known:)`). Another account goes as `account` of `POST /api/agents`, for that chat only; the Space keeps its
+    own. The agent is remembered per Space (`newChatAgent.<space>`). A Mac without the route, or a Space passed on by a
+    hub, offers the Space's account.
+  - *Signed out*: said on the button, in the list, and over the buttons with what to do. Claude Code, Codex and
+    Antigravity sign in on the computer: Start is off (the server would answer 401 `not_signed_in`, or open Google's
+    sign-in in a terminal), and the accounts are read every 5 s until it can turn on. A login that expired since comes
+    back as that 401; no chat is made. Qwen Code, Kimi Code and OpenCode sign in inside a chat: Start asks, then opens
+    an empty one; the message is not sent and stays the draft.
+  - *… → Permissions*: Ask, Auto, Full Access from `GET /api/permissions?space=`, the computer's default ticked; hidden
+    for an agent without the choice and from a server without the route. Another one goes as `permissions` of `POST
+    /api/agents`, for that chat only, and is said over the buttons. 409 `permissions_not_accepted` says to accept Claude
+    Code's warning on the computer, or to pick Auto.
+  - *… → Add a Name*. No message is needed; without a name the agent names the chat. An offline computer turns Start off
+    and says so.
+  - *Draft* (`NewChatDrafts`, `UserDefaults` `newChatDrafts`): message, name, place, agent, account, folder and
+    permissions, kept at every change while something is written; one per computer (its hostId), so it never shows at
+    another. The pencil on the home opens the one written last; + at a project keeps that project and takes the words.
+    Words moved to another computer in the form become its draft. A chat about a note or an idea has a draft of its
+    own. Start and *… → Discard Draft* clear it, removing the computer too. The demo keeps drafts in memory only.
 - **iPhone app AJournal** (`ios/Real/JournalView.swift`, `JournalHome.swift`, `NoteCard.swift`; rules in `Navigation.swift`
   `JournalHome`, checked by `realkit-check`): the home is the notes by place. From the top: the search; Insights in one
   line (weeks in a row with a note, Monday first, up to this week or the last one; this year's notes and the days they
@@ -1478,7 +1515,7 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   lists the computers with their state; **Computers…** renames (a nickname on this iPhone) and removes them
   (unregisters its notifications there), **Add Computer…** is the pairing screen with **Scan QR Code** and **Paste
   Link** (the link `orbit pair` prints, for an SSH app on this iPhone that cannot scan its own screen; on a Mac:
-  + → Connect iPhone…). New Space asks Where; New chat's Space list names each Space's machine. AJournal stays the first machine's. A machine that
+  + → Connect iPhone…). New Space asks Where; New chat names the Space's machine under the title and in its list. AJournal stays the first machine's. A machine that
   removed this iPhone stays listed with the reason while others remain; the only one goes back to pairing as before.
   Debug: `-RealFixtureMachines YES` puts Research on "homelab" and Personal on an offline "coder-ws"; `-RealRoute
   machines` opens Computers…, `-RealRoute add-computer` Add Computer…; `-RealPair "<link> <link>"` pairs several.

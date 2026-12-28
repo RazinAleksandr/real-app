@@ -51,7 +51,8 @@ public enum ChatOrder {
 
   /// A project's chats: the pinned ones first in the order they were pinned (pins from before pinnedAt by name),
   /// then by last activity. Asleep chats older than two days go to `older`, unless that leaves nothing to show.
-  public static func project(_ chats: [Agent], now: Double) -> (shown: [Agent], older: [Agent]) {
+  /// `limit`: a busy project shows about that many; more of them are shown only when they are pinned, need you or work.
+  public static func project(_ chats: [Agent], now: Double, limit: Int = .max) -> (shown: [Agent], older: [Agent]) {
     let pinned = chats.filter { $0.pinned == true }.sorted { a, b in
       switch (a.pinnedAt, b.pinnedAt) {
       case (nil, nil): a.title.localizedStandardCompare(b.title) == .orderedAscending
@@ -67,6 +68,23 @@ public enum ChatOrder {
     if pinned.isEmpty && shown.isEmpty {
       shown = Array(older.prefix(keepNewest))
       older = Array(older.dropFirst(keepNewest))
+    }
+    // one or two left over are shown: a row that hides them takes as much room
+    if pinned.count + shown.count - 2 > limit {
+      var room = max(0, limit - pinned.count - shown.filter { $0.state == .needs || $0.state == .working }.count)
+      var kept: [Agent] = []
+      var rest: [Agent] = []
+      for a in shown {
+        if a.state == .needs || a.state == .working {
+          kept.append(a)
+        } else if room > 0 {
+          room -= 1
+          kept.append(a)
+        } else {
+          rest.append(a)
+        }
+      }
+      (shown, older) = (kept, rest + older)
     }
     return (pinned + shown, older)
   }

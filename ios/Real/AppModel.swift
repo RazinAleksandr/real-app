@@ -53,7 +53,13 @@ final class AppModel {
     var prompt = ""
     var name = ""
     var momentId: String?
+    /// From a project's own +: it starts there. Otherwise the draft's place comes back with it.
+    var exact = false
+    /// What it is about, for a draft of its own.
+    var about: String? { note.map { "note/" + $0.id } ?? momentId.map { "idea/" + $0 } }
   }
+  /// The new chats written here and not started. The demo's are kept in memory only.
+  private(set) var drafts = NewChatDrafts(defaults: .standard)
   /// An idea's New chat, until the orb's sheet is gone.
   var ideaChat: NewChat?
   /// What Real noticed in the chats, and how much it looks (ProactiveStore.swift).
@@ -151,6 +157,8 @@ final class AppModel {
   }
   func api(for id: String?) -> RealAPI? { isDemo ? nil : machine(for: id)?.api }
   func isReady(for id: String?) -> Bool { isDemo || machine(for: id)?.isReady == true }
+  /// Its machine answers now: a chat can start there.
+  func isReachable(_ id: String?) -> Bool { isDemo ? machineInfo(for: id)?.online != false : isReady(for: id) }
   func machineName(for id: String?) -> String { machine(for: id)?.name ?? "your Mac" }
 
   /// What a chat's or Space's row says about its machine; nil with one machine.
@@ -306,10 +314,45 @@ final class AppModel {
     agents = list
   }
 
+  /// The Space of the chat opened last: where a new chat from the home starts.
+  var lastSpace: String? { opened.lazy.compactMap { self.agent($0)?.spaceId }.first { $0 != "other" } }
+
+  /// The accounts on a Space's machine, for New chat; none from a Mac without the list.
+  func accounts(for spaceId: String) async -> [Space.Account] {
+    if isDemo { return Fixtures.accounts }
+    return (try? await api(for: spaceId)?.accounts()) ?? []
+  }
+
+  /// What new chats may do on a Space's machine; nil from a Mac without the choice.
+  func permissions(for spaceId: String) async -> ChatPermissions? {
+    if isDemo { return Fixtures.permissions }
+    return try? await api(for: spaceId)?.permissions(spaceId: spaceId)
+  }
+
+  /// A Space's machine as the drafts name it, and what the ids of its Spaces end with here.
+  func computer(of spaceId: String?) -> (id: String, suffix: String?) {
+    if isDemo { return spaceId.flatMap { MachineId.machine(of: $0) }.map { ($0, "~" + $0) } ?? ("demo", nil) }
+    let m = machine(for: spaceId)
+    return (m?.id ?? "", m?.suffix)
+  }
+
+  /// One machine's Spaces again: its projects' worktrees and its logins as they are now.
+  func reloadSpaces(for spaceId: String) async {
+    guard !isDemo, let m = machine(for: spaceId), let list = try? await m.rawAPI?.spaces() else { return }
+    m.spaces = list
+    rebuild()
+  }
+
   /// Starts a chat on the Mac (as its New chat does) and returns its id. The demo makes one of its own.
   func createChat(_ body: [String: Any]) async throws -> String {
     if isDemo {
       #if DEBUG
+        // -RealGone YES: the worktree was removed on the Mac since the list came
+        if Fixtures.gone, let path = body["checkout"] as? String, !path.hasSuffix("-main") {
+          try? await Task.sleep(for: .milliseconds(400))
+          spaces = spaces.map { $0.without(checkout: path) }
+          throw APIError(status: 400, code: "bad_checkout", message: "\(path) is not a copy of the project.")
+        }
         // -RealUntrusted YES: the agent hasn't trusted the folder yet, as a new Space's folder on the Mac (Trust and Start)
         if Fixtures.untrusted, let path = demoFolder(body), !demoTrusted.contains(path) {
           try? await Task.sleep(for: .milliseconds(400))
@@ -325,6 +368,8 @@ final class AppModel {
       let id = codexWaits ? "codex-new-\(agents.count + 1)" : "new-\(agents.count + 1)"
       var a = body
       a["id"] = id
+      a["runsIn"] = body["runIn"] as? String == "root" ? "root" : "project"
+      a["cwd"] = demoFolder(body)
       // with a message it works on it; without, it waits for you (open)
       a["status"] = (body["prompt"] as? String ?? "").isEmpty ? "idle" : "working"
       a["attachable"] = true
@@ -536,6 +581,7 @@ final class AppModel {
         }
       }
     #endif
+    drafts = NewChatDrafts(defaults: nil)
     journal = JournalStore(demo: true)
     journal.set(Fixtures.notes)
     proactive.reset()
@@ -548,6 +594,7 @@ final class AppModel {
     (isDemo, agents, spaces, done, loaded, tab, mapFocus) = (false, [], [], [:], false, .spaces, nil)
     demoMachines = []
     linkedChats = [:]
+    drafts = NewChatDrafts(defaults: .standard)
     journal = JournalStore()
     proactive.reset()
     machines = MachineStore.load().map { Machine(pairing: $0.pairing, nickname: $0.nickname) }
@@ -609,6 +656,7 @@ final class AppModel {
       }
     }
     m.stop()
+    drafts.remove(m.id)
     machines.removeAll { $0 === m }
     save()
     if machines.isEmpty {
