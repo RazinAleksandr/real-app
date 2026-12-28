@@ -2240,6 +2240,9 @@ try {
     await page.waitForSelector('.toast:has-text("Sent to atlas-evals")');
     await page.click('.map-card .btn:has-text("Open")');
     await page.waitForSelector('.tab.active:has-text("atlas-evals")');
+    // The turn would end by itself 9 s after the message, in the middle of a later check, and make atlas-evals the newest
+    // chat of its block there. End it here.
+    await page.evaluate(() => window.__orbitFixtureFinish('atlas-evals'));
   });
 
   await check('Map: a lead chat has its count; its team\'s lines show only on hover or pick, and a report runs along its line once', async () => {
