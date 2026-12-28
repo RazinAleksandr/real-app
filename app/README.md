@@ -19,8 +19,8 @@ make dmg                            # build/Real.dmg: the app and an Application
 make release                        # from real-main: Real.dmg → GitHub release v<server/package.json version>
 ```
 
-`build.sh` needs Node 22 on PATH (an official build that links only macOS libraries; it is copied into the app),
-`web/dist`, and `~/work/projects/contexts/ctx` (or `ORBIT_CTX_SRC`). It builds into `build/Real.app.partial` and
+`build.sh` needs Node 22 on PATH (an official build that links only macOS libraries; it is copied into the app) and
+`web/dist`. It bundles `ctx` from `ctx/` here, or from the folder in `ORBIT_CTX_SRC`. It builds into `build/Real.app.partial` and
 moves the result into place only when every step passed. It stages:
 
 | Bundle path | From |
@@ -29,7 +29,7 @@ moves the result into place only when every step passed. It stages:
 | `Resources/node` | `$(command -v node)`, keeps its own signature |
 | `Resources/server` | `server/` without tests, `npm ci --omit=dev` (falls back to copying `node_modules` offline); node-pty is checked by spawning a PTY with the bundled node |
 | `Resources/web` | `web/dist` |
-| `Resources/ctx` | `ctx.py`, `chrome_snss.py` and a `ctx` wrapper (system Python when the Command Line Tools are installed, else `python3`) |
+| `Resources/ctx` | `ctx/`: `ctx.py`, `chrome_snss.py` and a `ctx` wrapper (system Python when the Command Line Tools are installed, else `python3`) |
 | `Resources/Orbit.icns` | `web/dist/icon.svg` |
 
 ### Signing

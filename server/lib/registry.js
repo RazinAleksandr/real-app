@@ -2,17 +2,19 @@
 // sessions (rollout files and the ones Real runs), maps cwd → Space/Project, applies state.json flags, and emits
 // changes and notify events.
 import { EventEmitter } from 'node:events';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import { listAgents, readSessionFiles } from './claude.js';
-import { SHARED_KINDS, accountDirs, accountIdForDir } from './accounts.js';
+import { SHARED_KINDS, accountDirs, claudeKeepDays, accountIdForDir } from './accounts.js';
 import { readTranscript, scanTranscripts } from './transcripts.js';
 import { codexRuntime, codexShort, codexStatus, parseRollout, scanCodex } from './codex.js';
 import { antigravityRuntime, scanAntigravity } from './antigravity.js';
+import { orbitElsewhere, orbitRuntime, scanOrbit } from './orbit-agent.js';
 import { qwenElsewhere, qwenRuntime, scanQwen } from './qwen.js';
 import { kimiElsewhere, kimiRuntime, scanKimi } from './kimi.js';
 import { opencodeRuntime, scanOpenCode } from './opencode.js';
 import { transcriptSummary } from './chat.js';
-import { discoverProjects, getSpace, loadSpaces, locate, projectIdIn } from './spaces.js';
+import { discoverProjects, getSpace, loadSpaces, locate, OTHER_SPACE, projectIdIn } from './spaces.js';
 import { guessProject, updateTopics } from './topics.js';
 import { HOME, ORBIT_HOME, REAL_ORBIT_HOME, SMOKE_TEST_HOMES, isUnder, pidAlive, saveState } from './util.js';
 
@@ -24,6 +26,9 @@ const formerSmokeCache = path.join(HOME, '.cache', 'real', 'smoke');
 // A /branch copy: every line copied into it names the session it came from.
 const branchOf = (id, t) => (t?.forkedFrom && t.forkedFrom !== id ? t.forkedFrom : null);
 export const GENERAL = '__general__'; // projectSet value for "no project" chosen by the user
+
+// A digest of a message's beginning: tells whether a chat's last prompt is this message, without keeping its text.
+export const requestMark = (text) => crypto.createHash('sha256').update(String(text).replace(/\s+/g, ' ').trim().slice(0, 80)).digest('hex').slice(0, 16);
 
 // Saved flags keep `pinned` as the time of pinning (older saves: true, no time).
 const pinnedAtOf = (f) => (typeof f.pinned === 'number' ? f.pinned : null);
@@ -88,22 +93,23 @@ export class Registry extends EventEmitter {
       const fresh = !!this.freshNext;
       this.freshNext = false;
       const dirs = accountDirs();
-      const [lists, transcripts, codex, antigravity, qwen, kimi, opencode] = await Promise.all([
-        Promise.all(dirs.map((d) => listAgents(d, { fresh }))), scanTranscripts(), scanCodex(accountDirs('codex')), scanAntigravity(this.state.agents),
-        scanQwen(), scanKimi(), scanOpenCode(),
+      const [lists, transcripts, codex, antigravity, qwen, kimi, opencode, orbit] = await Promise.all([
+        Promise.all(dirs.map((d) => listAgents(d, { fresh }))), scanTranscripts(dirs), scanCodex(accountDirs('codex')), scanAntigravity(this.state.agents),
+        scanQwen(), scanKimi(), scanOpenCode(), scanOrbit(),
       ]);
       const keep = new Map();
       dirs.forEach((d, i) => { const k = d || ''; keep.set(k, lists[i] || this.live.get(k) || []); });
       this.live = keep;
-      this.build([...keep.values()].flat(), readSessionFiles(dirs), transcripts, codex, antigravity, qwen, kimi, opencode);
+      this.build([...keep.values()].flat(), readSessionFiles(dirs), transcripts, codex, antigravity, qwen, kimi, opencode, orbit);
       this.lastScanMs = Date.now() - t0;
       this.updateTopicsInBackground();
     })().finally(() => { this.inflight = null; });
     return this.inflight;
   }
 
-  build(live, sessions, transcripts, codex = new Map(), antigravity = new Map(), qwen = new Map(), kimi = new Map(), opencode = new Map()) {
-    this.inputs = [live, sessions, transcripts, codex, antigravity, qwen, kimi, opencode];
+  build(live, sessions, transcripts, codex = new Map(), antigravity = new Map(), qwen = new Map(), kimi = new Map(), opencode = new Map(), orbit = new Map()) {
+    const claudeDays = claudeKeepDays();
+    this.inputs = [live, sessions, transcripts, codex, antigravity, qwen, kimi, opencode, orbit];
     codex = new Map(codex);
     // Overlay current runtime state after asynchronous scans, so an old scan cannot roll back a protocol event.
     for (const proc of codexRuntime.procs.values()) if (proc.alive) codex.set(proc.id, { ...proc.info, file: proc.file, home: proc.home });
@@ -131,21 +137,21 @@ export class Registry extends EventEmitter {
     const excluded = (cwd) => !isUnder(cwd, smokeWorkspaces) &&
       (isUnder(cwd, REAL_ORBIT_HOME) || isUnder(cwd, ORBIT_HOME) || isUnder(cwd, formerSmokeCache));
 
-    const add = (id, { cwd, name, status, attachable, pid, startedAt, kind, state, inAgentList, configDir, job, t: tx }) => {
+    const add = (id, { cwd, name, status, attachable, pid, startedAt, kind, state, inAgentList, configDir, job, shell, t: tx }) => {
       if (excluded(cwd)) return;
       const t = tx || transcripts.get(id);
       const isCodex = kind === 'codex';
-      const native = isCodex || kind === 'antigravity' || kind === 'qwen' || kind === 'kimi' || kind === 'opencode';
+      const native = isCodex || kind === 'antigravity' || kind === 'qwen' || kind === 'kimi' || kind === 'opencode' || kind === 'orbit';
       const s = sessByld.get(id);
       const f = flags[id] || {};
       // The Space: the folder's, unless the user moved the chat to another one (Move to Space, from any folder).
       const folderLoc = locate(cwd);
-      const moved = typeof f.spaceSet === 'string' && f.spaceSet !== folderLoc.spaceId && !!getSpace(f.spaceSet);
+      const moved = typeof f.spaceSet === 'string' && f.spaceSet !== folderLoc.spaceId && (f.spaceSet === OTHER_SPACE || !!getSpace(f.spaceSet));
       const loc = moved ? { spaceId: f.spaceSet, projectId: null } : folderLoc;
       const short = isCodex ? codexShort(id) : agentShort(kind, id);
       // The account whose service knows the session; plain transcripts belong to none (null).
       const known = kind !== 'transcript';
-      const dir = known ? (configDir !== undefined ? configDir : s?.configDir ?? null) : null;
+      const dir = known ? (configDir !== undefined ? configDir : s?.configDir ?? null) : f.sharedAccount || null;
       // Claude resumed interactively while its id belongs to a job that runs a branch of it names it after that job, and
       // writes the branch's name into its transcript: a branch's name is never this chat's, the one before it counts.
       const own = t?.prevName && branchNames.get(id)?.has(t.name) ? { ...t, name: t.prevName } : t;
@@ -195,6 +201,10 @@ export class Registry extends EventEmitter {
         pinned: !!f.pinned,
         pinnedAt: pinnedAtOf(f),
         archived: !!f.archived,
+        // when, and why: a rule of Tidy Up ('quiet', 'try', 'folder') or 'you'
+        ...(f.archived && { archivedAt: f.archivedAt || null, archivedWhy: f.archivedWhy || 'you' }),
+        // Claude Code deletes its chats this long after their last use; said for the pinned ones only
+        ...(f.pinned && !native && t?.mtimeMs && { expiresAt: t.mtimeMs + claudeDays * DAY }),
         // Proactive sent it a message (Yes on a moment): when, until the user looks at it after that turn (seenProactive).
         proactiveAt: f.proactiveAt || null,
         account: SHARED_KINDS.has(kind) ? kind : known ? accountIdForDir(dir, isCodex ? 'codex' : 'claude') : null,
@@ -202,7 +212,7 @@ export class Registry extends EventEmitter {
         agentKind: native ? kind : 'claude',
         ...((kind === 'antigravity' ? antigravityRuntime : kind === 'kimi' ? kimiRuntime : null)?.get(id)?.pending && { pending: true }),
       });
-      meta.set(id, { kind, state: state || null, inAgentList: !!inAgentList, transcript: t?.file || null, userCount: t?.userCount ?? 0 });
+      meta.set(id, { kind, state: state || null, shell: !!shell, inAgentList: !!inAgentList, transcript: t?.file || null, userCount: t?.userCount ?? 0 });
     };
 
     // Which session each background job runs: after /branch (or /clear) the job keeps its id (the first 8 characters
@@ -233,7 +243,7 @@ export class Registry extends EventEmitter {
         const file = sessByld.get(e.sessionId);
         const own = file && file.pid === e.pid ? file.status : null;
         const status = alive ? bgStatus(own === 'shell' ? 'shell' : e.status, e.state) : e.state === 'failed' ? 'failed' : 'dormant';
-        add(e.sessionId, { ...e, pid: alive ? e.pid : null, status, attachable: alive, kind: 'background', inAgentList: true, job: e.id });
+        add(e.sessionId, { ...e, shell: alive && own === 'shell', pid: alive ? e.pid : null, status, attachable: alive, kind: 'background', inAgentList: true, job: e.id });
       }
     }
     for (const s of sessions) {
@@ -278,11 +288,11 @@ export class Registry extends EventEmitter {
         t: t || {},
       });
     }
-    // Qwen Code, Kimi Code and OpenCode: every chat in their history, and the ones Real runs that have no message yet.
-    // One open in another Qwen or Kimi terminal shows as running there. OpenCode's terminals all share one service,
+    // Qwen Code, Kimi Code, OpenCode and Orbit: every chat in their history, and the ones Real runs that have no message yet.
+    // One open in another Qwen, Kimi or Orbit terminal shows as running there. OpenCode's terminals all share one service,
     // where a chat may be open in several at once, so its chats open here whatever else shows them.
     const nowhere = () => new Map();
-    for (const [kind, history, runtime, elsewhere] of [['qwen', qwen, qwenRuntime, qwenElsewhere], ['kimi', kimi, kimiRuntime, kimiElsewhere], ['opencode', opencode, opencodeRuntime, nowhere]]) {
+    for (const [kind, history, runtime, elsewhere] of [['qwen', qwen, qwenRuntime, qwenElsewhere], ['kimi', kimi, kimiRuntime, kimiElsewhere], ['opencode', opencode, opencodeRuntime, nowhere], ['orbit', orbit, orbitRuntime, orbitElsewhere]]) {
       const open = history.size ? elsewhere() : new Map();
       const ids = new Set([...history.keys(), ...[...runtime.procs.values()].filter((p) => p.alive).map((p) => p.id)]);
       for (const id of ids) {
@@ -419,6 +429,7 @@ export class Registry extends EventEmitter {
   // Name/id resolution used by the CLI-facing endpoints: exact name, id prefix, case-insensitive substring.
   resolve(q) {
     if (!q) return { agent: null, matches: [] };
+    if (this.agents.has(q)) return { agent: this.agents.get(q), matches: [this.agents.get(q)] }; // any agent's full id (Kimi's is not hex)
     const all = [...this.agents.values()];
     const pick = (arr) => (arr.length === 1 ? { agent: arr[0], matches: arr } : arr.length > 1 ? { agent: null, matches: arr } : null);
     return (
@@ -442,16 +453,53 @@ export class Registry extends EventEmitter {
     updateTopics(files, roots).catch(() => {});
   }
 
-  // Remember that one agent sent work to another (orbit send from inside a session), for the graph.
-  addLink(from, to) {
+  // One chat wrote to another (`orbit send` from inside a chat, or `orbit new` with a first message): who, to whom, the
+  // first and the last time, never what. For the Map's teams. An older Real kept only the last time (a number).
+  // `text` leaves only its `mark`, and `starts` when it began the chat's turn (lib/no-report.js). Writing back is the
+  // report: it closes the request the other way.
+  addLink(from, to, at = Date.now(), { text, starts } = {}) {
     if (!from || !to || from === to || !this.agents.has(from) || !this.agents.has(to)) return;
     if (!this.state.links) this.state.links = {};
-    this.state.links[`${from}>${to}`] = Date.now();
+    const key = `${from}>${to}`;
+    const old = this.state.links[key];
+    this.state.links[key] = { first: old ? old.first || null : at, last: at, ...(text && { mark: requestMark(text), ...(starts && { starts: true }) }) };
+    const back = this.state.links[`${to}>${from}`];
+    if (back?.mark) this.forget(back);
     saveState(this.state);
+    this.emit('talk', { source: from, target: to, at });
   }
 
+  forget(link) {
+    delete link.mark;
+    delete link.starts;
+  }
+
+  // Nothing more to tell a lead about: these requests (link keys), or all to one chat (its id: a person stopped it).
+  closeRequests(what) {
+    const keys = Array.isArray(what) ? what : Object.keys(this.state.links || {}).filter((k) => k.endsWith(`>${what}`));
+    const open = keys.map((k) => this.state.links?.[k]).filter((l) => l?.mark);
+    open.forEach((l) => this.forget(l));
+    if (open.length) saveState(this.state);
+  }
+
+  // Whether `from` leads `to`, as on the Map (web/src/components/map/team.js): it made it, or wrote to it first.
+  leads(from, to) {
+    const flags = this.state.agents;
+    if (flags[to]?.parent === from) return true;
+    if (flags[from]?.parent === to) return false;
+    const links = this.state.links || {};
+    const there = links[`${from}>${to}`];
+    const back = links[`${to}>${from}`];
+    if (!back) return !!there;
+    return !!there?.first && !!back.first && there.first < back.first;
+  }
+
+  // → [{ from, to, first, last }]; `first` is null when it is not known
   links() {
-    return Object.keys(this.state.links || {}).map((k) => k.split('>'));
+    return Object.entries(this.state.links || {}).map(([k, v]) => {
+      const [from, to] = k.split('>');
+      return { from, to, first: v?.first || null, last: v?.last || (typeof v === 'number' ? v : null) };
+    });
   }
 
   // Proactive sent this chat a message: every window and the phone mark it (`proactiveAt`) while it works on it and
@@ -477,36 +525,54 @@ export class Registry extends EventEmitter {
     saveState(this.state);
   }
 
+  // A chat got its real id: its flags, its messages with other chats and the chats it made follow it.
   moveFlags(from, to) {
     const cur = this.state.agents[from];
-    if (!cur) return;
+    const linked = Object.keys(this.state.links || {}).filter((k) => k.split('>').includes(from));
+    if (!cur && !linked.length) return;
     delete this.state.agents[from];
-    if (to) this.state.agents[to] = { ...cur, ...(this.state.agents[to] || {}) };
+    if (cur && to) this.state.agents[to] = { ...cur, ...(this.state.agents[to] || {}) };
+    for (const k of linked) {
+      if (to) this.state.links[k.split('>').map((id) => (id === from ? to : id)).join('>')] = this.state.links[k];
+      delete this.state.links[k];
+    }
+    if (to) for (const f of Object.values(this.state.agents)) if (f.parent === from) f.parent = to;
     saveState(this.state);
   }
 
   setFlags(id, patch) {
-    const cur = { ...(this.state.agents[id] || {}) };
-    for (const [k, v] of Object.entries(patch)) {
-      if (v === undefined) continue;
-      if (v === null || v === false) delete cur[k];
-      else cur[k] = v;
-    }
-    if (Object.keys(cur).length) this.state.agents[id] = cur;
-    else delete this.state.agents[id];
-    saveState(this.state);
-    const a = this.agents.get(id);
-    if (a) {
+    this.setFlagsMany([[id, patch]]);
+    return this.agents.get(id);
+  }
+
+  // Flags of several chats ([[id, patch]…]) in one write and one update of the windows.
+  setFlagsMany(list) {
+    let listed = false;
+    for (const [id, patch] of list) {
+      const cur = { ...(this.state.agents[id] || {}) };
+      for (const [k, v] of Object.entries(patch)) {
+        if (v === undefined) continue;
+        if (v === null || v === false) delete cur[k];
+        else cur[k] = v;
+      }
+      if (Object.keys(cur).length) this.state.agents[id] = cur;
+      else delete this.state.agents[id];
+      const a = this.agents.get(id);
+      if (!a) continue;
+      listed = true;
       if (cur.displayName) a.name = cur.displayName;
       a.pinned = !!cur.pinned;
       a.pinnedAt = pinnedAtOf(cur);
       a.archived = !!cur.archived;
+      if (cur.archived) Object.assign(a, { archivedAt: cur.archivedAt || null, archivedWhy: cur.archivedWhy || 'you' });
+      else { delete a.archivedAt; delete a.archivedWhy; }
       a.parent = cur.parent || null;
       a.proactiveAt = cur.proactiveAt || null;
-      const list = this.list();
-      this.snapshot = JSON.stringify(list);
-      this.emit('agents', list);
     }
-    return a;
+    saveState(this.state);
+    if (!listed) return;
+    const agents = this.list();
+    this.snapshot = JSON.stringify(agents);
+    this.emit('agents', agents);
   }
 }

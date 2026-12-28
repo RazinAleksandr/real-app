@@ -128,6 +128,7 @@ Run 'dotnet' @('build', (Join-Path $Win 'Real.csproj'), '-c', 'Release', '-o', $
 Copy-Item "$appOut\Real.exe", "$appOut\Real.exe.config", "$appOut\Microsoft.Web.WebView2.Core.dll" $Stage
 New-Item -ItemType Directory -Force -Path "$Stage\runtimes\win-x64\native" | Out-Null
 Copy-Item "$appOut\runtimes\win-x64\native\WebView2Loader.dll" "$Stage\runtimes\win-x64\native\"
+Copy-Item (Join-Path $Root 'app\Resources\app-icons') "$Stage\icons" -Recurse # Settings: App Icon (AppIcons.cs)
 Copy-Item (Join-Path $Root 'LICENSE') "$Stage\LICENSE.txt"
 $stamped = (Get-Item "$Stage\Real.exe").VersionInfo.ProductVersion
 if ($stamped -ne $Version) { Die "Real.exe says version '$stamped', expected $Version" }

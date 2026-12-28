@@ -71,6 +71,7 @@ async function quit() {
 try {
   fs.mkdirSync(path.join(work, 'sample'), { recursive: true });
   fs.mkdirSync(orbit);
+  fs.writeFileSync(path.join(orbit, 'config.json'), JSON.stringify({ features: { sessionSearch: true } }));
   fs.writeFileSync(contexts, JSON.stringify({ contexts: { demo: { title: 'Demo', folders: [work] } } }));
   fs.writeFileSync(bin, `#!/usr/bin/env node
 import fs from 'node:fs';

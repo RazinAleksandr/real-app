@@ -36,7 +36,7 @@ const $$ = (sel) => [...document.querySelectorAll(sel)];
 // On the phone: what each step points at.
 function mobileTarget(step) {
   if (step === 'space') return $('.m-new-space');
-  if (step === 'chat') return $('.m-new-chat-row') || $('.m-project-row') || $('.m-space-row');
+  if (step === 'chat') return $('.m-project .m-compose') || $('.m-project-add') || $('.m-space-row');
   if (step === 'map') return $('.m-tab[data-tab="map"]');
   return null;
 }
@@ -76,11 +76,16 @@ function target(step, st) {
   }
   if (step === 'project' || step === 'chat') {
     if (st.newForm) {
+      const list = $('.m-new-chat[data-page]'); // the phone's form, in the mobile layout: a list of it is open
+      if (list) return point(list, { place: 'choose', folder: 'folder' }[list.dataset.page] || 'prompt');
+      const place = $('.m-nc-place');
+      if (place && !place.dataset.project && getState().spaces.find((s) => s.id === st.newForm.spaceId)?.projects.length) return point(place, 'choose');
+      if (place?.dataset.project && $('.m-nc-btn[data-folder="root"]')) return point($('.m-nc-btn[data-folder]'), 'folder');
       const project = $('.nf-project');
-      if ($('.new-form .install-cli') && $('.new-form-actions .primary:disabled')) return point($('.new-form .install-cli'), 'install');
+      if ($('.new-form .install-cli') && $('.new-form .btn.primary:disabled')) return point($('.new-form .install-cli'), 'install');
       if (project?.options.length > 1 && !project.value) return point(project, 'choose');
       if (project?.value && $('.run-in .ri-opt.on')?.dataset.root) return point($('.run-in .ri-opt:not([data-root])'), 'folder');
-      if ($('.nf-prompt')?.value.trim()) return point($('.new-form-actions .primary'), 'create');
+      if ($('.nf-prompt')?.value.trim()) return point($('.new-form .btn.primary'), 'create');
       return point($('.nf-prompt'), 'prompt');
     }
     if (step === 'chat' && (activeTabKey(st) === 'agent:' + getTour().emptyId || activeTabKey(st)?.startsWith('draft:'))) {
@@ -88,7 +93,7 @@ function target(step, st) {
     }
     const plus = projectPlus();
     if (plus) return point(plus, 'plus', plus.closest('[data-project]')?.querySelector('.row-label, .m-group-title')?.textContent);
-    return rectOf([$('.tree .row-add')]) || rectOf([$('.s-list .m-new-chat-row, .s-list .m-compose')]) || rectOf([$('.ab-space')]);
+    return rectOf([$('.tree .row-add')]) || rectOf([$('.s-list .m-compose')]) || rectOf([$('.ab-space')]);
   }
   if (step === 'map' || step === 'reply') {
     if (!onMap(st)) return rectOf([$('.ab-map')]);
@@ -202,7 +207,7 @@ function cardContent(step, st, spot, steps) {
     const signIn = out ? { label: 'Sign In…', run: () => openSignIn(space.id, out.id) } : null;
     if (mobile) return {
       kicker: 'Chat', title: 'Start a chat',
-      body: <p>Open a project and tap New chat. Pick a coding agent and write the first task.</p>, action: signIn,
+      body: <p>Open a Space and tap + at a project. Write the first task and pick a coding agent.</p>, action: signIn,
     };
     if (mode === 'install') return {
       kicker: 'Chat', title: 'Set up an agent',
@@ -214,7 +219,7 @@ function cardContent(step, st, spot, steps) {
     };
     if (mode === 'folder') return {
       kicker: 'Project', title: 'Choose the working folder',
-      body: <p>Under <b>Run in</b>, select the project folder or a copy. That’s where the agent will read and edit files.</p>,
+      body: <p>{st.simple ? 'Click the folder' : <>Under <b>Run in</b></>}, select the project folder or a copy. That’s where the agent will read and edit files.</p>,
     };
     if (mode === 'empty') return {
       kicker: 'Chat', title: 'Give an agent its first task',
@@ -234,10 +239,10 @@ function cardContent(step, st, spot, steps) {
     return {
       kicker: 'Chat', title: out ? 'Sign in, then give it a task' : mode === 'create' ? 'Start the task' : 'Give an agent its first task',
       body: mode === 'create'
-        ? <p>Click <b>Create</b> to send your prompt and open the chat. {demo && 'The agent and files here are simulated.'}</p>
+        ? <p>Click <b>{st.simple ? 'Start' : 'Create'}</b> to send your prompt and open the chat. {demo && 'The agent and files here are simulated.'}</p>
         : <p>Choose an agent and write a first prompt. Try “Summarize the README.” {out && 'Sign in to Claude Code to use it here.'}</p>,
       action: signIn || (mode === 'prompt' && example('Summarize the README.')),
-      hint: mode === 'create' && <>Create <Keys keys={[MOD, '↩']} /></>,
+      hint: mode === 'create' && <>{st.simple ? 'Start' : 'Create'} <Keys keys={[MOD, '↩']} /></>,
     };
   }
   if (step === 'map' || step === 'reply') {
@@ -441,7 +446,7 @@ function Spotlight({ step, steps, st, helpOpen, deps }) {
   useLayoutEffect(() => {
     if (hidden || isMobile || !spot?.mode) return;
     const selectors = {
-      choose: '.nf-project', folder: '.run-in .ri-opt:not([data-root])', prompt: '.nf-prompt', create: '.new-form-actions .primary',
+      choose: '.nf-project, .m-nc-place', folder: '.run-in .ri-opt:not([data-root]), .m-nc-btn[data-folder]', prompt: '.nf-prompt', create: '.new-form .btn.primary',
     };
     const sel = selectors[spot.mode];
     const el = spot.mode === 'plus' ? projectPlus() : sel && $(sel);
@@ -466,7 +471,7 @@ function Spotlight({ step, steps, st, helpOpen, deps }) {
       const r = target(step, getState());
       if (r && e.clientX >= r.x - PAD && e.clientX <= r.x + r.w + PAD && e.clientY >= r.y - PAD && e.clientY <= r.y + r.h + PAD) return;
       if (step === 'space' && e.target.closest?.('.ns-dialog, .start-actions')) return;
-      if ((step === 'project' || step === 'chat') && e.target.closest?.('.new-form, .row-project, .xterm, .first-message, .m-composer, .m-project-head, .m-new-chat-row')) return;
+      if ((step === 'project' || step === 'chat') && e.target.closest?.('.new-form, .m-new-chat, .row-project, .xterm, .first-message, .m-composer, .m-project-head, .m-compose')) return;
       if ((step === 'map' || step === 'reply') && e.target.closest?.('.map-view')) return;
       if (step === 'palette' && e.target.closest?.('.palette')) return;
       leaveTour(steps);

@@ -52,14 +52,14 @@ namespace Real
             return SystemIcons.Application;
         }
 
-        public TrayIcon(Func<bool> windowInFront)
+        public TrayIcon(Func<bool> windowInFront, string worn = null)
         {
             this.windowInFront = windowInFront;
             menu = new ContextMenuStrip { ShowImageMargin = false, ShowCheckMargin = true };
             menu.Opening += (s, e) => Rebuild();
             icon = new NotifyIcon
             {
-                Icon = SmallIcon(),
+                Icon = AppIcons.Load(worn, SystemInformation.SmallIconSize),
                 Text = "Real",
                 ContextMenuStrip = menu,
                 Visible = true,
@@ -75,11 +75,7 @@ namespace Real
             icon.BalloonTipClosed += (s, e) => balloonAgent = null;
         }
 
-        static Icon SmallIcon()
-        {
-            var size = SystemInformation.SmallIconSize;
-            try { return new Icon(AppIcon, size); } catch { return AppIcon; }
-        }
+        public void Wear(string id) => icon.Icon = AppIcons.Load(id, SystemInformation.SmallIconSize);
 
         void Rebuild()
         {

@@ -56,6 +56,10 @@ const xdg = (name, fallback) => (process.env[name] ? path.resolve(process.env[na
 export const OPENCODE_DATA_DIR = path.join(xdg('XDG_DATA_HOME', '.local/share'), 'opencode');
 export const OPENCODE_STATE_DIR = path.join(xdg('XDG_STATE_HOME', '.local/state'), 'opencode');
 export const OPENCODE_CONFIG_DIR = process.env.OPENCODE_CONFIG_DIR ? path.resolve(process.env.OPENCODE_CONFIG_DIR) : path.join(xdg('XDG_CONFIG_HOME', '.config'), 'opencode');
+export const ORBIT_AGENT_BIN = process.env.ORBIT_AGENT_BIN || 'orbit-agent';
+// Orbit's own folder: settings, chats, what it learned (ORBIT_AGENT_HOME moves it, as it does for orbit-agent). Not
+// ORBIT_HOME, which is Real's.
+export const ORBIT_AGENT_DIR = process.env.ORBIT_AGENT_HOME ? path.resolve(process.env.ORBIT_AGENT_HOME) : path.join(HOME, '.orbit-agent');
 // Separate Claude accounts live here, one config dir each (ctx reads the same CLAUDE_ACCOUNTS_DIR).
 export const CLAUDE_ACCOUNTS_DIR = path.resolve(process.env.ORBIT_CLAUDE_ACCOUNTS_DIR || process.env.CLAUDE_ACCOUNTS_DIR || path.join(HOME, '.claude-accounts'));
 // Separate Codex accounts are created here (one folder per Space), like ctx's ~/.claude-accounts.
@@ -170,11 +174,17 @@ const CONFIG_DEFAULTS = {
   activeDays: 21,
   autosaveSeconds: 15, // ctx autosave interval for Spaces with open windows; 0 turns it off
   remote: { enabled: false, token: null },
+  // Features with a switch: on, unless config.json turns one off ("features": {"journalActions": false}).
+  // journalActions: AJournal captures from chats (⇧⌘J, Remember This…), Work on this, reminders.
+  // sessionSearch: the chat search (⌘K, Go to Chat, the iPhone) and the router's history matches.
+  // proactive: the proactive layer (lib/brain.js): the orb, its moments in their chats, the levels.
+  features: { journalActions: true, sessionSearch: true, proactive: true },
 };
 
 export function loadConfig() {
   const file = readJson(CONFIG_FILE, {});
   const cfg = { ...CONFIG_DEFAULTS, ...file, remote: { ...CONFIG_DEFAULTS.remote, ...(file.remote || {}) } };
+  cfg.features = Object.fromEntries(Object.entries(CONFIG_DEFAULTS.features).map(([k, on]) => [k, typeof file.features?.[k] === 'boolean' ? file.features[k] : on]));
   if (process.env.ORBIT_PORT) cfg.port = Number(process.env.ORBIT_PORT);
   // the user's own arguments for an agent, or null: what the chat's permissions say (lib/permissions.js)
   if (!Array.isArray(cfg.claudeArgs)) cfg.claudeArgs = null;
@@ -187,6 +197,11 @@ export function saveRemoteConfig(remote) {
   const file = readJson(CONFIG_FILE, {});
   file.remote = { ...(file.remote || {}), ...remote };
   writeJsonAtomic(CONFIG_FILE, file);
+}
+
+// A feature that is off answers like a route that is not there.
+export function requireFeature(config, name) {
+  if (!config.features?.[name]) throw new HttpError(404, { error: 'feature_off', message: 'This feature is off in this version of Real.' });
 }
 
 export function newToken() {
@@ -202,6 +217,8 @@ export function loadState() {
     settings: s.settings && typeof s.settings === 'object' ? s.settings : {},
     routerExamples: Array.isArray(s.routerExamples) ? s.routerExamples : [],
     links: s.links && typeof s.links === 'object' ? s.links : {},
+    // Tidy Up (lib/tidy.js): the period, whether it runs by itself, the last batch, what the windows hold
+    tidy: s.tidy && typeof s.tidy === 'object' ? s.tidy : {},
     // the proactive layer: its level per Space and project, the kinds muted per Space ("No more like this") and quiet
     // hours ({from, to}, null for none; absent means the default)
     proactive: {
