@@ -1018,7 +1018,14 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   chat, its project, its question or last reply, a time line from the request to now on a scale that gives the last hours
   the most room, and how long it waits, works or is silent; on the phone page and in a narrow window there is no time line. It opens on
   the picked chat's team, else the largest; names above the list switch teams. Click = the chat's card, double-click or
-  Enter opens the chat, arrows walk the rows, Esc closes the card, then goes back to the Map. One shared clock drives every blinking dot (sidebar, tabs, status bar, mobile, Map); it runs only while
+  Enter opens the chat, arrows walk the rows, Esc closes the card, then goes back to the Map.
+  **The iPhone app** (`RealKit/Teams.swift`, `RealKit/MapRoutes.swift`, `MapView.swift`, `TeamList.swift`) has the same
+  leads, groups and words from the same `/api/graph` (read when the Map shows and when chats come or go) and `talk`
+  events. A lead's chip has the mark with its number (no bar). A tap on the mark shows the team: its lines, everyone else
+  back; the Map moves only when a part of the team is off screen. The mark again, or a tap beside the chats, shows the
+  whole Map where it was. A tap on the chat itself opens its card as before. **Map | Team** is at the top left; a row opens
+  the chat's card. A server whose `delegates` edges have no `at` field is from before teams: no marks, no Team.
+  One shared clock drives every blinking dot (sidebar, tabs, status bar, mobile, Map); it runs only while
   some chat works or waits for input, and stops while the page is hidden and with reduced motion. Click a region to zoom (breadcrumb, Esc
   steps out), hover for a tooltip, click a chat for a card (Open, Open to the Side, Open in VS Code, Move to project, Pin,
   Send), double-click opens. Search and Today/Week/Month/All chips filter (the phone page and a narrow window: one

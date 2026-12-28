@@ -41,7 +41,7 @@ SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the cont
   back to them). **Add to Chat…** in a note's menu: pick a chat and the note is attached to its message there; a new
   chat gets it in its first message. A note opened from a chat (Remember This, or touch and hold in the chat's
   **Notes**) has **Add to This Chat** first. Nothing is sent until you send.
-- **Map**: the Map of the Mac app: Spaces as regions, projects as blocks, chats as chips; tap to zoom, a chat for its
+- **Map**: the Map of the Mac app: Spaces as regions, projects as blocks, chats as chips; tap to zoom, a lead's mark for its team (and Team as a list), a chat for its
   card.
 - **Go to Chat**: a tap on a chat's title (⌘K): back to the chat before, its project's other chats, Needs you, the
   chats opened last; typing searches Space, project and chat names together, then prompts and replies. **Next** next
@@ -87,7 +87,7 @@ It needs the latest Real for Mac (+ → Connect iPhone…) on a Mac with Apple s
   `NewSpaceView` (New Space, New project),
   `ChatView` + `ChatModel` + `MessageViews` + `Terminal` + `SlashList`, `JournalStore` + `JournalView` + `JournalHome` +
   `NoteCard` + `NoteEditor`, `Consent` (permission to send), `MapLayout` + `MapView`
-  (a port of `web/src/components/map/layout.js`), `PairView`, `Components`, `Theme`, `Notifications` (permission,
+  (a port of `web/src/components/map/layout.js`), `TeamList` (the Map's Team), `PairView`, `Components`, `Theme`, `Notifications` (permission,
   the APNs token to the Mac, a tap opens the chat).
 - `RealNotify/` is the Notification Service Extension: it opens a sealed notification (`RealKit/Push.swift`) with the
   key the app keeps in the Keychain group they share (`Real.entitlements`, `RealNotify/RealNotify.entitlements`).
@@ -173,6 +173,9 @@ Debug builds take launch arguments for design work and screenshots (Xcode → Sc
   `-RealChatFile <name>` and a file, `-RealChatNotes '(<note id>,…)'` and those Journal notes as cards.
 - `-RealAuto <seconds>` then answers the opened chat's question with option `-RealAutoAnswer N`, or sends its draft;
   `-RealMapAfter <seconds>` delays `-RealMapFocus` (the app preview's moves, `ios/AppStore/preview.mjs`).
+- `-RealTeams fleet|many|none|old`: a lead chat with 12 helpers in three Spaces; 140 chats, a lead with 26 and a helper
+  that leads three; no teams; a Mac from before teams. `-RealMapTeam <chat id>` taps that lead's mark, `-RealMapList YES`
+  opens Team.
 - `-RealProactive on|off|quiet|paused|looking|away|none` shows the proactive layer with four moments waiting (`a12`,
   `a8`, `a3` and an idea; the same without this argument), off in every Space, with nothing waiting, in its quiet hours,
   looking now, with the Mac away, or a Mac without it (no orb). `-RealOrb YES` starts with the orb's sheet open; `-RealPush <chat id>|idea` as if the

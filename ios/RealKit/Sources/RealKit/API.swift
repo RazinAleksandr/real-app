@@ -63,6 +63,8 @@ public struct Agent: Codable, Identifiable, Sendable, Hashable {
   /// up to then are that chat's.
   public let branchOf: String?
   public let branchedAt: Double?
+  /// The chat that made this one (`orbit new`): it leads it (Teams.swift).
+  public let parent: String?
   /// A chat a Mac hub passes on from another machine: that machine (the first 8 characters of its hostId).
   public let machine: String?
   /// Proactive sent it a message (ms): a violet ring on its row until the chat is looked at after that turn (`seen`).
@@ -480,6 +482,8 @@ public struct RealAPI {
     let body: [String: Any] = ["q": q, "includeOther": includeOther, "prefix": prefix]
     return try JSONDecoder().decode(ChatSearch.self, from: try await call("POST", "/api/agents/search", json: body)).results
   }
+  /// Who gave work to whom and when, with this machine's own ids; nil from a Mac from before teams.
+  public func teamLinks() async throws -> [TeamLink]? { TeamLinks.decode(try await call("GET", "/api/graph")) }
   public func spaces() async throws -> [Space] { try await get("/api/spaces", as: [Space].self).map { $0.onMachine(suffix) } }
 
   /// New Space: a name and a folder on the Mac (`~/…` or a full path), created when missing. The Mac's refusals

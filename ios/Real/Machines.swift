@@ -19,6 +19,8 @@ final class Machine: Identifiable {
   var relay: RelayClient?
   var agents: [Agent] = []
   var spaces: [Space] = []
+  /// Who gave work to whom (the Map's teams); nil: not read yet, or a Real from before teams.
+  var links: [TeamLink]?
   var loaded = false
   /// When it last answered: an offline machine says how long ago.
   var lastSeen: Date?
