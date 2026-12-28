@@ -5170,7 +5170,7 @@ try {
       watch(p);
       await p.addInitScript((o) => { globalThis.__orbitIntros = o; }, { list, start: 300, quiet: 300, known: true, ...opts });
       await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
-      await p.waitForSelector('.home');
+      await p.waitForSelector('.home, .settings-page'); // the tab that was open comes back
       return p;
     };
     const seen = (p) => p.evaluate(() => JSON.parse(localStorage.getItem('orbit.introsSeen.fixtures') || '[]'));
