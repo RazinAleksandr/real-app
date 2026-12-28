@@ -135,6 +135,9 @@ The owner presses **Release This Version** (or it goes out by itself if they cho
 `site/site.config.json` `iosAppUrl` = the App Store link, Apple's badges in `site/static/badges/` (site/README.md), and
 README's "coming to the App Store" lines become the link. The site goes live with the next merge into `main`.
 
+Android gets the same features from the relay (the Mac skill, "Android and the phone page"). When the iPhone version has
+something the relay's page does not have yet, say so in the report.
+
 ## 8. Report
 
 In the owner's language, short: the version and build; where it is (TestFlight, in review, live); what is in it

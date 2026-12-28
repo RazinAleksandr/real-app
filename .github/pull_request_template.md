@@ -2,6 +2,8 @@
 
 <!-- For the user first: what they see or can do now. Then anything a reviewer should know. -->
 
+<!-- One phone app's screens changed and not the other's? Add a line: "Android: why not" or "iPhone: why not" (AGENTS.md). -->
+
 ## Checks
 
 CI runs the server units, the web smoke test and the relay smoke test (`checks`), and the privacy scan. These run on

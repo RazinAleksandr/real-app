@@ -128,14 +128,27 @@ curl -sI https://github.com/RazinAleksandr/real-app/releases/latest/download/Rea
 brew update -q && brew info --cask razinaleksandr/real/real | head -1     # real (...): X.Y.Z
 ```
 
-## 7. The owner's copy
+## 7. Android and the phone page (the relay)
+
+Real for Android opens the page the relay serves, so it stays on the old version until the relay is deployed. Do it with
+every release, from the release commit; the owner's request for the release covers it. Never from `deploy`.
+
+```sh
+cd real-main/relay && npm ci && npm run deploy                              # real-main is at the release commit
+curl -s https://real-relay.real-agents.workers.dev/ | grep -o 'assets/index-[^"]*'   # the same names as in relay/public/index.html
+```
+
+Phones get the new page the next time Real opens. When something under `android/` changed (icon, colours, manifest), the
+app itself needs a new version too (`android/README.md`, "A release").
+
+## 8. The owner's copy
 
 ```sh
 cd real-main && ./app/build.sh install
 defaults read /Applications/Real.app/Contents/Info.plist CFBundleShortVersionString     # X.Y.Z
 ```
 
-## 8. Report
+## 9. Report
 
 In the owner's language, short: the version and its link; what is in it (the CHANGELOG section, as it reads in What's
 New); what is not in it yet (branches still in progress); the checks with counts; how users get it. Real 0.4.0 and
