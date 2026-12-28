@@ -9,9 +9,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.dp
 
-private fun icon(d: String) = lazy {
+private fun icon(d: String, filled: Boolean = false) = lazy {
     ImageVector.Builder(defaultWidth = 22.dp, defaultHeight = 22.dp, viewportWidth = 16f, viewportHeight = 16f)
-        .addPath(addPathNodes(d), stroke = SolidColor(Color.Black), strokeLineWidth = 1.2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
+        .addPath(addPathNodes(d), fill = if (filled) SolidColor(Color.Black) else null, stroke = SolidColor(Color.Black), strokeLineWidth = 1.2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
         .build()
 }
 
@@ -66,7 +66,6 @@ object Icons {
     val paperclip by icon("M10.5 4.5 5.6 9.4a1.3 1.3 0 0 0 1.9 1.9l5-5a2.6 2.6 0 0 0-3.7-3.7l-5.1 5.1a3.9 3.9 0 0 0 5.5 5.5l4.3-4.3")
     val waveform by icon("M2.5 6.5v3M5.25 4v8M8 2.5v11M10.75 5v6M13.5 6.5v3")
     val sparkle by icon("M8 2.5 9.2 6.8 13.5 8 9.2 9.2 8 13.5 6.8 9.2 2.5 8 6.8 6.8Z")
-    val flame by icon("M9 1.7c.3 2 1.2 3.2 2.3 4.3 1 1 1.7 2.2 1.7 3.8a5 5 0 0 1-10 0c0-1.5.6-2.7 1.5-3.6.2 1.2.8 1.9 1.7 2.1C5.9 5.6 6.9 3.2 9 1.7Z")
     val pause by icon("M5.5 3.5v9M10.5 3.5v9")
     val stop by icon("M5 4h6a1 1 0 0 1 1 1v6a1 1 0 0 1 -1 1h-6a1 1 0 0 1 -1 -1v-6a1 1 0 0 1 1 -1Z")
     val bell by icon("M4 11V7a4 4 0 0 1 8 0v4l1.2 1.5H2.8L4 11ZM6.6 14a1.5 1.5 0 0 0 2.8 0")
@@ -74,4 +73,5 @@ object Icons {
     val circle by icon("M2.5 8a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0 -11 0Z")
     val updown by icon("M5.500 6.200 8 3.700l2.500 2.500M5.500 9.800 8 12.300l2.500-2.500")
     val square by icon("M4.5 3h7a1.5 1.5 0 0 1 1.5 1.5v7a1.5 1.5 0 0 1 -1.5 1.5h-7a1.5 1.5 0 0 1 -1.5 -1.5v-7a1.5 1.5 0 0 1 1.5 -1.5Z")
+    val flameFilled by icon("M9 1.7c.3 2 1.2 3.2 2.3 4.3 1 1 1.7 2.2 1.7 3.8a5 5 0 0 1-10 0c0-1.5.6-2.7 1.5-3.6.2 1.2.8 1.9 1.7 2.1C5.9 5.6 6.9 3.2 9 1.7Z", filled = true)
 }

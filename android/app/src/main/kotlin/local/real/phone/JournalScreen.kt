@@ -166,7 +166,7 @@ private fun BoxScope.NewNoteButton(onClick: () -> Unit) = Box(
 /** "5 weeks in a row · 50 notes this year on 21 days" */
 @Composable
 private fun InsightsLine(i: JournalHome.Insights) = Row(Modifier.padding(horizontal = 20.dp).padding(bottom = 14.dp), Arrangement.spacedBy(5.dp)) {
-    if (i.weeks > 0) Glyph(Icons.flame, 17.dp, palette.flame)
+    if (i.weeks > 0) Glyph(Icons.flameFilled, 17.dp, palette.flame)
     val number = SpanStyle(palette.text, fontWeight = FontWeight.SemiBold)
     Words(buildAnnotatedString {
         fun add(n: Int, one: String, many: String) { withStyle(number) { append("$n") }; append(" " + if (n == 1) one else many) }

@@ -52,6 +52,10 @@ data class Palette(
     val failed = if (dark) Color(0xFFFF6961) else Color(0xFFCB1010)
     /** The weeks in a row with a note. */
     val flame = Color(if (dark) 0xFFFF9F0A else 0xFFFF9500)
+    /** Proactive's own hues, clear of the status colours (the orb's sphere), one of them for words and one under white words. */
+    val orb = if (dark) listOf(Color(0xFF2FD3C0), Color(0xFF4C8DFF), Color(0xFFA274FF)) else listOf(Color(0xFF12A594), Color(0xFF2F6FDE), Color(0xFF7D4FE0))
+    val proactive = Color(if (dark) 0xFF8F82F8 else 0xFF5F54E0)
+    val proactiveButton = Color(0xFF5F54E0)
     /** A tab's count, as iOS shows it. */
     val badge = Color(0xFFD70015)
 

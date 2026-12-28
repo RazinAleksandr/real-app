@@ -14,7 +14,7 @@ const ios = arg('--ios', path.join(android, '..', 'ios'));
 const web = arg('--web', path.join(android, '..', 'web'));
 
 const USED = ['settings', 'plus', 'sort', 'info', 'close', 'chevronRight', 'chevronDown', 'back', 'search', 'pin', 'folder', 'inbox', 'chat', 'archive', 'terminal', 'people',
-  'link', 'branch', 'journal', 'image', 'trash', 'copy', 'more', 'check', 'arrowUp', 'file', 'clock', 'pencil', 'globe', 'tool', 'layers', 'map', 'keyboard', 'text', 'send', 'compose', 'command', 'moon', 'lock', 'camera', 'qr', 'paste', 'play', 'window', 'share', 'select', 'bookmark', 'mic', 'paperclip', 'waveform', 'sparkle', 'flame', 'pause', 'stop', 'bell', 'upload', 'circle', 'updown', 'square'];
+  'link', 'branch', 'journal', 'image', 'trash', 'copy', 'more', 'check', 'arrowUp', 'file', 'clock', 'pencil', 'globe', 'tool', 'layers', 'map', 'keyboard', 'text', 'send', 'compose', 'command', 'moon', 'lock', 'camera', 'qr', 'paste', 'play', 'window', 'share', 'select', 'bookmark', 'mic', 'paperclip', 'waveform', 'sparkle', 'pause', 'stop', 'bell', 'upload', 'circle', 'updown', 'square'];
 const src = fs.readFileSync(path.join(web, 'src', 'icons.jsx'), 'utf8');
 // names of this app's own, drawn in the same way
 const OWN = {
@@ -45,7 +45,9 @@ const draw = (body) => {
 const icons = {};
 for (const [, name, body] of src.slice(src.indexOf('const P = {')).matchAll(/^ {2}(\w+): (\([\s\S]*?^ {2}\)|<[^\n]+),$/gm)) icons[name] ??= body;
 Object.assign(icons, OWN);
-const lines = USED.filter((k) => icons[k]).map((k) => `    val ${k} by icon("${draw(icons[k])}")`);
+// drawn filled, under a name of its own
+const FILLED = { flameFilled: 'flame' };
+const lines = [...USED.filter((k) => icons[k]).map((k) => `    val ${k} by icon("${draw(icons[k])}")`), ...Object.entries(FILLED).map(([k, from]) => `    val ${k} by icon("${draw(icons[from])}", filled = true)`)];
 const missing = USED.filter((k) => !icons[k]);
 fs.writeFileSync(path.join(android, 'app/src/main/kotlin/local/real/phone/Icons.kt'), `// Real's 16 px line icons. Written by scripts/generate.mjs from web/src/icons.jsx: change them there.
 package local.real.phone
@@ -58,9 +60,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.dp
 
-private fun icon(d: String) = lazy {
+private fun icon(d: String, filled: Boolean = false) = lazy {
     ImageVector.Builder(defaultWidth = 22.dp, defaultHeight = 22.dp, viewportWidth = 16f, viewportHeight = 16f)
-        .addPath(addPathNodes(d), stroke = SolidColor(Color.Black), strokeLineWidth = 1.2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
+        .addPath(addPathNodes(d), fill = if (filled) SolidColor(Color.Black) else null, stroke = SolidColor(Color.Black), strokeLineWidth = 1.2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
         .build()
 }
 
@@ -79,7 +81,7 @@ const block = (mark, nth = 0) => {
   return JSON.parse(text.replace(/\\\\n/g, '\\n'));
 };
 const reply = swift.slice(swift.indexOf('static let streamingReply = """') + 31).split('"""')[0].replace(/\\\n\s*/g, '').split('\n').map((l) => l.trim()).join('\n').trim();
-const demo = { spaces: block('static var spaces:'), agents: block('static var agents:'), plan: block('guard agentId == "a1"', 1), notes: block('static var notes:').notes, streamingReply: reply };
+const demo = { spaces: block('static var spaces:'), agents: block('static var agents:'), plan: block('guard agentId == "a1"', 1), notes: block('static var notes:').notes, proactive: block('static var proactive:'), streamingReply: reply };
 fs.mkdirSync(path.join(android, 'app/src/main/assets'), { recursive: true });
 fs.writeFileSync(path.join(android, 'app/src/main/assets/demo.json'), JSON.stringify(demo, null, 1) + '\n');
 console.log(`${lines.length} icons${missing.length ? `, not in icons.jsx: ${missing.join(' ')}` : ''}; demo: ${demo.spaces.length} Spaces, ${demo.agents.length} chats, ${demo.plan.length} messages`);

@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -251,11 +252,11 @@ private fun Header(note: Note, go: (Route) -> Unit, pick: () -> Unit, remind: (D
     val at = note.remindAt?.takeIf { store.actions }
     fun openChat(id: String) { if (model.agent(id) == null) error("That chat is no longer here.") else model.opening = id }
     @Composable
-    fun link(text: String, run: () -> Unit) = Words(text, Type.note.copy(fontWeight = FontWeight.SemiBold), Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = run).heightIn(min = 48.dp).padding(horizontal = 8.dp, vertical = 14.dp), palette.link)
+    fun RowScope.link(text: String, run: () -> Unit) = Words(text, Type.note.copy(fontWeight = FontWeight.SemiBold), Modifier.alignByBaseline().clip(CircleShape).clickable(role = Role.Button, onClick = run).heightIn(min = 48.dp).wrapContentHeight().padding(horizontal = 8.dp), palette.link)
     @Composable
-    fun line(icon: ImageVector?, text: String, action: @Composable () -> Unit) = Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+    fun line(icon: ImageVector?, text: String, action: @Composable RowScope.() -> Unit) = Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         if (icon != null) Glyph(icon, 16.dp)
-        Words(text, Type.note, Modifier.weight(1f, fill = false), palette.secondary)
+        Words(text, Type.note, Modifier.weight(1f, fill = false).alignByBaseline(), palette.secondary)
         action()
     }
     if (at != null && !note.isDue(now)) Row(Modifier.background(palette.fill, CircleShape).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
