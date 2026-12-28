@@ -33,7 +33,7 @@ import { opencodeHasHistory, opencodeRuntime } from './lib/opencode.js';
 import { allIPv4, isLoopback, redeemPairCode, remoteInfo, requestToken } from './lib/remote.js';
 import { addTerminalClient } from './lib/deliver.js';
 import { listCommands } from './lib/commands.js';
-import { hasSubscriptions, notifyPayload, pushInfo, reminderPayload, sendPush, subscribe, unsubscribe } from './lib/push.js';
+import { forgetDevice, hasSubscriptions, notifyPayload, pushInfo, reminderPayload, sendPush, subscribe, unsubscribe } from './lib/push.js';
 import { clearDevicePush, firstStartPairing, hasPushDevices, hostIdentity, internalOk, newOffer, onRelayChange, pushToDevices, relayEnabled, relayInfo, relayUrl, revokeDevice, setDevicePush, setRelayEnabled, startRelay, stopRelay } from './lib/relay.js';
 import { cleanUploads, saveUpload } from './lib/uploads.js';
 import { JournalVoice } from './lib/journal-voice.js';
@@ -744,11 +744,16 @@ async function api(req, res, url, auth = {}) {
     newOffer();
     return relayInfo({ local: true });
   }
-  if (m === 'DELETE' && (mm = p.match(/^\/api\/relay\/devices\/([^/]+)$/))) return revokeDevice(decodeURIComponent(mm[1]));
+  if (m === 'DELETE' && (mm = p.match(/^\/api\/relay\/devices\/([^/]+)$/))) {
+    const id = decodeURIComponent(mm[1]);
+    const r = revokeDevice(id);
+    forgetDevice(id);
+    return r;
+  }
   if (p === '/api/push' && m === 'GET') return pushInfo();
   if (m === 'POST' && p === '/api/push/subscribe') {
     const b = await readBody(req);
-    return subscribe(b.subscription, b.label);
+    return subscribe(b.subscription, b.label, auth.relay ? auth.device : null);
   }
   if (m === 'POST' && p === '/api/push/unsubscribe') return unsubscribe((await readBody(req)).endpoint);
   // The Real iPhone app's notifications (APNs through the relay): only the phone itself, through the relay.
