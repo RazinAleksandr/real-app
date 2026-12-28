@@ -10,8 +10,8 @@ import {
   useApp, closeAccountDialog, closeSignIn, openSignIn, openAccountDialog, setSpaceAccount, accountSignedIn, accountById, errorToast, loadAccounts, toast,
 } from '../state.js';
 import {
-  cx, accountLabel, accountWho, accountDetail, accountTooltip, accountDir, accountKind, accountProblem, isDefaultAccount, isSignedOut, notInstalled, spaceAccount, claudeInstall,
-  AGENT_KINDS, AGENT_NAMES, AGENT_SHORT, isServerHost, agentKindOf, sharedAccount, signsInTerminal, SIGN_IN_COMMAND,
+  cx, accountLabel, accountWho, accountDetail, accountTooltip, accountDir, accountKind, accountProblem, isDefaultAccount, isSignedOut, notInstalled, spaceAccount, chatAccounts, claudeInstall,
+  AGENT_KINDS, AGENT_NAMES, AGENT_SHORT, agentKindOf, isServerHost, sharedAccount, signsInTerminal, SIGN_IN_COMMAND,
 } from '../lib.js';
 import { Spinner } from './common.jsx';
 import { useFocusReturn } from '../focus.js';
@@ -150,7 +150,7 @@ export function AcceptPermissions({ machine = null, where, command }) {
   return (
     <p className="install-cli accept-cli" role="alert">
       <b>Claude Code has a warning for you to accept first.</b> With Full Access it edits files and
-      runs commands without asking. On {machine ? machine.name : 'the computer with Real'}, run this in {where}, accept if you agree, then press Create again:
+      runs commands without asking. On {machine ? machine.name : 'the computer with Real'}, run this in {where}, accept if you agree, then try again:
       <button type="button" title="Copy" onClick={() => copy(command, 'Copied')}>
         <code>{command}</code>
       </button>
@@ -163,7 +163,7 @@ export function AcceptPermissions({ machine = null, where, command }) {
 export function NewChatAccount({ space, kind = 'claude', value, onChange }) {
   const all = useApp((s) => s.accounts);
   const own = spaceAccount(space, kind);
-  const choices = space.machine ? [] : (all || []).filter((a) => accountKind(a) === kind); // another machine's are not listed here
+  const choices = chatAccounts(space, kind, all);
   const acc = choices.find((a) => a.id === value) || own;
   if (!acc || notInstalled(acc)) return null; // the form says how to install it
   const problem = accountProblem(acc);
@@ -179,7 +179,7 @@ export function NewChatAccount({ space, kind = 'claude', value, onChange }) {
         {choices.map((a) => (
           <option key={a.id} value={a.id}>
             {accountLabel(a)}
-            {a.id === own?.id ? ` (${space.title}'s)` : ''}
+            {a.id === own?.id ? ' · This Space' : ''}
             {isSignedOut(a) ? ' · not signed in' : ''}
           </option>
         ))}

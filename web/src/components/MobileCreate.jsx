@@ -1,12 +1,11 @@
 // Creating from the narrow window (and the phone's browser), as in the sidebar: New Space as a screen of its own ("+"
-// by Spaces on Home), New project as a name field at the top of a Space's Projects, and the New chat form as a screen. The rules match the iPhone app (SPEC.md,
+// by Spaces on Home) and New project as a name field at the top of a Space's Projects (New chat is MobileNewChat.jsx). The rules match the iPhone app (SPEC.md,
 // "Phone navigation"): the folder follows the name until edited, the server's refusal shows under the fields.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
-import { useApp, getState, setState, createSpace, createProject, closeNewForm, openNewForm, visibleSpaces } from '../state.js';
-import { suggestSpaceFolders, defaultSpaceFolder, folderTitle, shortPath, projectTitle } from '../lib.js';
+import { useApp, getState, setState, createSpace, createProject } from '../state.js';
+import { suggestSpaceFolders, defaultSpaceFolder, folderTitle, shortPath } from '../lib.js';
 import { Spinner } from './common.jsx';
-import NewAgentForm from './NewAgentForm.jsx';
 import { useFolderNote } from './SpaceDialog.jsx';
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -16,21 +15,23 @@ export const openNewSpaceScreen = () => setMobile({ newSpace: true });
 const closeNewSpaceScreen = () => setMobile({ newSpace: false });
 
 // Esc leaves a create screen from wherever the keyboard is in it.
-function useEsc(open, leave) {
+export function useEsc(open, leave) {
+  const act = useRef(leave);
+  act.current = leave;
   useEffect(() => {
     if (!open) return undefined;
     const onEsc = (e) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return;
       e.preventDefault();
-      leave();
+      act.current();
     };
     window.addEventListener('keydown', onEsc);
     return () => window.removeEventListener('keydown', onEsc);
-  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open]);
 }
 
 // The header of a create screen: Cancel, the title, the action.
-function CreateTop({ title, sub, onCancel, action }) {
+export function CreateTop({ title, sub, onCancel, action }) {
   return (
     <header className="m-create-top">
       <button type="button" className="m-switcher-cancel" onClick={onCancel} data-back="form">
@@ -228,37 +229,6 @@ export function NewProjectField({ space, onDone }) {
       </div>
       <div className={error ? 'm-create-error' : 'm-create-hint'} role={error ? 'alert' : undefined}>
         {error || `A new folder in ${shortPath(space.root)}`}
-      </div>
-    </div>
-  );
-}
-
-// The New chat form as a sheet of its own (the desktop shows it in the sidebar), with the Space to start it in.
-export function NewChatScreen() {
-  const form = useApp((s) => s.newForm);
-  const spaces = useApp((s) => s.spaces);
-  const showOther = useApp((s) => s.settings.showOther);
-  const space = form ? spaces.find((x) => x.id === form.spaceId) : null;
-  useEsc(!!form && !!space, closeNewForm);
-  if (!form || !space) return null;
-  const choices = visibleSpaces({ spaces, settings: { showOther } }).filter((x) => !x.virtual);
-  return (
-    <div className="m-switcher m-create m-new-chat" role="dialog" aria-label="New chat">
-      <CreateTop title="New chat" sub={form.projectId ? `${space.title} › ${projectTitle(space, form.projectId)}` : space.title} onCancel={closeNewForm} />
-      <div className="m-create-body">
-        {choices.length > 1 && (
-          <label className="m-field m-nc-space">
-            <span className="m-field-label">Space</span>
-            <select className="m-input" value={space.id} onChange={(e) => openNewForm({ spaceId: e.target.value, projectId: null })}>
-              {choices.map((x) => (
-                <option key={x.id} value={x.id}>
-                  {x.title}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        <NewAgentForm key={form.nonce} form={form} space={space} />
       </div>
     </div>
   );

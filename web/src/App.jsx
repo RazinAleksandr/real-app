@@ -13,7 +13,7 @@ import { JournalPanel } from './components/Journal.jsx';
 import Palette, { close as dismissPalette } from './components/Palette.jsx';
 import Mobile from './components/Mobile.jsx';
 import { SimpleList } from './components/Simple.jsx';
-import { NewChatScreen } from './components/MobileCreate.jsx';
+import { NewChatScreen } from './components/MobileNewChat.jsx';
 import { TitleBar, StatusBar, DemoBar } from './components/Chrome.jsx';
 import { ShareDialog } from './components/ShareChat.jsx';
 import { ContextMenu, Toasts, Dialog, QuickPick } from './components/Overlays.jsx';
