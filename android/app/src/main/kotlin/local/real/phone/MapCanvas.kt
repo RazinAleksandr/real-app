@@ -259,7 +259,7 @@ private class Drawing(val on: DrawScope, val state: MapState, val p: Palette, va
             drawRoundRect(accent(r.spaceId), at, size, CornerRadius(radius), alpha = fill * fade)
             drawRoundRect(accent(r.spaceId), at, size, CornerRadius(radius), if (r.kind == MapLayout.Kind.GENERAL) dashes else line(1f), border * fade)
             // the Space root's anchor in its General header
-            if (r.kind == MapLayout.Kind.GENERAL) layout.hubs[r.spaceId]?.let { drawRoundRect(accent(r.spaceId), Offset(it.x - 5, it.y - 5), Size(10f, 10f), CornerRadius(3f), alpha = 0.9f * fade) }
+            if (r.kind == MapLayout.Kind.GENERAL && MapLayout.HEAD * zoom >= 19) layout.hubs[r.spaceId]?.let { drawRoundRect(accent(r.spaceId), Offset(it.x - 5, it.y - 5), Size(10f, 10f), CornerRadius(3f), alpha = 0.9f * fade) }
         }
     }
 
@@ -319,7 +319,8 @@ private class Drawing(val on: DrawScope, val state: MapState, val p: Palette, va
         if (!MapBox(c.x - 26, c.y - 10, 52f, 26f).meets(view)) return@run
         if (state.selected == m.chat.id) drawCircle(p.text, 4.5f + 4 / zoom, Offset(c.x, c.y), 0.85f, line(2f))
         if (!m.status.blinks) status(m, 1f)
-        if (zoom >= 1.8f) words(names.fitted(m.agent.title, DOT_NAME, 46 * FINE, 16), c.x, c.y + 6.5f, p.secondary, alpha(m), align = 0.5f, top = true)
+        // as wide as its place in the grid: two names never run into each other
+        if (zoom >= 1.8f) words(names.fitted(m.agent.title, DOT_NAME, 24 * FINE, 16), c.x, c.y + 6.5f, p.secondary, alpha(m), align = 0.5f, top = true)
     }
 
     /** A status dot with its halo; "off" is a hollow ring. */

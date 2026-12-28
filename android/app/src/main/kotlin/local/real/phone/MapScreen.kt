@@ -81,7 +81,7 @@ fun MapScreen(go: (Route) -> Unit) {
     val state = viewModel<MapState>(key = if (model.demo == null) "map" else "demo-map")
     val scope = rememberCoroutineScope()
     val still = stillMotion()
-    remember(state, scope, still) { state.enter(scope, still) }
+    DisposableEffect(state, scope, still) { state.enter(scope, still); onDispose {} }
 
     val range = MapRange.entries.firstOrNull { it.name == model.mapRange } ?: MapRange.ALL
     val spaces = model.visibleSpaces
