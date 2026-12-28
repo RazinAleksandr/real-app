@@ -654,20 +654,22 @@ Every Space starts at **Off**: nothing is looked at until you pick a level. `"fe
   wakes it), then the Spaces with their newest chats. Each row: the status dot, the name, Space › project, the last
   thing that happened and when. A group shows eight chats, then **Show N more**. The chips on top (**All**,
   Northwind, Research…) narrow the lists to one Space, with how many of its chats need you (then a row names only the
-  project); the iPhone remembers the chip. The computer menu at the top right lists the computers, with
-  **Computers…**, **Add Computer…** and About Real.
+  project); the iPhone remembers the chip.
+- **Settings** (the gear at the top right of Spaces): **Theme** (System, Light or Dark), **Open Chats In** (Terminal or
+  Chat), **Notifications** (opens iOS Settings), **Computers**, **AI Services** (what is sent, and your permission),
+  the privacy policy, support and **About Real**. In the demo, **Leave the Demo** is here too.
 - **Several computers**: the iPhone can be paired with more than one: a Mac, and Real on a server or in a Coder
   workspace, with no Mac needed. On the server run `orbit pair` (a new server prints the same on its first start): a QR
-  code, the link under it and "Scan with Real on your iPhone: Add Computer → Scan". **Add Computer…** has **Scan QR
+  code, the link under it and "Scan with Real on your iPhone: Add Computer → Scan". **Settings → Computers → Add Computer…** has **Scan QR
   Code** and **Paste Link**: when you are in the server's terminal on the iPhone itself (an SSH app), copy the link and
   tap Paste Link. Their Spaces show in one list; with more than one computer each Space and chat names its computer in
-  grey, and the Spaces of a computer that is offline are dimmed (open them to see what was there). **Computers…**
-  shows each one's state; swipe to rename or remove it. Notifications come from every computer, and a tap opens the
+  grey, and the Spaces of a computer that is offline are dimmed (open them to see what was there). **Settings →
+  Computers** shows each one's state; swipe to rename or remove it. Notifications come from every computer, and a tap opens the
   chat on the one that sent it. New Space asks where the folder is. AJournal is the first computer's.
 - **Getting started**: after the first pairing (or the demo), a short tour: the chat that needs you (or the first
   one) in a spotlight, then the Map tab. Opening the chat and the Map check the steps off. A tap outside the spotlight
   or **Skip** leaves a **Get started** list over the tab bar ("N of 3", the next step's button, **Show Me**); its
-  title folds it, × closes it. **About Real** (in the computer menu) has **Take the Tour** and **Show Checklist**. An
+  title folds it, × closes it. **About Real** (in Settings) has **Take the Tour** and **Show Checklist**. An
   iPhone paired before this version never starts it on its own.
 - Tap the pencil at the top of Spaces, a Space or a project to open **New Chat**. The first message and name
   are optional. Pick Claude Code, Codex, Antigravity, Qwen Code, Kimi Code or OpenCode when available. The agent picker shows the sign-in
@@ -729,8 +731,8 @@ Every Space starts at **Off**: nothing is looked at until you pick a level. `"fe
   you can read everything; the next try asks again. One answer covers every computer. Change it in **About Real** → **AI
   Services**. The demo never asks, as it sends nothing.
 - Without a Mac, **Try the Demo** on the iPhone app's pairing screen opens sample Spaces, chats and notes. Everything
-  can be tried there and nothing is sent; leave it with *Leave* in the banner or the menu at the top right of Spaces.
-  The same menu has **About Real**: the version, **AI Services**, the privacy policy, support and the source code.
+  can be tried there and nothing is sent; leave it with *Leave* in the banner or in Settings (the gear at the top right of Spaces).
+  Settings also has **About Real**: the version, **AI Services**, the privacy policy, support and the source code.
 - When the iPhone can't reach the Mac (any of its machines), the banner under the title says why: *No connection* (the iPhone's network or
   the relay) or *offline* (the Mac is asleep, off, or Real isn't running there). It reconnects by itself. If the Mac
   removed the iPhone, the app goes back to pairing and says so. With the camera off for Real, Paste takes the pairing

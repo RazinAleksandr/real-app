@@ -120,6 +120,7 @@ final class ConsentWindow {
     let before = scene.keyWindow
     let w = UIWindow(windowScene: scene)
     w.windowLevel = .normal + 1
+    w.overrideUserInterfaceStyle = AppTheme.saved.style
     w.rootViewController = UIViewController()
     w.rootViewController?.view.backgroundColor = .clear
     window = w

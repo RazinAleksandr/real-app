@@ -14,9 +14,13 @@ struct RealApp: App {
         .environment(model)
         .environment(tour)
         .tint(Theme.accent)
+        .onAppear { AppTheme.saved.apply() }
     }
     .onChange(of: phase) { _, now in
-      if now == .active { model.foreground() }
+      if now == .active {
+        AppTheme.saved.apply()
+        model.foreground()
+      }
     }
   }
 }
