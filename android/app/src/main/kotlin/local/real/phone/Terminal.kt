@@ -187,7 +187,7 @@ class TerminalSession(private val model: AppModel, val agentId: String, private 
         val was = typing
         scope.launch {
             // the question takes the keyboard away: it comes back with the answer
-            if (model.maySend()) { socket?.send(h.toString()); typing = was }
+            if (model.maySend()) { socket?.send(h.toString()); delay(400); typing = was }
             held = null
         }
     }
