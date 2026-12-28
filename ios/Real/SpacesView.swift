@@ -656,7 +656,7 @@ struct SpaceView: View {
 }
 
 /// One project's chats (nil: General): the pinned ones first, then the newest; chats asleep for more than two days
-/// wait behind "Show N older". New Chat comes first.
+/// wait behind "Show N older". The pencil above starts one.
 struct ProjectView: View {
   @Environment(AppModel.self) private var model
   let spaceId: String
@@ -668,12 +668,10 @@ struct ProjectView: View {
     let list = model.ordering.filter { $0.spaceId == spaceId && $0.projectId == projectId }
     let order = ChatOrder.project(list, now: Date.now.timeIntervalSince1970 * 1000)
     List {
-      if space?.isOther == false {
-        Button { model.newChat = .init(spaceId: spaceId, projectId: projectId, exact: true) } label: {
-          Label("New Chat", systemImage: "square.and.pencil").frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
-        }
-        .disabled(!model.isReachable(spaceId))
-        .accessibilityHint("Starts a chat in \(model.projectTitle(space, projectId)).")
+      if list.isEmpty {
+        Text(space?.isOther == false ? "No chats here yet. Start one with the pencil above." : "No chats here yet.")
+          .font(.subheadline)
+          .foregroundStyle(.secondary)
       }
       ForEach(order.shown) { row($0) }
       if older {
