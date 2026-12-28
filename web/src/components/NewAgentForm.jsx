@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useApp, getState, setState, machineFor, accountById, createFromForm, openChatDraft, closeNewForm, openAgent, errorToast, defaultRunIn, rememberRunIn, defaultRunInCopy, rememberRunInCopy, newChatKind, rememberAgentKind } from '../state.js';
-import { MOD, cx, isSignedOut, rootLabel, projectFolderLabel, shortPath, spaceAccount, notInstalled, claudeInstall, AGENT_KINDS, AGENT_NAMES, AGENT_INSTALL } from '../lib.js';
+import { MOD, cx, isSignedOut, rootLabel, projectFolderLabel, shortPath, spaceAccount, chatAccount, notInstalled, claudeInstall, AGENT_KINDS, AGENT_NAMES, AGENT_INSTALL } from '../lib.js';
 import { inProjectFolder, markStep, useTourExample } from '../tour.js';
 import { Spinner } from './common.jsx';
 import { useFocusReturn } from '../focus.js';
@@ -31,7 +31,8 @@ export function useNewChat(form, space, { keepCopy = true } = {}) {
   const machine = useApp((s) => machineFor(space, s)); // where its agents run, when not here
   // The account picked for this chat, per agent; unset = the Space's.
   const [picked, setPicked] = useState({});
-  const account = picked[agentKind] || spaceAccount(space, agentKind)?.id || null;
+  const accounts = useApp((s) => s.accounts);
+  const account = chatAccount(space, agentKind, accounts, picked[agentKind])?.id || null;
   // Per agent too; unset = the default in Settings.
   const [allowed, setAllowed] = useState({});
   const permissionsInfo = usePermissions(space.id)?.agents[agentKind];

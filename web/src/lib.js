@@ -537,6 +537,33 @@ export const accountLabel = (acc) => acc?.label || acc?.email || (isDefaultAccou
 export const notInstalled = (acc) => acc?.problem === 'not_installed' || acc?.problem === 'outdated'; // outdated: Real runs only a newer version
 // A sign-in would help (one Real can start: not an agent that signs in inside its own chat).
 export const isSignedOut = (acc) => !!acc && acc.loggedIn === false && !notInstalled(acc) && !signsInTerminal(acc);
+// The login of an account: agent, e-mail and organization, as the server tells accounts apart (accounts.js identityOf),
+// also of a login that expired. Null without an e-mail to know it by, and for another provider's key.
+const loginOf = (a) => (a?.email && !a.provider ? [accountKind(a), a.email.toLowerCase(), a.orgId || a.orgName || ''].join('\n') : null);
+const worksRank = (a) => (a.loggedIn === false ? 2 : a.loggedIn ? 0 : 1);
+// The accounts a new chat in a Space can start on, for one agent. `all` (GET /api/accounts) lists sign-in folders; here
+// each login is one row: the Space's folder, first, for its own login, else the first folder that works. Another
+// computer's Space has only its own: the accounts there are not known here. As the iPhone's Space.accounts(of:known:).
+export function chatAccounts(space, kind, all) {
+  const own = spaceAccount(space, kind);
+  if (!own) return [];
+  const listed = space.machine ? [] : (all || []).filter((a) => accountKind(a) === kind);
+  const rows = [listed.find((a) => a.id === own.id) || own];
+  for (const a of listed) {
+    if (a.id === own.id || notInstalled(a)) continue;
+    const login = loginOf(a);
+    const i = login ? rows.findIndex((b) => loginOf(b) === login) : -1;
+    if (i < 0) rows.push(a);
+    else if (i > 0 && worksRank(a) < worksRank(rows[i])) rows[i] = a;
+  }
+  return rows;
+}
+// The row for a picked id (none: the Space's); a folder without a row of its own is its login's row.
+export function chatAccount(space, kind, all, id) {
+  const rows = chatAccounts(space, kind, all);
+  const login = loginOf((all || []).find((a) => a.id === id));
+  return rows.find((a) => a.id === id) || (login && rows.find((a) => loginOf(a) === login)) || rows[0] || null;
+}
 // Claude Code's own installer, for the computer the Space is on: another machine (machineFor), or the one Real runs on
 // (a phone shows that computer's command too).
 export const claudeInstall = (machine = null) => ((machine ? machine.host : hostCaps.host) === 'windows'

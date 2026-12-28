@@ -396,7 +396,8 @@ computer running Real, Qwen Code, Kimi Code and OpenCode the setup made in their
 - Login, org policies and background sessions are per account. Settings, skills, plugins, memory and chat history
   are shared.
 - New chats start on the Space's account. With more than one account, the New chat form has an **Account** list:
-  pick another one to run just this chat on it. Chats already running keep the account they started with; Real
+  pick another one to run just this chat on it. Folders signed in to the same account and
+  organization are one entry. Chats already running keep the account they started with; Real
   lists every account's sessions together.
 - **Claude Code on another provider**: many model services (DeepSeek, Kimi, GLM, Qwen, a company gateway) accept
   Claude Code with an Anthropic-compatible address and a key. **Add Account… → Claude → Another provider** asks for

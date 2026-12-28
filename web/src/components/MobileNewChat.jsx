@@ -5,8 +5,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import { useApp, visibleSpaces, closeNewForm, openSignIn, machineFor, machineLine } from '../state.js';
 import {
-  AGENT_NAMES, AGENT_SHORT, AGENT_INSTALL, MOD, accountDetail, accountKind, accountLabel, accountProblem, cx, isSignedOut, matchChat,
-  notInstalled, projectTitle, relTime, signsInTerminal, sortProjects, spaceAccount, worktreesOf,
+  AGENT_NAMES, AGENT_SHORT, AGENT_INSTALL, MOD, accountDetail, accountLabel, accountProblem, cx, isSignedOut, matchChat,
+  notInstalled, projectTitle, relTime, signsInTerminal, sortProjects, spaceAccount, chatAccount, chatAccounts, worktreesOf,
 } from '../lib.js';
 import { useFocusReturn } from '../focus.js';
 import { Spinner, useNow } from './common.jsx';
@@ -140,7 +140,7 @@ const CODEX_OUTSIDE = "Codex won't read the repository's AGENTS.md here.";
 // What stands in the way of an answer, over the buttons, with what to do about it.
 function Notices({ space, chat }) {
   const all = useApp((s) => s.accounts);
-  const acc = accountOf(space, chat, all);
+  const acc = chatAccount(space, chat.agentKind, all, chat.account);
   const others = chat.permissionsInfo?.modes.length > 1 && chat.permissions && chat.permissions !== chat.permissionsInfo.mode;
   const list = [
     chat.missingCli('claude') && <InstallClaude key="install" machine={chat.machine} />,
@@ -170,15 +170,6 @@ function Notices({ space, chat }) {
   return list.length > 0 && <div className="m-nc-notices">{list}<span ref={end} /></div>;
 }
 
-// The accounts one agent can start on here: the Space's own first. Another computer's are not known here.
-function accountsOf(space, kind, all) {
-  const own = spaceAccount(space, kind);
-  if (!own) return [];
-  const listed = space.machine ? [] : (all || []).filter((a) => accountKind(a) === kind);
-  return [listed.find((a) => a.id === own.id) || own, ...listed.filter((a) => a.id !== own.id && !notInstalled(a))];
-}
-const accountOf = (space, chat, all) => accountsOf(space, chat.agentKind, all).find((a) => a.id === chat.account) || spaceAccount(space, chat.agentKind);
-
 function BarButton({ icon, label, title, sub, warn, disabled, onClick, ...rest }) {
   return (
     <button type="button" className="m-nc-btn" aria-label={`${label}: ${title}${sub ? `, ${sub}` : ''}`} disabled={disabled} onClick={onClick} {...rest}>
@@ -194,7 +185,7 @@ function BarButton({ icon, label, title, sub, warn, disabled, onClick, ...rest }
 function AgentButton({ space, chat, onClick }) {
   const all = useApp((s) => s.accounts);
   const kind = chat.agentKind;
-  const acc = accountOf(space, chat, all);
+  const acc = chatAccount(space, chat.agentKind, all, chat.account);
   const problem = accountProblem(acc);
   const short = notInstalled(acc) ? 'Not installed' : isSignedOut(acc) ? 'Not signed in' : signsInTerminal(acc) && acc.loggedIn === false ? 'Not set up' : null;
   return <BarButton icon={<AgentMark kind={kind} />} label="Agent" title={AGENT_NAMES[kind]} sub={short || accountLabel(acc)} warn={!!problem} data-agent={kind} data-account={acc?.id} onClick={onClick} />;
@@ -321,7 +312,7 @@ function AgentPage({ space, chat, onBack }) {
     if (id) chat.pickAccount(id, kind);
     onBack();
   };
-  const sets = chat.kinds.map((kind) => [kind, accountsOf(space, kind, all)]);
+  const sets = chat.kinds.map((kind) => [kind, chatAccounts(space, kind, all)]);
   const row = (kind, a, several) => {
     const missing = chat.missingCli(kind);
     const problem = accountProblem(a);
@@ -330,7 +321,7 @@ function AgentPage({ space, chat, onBack }) {
         key={`${kind}:${a?.id}`}
         icon={<AgentMark kind={kind} />}
         title={several ? accountLabel(a) : AGENT_NAMES[kind]}
-        sub={missing && kind !== 'claude' ? `Install: ${AGENT_INSTALL[kind]}` : problem || (several ? [accountDetail(a), a.id === spaceAccount(space, kind)?.id && `${space.title}'s`].filter(Boolean).join(' · ') : accountLabel(a))}
+        sub={missing && kind !== 'claude' ? `Install: ${AGENT_INSTALL[kind]}` : problem || (several ? [accountDetail(a), a.id === spaceAccount(space, kind)?.id && 'This Space'].filter(Boolean).join(' · ') : accountLabel(a))}
         warn={!!problem}
         disabled={missing}
         on={kind === chat.agentKind && (!several || a?.id === chat.account)}

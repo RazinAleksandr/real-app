@@ -4871,6 +4871,11 @@ select.m-input {
   line-height: 18px;
   white-space: normal;
 }
+/* an account's organization reads to its end */
+.m-nc-row[data-account] .m-nc-title {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .m-nc-side {
   flex: none;
   font-size: 14px;

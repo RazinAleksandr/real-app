@@ -538,7 +538,7 @@ try {
     await page.click('.row-section:has-text("General") .row-action');
     await page.waitForSelector('.new-form .nf-account-pick');
     const options = await page.locator('.new-form .nf-account-pick option').allInnerTexts();
-    expect(options.length === 4 && options[0] === 'Fabrikam' && /^northwind \(Northwind's\) · not signed in$/.test(options[1])
+    expect(options.length === 4 && options[0] === 'northwind · This Space · not signed in' && options[1] === 'Fabrikam'
       && options[2] === 'Fabrikam Labs' && options[3] === 'Contoso', `options: ${JSON.stringify(options)}`);
     await page.selectOption('.new-form .nf-account-pick', 'default');
     expect((await page.locator('.new-form .nf-account').count()) === 0, 'signed-out line stays for a signed-in pick');
@@ -6797,6 +6797,55 @@ try {
       expect(sent.projectId === 'atlas' && sent.prompt === 'Measure the cold start' && sent.name === 'cold-start' && sent.permissions === 'ask' && !!sent.account && /atlas-main$/.test(sent.checkout), JSON.stringify(sent));
     } finally {
       await ctx.close();
+    }
+  });
+
+  await check('New chat: one account per login, however many folders are signed in to it (the Space\'s first, a working one before an expired one; another provider and a folder without an e-mail stay apart), in the sidebar and on the phone, where the Space\'s organization reads whole', async () => {
+    for (const width of [1440, 360]) {
+      const ctx = await browser.newContext({ viewport: { width, height: 800 } });
+      const p = await ctx.newPage();
+      watch(p);
+      try {
+        await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+        const phone = width < 768;
+        await p.waitForSelector(phone ? '.m-space-row:has-text("Research")' : '.ab-space[data-space="research"]');
+        // Research runs on `default`, user@fabrikam.example of Fabrikam
+        await p.evaluate(() => globalThis.__orbitFixtureFolders([
+          { id: 'fab-2', like: 'default', email: 'User@Fabrikam.example' },
+          { id: 'org-old', like: 'default', orgId: 'org-9', orgName: 'TV - Team of the Long Name', loggedIn: false, problem: 'expired' },
+          { id: 'org-new', like: 'default', orgId: 'org-9', orgName: 'TV - Team of the Long Name' },
+          { id: 'glm', like: 'default', provider: { host: 'api.example', model: 'glm-5' } },
+          { id: 'empty-1', like: 'northwind' },
+        ]));
+        const want = 'default,northwind,fabrikam-labs,contoso,org-new,glm,empty-1';
+        if (phone) {
+          await p.click('.m-space-row:has-text("Research")');
+          await p.click('.m-space .m-compose');
+          await p.click('.m-nc-btn[data-agent]');
+          const rows = p.locator('.m-nc-row[data-agent="claude"]');
+          await p.waitForSelector('.m-nc-row[data-account="glm"]');
+          const got = (await rows.evaluateAll((l) => l.map((e) => e.dataset.account))).join();
+          expect(got === want, `rows on the phone: ${got}`);
+          const own = await rows.first().innerText();
+          expect(/Fabrikam/.test(own) && /This Space/.test(own), `the Space's row: ${own}`);
+          const cut = await rows.locator('.m-nc-title, .m-nc-sub').evaluateAll((l) => l.filter((e) => e.scrollWidth > e.clientWidth).map((e) => e.textContent));
+          expect(!cut.length, `cut: ${cut}`);
+        } else {
+          await p.click('.ab-space[data-space="research"]');
+          await p.waitForSelector('.space-view .pane-title:has-text("Research")');
+          await p.keyboard.press('Meta+n');
+          await p.waitForSelector('.nf-account-pick option[value="glm"]', { state: 'attached' });
+          const got = (await p.locator('.nf-account-pick option').evaluateAll((l) => l.map((e) => e.value))).join();
+          expect(got === want, `options in the sidebar: ${got}`);
+          expect((await p.locator('.nf-account-pick').inputValue()) === 'default', 'the Space\'s account is not picked');
+          // the folder picked turns into another folder of a login that has a row: that row stands for it
+          await p.selectOption('.nf-account-pick', 'org-new');
+          await p.evaluate(() => globalThis.__orbitFixtureLoginChange('org-new', { email: 'user@fabrikam.example', orgId: 'f0a1b2c3-0001', orgName: 'Fabrikam' }));
+          await p.waitForFunction(() => document.querySelector('.nf-account-pick').value === 'default');
+        }
+      } finally {
+        await ctx.close();
+      }
     }
   });
 
