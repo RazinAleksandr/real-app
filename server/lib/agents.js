@@ -28,7 +28,7 @@ export function terminalRuntime(kind) {
 
 // Where Claude Code keeps a session's transcript: ~/.claude/projects/<cwd with non-alphanumerics as '-'>/<id>.jsonl
 // (`projects` is shared by every account).
-function transcriptPath(a) {
+export function transcriptPath(a) {
   if (!a.cwd) return null;
   return path.join(CLAUDE_DIR, 'projects', a.cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${a.id}.jsonl`);
 }
@@ -400,6 +400,7 @@ export class Agents {
     if (from) {
       const r = this.registry.resolve(from);
       if (r.agent) this.registry.addLink(r.agent.id, a.id);
+      if (r.agent) this.onReport?.(r.agent, a, text); // lib/chat-share.js: a closed Space's words
     }
     return { ok: true, via };
   }
