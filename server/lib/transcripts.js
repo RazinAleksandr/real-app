@@ -236,10 +236,10 @@ export async function scanTranscripts() {
   if (dirty) scheduleSave();
   const hist = historyCounts();
   const out = new Map();
-  for (const [file, { info }] of cache) {
+  for (const [file, { info, mtimeMs }] of cache) {
     const prev = out.get(info.sessionId);
     if (!prev || info.lastActive > prev.lastActive) {
-      out.set(info.sessionId, { ...info, file, userCount: Math.max(info.userCount, hist.get(info.sessionId) || 0) });
+      out.set(info.sessionId, { ...info, file, mtimeMs, userCount: Math.max(info.userCount, hist.get(info.sessionId) || 0) });
     }
   }
   return out;
