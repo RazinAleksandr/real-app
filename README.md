@@ -1,38 +1,63 @@
 <p><a href="https://real-agents.dev/"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/en/hero-phone.svg"><img align="top" width="100%" src="demo/assets/readme/en/hero.svg" alt="Real. Stop reading code. Talk to your agents. The place you share with Claude Code, Codex and other coding agents: a map of who is on what, and a journal you both read. For people who run many sessions at once. In the picture: the Map with the Spaces Acme and Side project; a blue thread runs from the headline through the chat fix-login-bug and on down the page."></picture></a></p>
 
-<p><a href="https://real-agents.dev/media/clip.mp4"><img width="100%" src="demo/assets/readme/demo.gif" alt="Real in 15 seconds, with sample data: answer a chat from the phone while the Map shows every Space; the agent explains a bug with sticky notes on the board; AJournal on the Mac and the phone; Proactive suggests the next step and the chat starts working. Click for the video."></a></p>
+You have six agents running. One finished ten minutes ago. One asked you a yes-or-no question before lunch and has done
+nothing since. To find out which, you go through the tabs one by one.
 
-**Real** is a free, open-source app for Mac and Windows where you work with coding agents through chats instead of code.
-It is for people who run several projects at once: chats are grouped by client or company, and you share a journal and
-a drawing board with the agents. Real runs Claude Code, Codex, Google Antigravity, Qwen Code, Kimi Code and OpenCode,
-and every chat stays a normal session that your terminal can open too.
+In Real, the chats that wait for you are on the first screen, each with the agent's last message.
+
+<p><img width="100%" src="demo/assets/readme/needs-you.png" alt="Home in Real, the block Needs you: four chats that wait for an answer and a reminder. Each card has the chat’s name, how long ago it stopped, the agent’s last message, such as “Cursor or page number?”, and its client and project."></p>
+
+**Real** is a free, open-source app for Mac and Windows. It runs Claude Code, Codex, Google Antigravity, Qwen Code,
+Kimi Code and OpenCode, and sorts their chats by project and client. Pick a folder you work in, and the chats that
+already ran there show up.
 
 [Website](https://real-agents.dev/) · [Guide](docs/guide.md) · [Releases](https://github.com/RazinAleksandr/real-app/releases) · **English** · [Русский](README.ru.md) · [简体中文](README.zh-CN.md)
 
-The orb at the top of the window is Real's proactive layer, off until you turn it on for a Space. It points out work that looks forgotten or half-done (a question you owe, broken work, the next step, an idea) right in the chat it is about, and you answer **Yes**, **Later** or **No**. A slider sets how much it says; nothing is sent without your Yes.
+### An agent has been waiting since lunch
 
-## How Real differs from Orca and T3 Code
+<kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>I</kbd> opens the chat that has waited longest. Press it again for the next one. When you
+are away from the Mac, your iPhone gets a notification and you answer there (the app is in beta; any phone's browser can
+open the chat too). This covers the chats you run in Real; for sessions open in another terminal, see
+[below](#before-you-install).
 
-All three are open source, run several coding agents side by side and can be used from a phone. The daily work in them
-is different:
+### You solved this two weeks ago, in some chat
 
-- **Checking what the agent did.** In Orca each task gets its own copy of the repository (a Git worktree), so
-  parallel tasks don't touch each other's files. You read the diff, comment on lines and open a pull request. T3 Code also
-  has diffs, line comments and pull requests; a separate copy is optional there. Real has no diff view and no pull
-  request screen. You ask the agent about its work and try the result, and when you want to read the code, you open it in
-  VS Code. A chat runs in the folder you pick, and two chats in one folder change the same files. Real shows your
-  worktrees but does not make them.
-- **Working for several clients.** In Real each client or company is a Space with its own folder, chats, and Claude and
-  Codex accounts. A new chat starts on the account of its Space. In Orca you switch the active account, and new
-  sessions use it. In T3 Code you add each account as a provider and pick one for the thread.
-- **Notes and sketches.** Real has a journal (text, pictures, voice recordings) and a drawing board. Agents can read
-  both and add to them. Orca has a Markdown editor for files in the workspace and an Excalidraw plugin. We found no
-  journal or board in the T3 Code guide (December 2026).
+<kbd>⌘</kbd> <kbd>K</kbd> searches what you and the agents wrote, in all six agents. Chats from before you installed Real
+are there too.
 
-Take Orca or T3 Code if you review changes line by line and open pull requests in the app, if you need a desktop app for
-Linux, or if your agent is not one of the six above. T3 Code can also change the agent in the middle of a thread. Take
-Real if you run projects for several clients and checking the result is enough for you more often than reading the diff.
-[The full table](https://real-agents.dev/compare/) compares Real with ten apps.
+<p><img width="100%" src="demo/assets/readme/find-chat.png" alt="⌘K with “latency” typed: three chats, each with its client, its project and the line that matched."></p>
+
+### The client's task ran on your personal account
+
+Each client is a Space with its own folder and its own Claude and Codex logins. A new chat starts on the login of its
+Space, and two clients can run at the same time.
+
+<p><img width="100%" src="demo/assets/readme/two-accounts.png" alt="Two Spaces side by side, Acme and Side project. Each shows the Claude account it uses: a work one and a personal one."></p>
+
+### You wanted to fix a typo and got a new branch
+
+A chat in Real starts in the folder you pick, and the folder doesn't have to be a Git repository. Real never makes a
+branch or a worktree. When two agents will edit the same files, make a worktree yourself or ask an agent to; Real shows
+it under the same project.
+
+### Before you install
+
+- **What it sends.** The app has no sign-up and no telemetry. It checks GitHub for new versions. If you connect a phone, your chats
+  reach it through our relay, end-to-end encrypted: the relay sees only ciphertext. A phone's browser can also
+  connect over Tailscale, without the relay.
+- **What agents may do.** New chats start in the agent's own Auto mode: it does routine work and asks about what it
+  finds risky. You can switch to asking about every edit and command, or to full access.
+- **Agents already running in your terminal.** Real lists them as "runs elsewhere" and can't tell when they wait. **Move
+  here** closes the session in that terminal and continues it in Real with the same history.
+- **Leaving.** The chats are the agents' own sessions. `claude --resume` opens them without Real.
+
+### When Orca or T3 Code is the better choice
+
+You review diffs and open pull requests in the same window, you want a separate worktree made for every task, or you
+work on a Linux desktop. Orca and T3 Code do that and Real doesn't.
+[The comparison](https://real-agents.dev/compare/) has the details and what users complain about, Real included.
+
+<p><a href="https://real-agents.dev/media/clip.mp4"><img width="100%" src="demo/assets/readme/demo.gif" alt="Real in 15 seconds, with sample data: answer a chat from the phone while the Map shows every Space; the agent explains a bug with sticky notes on the board; AJournal on the Mac and the phone; Proactive suggests the next step and the chat starts working. Click for the video."></a></p>
 
 ## Install
 

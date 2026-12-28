@@ -37,6 +37,16 @@
     <li><b>Claude Code desktop:</b> not documented. The others: not stated.</li>
   </ul>
 
+  <h2 id="complaints">What users complain about</h2>
+  <p>Their own words, with the date and what has changed since. Checked on December 29, 2026.</p>
+  <ul>
+    <li><b>Finding the chat that waits, Orca.</b> "updated threads are easy to miss while scrolling" (<a href="https://github.com/stablyai/orca/discussions/25461" rel="noopener">October 5</a>, 20 upvotes, open). An experimental Threads view has come since; <a href="https://github.com/stablyai/orca/discussions/25461" rel="noopener">on December 21</a> a user wrote that it does not solve this for them.</li>
+    <li><b>Too much at once, Orca.</b> "It's just way too overwhelming in the beginning" (<a href="https://github.com/stablyai/orca/discussions/52424" rel="noopener">November 29</a>). A maintainer answered that they are simplifying the first steps.</li>
+    <li><b>A worktree for every edit, Orca.</b> "Anything you do, even quick edits starts with a worktree" (<a href="https://news.ycombinator.com/item?id=50313454" rel="noopener">October 31</a>). Partly fixed: Orca's guide now describes <a href="https://orca.dev/docs/model/worktrees" rel="noopener">folder projects</a> that share one folder.</li>
+    <li><b>Telemetry, T3 Code.</b> Called a "telemetry debacle" on Hacker News (<a href="https://news.ycombinator.com/item?id=51079021" rel="noopener">December 27</a>). Today its guide <a href="https://github.com/pingdotgg/t3code/blob/main/docs/user/telemetry.md" rel="noopener">lists what is sent</a>; it is on by default and can be turned off. Orca's is <a href="https://orca.dev/docs/telemetry" rel="noopener">on until you opt out</a> too.</li>
+    <li><b>Real.</b> No diff view and no pull requests. Two chats in one folder change the same files. A session open in another terminal shows as "runs elsewhere", so Real can't tell when it waits. An agent in one Space can list the chats of the others and write to them. The <code>orbit tail</code> command reads only Claude Code's background sessions (<a href="https://github.com/RazinAleksandr/real-app/issues/264" rel="noopener">#264</a>, open). The Windows installer isn't code-signed.</li>
+  </ul>
+
   <h2 id="pick">Which one fits</h2>
   <ul>
     <li><b>You review every change as a diff and ship pull requests from the tool:</b> Conductor, T3 Code, Orca, Paseo, or the agents' own apps. Real has no diff view or PR flow, on purpose.</li>
