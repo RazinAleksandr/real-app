@@ -54,6 +54,25 @@ func newChatChecks() {
     space.accounts(of: "claude", known: known).map(\.id) == ["n", "default"] && space.accounts(of: "claude", known: []).map(\.id) == ["n"]
       && space.accounts(of: "codex", known: known).isEmpty && own.who == "dev@n.example" && own.detail == "N" && known[0].detail == nil
       && space.accounts!.qwen!.who == "qwen3" && space.accounts!.qwen!.isSignedOut && !known[1].isSignedOut)
+  // /api/accounts lists sign-in folders: several can be signed in to one login. /api/spaces does not say the org's id.
+  let team: Space = decode(#"{"id":"t","title":"T","accounts":{"claude":{"id":"t","agent":"claude","loggedIn":true,"email":"Dev@n.example","orgName":"Team"},"codex":{"id":"codex","agent":"codex","loggedIn":true,"email":"dev@n.example"}}}"#)
+  let folders: [Space.Account] = decode(
+    #"""
+    [{"id":"default","agent":"claude","loggedIn":true,"email":"dev@n.example","orgId":"1","orgName":"Team"},
+     {"id":"t","agent":"claude","loggedIn":true,"email":"Dev@n.example","orgId":"1","orgName":"Team"},
+     {"id":"b-old","agent":"claude","loggedIn":false,"problem":"expired","email":"dev@n.example","orgId":"2","orgName":"Team"},
+     {"id":"b-new","agent":"claude","loggedIn":null,"email":"dev@n.example","orgId":"2","orgName":"Team"},
+     {"id":"b","agent":"claude","loggedIn":true,"email":"DEV@n.example","orgId":"2","orgName":"Team"},
+     {"id":"b2","agent":"claude","loggedIn":true,"email":"dev@n.example","orgId":"2","orgName":"Team"},
+     {"id":"glm","agent":"claude","loggedIn":true,"email":"dev@n.example","orgId":"1","provider":{"host":"api.example","model":"glm"}},
+     {"id":"none1","agent":"claude","loggedIn":false},{"id":"none2","agent":"claude","loggedIn":false},
+     {"id":"codex","agent":"codex","loggedIn":true,"email":"dev@n.example"},{"id":"codex-x","agent":"codex","loggedIn":true,"email":"dev@n.example"}]
+    """#)
+  let rows = team.accounts(of: "claude", known: folders).map { $0.id ?? "" }
+  check("new chat: one row per login, the Space's first, a folder that works before one that expired", rows == ["t", "b", "glm", "none1", "none2"], "\(rows)")
+  check("new chat: one row per login of Codex too", team.accounts(of: "codex", known: folders).map(\.id) == ["codex"])
+  let picked = ["default", "b-old", "b2", "glm", "gone", nil].map { team.account(of: "claude", picked: $0, known: folders)?.id ?? "" }
+  check("new chat: a folder a draft kept is its login's row", picked == ["t", "b", "b", "glm", "t", "t"], "\(picked)")
   let hub: Space = decode(#"{"id":"r~abc","title":"R","machine":"abc","accounts":{"claude":{"id":"default"}}}"#)
   let old: Space = decode(#"{"id":"o","title":"O","accounts":{"claude":{"email":"a@b.example","loggedIn":true}}}"#)
   check(

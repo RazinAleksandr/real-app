@@ -107,6 +107,13 @@ extension Space.Account {
   /// It cannot answer before someone signs in.
   public var isOut: Bool { isSignedOut || problem == "expired" }
 
+  /// The login: agent, e-mail and organization, as the Mac tells accounts apart (server/lib/accounts.js identityOf), also
+  /// of a login that expired. Nil when there is no e-mail to know it by, and for another provider's key.
+  var login: [String]? {
+    guard provider == nil, let agent, let email, !email.isEmpty else { return nil }
+    return [agent, email.lowercased(), [orgId, orgName].compactMap { $0 }.first { !$0.isEmpty } ?? ""]
+  }
+
   /// Which account it is, in one line: the e-mail, else what the Mac calls it; nil when it says neither.
   public var who: String? { [signsInInChat ? nil : email, label].compactMap { $0 }.first { !$0.isEmpty } }
   /// The organization or plan, when it is not said already.
@@ -117,13 +124,38 @@ extension Space.Account {
 
 extension Space {
   /// The accounts a new chat here can start on, for one agent: the Space's own first, then the machine's others that
-  /// `known` lists (`GET /api/accounts`; empty from a Mac without it).
+  /// `known` lists (`GET /api/accounts`; empty from a Mac without it). The Mac lists sign-in folders; here each login is
+  /// one row: the Space's folder for its own login, else the first folder that works.
   public func accounts(of kind: String, known: [Account]) -> [Account] {
     let own = accounts?[kind]
     // a Space passed on by a hub: the hub's accounts are another machine's
     let rest = machine != nil ? [] : known.filter { $0.agent == kind && $0.id != nil && $0.id != own?.id && $0.problem != "not_installed" && $0.problem != "outdated" }
     guard let own else { return [] }
-    return [own] + (own.id == nil ? [] : rest)
+    guard own.id != nil else { return [own] }
+    var rows = [own]
+    // the Space's own as the list has it: only there it says the organization's id
+    var logins = [(known.first { $0.id == own.id && $0.agent == kind } ?? own).login]
+    func rank(_ a: Account) -> Int { a.isOut ? 2 : a.loggedIn == true ? 0 : 1 }
+    for a in rest {
+      if let login = a.login, let i = logins.firstIndex(of: login) {
+        if i > 0, rank(a) < rank(rows[i]) { rows[i] = a }
+      } else {
+        rows.append(a)
+        logins.append(a.login)
+      }
+    }
+    return rows
+  }
+
+  /// The account a chat starts on with `id` picked (nil: the Space's). A folder that is not a row of its own is its
+  /// login's row.
+  public func account(of kind: String, picked id: String?, known: [Account]) -> Account? {
+    let list = accounts(of: kind, known: known)
+    guard let id, let first = list.first else { return list.first }
+    if let row = list.first(where: { $0.id == id }) { return row }
+    func login(_ id: String?) -> [String]? { known.first { $0.id == id && $0.agent == kind }?.login }
+    guard let mine = login(id) else { return first }
+    return list.first { login($0.id) == mine } ?? first
   }
 }
 
