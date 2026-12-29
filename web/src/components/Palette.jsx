@@ -183,7 +183,7 @@ function buildCommands(s) {
     // a narrow window has no room for the other one
     !s.narrow && !s.isMobile && { id: 'layout', label: s.simple ? 'Switch to Desktop Layout' : 'Switch to Mobile Layout', run: switchLayout },
   ].filter(Boolean);
-  if (!RELAY_MODE) cmds.splice(2, 0, { id: 'connect-server', label: 'Computers: Add Computer…', run: () => openConnectServer() }, { id: 'connect-phone', label: 'Computers: Connect Phone…', aka: ['Computers: Connect iPhone…', 'Computers: Connect Android…'], run: () => openConnectPhone() });
+  if (!RELAY_MODE) cmds.splice(2, 0, { id: 'connect-server', label: 'Computers: Add Computer…', run: () => openConnectServer() }, { id: 'connect-phone', label: 'Computers: Connect Phone…', also: ['Connect iPhone…', 'Connect Android…'], run: () => openConnectPhone() });
   // Two Spaces side by side (⌥-click a Space in the left bar).
   const beside = spacesSideBySide(s);
   const others = visibleSpaces(s).filter((x) => !(beside || [s.selectedSpaceId]).includes(x.id));
@@ -258,16 +258,15 @@ let routeCache = new Map();
 
 // Does a row's name have every word that is typed?
 function isNamed(item, words) {
-  const name = ((item?.cmd && cmdNames(item.cmd).join(' ')) || item?.project?.title || item?.space?.title || item?.agent?.name || '').toLowerCase();
+  const name = (item?.cmd?.label || item?.project?.title || item?.space?.title || item?.agent?.name || '').toLowerCase();
   return words.length > 0 && words.every((w) => name.includes(w.toLowerCase()));
 }
 
-// A command's names: its label, then the ones it is also found by (`aka`: an older name, which an iPhone app from before
-// the change still tells people to look for).
-const cmdNames = (c) => [c.label, ...(c.aka || [])];
+// By its name, or by another word for it (`also`).
+const commandScore = (query, c) => bestScore(query, [c.label, ...(c.also || [])]);
 
 // The whole name of a command, its "…" or not.
-const isWholeName = (query, c) => cmdNames(c).some((name) => name.toLowerCase().replace(/…$/, '') === query.toLowerCase().replace(/(…|\.{3})$/, ''));
+const isWholeName = (query, label) => label.toLowerCase().replace(/…$/, '') === query.toLowerCase().replace(/(…|\.{3})$/, '');
 
 function PaletteInner({ initial, panel = false, onDone }) {
   const [text, setText] = useState(initial);
@@ -295,7 +294,7 @@ function PaletteInner({ initial, panel = false, onDone }) {
   const words = query.split(/\s+/).filter(Boolean);
   const commandsNow = () => (panel ? panelCommands(getState()) : buildCommands({ ...getState(), remote }));
   // a command's whole name is that command, however many words it has: it comes first and nothing is routed
-  const exact = !isCommand && !!query && commandsNow().some((c) => isWholeName(query, c));
+  const exact = !isCommand && !!query && commandsNow().some((c) => isWholeName(query, c.label));
   // "who needs me?", "what was done today?", "open the last chat about X": answered here, never routed
   const question = useMemo(() => (isCommand || exact ? null : parseQuestion(query)), [isCommand, exact, query]);
   const routeEligible = !isCommand && !exact && !question && (words.length >= 3 || query.length >= 24);
@@ -445,7 +444,7 @@ function PaletteInner({ initial, panel = false, onDone }) {
 
     if (isCommand) {
       const cmds = commandsNow()
-        .map((c) => ({ c, s: query ? bestScore(query, cmdNames(c)) : 0 }))
+        .map((c) => ({ c, s: query ? commandScore(query, c) : 0 }))
         .filter((x) => x.s >= 0)
         .sort((a, b) => b.s - a.s)
         .map(({ c }) => ({ type: 'command', cmd: c, key: `c:${c.id}` }));
@@ -513,9 +512,9 @@ function PaletteInner({ initial, panel = false, onDone }) {
     if (sps.length && !routeEligible) out.push({ title: 'Spaces', items: spaceItems(sps.slice(0, 3).map(({ sp }) => sp)) });
 
     const cmds = commandsNow()
-      .map((c) => ({ c, s: bestScore(query, cmdNames(c)) }))
+      .map((c) => ({ c, s: commandScore(query, c) }))
       .filter((x) => x.s >= 0)
-      .sort((a, b) => isWholeName(query, b.c) - isWholeName(query, a.c) || b.s - a.s)
+      .sort((a, b) => isWholeName(query, b.c.label) - isWholeName(query, a.c.label) || b.s - a.s)
       .slice(0, routeEligible ? 2 : 4)
       .map(({ c }) => ({ type: 'command', cmd: c, key: `c:${c.id}` }));
     if (cmds.length) out[exact ? 'unshift' : 'push']({ title: 'Commands', items: cmds });
