@@ -628,7 +628,7 @@ async function api(req, res, url, auth = {}) {
   if (m === 'POST' && (mm = p.match(/^\/api\/notes\/([^/]+)\/files$/))) return journal.addFile(decodeURIComponent(mm[1]), req, q.get('name'), q.get('key'));
   // Files dropped from Finder on Real.app's window come as paths: copied, from this Mac only.
   if (m === 'POST' && (mm = p.match(/^\/api\/notes\/([^/]+)\/files\/import$/))) {
-    if (!isLoopback(req.socket.remoteAddress)) throw new HttpError(403, { error: 'local_only', message: 'Only this Mac can attach files by path.' });
+    if (!owner(auth) || !isLoopback(req.socket.remoteAddress)) throw new HttpError(403, { error: 'local_only', message: 'Only this computer can attach files by path.' });
     const b = await readBody(req);
     return journal.importFile(decodeURIComponent(mm[1]), b.path, b.key);
   }
@@ -727,8 +727,9 @@ async function api(req, res, url, auth = {}) {
     if (m === 'DELETE' && !mm[2]) return cancelLogin(id);
   }
   if (p === '/api/remote') {
-    if (m === 'GET') return remoteInfo(config);
+    if (m === 'GET') return remoteInfo(config, { access: !auth.relay });
     if (m === 'POST') {
+      notPaired(auth);
       const b = await readBody(req);
       if (HEADLESS) throw new HttpError(409, { error: 'headless', message: 'This Real runs on a server: it is always reached remotely, with its access token.' });
       return setRemote(!!b.enabled, res);
@@ -737,7 +738,10 @@ async function api(req, res, url, auth = {}) {
   // Reach Real from anywhere through the relay: GET → status, pairing QR (pages on this Mac only), devices
   if (p === '/api/relay') {
     if (m === 'GET') return relayInfo({ local: owner(auth) });
-    if (m === 'POST') return setRelayEnabled(!!(await readBody(req)).enabled);
+    if (m === 'POST') {
+      notPaired(auth);
+      return setRelayEnabled(!!(await readBody(req)).enabled, { local: owner(auth) });
+    }
   }
   if (m === 'POST' && p === '/api/relay/pair') {
     if (!owner(auth)) throw new HttpError(403, { error: 'local_only', message: 'A new pairing code is made on the Mac.' });
@@ -746,6 +750,7 @@ async function api(req, res, url, auth = {}) {
   }
   if (m === 'DELETE' && (mm = p.match(/^\/api\/relay\/devices\/([^/]+)$/))) {
     const id = decodeURIComponent(mm[1]);
+    if (id !== auth.device) notPaired(auth); // a phone or another computer may take itself off the list
     const r = revokeDevice(id);
     forgetDevice(id);
     return r;
@@ -841,6 +846,10 @@ async function machinesApi(req, m, p, auth) {
 
 // Who may pair a phone: a page on this Mac, or on a server anyone with the access token, but never a phone that came
 // in through the relay.
+// How this computer is reached and by whom is not changed from a device paired with it.
+function notPaired(auth) {
+  if (auth.relay) throw new HttpError(403, { error: 'local_only', message: 'Remote access is changed in Real on this computer.' });
+}
 const owner = (auth) => !!auth.local || (HEADLESS && !!auth.ok && !auth.relay);
 
 const CORS_HEADERS = {

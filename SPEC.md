@@ -300,7 +300,7 @@ itself. Both while remote or the relay is on, if nobody has touched the Mac for 
 | POST | `/api/notes/:id/place` | `{context?}` | `Note` with `placing: true`: place it again automatically |
 | POST | `/api/notes/:id/for-chat` | `{text?}` | `{noteId, path, chatPath, excerpt}`: the note as a file to attach to a chat's message. Without `text`, `note.md` written again (so it is current); with `text` (words selected in the note), `excerpts/<sha256 of the words, 12 hex>.md`. `chatPath` is the path with `~` for the home folder. Empty `text` → 400 `empty_excerpt`; over 100,000 characters → 413 `too_large` |
 | POST | `/api/notes/:id/files?name=&key=` | raw body (≤ 30 MB) | `Note`: adds an attachment (a taken name gets `-2`). `key` (optional, 8–64 letters, digits, `-`, `_`): the client's id for the file, kept with the attachment; one sent again with the same key is attached once |
-| POST | `/api/notes/:id/files/import` | `{path, key?}` | `Note`: copies a file of the Mac in (Real.app's Finder drop). Loopback only: 403 `local_only` |
+| POST | `/api/notes/:id/files/import` | `{path, key?}` | `Note`: copies a file of the Mac in (Real.app's Finder drop, `orbit note --attach`). This computer only: 403 `local_only` |
 | GET | `/api/notes/:id/files/:name` | `?token=` for `<img>`/`<audio>` | the file, with its type and Range support (Safari plays audio by ranges) |
 | DELETE | `/api/notes/:id/files/:name` | | `Note` |
 | GET | `/api/boards` | `space` (`unsorted` = none) · `project` (`general` = none) · `cwd` | `{boards: Board[]}`, newest change first. `Board = {id, title, spaceId, projectId, createdAt, updatedAt, rev, imageAt, count, hasImage, scenePath, imagePath, mdPath}` (no drawing) |
@@ -324,9 +324,9 @@ itself. Both while remote or the relay is on, if nobody has touched the Mac for 
 | POST | `/api/remote` | `{enabled}` | same: also listens on 0.0.0.0, with token auth. 409 `headless` on a server (always on) |
 | POST | `/api/pair` | `{code}` | public, only while remote is on: the 6-digit code from the Remote panel → `{token}` + cookie. A code lives 10 min, works once, dies after 5 wrong tries (401 `bad_code`, 410 `code_expired`). Needed because an iPhone Home Screen app does not share storage with Safari |
 | GET | `/api/relay` | | `{enabled, url, status: off\|unconfigured\|connecting\|online\|offline, error, devices: [{id, label, created, lastSeen, online, push}], pair: {link, qrSvg, expiresAt}\|null}`. `pair` (the one-time QR link, 10 min) only for pages on this Mac Connect Phone… shows it; opening that dialog turns the relay on first (`POST /api/relay`). |
-| POST | `/api/relay` | `{enabled}` | same; on: a fresh pairing code and the link to the relay |
+| POST | `/api/relay` | `{enabled}` | same; on: a fresh pairing code and the link to the relay. Not from a paired device: 403 `local_only` |
 | POST | `/api/relay/pair` | | a new pairing code (this Mac only, or a signed-in page on a headless server; else 403 `local_only`) |
-| DELETE | `/api/relay/devices/:id` | | removes a paired phone and closes its sessions |
+| DELETE | `/api/relay/devices/:id` | | removes a paired phone and closes its sessions. A paired device removes only itself, else 403 `local_only` |
 | GET | `/api/people` | | `{name, people: [{id, name, since, seen, online, here, invite: {until} \| null}]}`: the people this Real knows ([docs/people.md](docs/people.md)). All `/api/people` routes: off unless `people: true` in `config.json` (then `capabilities.people` in `/api/health`); this computer and paired phones only |
 | POST | `/api/people/invite` | `{name?}` | `{id, link, until}`: a link for one person, once, 24 hours. `name`: what the others call you, needed the first time (409 `name_needed`) and kept; the computer's name is never sent |
 | POST | `/api/people/look`, `/api/people/join` | `{link, name?}` | who invites and to what, using nothing up; then joins. This computer only; 400 `bad_link`, `own_link`; 410 `offer_expired`, `bad_secret`, `unknown_device`; 503 `person_offline`, `relay_offline` |

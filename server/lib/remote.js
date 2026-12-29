@@ -128,8 +128,10 @@ export function redeemPairCode(code) {
   return pair.tries >= PAIR_TRIES ? 'code_expired' : 'bad_code';
 }
 
-export async function remoteInfo(config) {
-  const { enabled, token } = config.remote;
+// access: with the ways to sign in (a paired device has its own, and gets the same answer without them).
+export async function remoteInfo(config, { access = true } = {}) {
+  const { enabled } = config.remote;
+  const token = access ? config.remote.token : null;
   const tailscale = await tailscaleInfo(config.port);
   if (!enabled || !token) return { enabled: !!enabled, urls: [], token: token || null, qrSvg: null, pair: null, tailscale };
   const bases = localIPv4().map((ip) => `http://${ip}:${config.port}`);

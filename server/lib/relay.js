@@ -504,7 +504,7 @@ export function stopRelay() {
   link.stop();
 }
 
-export function setRelayEnabled(enabled) {
+export function setRelayEnabled(enabled, { local = true } = {}) {
   const d = load();
   d.enabled = !!enabled;
   save();
@@ -512,7 +512,7 @@ export function setRelayEnabled(enabled) {
     newOffer();
     link.start();
   } else link.stop();
-  return relayInfo({ local: true });
+  return relayInfo({ local });
 }
 
 // A server's first start (headless, no phone or computer paired yet): the relay goes on and the log shows the
