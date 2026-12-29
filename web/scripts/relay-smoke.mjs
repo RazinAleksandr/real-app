@@ -5,12 +5,19 @@ import { chromium, devices } from 'playwright';
 import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const repo = path.dirname(root);
-const PORT = Number(process.env.RELAY_SMOKE_PORT) || 47807; // the scratch Real server
+// Free now, by the system's word. A fixed number is not: Linux gives 32768-60999 to outgoing connections, the browser's too,
+// and a server cannot listen where one of them is.
+const freePort = () => new Promise((resolve, reject) => {
+  const s = net.createServer().once('error', reject);
+  s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); });
+});
+const PORT = Number(process.env.RELAY_SMOKE_PORT) || (await freePort()); // the scratch Real server
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'real-relay-smoke-'));
 const results = [];
 const errors = [];
@@ -49,21 +56,27 @@ const relay = await startDevRelay({ staticDir: path.join(repo, 'relay', 'public'
 const { ORBIT_PARENT_PID: _parent, ...env } = process.env;
 const servers = [];
 async function startServer(name, port) {
+  // Only our own: something else on the port (a `vite preview` passes /api on to the installed Real) would be switched on
+  // at the relay and paired with instead of the scratch server.
+  if (await fetch(`http://127.0.0.1:${port}/`).then(() => true, () => false)) throw new Error(`port ${port} is taken: stop what runs there, or set RELAY_SMOKE_PORT`);
   const home = path.join(TMP, name);
   fs.mkdirSync(home, { recursive: true });
   fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ port, activeDays: 1, remote: { enabled: false } }));
   fs.writeFileSync(path.join(TMP, `${name}.json`), JSON.stringify({ contexts: {} }));
-  servers.push(spawn(process.execPath, ['index.js'], {
+  const server = spawn(process.execPath, ['index.js'], {
     cwd: path.join(repo, 'server'),
-    stdio: 'ignore',
+    stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...env, ORBIT_HOME: home, ORBIT_CONTEXTS_FILE: path.join(TMP, `${name}.json`), ORBIT_PORT: String(port), ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1', ORBIT_RELAY_URL: relay.url },
-  }));
-  for (let i = 0; i < 60; i++) {
-    try {
-      if ((await apiOf(port, 'GET', '/api/health')).ok) break;
-    } catch {}
-    await sleep(250);
+  });
+  servers.push(server);
+  let said = ''; // its last words, for the message when it does not come up
+  for (const out of [server.stdout, server.stderr]) out.on('data', (d) => { said = (said + d).slice(-1000); });
+  for (const until = Date.now() + 30000; Date.now() < until; await sleep(100)) {
+    if (server.exitCode !== null || server.signalCode) throw new Error(`the server "${name}" stopped at its start: ${said.trim().replace(/\n/g, ' | ')}`);
+    if (await apiOf(port, 'GET', '/api/health').then((h) => h.ok, () => false)) return;
   }
+  server.kill();
+  throw new Error(`the server "${name}" did not answer in 30 s: ${said.trim().replace(/\n/g, ' | ')}`);
 }
 await startServer('orbit', PORT);
 
@@ -269,7 +282,7 @@ try {
     await demo.ctx.close();
   });
 
-  const OTHER = PORT + 1;
+  const OTHER = await freePort();
   await check('a link of another computer: it asks first, open or not; Cancel changes nothing, a used code leads back, Pair keeps the draft for its own computer', async () => {
     await startServer('other', OTHER);
     await apiOf(OTHER, 'POST', '/api/relay', { enabled: true });
@@ -463,7 +476,7 @@ try {
   await browser.close();
   // a server writes its state as it stops: remove its folder once it is gone
   await Promise.all(servers.map((server) => {
-    const gone = server.exitCode !== null ? Promise.resolve() : new Promise((r) => server.once('exit', r));
+    const gone = server.exitCode !== null || server.signalCode ? Promise.resolve() : new Promise((r) => server.once('exit', r));
     server.kill('SIGTERM');
     return gone;
   }));
