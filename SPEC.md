@@ -323,7 +323,7 @@ itself. Both while remote or the relay is on, if nobody has touched the Mac for 
 | GET | `/api/remote` | | `{enabled, urls: string[], token, qrSvg, pair: {code, expiresAt}\|null, tailscale: {installed, running, dnsName, httpsUrl}}`. URLs: the `tailscale serve` https address first, then Tailscale and Wi-Fi IPs; VPN tunnels (utun, ppp) are left out |
 | POST | `/api/remote` | `{enabled}` | same: also listens on 0.0.0.0, with token auth. 409 `headless` on a server (always on) |
 | POST | `/api/pair` | `{code}` | public, only while remote is on: the 6-digit code from the Remote panel → `{token}` + cookie. A code lives 10 min, works once, dies after 5 wrong tries (401 `bad_code`, 410 `code_expired`). Needed because an iPhone Home Screen app does not share storage with Safari |
-| GET | `/api/relay` | | `{enabled, url, status: off\|unconfigured\|connecting\|online\|offline, error, devices: [{id, label, created, lastSeen, online, push}], pair: {link, qrSvg, expiresAt}\|null}`. `pair` (the one-time QR link, 10 min) only for pages on this Mac Connect iPhone… shows it; opening that dialog turns the relay on first (`POST /api/relay`). |
+| GET | `/api/relay` | | `{enabled, url, status: off\|unconfigured\|connecting\|online\|offline, error, devices: [{id, label, created, lastSeen, online, push}], pair: {link, qrSvg, expiresAt}\|null}`. `pair` (the one-time QR link, 10 min) only for pages on this Mac Connect Phone… shows it; opening that dialog turns the relay on first (`POST /api/relay`). |
 | POST | `/api/relay` | `{enabled}` | same; on: a fresh pairing code and the link to the relay |
 | POST | `/api/relay/pair` | | a new pairing code (this Mac only, or a signed-in page on a headless server; else 403 `local_only`) |
 | DELETE | `/api/relay/devices/:id` | | removes a paired phone and closes its sessions |
@@ -654,13 +654,13 @@ ciphertext; nothing new is trusted. The tokens are in `ORBIT_HOME/machines.json`
   tries; `lastSeen` is when it was last online); `failed` (it removed this Real: pair again). The session reconnects
   with a backoff; once ready, the lists are read again and the events reopened.
 - **UI.** The user-facing word is **Computer** (Add Computer…, Settings → Computers, "Where: This Mac / grace"); the
-  code keeps `machine`. **Add Computer…** is next to New Space… and Connect iPhone…: in the menu of the activity bar's +,
+  code keeps `machine`. **Add Computer…** is next to New Space… and Connect Phone…: in the menu of the activity bar's +,
   New Space's Where, its Spaces' context menu, the start panel and home screen before the first Space, the home
   screen's New Space card and the palette (Computers: Add Computer…; not on the phone's web page). Its dialog lists the
   SSH hosts (a connected one says Connected), a `user@host` field, the error of the last try (no Real there: a link to
   the self-hosting docs) and "Paste a link instead" for hosts without SSH. Connected, the dialog closes: a computer
   with Spaces opens its first one; one without Spaces (or one added from Where) opens New Space with Where set to it.
-  This dialog and Connect iPhone take the keyboard as they open (the host field, Done), so nothing typed reaches the
+  This dialog and Connect Phone take the keyboard as they open (the host field, Done), so nothing typed reaches the
   chat under them, and give it back when they close (`useFocusReturn`); a chat's terminal does not take it from them.
   Tab and Shift+Tab go around their own controls (`keepTabInside`, one listener for every window over the page), and
   the app's shortcuts (Cmd+1–9, K, N, W, …) do nothing under them (`windowOpen`). On the phone's page Cmd+K still
@@ -675,7 +675,7 @@ ciphertext; nothing new is trusted. The tokens are in `ORBIT_HOME/machines.json`
   phone. Picking a computer clears the folder; Choose… then opens the folder browser on that
   computer (`GET /api/dirs?machine=`, also in Real.app), the folder check asks it, and the suggestions are its chats'
   folders. Settings → Computers lists the computers (a status dot, the state, its Real version), with Rename… (in
-  place), Remove (a second click confirms), Add Computer… and Connect iPhone….
+  place), Remove (a second click confirms), Add Computer… and Connect Phone….
   A Space of another machine has a small globe on its activity bar tile, coloured by the machine's state (online
   green, connecting blue, offline grey), and its machine's name in grey after its title in the sidebar header, on its
   home card and in the activity bar's tooltip; offline, the activity bar dims it and the name reads "Homelab · Offline, last seen 5m ago". Its chats get no Open
@@ -684,11 +684,12 @@ ciphertext; nothing new is trusted. The tokens are in `ORBIT_HOME/machines.json`
   `?fixtures=1&machines=1` adds Homelab with the Space Lab; its SSH hosts are homelab (connected), build-box (connects
   with no Space, so New Space opens on it; its home has `~/projects/api`) and gpu (no Real); any pairing link adds
   the offline "Build box".
-- **Connect iPhone…** (`PhoneDialog.jsx`, in the + menu, Settings → Computers and the palette; also on a server's own
-  page): the one place with the pairing QR of Real for iPhone. Opening it turns the relay on if it is off (the
+- **Connect Phone…** (`PhoneDialog.jsx`, in the + menu, Settings → Computers and the palette; also on a server's own
+  page): the one place with the pairing QR of the phone apps (iPhone and Android). The palette finds it by
+  "iPhone" and "Android" too: iPhone apps from before the rename say Connect iPhone…. Opening it turns the relay on if it is off (the
   Remote panel's Use from anywhere, the same switch), then shows the QR, its countdown, the copy-link button and the
   paired phones with Remove (the Remote panel's `RelaySection`). The iPhone and the phone web page name it: "On your
-  Mac: + → Connect iPhone…".
+  Mac: + → Connect Phone…".
 - **Federation is one step.** A machine's own machines are not listed here, and `/api/m/` is not passed on.
 
 ## Chat search (`server/lib/history-*.js`)
@@ -1702,7 +1703,7 @@ its dot or icon. On the phone `theme-color` follows the screen.
   lists the computers with their state, renames (a nickname on this iPhone) and removes them
   (unregisters its notifications there), **Add Computer…** is the pairing screen with **Scan QR Code** and **Paste
   Link** (the link `orbit pair` prints, for an SSH app on this iPhone that cannot scan its own screen; on a Mac:
-  + → Connect iPhone…). New Space asks Where; New chat names the Space's machine under the title and in its list. AJournal stays the first machine's. A machine that
+  + → Connect Phone…). New Space asks Where; New chat names the Space's machine under the title and in its list. AJournal stays the first machine's. A machine that
   removed this iPhone stays listed with the reason while others remain; the only one goes back to pairing as before.
   Debug: `-RealFixtureMachines YES` puts Research on "homelab" and Personal on an offline "coder-ws"; `-RealRoute
   machines` opens Settings → Computers, `-RealRoute add-computer` Add Computer…; `-RealPair "<link> <link>"` pairs several.

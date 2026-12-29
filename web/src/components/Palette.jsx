@@ -15,7 +15,7 @@ import {
 } from '../state.js';
 import { queueInput, peekSession, jumpToAgent } from '../terminals.js';
 import { post, panelHooks, enterSpace, closeSpace, saveSpace, isBusyOp } from '../app.js';
-import { bestScore, fuzzyScore, relTime, cx, MOD, CLOSE_ALL_KBD, WALL_KBD, isMac, shortPath, runsInOf, hasWindows, windowsSummary } from '../lib.js';
+import { bestScore, relTime, cx, MOD, CLOSE_ALL_KBD, WALL_KBD, isMac, shortPath, runsInOf, hasWindows, windowsSummary } from '../lib.js';
 import { StatusDot, Spinner, Marked } from './common.jsx';
 import { openJoinDialog, sharingOn } from '../share.js';
 import { parseQuestion, answerQuestion } from '../questions.js';
@@ -186,7 +186,7 @@ function buildCommands(s) {
     // a narrow window has no room for the other one
     !s.narrow && !s.isMobile && { id: 'layout', label: s.simple ? 'Switch to Desktop Layout' : 'Switch to Mobile Layout', run: switchLayout },
   ].filter(Boolean);
-  if (!RELAY_MODE) cmds.splice(2, 0, { id: 'connect-server', label: 'Computers: Add Computer…', run: () => openConnectServer() }, { id: 'connect-phone', label: 'Computers: Connect iPhone…', run: () => openConnectPhone() }, ...(sharingOn() ? [{ id: 'open-invitation', label: 'People: Open Invitation…', run: () => openJoinDialog() }] : []));
+  if (!RELAY_MODE) cmds.splice(2, 0, { id: 'connect-server', label: 'Computers: Add Computer…', run: () => openConnectServer() }, { id: 'connect-phone', label: 'Computers: Connect Phone…', also: ['Connect iPhone…', 'Connect Android…'], run: () => openConnectPhone() }, ...(sharingOn() ? [{ id: 'open-invitation', label: 'People: Open Invitation…', run: () => openJoinDialog() }] : []));
   // Two Spaces side by side (⌥-click a Space in the left bar).
   const beside = spacesSideBySide(s);
   const others = visibleSpaces(s).filter((x) => !(beside || [s.selectedSpaceId]).includes(x.id));

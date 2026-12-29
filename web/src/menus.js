@@ -35,14 +35,14 @@ function fallbackCopy(text) {
   }
 }
 
-// The "+" by the Spaces: a new one, another computer, the iPhone.
+// The "+" by the Spaces: a new one, another computer, the phone.
 export function openNewSpaceMenu(e) {
   if (RELAY_MODE) return openNewSpace();
   const r = e.currentTarget.getBoundingClientRect();
   openContextMenu(r.right + 4, r.top, [
     { label: 'New Space…', run: () => openNewSpace() },
     { label: 'Add Computer…', run: () => openConnectServer() },
-    { label: 'Connect iPhone…', run: () => openConnectPhone() },
+    { label: 'Connect Phone…', run: () => openConnectPhone() },
   ]);
 }
 

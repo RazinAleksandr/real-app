@@ -3,7 +3,7 @@ import RealKit
 import SwiftUI
 import VisionKit
 
-/// First start (or after the Mac removed this phone): scan the QR code of + → Connect iPhone… on the Mac. `adding`: Add
+/// First start (or after the Mac removed this phone): scan the QR code of + → Connect Phone… on the Mac. `adding`: Add
 /// Computer…, one more computer (a Mac, or Real on a server, whose `orbit pair` prints the code and its link).
 struct PairView: View {
   var adding = false
@@ -45,7 +45,7 @@ struct PairView: View {
       Button("Open Settings") { UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!) }
       Button("Cancel", role: .cancel) {}
     } message: {
-      Text("Allow the camera in Settings → Real to scan the code. Or copy the pairing link (on your Mac: + → Connect iPhone…, the copy button) and tap Paste Link.")
+      Text("Allow the camera in Settings → Real to scan the code. Or copy the pairing link (on your Mac: + → Connect Phone…, the copy button) and tap Paste Link.")
     }
     .sensoryFeedback(.error, trigger: model.pairError)
     .animation(.smooth, value: model.isPairing)
@@ -64,8 +64,8 @@ struct PairView: View {
         .font(.largeTitle.weight(.bold))
         .multilineTextAlignment(.center)
       Text(adding
-        ? "On a Mac: **+ → Connect iPhone…** On a server: run **orbit pair** there. Scan the code, or copy the link under it and tap Paste Link."
-        : "On your Mac: **+ → Connect iPhone…**, then scan the code.")
+        ? "On a Mac: **+ → Connect Phone…** On a server: run **orbit pair** there. Scan the code, or copy the link under it and tap Paste Link."
+        : "On your Mac: **+ → Connect Phone…**, then scan the code.")
         .font(.body)
         .foregroundStyle(.secondary)
         .multilineTextAlignment(.center)
@@ -188,7 +188,7 @@ private struct ScannerSheet: View {
             .glassEffect(.regular.interactive(), in: .circle)
         }
         Spacer()
-        Text("Point at the code: + → Connect iPhone… on your Mac, or orbit pair")
+        Text("Point at the code: + → Connect Phone… on your Mac, or orbit pair")
           .font(.subheadline.weight(.medium))
           .padding(.horizontal, 18)
           .padding(.vertical, 12)
