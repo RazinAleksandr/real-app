@@ -650,8 +650,8 @@ final class AppModel {
     case "offer_expired": "This code was already used or is more than 10 minutes old. Show a new one on your Mac."
     case "bad_secret": "This code is no longer valid. Show a new one on your Mac."
     case "unknown_device": "This iPhone was removed on your Mac. Scan the code again to pair."
-    case "too_many_devices": "Your Mac already has 20 paired devices. Remove one in + → Connect iPhone… there."
-    case "auth_required": "Your Mac asked this iPhone to pair again. On your Mac: + → Connect iPhone…, then scan the code."
+    case "too_many_devices": "Your Mac already has 20 paired devices. Remove one in + → Connect Phone… there."
+    case "auth_required": "Your Mac asked this iPhone to pair again. On your Mac: + → Connect Phone…, then scan the code."
     default:
       waiting
         ? "Your Mac is offline. Open Real on it, then scan again."

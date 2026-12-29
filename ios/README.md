@@ -4,7 +4,7 @@ The native iOS app: your Mac's Spaces, chats, Map and AJournal (the agents' jour
 (`relay/`), end-to-end encrypted. Free, no account, no data collected. Web page: <https://real-agents.dev/iphone/>.
 SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the content stays plain.
 
-- **Pair**: scan the QR code of **+ → Connect iPhone…** on the Mac (or `orbit pair` on a server), or tap Paste Link
+- **Pair**: scan the QR code of **+ → Connect Phone…** on the Mac (or `orbit pair` on a server), or tap Paste Link
   with the pairing link copied. The phone gets its own device token, kept in the Keychain; Remove next to the QR on
   the Mac cuts it off. More computers: the menu at the top right → Add Computer….
 - **Spaces** (home): every live chat by state (Needs you, Working, Open), the five that slept last (Recent), then
@@ -76,7 +76,7 @@ plugin).
   `site/site.config.json`).
 - **From source**: below, on your own iPhone with your own Apple ID.
 
-It needs the latest Real for Mac (+ → Connect iPhone…) on a Mac with Apple silicon, or Real on a server (`orbit pair`).
+It needs the latest Real for Mac (+ → Connect Phone…) on a Mac with Apple silicon, or Real on a server (`orbit pair`).
 
 ## Layout
 

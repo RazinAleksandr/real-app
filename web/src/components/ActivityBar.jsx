@@ -141,7 +141,7 @@ export default function ActivityBar() {
         <button
           type="button"
           className="ab-item ab-add"
-          title={RELAY_MODE ? 'New Space: a folder you work in; its folders are its projects' : 'New Space, Add Computer (Real on another computer) or Connect iPhone'}
+          title={RELAY_MODE ? 'New Space: a folder you work in; its folders are its projects' : 'New Space, Add Computer (Real on another computer) or Connect Phone'}
           onMouseDown={(e) => e.preventDefault()} // the keyboard stays where it was: the window gives it back there
           onClick={(e) => {
             if (RELAY_MODE) return openNewSpace();
@@ -149,7 +149,7 @@ export default function ActivityBar() {
             openContextMenu(r.right + 4, r.top, [
               { label: 'New Space…', run: () => openNewSpace() },
               { label: 'Add Computer…', run: () => openConnectServer() },
-              { label: 'Connect iPhone…', run: () => openConnectPhone() },
+              { label: 'Connect Phone…', run: () => openConnectPhone() },
             ]);
           }}
         >
