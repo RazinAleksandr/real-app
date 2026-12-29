@@ -749,7 +749,7 @@ private struct ClosedSwitch: View {
 
   var body: some View {
     Section {
-      Toggle("Closed to other Spaces", isOn: Binding(get: { asked ?? closed }, set: set))
+      Toggle("Closed to other Spaces", isOn: Binding(get: { asked ?? closed }, set: { set($0) }))
         .disabled(asked != nil || !model.isReady(for: spaceId))
         .accessibilityIdentifier("space-closed")
     } footer: {
