@@ -611,12 +611,12 @@ function useRows() {
             {
               section: 'machines',
               id: 'connectPhone',
-              label: 'iPhone',
-              desc: 'Real for iPhone reaches this computer through the relay, end-to-end encrypted: scan the QR code with it.',
-              keywords: 'iphone phone pair qr code relay mobile connect',
+              label: 'Phone',
+              desc: 'Real on your iPhone or Android phone reaches this computer through the relay, end-to-end encrypted: scan the QR code with it.',
+              keywords: 'iphone android phone pair qr code relay mobile connect',
               control: (
                 <button type="button" className="btn small mc-phone" onClick={() => openConnectPhone()}>
-                  Connect iPhone…
+                  Connect Phone…
                 </button>
               ),
             },

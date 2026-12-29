@@ -83,7 +83,7 @@ export function parseLink(link) {
 const PAIR_ERRORS = {
   offer_expired: 'This link has expired or was already used. Run orbit pair on that computer again and paste the new link.',
   bad_secret: 'This link has expired or was already used. Run orbit pair on that computer again and paste the new link.',
-  too_many_devices: 'That computer already has 20 paired devices. Remove one there (+ → Connect iPhone… lists them), then try again.',
+  too_many_devices: 'That computer already has 20 paired devices. Remove one there (+ → Connect Phone… lists them), then try again.',
 };
 
 class Machine {

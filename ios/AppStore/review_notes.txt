@@ -15,7 +15,7 @@ To review without a computer:
 5. Search (the magnifier in the tab bar): search the chats.
 6. To leave the demo: Spaces tab → the button at the top right → Leave the Demo.
 
-With a Mac (Apple silicon): install Real from the website above, choose + → Connect iPhone…, and scan the code with the iPhone. A video of the pairing (20 seconds; a scratch Mac on the left, the iPhone simulator on the right): https://real-agents.dev/media/iphone-pairing.mp4
+With a Mac (Apple silicon): install Real from the website above, choose + → Connect Phone…, and scan the code with the iPhone. A video of the pairing (20 seconds; a scratch Mac on the left, the iPhone simulator on the right): https://real-agents.dev/media/iphone-pairing.mp4
 
 Permissions: the camera only scans the pairing QR code (a pasted link works too); the microphone only records voice memos in AJournal.
 

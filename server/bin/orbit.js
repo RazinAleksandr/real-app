@@ -263,7 +263,7 @@ async function main() {
     if (!info.enabled) info = await call('POST', '/api/relay', { enabled: true });
     if (!info.url) die('orbit: no relay is set for this Real (ORBIT_RELAY_URL).');
     info = await call('POST', '/api/relay/pair');
-    if (!info.pair?.link) die('orbit: no pairing code: run this on the machine Real runs on (on a Mac: + → Connect iPhone…).');
+    if (!info.pair?.link) die('orbit: no pairing code: run this on the machine Real runs on (on a Mac: + → Connect Phone…).');
     // --json: for Real on another computer, which runs this over SSH (Connect a Server…) and reads the link
     if (flags.json) return console.log(JSON.stringify({ link: info.pair.link, expiresAt: info.pair.expiresAt || null, relay: info.status }));
     const { pairingText } = await import('../lib/pair-text.js');

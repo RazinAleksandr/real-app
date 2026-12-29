@@ -13,7 +13,7 @@ const ERRORS = {
   offer_expired: 'This QR code was already used or is more than 10 minutes old. Show a new one on the Mac and scan it again.',
   bad_secret: 'This QR code is not valid any more. Show a new one on the Mac and scan it again.',
   unknown_device: 'This phone was removed on the Mac. Scan the QR code again to pair it.',
-  too_many_devices: 'The Mac already has 20 paired devices. Remove one there (+ → Connect iPhone… lists them), then scan again.',
+  too_many_devices: 'The Mac already has 20 paired devices. Remove one there (+ → Connect Phone… lists them), then scan again.',
   auth_required: 'Pairing did not finish. Scan the QR code on the Mac again.',
 };
 
@@ -109,7 +109,7 @@ export function RelayPair() {
         <img className="pair-logo" src="./icon.svg" alt="" width="56" height="56" />
         <h1>Pair with your Mac</h1>
         <p className="muted">
-          On your Mac: <b>+ → Connect iPhone…</b>, then scan the {scan ? 'code' : 'QR code with this phone’s camera'}.
+          On your Mac: <b>+ → Connect Phone…</b>, then scan the {scan ? 'code' : 'QR code with this phone’s camera'}.
         </p>
         <p className="muted pair-get">
           No Real on your Mac yet? It’s free: <a href="https://real-agents.dev/" target="_blank" rel="noopener noreferrer">Get Real for Mac</a>
@@ -191,7 +191,7 @@ function Scanner({ onCode, onClose, onFail }) {
       } catch (e) {
         if (over) return;
         onFail(e?.name === 'NotAllowedError'
-          ? 'Camera access is off. Allow it for Real, or copy the pairing link (on your Mac: + → Connect iPhone…, the copy button) and tap Paste Link.'
+          ? 'Camera access is off. Allow it for Real, or copy the pairing link (on your Mac: + → Connect Phone…, the copy button) and tap Paste Link.'
           : 'The camera is not available. Copy the pairing link on your Mac and tap Paste Link.');
       }
     };
@@ -209,7 +209,7 @@ function Scanner({ onCode, onClose, onFail }) {
       <button type="button" className="pair-scan-x" aria-label="Close" onClick={onClose} data-back>
         <Icon name="close" size={18} />
       </button>
-      <p>Point at the code: + → Connect iPhone… on your Mac, or orbit pair</p>
+      <p>Point at the code: + → Connect Phone… on your Mac, or orbit pair</p>
     </div>
   );
 }
