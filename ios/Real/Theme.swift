@@ -6,6 +6,8 @@ enum Theme {
   static let accent = Color(hex: 0x3794FF)
   static let working = Color(hex: 0x3794FF)
   static let needs = Color(hex: 0xE0B000)
+  /// The amber of `needs` for small text, dark enough to read on white.
+  static let needsText = dynamic(dark: 0xE0B000, light: 0x8A6400)
   static let open = Color(hex: 0x3FB950)
   static let failed = Color(hex: 0xF14C4C)
 
@@ -73,6 +75,14 @@ enum Theme {
     if s < 86400 { return "\(Int(s / 3600))h" }
     return "\(Int(s / 86400))d"
   }
+
+  /// The same for VoiceOver: "now", "5 minutes", "2 hours".
+  static func spoken(_ ms: Double, now: Date) -> String {
+    let s = max(0, now.timeIntervalSince1970 - ms / 1000)
+    if s < 60 { return "now" }
+    let (n, unit) = s < 3600 ? (Int(s / 60), "minute") : s < 86400 ? (Int(s / 3600), "hour") : (Int(s / 86400), "day")
+    return "\(n) \(unit)\(n == 1 ? "" : "s")"
+  }
 }
 
 extension Color {
@@ -83,6 +93,7 @@ extension Color {
 
 /// A chat's status: a dot; it breathes while the chat works, and glows while it waits for you.
 struct StatusDot: View {
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   let status: String
   var size: CGFloat = 9
 
@@ -91,7 +102,7 @@ struct StatusDot: View {
       .fill(Theme.color(status))
       .frame(width: size, height: size)
       .shadow(color: status == "needs_input" ? Theme.needs.opacity(0.7) : .clear, radius: 4)
-      .phaseAnimator(status == "working" ? [1.0, 0.35] : [1.0]) { dot, opacity in
+      .phaseAnimator(status == "working" && !reduceMotion ? [1.0, 0.35] : [1.0]) { dot, opacity in
         dot.opacity(opacity)
       } animation: { _ in .easeInOut(duration: 0.9) }
       .accessibilityLabel(Theme.label(status))

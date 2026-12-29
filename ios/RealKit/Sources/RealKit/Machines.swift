@@ -32,7 +32,7 @@ extension Agent {
   public func onMachine(_ suffix: String?) -> Agent {
     guard let suffix else { return self }
     return rewritten { a in
-      for k in ["id", "spaceId", "branchOf"] { a[k] = MachineId.add(a[k] as? String, suffix) }
+      for k in ["id", "spaceId", "branchOf", "parent"] { a[k] = MachineId.add(a[k] as? String, suffix) }
     }
   }
 }
@@ -42,7 +42,7 @@ extension Agent {
   public func offMachine(_ suffix: String?) -> Agent {
     guard let suffix else { return self }
     return rewritten { a in
-      for k in ["id", "spaceId", "branchOf"] { if let v = a[k] as? String { a[k] = MachineId.strip(v, suffix) } }
+      for k in ["id", "spaceId", "branchOf", "parent"] { if let v = a[k] as? String { a[k] = MachineId.strip(v, suffix) } }
     }
   }
 }
