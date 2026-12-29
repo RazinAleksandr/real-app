@@ -101,14 +101,14 @@ enum Fixtures {
     if let w: [Space] = fromWorld("spaces") { return w }
     return decode(
       """
-      [{"id":"northwind","title":"Northwind","root":"~/work/northwind","accounts":{"codex":{"id":"codex"},"antigravity":{"id":"antigravity","loggedIn":true,"email":"dev@personal.example"},
+      [{"id":"northwind","title":"Northwind","closed":false,"root":"~/work/northwind","accounts":{"codex":{"id":"codex"},"antigravity":{"id":"antigravity","loggedIn":true,"email":"dev@personal.example"},
         "qwen":{"loggedIn":true,"signIn":"terminal","label":"qwen3-coder-plus"},"kimi":{"loggedIn":false,"signIn":"terminal"},"opencode":{"loggedIn":true,"signIn":"terminal","label":"opencode/big-pickle"}},
         "projects":[{"id":"atlas","title":"atlas","path":"/Users/dev/work/northwind/atlas","checkouts":[
           {"path":"/Users/dev/work/northwind/atlas/atlas-main","branch":"main","main":true},
           {"path":"/Users/dev/work/northwind/atlas/atlas-passkeys","branch":"feat/passkeys"},
           {"path":"/Users/dev/work/northwind/atlas/atlas-streaming","branch":"fix/stream-flush"}]},{"id":"billing","title":"billing"},{"id":"design-system","title":"design-system"},{"id":"docs","title":"docs"}]},
-       {"id":"research","title":"Research","root":"~/work/fabrikam","projects":[{"id":"evals","title":"evals"},{"id":"proposals","title":"proposals"}]},
-       {"id":"personal","title":"Personal","root":"~/work/projects","projects":[{"id":"site","title":"site"},{"id":"dotfiles","title":"dotfiles"}]}]
+       {"id":"research","title":"Research","closed":false,"root":"~/work/fabrikam","projects":[{"id":"evals","title":"evals"},{"id":"proposals","title":"proposals"}]},
+       {"id":"personal","title":"Personal","closed":false,"root":"~/work/projects","projects":[{"id":"site","title":"site"},{"id":"dotfiles","title":"dotfiles"}]}]
       """)
   }
 

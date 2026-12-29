@@ -277,7 +277,7 @@ A Space has a root folder, a browser profile and a VS Code window. Projects are 
   that project's folder instead of the Space's. Real passes this when it starts the agent; it writes no file in your
   folders. If your Codex `config.toml` has its own `developer_instructions`, Real keeps them and adds nothing.
 - **Space Settings**: "…" in the sidebar, or right-click the Space in the left bar → *Space Settings…*. On a narrow
-  window, use "…" at the top of the Space.
+  window, use "…" at the top of the Space. The iPhone app has the switch below at the end of the Space.
   - **Name**: enter a unique name and save. The Space's folder, chats, accounts and saved windows stay attached to it.
   - <a id="closed-space"></a>**Closed to other Spaces** (off at first): chats of other Spaces do not see this Space's
     chats, projects, notes and boards through Real, do not find them in search, and cannot write to its chats, start
