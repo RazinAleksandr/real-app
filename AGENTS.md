@@ -270,5 +270,5 @@ tests, docs and media use neutral names only: the `?demo=simple` world (Acme, Si
 - Commit with your GitHub noreply address (repo-local `git config user.email`); the hooks refuse any other.
 - Notes about your own machine, Spaces or data go in an ignored local file (`CLAUDE.local.md`, `AGENTS.local.md`).
 - Real-data screenshots and logs stay outside the repository. New images and videos are accepted only in
-  `site/static`, `web/public`, `demo/assets`, `app/Resources` and `ios/Real/Assets.xcassets`, and must come from the
+  `site/static`, `web/public`, `demo/assets`, `app/Resources`, `ios/Real/Assets.xcassets` and `android/app/src/main/res/drawable-nodpi`, and must come from the
   fixture worlds.
