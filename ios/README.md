@@ -16,7 +16,8 @@ SwiftUI, iOS 26+, Liquid Glass on the navigation and the composer only; the cont
   project (`POST /api/spaces/:id/projects`), which then stands open; projects without chats come
   after the others, folded. Swipe a chat to pin or archive it. The order holds
   still while a finger is on the list (`ChatOrder` in RealKit has the rules, shared with the web phone page). Live through the Mac's events stream.
-  A Space's last row, **Archived**, unfolds its archived chats; a chat's menu has Unarchive.
+  A Space's last list, **Archived**, unfolds its archived chats; a chat's menu has Unarchive. Under it, **Closed to other Spaces**: the switch
+  of the Mac's Space Settings (`PATCH /api/spaces/:id`; a Mac without it shows none).
 - **New chat**: **+** at a project, or the pencil on Spaces and a Space: the message first; the
   title is the Space and project; over the keyboard the agent with its account (Claude Code, Codex, Antigravity, Qwen
   Code, Kimi Code, OpenCode, as the computer has them), the folder (main copy, project, Space, or a worktree from a
