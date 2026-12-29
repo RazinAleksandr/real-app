@@ -2616,7 +2616,27 @@ function upsertAgent(agent) {
 const cancelledError = () => Object.assign(new Error('cancelled'), { cancelled: true });
 export const isNotSignedIn = (e) => e instanceof ApiError && e.status === 401 && e.code === 'not_signed_in';
 
+// Two launches on the same computer can hit the same version check while the question is open.
+let codexUpdate;
+async function askToUpdateCodex({ updateId, version, minimum }) {
+  const machine = updateId.includes('~') && machineFor({ machine: updateId.split('~').at(-1) });
+  const where = machine ? machine.name : 'The computer running this chat';
+  const yes = await confirmDialog({
+    title: 'Update Codex?',
+    body: `${where} has Codex ${version}. Real needs ${minimum} or later and will open the chat after updating. The update may interrupt other Codex sessions.`,
+    ok: 'Update and Continue',
+  });
+  if (!yes) throw cancelledError();
+  const progress = toast({ title: 'Updating Codex…', timeout: 0 });
+  try {
+    let result;
+    do { result = await api.updateCodex(updateId); } while (result.pending);
+    if (!result.ok) throw new Error('Real could not verify the Codex update. Try again.');
+  } finally { dismissToast(progress); }
+}
+
 // Wraps requests that start or resume a chat. They may fail with
+// - 400 codex_update_required: ask once, update on the chat's computer, retry the same request;
 // - 409 {error:"untrusted", path}: asks the user, trusts the folder, retries;
 // - 409 {error:"permissions_not_accepted", accept}: Claude Code's warning about Full Access opens in a window of its own;
 //   once the user has accepted it there, retries once;
@@ -2625,11 +2645,19 @@ export const isNotSignedIn = (e) => e instanceof ApiError && e.status === 401 &&
 // account: the chat runs on that account, not the Space's: the folder is trusted for it.
 async function withTrust(fn, spaceId, account) {
   let accepted = false;
+  let updated = false;
   for (let attempt = 0; ; attempt++) {
     try {
       return await fn();
     } catch (e) {
       if (attempt >= 3) throw e;
+      if (e instanceof ApiError && e.code === 'codex_update_required' && e.body.updateId && !updated) {
+        if (codexUpdate && codexUpdate.id !== e.body.updateId) throw e;
+        codexUpdate ??= { id: e.body.updateId, done: askToUpdateCodex(e.body).finally(() => { codexUpdate = null; }) };
+        await codexUpdate.done;
+        updated = true;
+        continue;
+      }
       // not in the palette panel (no room), and not from a server without `accept`: its message says what to run
       if (e?.code === 'permissions_not_accepted' && e.body.accept && !accepted && !state.paletteMode) {
         accepted = await new Promise((resolve) => setState({ dialog: { kind: 'accept', key: e.body.accept, spaceId, resolve } }));

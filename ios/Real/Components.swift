@@ -348,17 +348,16 @@ func shortPath(_ path: String?) -> String? {
 }
 
 extension View {
-  /// Trust and Start, for a 409 `untrusted`: "Trust <folder>?" with its path and what trusting it allows, as the agent
-  /// asks in its own terminal. Cancel leaves everything as it was; `trust` gets the refusal to answer.
-  func trustDialog(_ refusal: Binding<APIError?>, agentKind: String?, trust: @escaping (APIError) -> Void) -> some View {
-    modifier(TrustDialog(refusal: refusal, agentKind: agentKind, trust: trust))
+  /// Ask before updating Codex or trusting a folder. Cancel leaves the chat and its draft alone.
+  func launchDialog(_ refusal: Binding<APIError?>, agentKind: String?, accept: @escaping (APIError) -> Void) -> some View {
+    modifier(LaunchDialog(refusal: refusal, agentKind: agentKind, accept: accept))
   }
 }
 
-private struct TrustDialog: ViewModifier {
+private struct LaunchDialog: ViewModifier {
   @Binding var refusal: APIError?
   let agentKind: String?
-  let trust: (APIError) -> Void
+  let accept: (APIError) -> Void
   /// The one asked last: the title stays while the dialog goes away.
   @State private var shown: APIError?
 
@@ -372,14 +371,19 @@ private struct TrustDialog: ViewModifier {
   func body(content: Content) -> some View {
     content
       .confirmationDialog(
-        "Trust \(folder)?", isPresented: Binding(get: { refusal != nil }, set: { if !$0 { refusal = nil } }),
+        (refusal ?? shown)?.isUntrusted == true ? "Trust \(folder)?" : "Update Codex?",
+        isPresented: Binding(get: { refusal != nil }, set: { if !$0 { refusal = nil } }),
         titleVisibility: .visible, presenting: refusal
       ) { e in
-        Button("Trust and Start") { trust(e) }
+        Button(e.isUntrusted ? "Trust and Start" : "Update and Continue") { accept(e) }
         Button("Cancel", role: .cancel) {}
       } message: { e in
-        Text("\(e.path ?? "")\n\(agentName(e)) will be able to read and run code in this folder.")
+        if e.isUntrusted {
+          Text("\(e.path ?? "")\n\(agentName(e)) will be able to read and run code in this folder.")
+        } else {
+          Text("The computer running this chat has Codex \(e.version ?? ""). Real needs \(e.minimum ?? "") or later and will open the chat after updating. The update may interrupt other Codex sessions.")
+        }
       }
-      .onChange(of: refusal?.path) { _, _ in if let refusal { shown = refusal } }
+      .onChange(of: refusal?.code) { _, _ in if let refusal { shown = refusal } }
   }
 }

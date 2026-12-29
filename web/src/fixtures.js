@@ -689,6 +689,9 @@ function requireSignedIn(spaceId, kind = 'claude', acc = accountOfSpace(spaceId,
       message: `${kind === 'codex' ? 'Codex' : 'Claude'} account ${acc.path} is not signed in. Sign in from the Space header first.`,
     });
   }
+  if (kind === 'codex' && globalThis.__orbitFixtureOldCodex) {
+    throw new FixtureHttpError(400, { error: 'codex_update_required', version: '0.134.0', minimum: '0.172.0', updateId: 'fixture', message: 'Update Codex to version 0.172.0 or later, then try again.' });
+  }
 }
 
 function spacesView() {
@@ -2151,6 +2154,16 @@ export async function fixtureRequest(method, rawPath, body, { keepalive = false 
     }
     const modes = ['ask', 'auto', 'full'];
     return { mode: d.permissions, agents: Object.fromEntries(['claude', 'codex', 'antigravity', 'qwen', 'kimi', 'opencode', 'orbit'].map((k) => [k, k === 'opencode' ? { modes: [], mode: null } : { modes, mode: d.permissions }])) };
+  }
+  if (method === 'POST' && path === '/api/codex/update') {
+    await delay(350);
+    if (body?.updateId !== 'fixture' || globalThis.__orbitFixtureOldCodex === 'fail') throw new FixtureHttpError(502, { error: 'codex_update_failed', message: 'Codex could not update itself.' });
+    if (globalThis.__orbitFixtureOldCodex === 'pending') {
+      globalThis.__orbitFixtureOldCodex = true;
+      return { pending: true };
+    }
+    globalThis.__orbitFixtureOldCodex = false;
+    return { ok: true, version: '0.180.0' };
   }
   if (method === 'POST' && path === '/api/trust') {
     // the smoke test: Claude Code has a question of its own first

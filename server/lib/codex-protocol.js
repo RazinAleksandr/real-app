@@ -8,7 +8,7 @@ import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import WebSocket, { WebSocketServer } from 'ws';
 import { CODEX_BIN, CODEX_DIR, VERSION, HttpError, codexEnv, run, sleep } from './util.js';
-import { commandFor } from './launch.js';
+import { clearCommandCache, commandFor } from './launch.js';
 
 // Only the root turn can finish a chat. Idle/error snapshots may precede its terminal event.
 export class CodexActivity {
@@ -48,13 +48,56 @@ export class CodexActivity {
 }
 
 const pools = new Map();
+const MIN_MINOR = 172;
+const minimum = `0.${MIN_MINOR}.0`;
 let versionCheck;
-async function supported() {
-  versionCheck ??= run(CODEX_BIN, ['--version']).then(r => {
-    const v = /(?:^|\s)(\d+)\.(\d+)\.(\d+)/.exec(r.stdout);
-    if (!v || (+v[1] === 0 && +v[2] < 172)) throw new HttpError(400, { error: 'codex_update_required', message: 'Update Codex to version 0.172.0 or later, then try again.' });
+let offer;
+async function codexVersion() {
+  const r = await run(CODEX_BIN, ['--version']);
+  return r.code === 0 ? /(?:^|\s)(\d+\.\d+\.\d+)/.exec(r.stdout)?.[1] : null;
+}
+function supported(version) {
+  if (!version) return false;
+  const [major, minor] = version.split('.').map(Number);
+  return major > 0 || minor >= MIN_MINOR;
+}
+
+// Only an identified old CLI gets an update offer. Keep the error and manual instructions for older clients.
+export async function requireCodexVersion() {
+  versionCheck ??= codexVersion().then(version => {
+    if (supported(version)) return;
+    if (!version) throw new HttpError(400, { error: 'codex_version_failed', message: 'Real could not check the Codex version. Run codex --version in a terminal and check the installation.' });
+    if (offer?.version !== version || offer.failed) offer = { id: crypto.randomUUID(), version };
+    throw new HttpError(400, { error: 'codex_update_required', version, minimum, updateId: offer.id, message: `Update Codex to version ${minimum} or later, then try again.` });
   }).catch(e => { versionCheck = null; throw e; });
   return versionCheck;
+}
+
+async function installUpdate(expected) {
+  // Someone may have updated it in a terminal while the dialog was open.
+  const before = await codexVersion();
+  if (supported(before)) return { ok: true, version: before };
+  if (before !== expected) throw new HttpError(409, { error: 'codex_update_changed', message: 'The Codex installation changed. Open the chat again.' });
+  const r = await run(CODEX_BIN, ['update'], { timeout: 180000 });
+  clearCommandCache(); // npm can replace the Windows shim
+  const version = await codexVersion();
+  if (r.code !== 0 || !supported(version)) {
+    const why = r.timedOut ? 'The Codex update timed out.' : r.code !== 0 ? 'Codex could not update itself.' : `Real still cannot find Codex ${minimum} or later.`;
+    throw new HttpError(502, { error: 'codex_update_failed', message: `${why} Update Codex in a terminal and check codex --version, then try again.` });
+  }
+  return { ok: true, version };
+}
+
+// An offer belongs to this server and one installation. Windows and phones answering it share one run.
+// Slow downloads can outlast the relay's request timeout, so let the client wait again with the same id.
+export async function updateCodex(updateId) {
+  if (!offer || offer.id !== updateId) throw new HttpError(409, { error: 'codex_update_changed', message: 'This Codex update request expired. Open the chat again.' });
+  const current = offer;
+  current.job ??= installUpdate(current.version).catch(e => { current.failed = true; throw e; });
+  let timer;
+  try {
+    return await Promise.race([current.job, new Promise(resolve => { timer = setTimeout(() => resolve({ pending: true }), 15000); })]);
+  } finally { clearTimeout(timer); }
 }
 // Windows has no Unix socket Node can use (a path there is a named pipe, which Codex does not listen on), so Real and
 // Codex talk over loopback TCP, and a random token per backend and per terminal (Codex's capability token, and Real's
@@ -87,7 +130,7 @@ function connect(to) {
 class Backend {
   constructor(home, cwd) { this.home = home; this.cwd = cwd; this.refs = 0; this.seq = 0; this.pending = new Map(); this.peers = new Set(); }
   async start() {
-    await supported();
+    await requireCodexVersion();
     this.dir = await fs.mkdtemp(path.join(os.tmpdir(), 'real-cx-'));
     let listen;
     if (TCP) {

@@ -47,9 +47,8 @@ final class ChatModel {
   /// The agent's newest message, when it arrived alone while the chat was on screen: it comes out once (`ChatText`).
   private(set) var fresh: Set<String> = []
   var error: String?
-  /// The last send was refused because the chat isn't running and its agent hasn't trusted the folder yet: the view
-  /// asks Trust and Start, then sends again.
-  var untrusted: APIError?
+  /// A stopped chat may need an update or folder trust before the message can be sent.
+  var launchQuestion: APIError?
   /// The chat works: poll faster, so its steps and replies show soon after the transcript has them.
   @ObservationIgnored var fast = false
   /// The transcript is on screen (Chat): poll every 1.5 s. Behind the terminal it only keeps `sendVia` fresh.
@@ -154,8 +153,7 @@ final class ChatModel {
   /// `files`: photos, files and notes on the Mac (`/api/uploads`, a note's file), each pasted on its own before the
   /// text, as a file dropped on the Mac's terminal, so the chat attaches it (`ChatAttachment.steps`). Codex's input is
   /// pasted by the Mac already; Claude Code's is typed.
-  /// `trusted`: sent again after Trust and Start, so a second refusal shows as an error.
-  func send(_ text: String, files: [ChatAttachment] = [], codex: Bool = false, trusted: Bool = false, api: RealAPI?) async -> Bool {
+  func send(_ text: String, files: [ChatAttachment] = [], codex: Bool = false, after: String? = nil, api: RealAPI?) async -> Bool {
     let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
     let shown = ChatAttachment.label(t, files)
     if demo, !shown.isEmpty {
@@ -187,9 +185,9 @@ final class ChatModel {
       }
       try await api.send(agentId, text: spaced || codex || t.isEmpty ? t : " " + t, submit: true)
       return true
-    } catch let e as APIError where e.isUntrusted && !trusted {
+    } catch let e as APIError where e.canAskToLaunch(after: after) {
       pending.removeAll { $0.id == p.id }
-      untrusted = e
+      launchQuestion = e
       return false
     } catch {
       pending.removeAll { $0.id == p.id }

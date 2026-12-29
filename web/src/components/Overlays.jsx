@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
-import { useApp, getState, renameChat, branchChat, closeContextMenu, dismissToast, resolveDialog, closeQuickPick } from '../state.js';
+import { useApp, getState, renameChat, branchChat, closeContextMenu, dismissToast, errorToast, resolveDialog, closeQuickPick } from '../state.js';
 import { cx, shortPath, fuzzyScore, windowsNeed } from '../lib.js';
 import { needWindow, isApp } from '../app.js';
 import { Spinner } from './common.jsx';
@@ -217,6 +217,7 @@ function RenameChatDialog({ dialog }) {
       await (branch ? branchChat(dialog.id, value) : renameChat(dialog.id, value));
       if (getState().dialog === dialog) close();
     } catch (e) {
+      if (branch && getState().dialog !== dialog) return errorToast(e, 'Could not branch chat');
       setError(e.message);
       setBusy(false);
       input.current?.focus();

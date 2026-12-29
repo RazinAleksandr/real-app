@@ -276,6 +276,13 @@ func offline() throws {
     #"{"error":"untrusted","path":"/Users/dev/work/northwind","message":"Claude Code does not trust /Users/dev/work/northwind yet.","output":"…"}"#.utf8))
   check("409 untrusted from Claude Code decodes without an agent (Claude's)",
     claudeUntrusted.isUntrusted && claudeUntrusted.path == "/Users/dev/work/northwind" && claudeUntrusted.agent == nil)
+  let update = APIError.decode(status: 400, body: Data(
+    #"{"error":"codex_update_required","version":"0.134.0","minimum":"0.172.0","updateId":"offer~computer"}"#.utf8))
+  let olderServer = APIError.decode(status: 400, body: Data(#"{"error":"codex_update_required"}"#.utf8))
+  check("Codex update asks once on a compatible server and can still be followed by folder trust",
+    update.canAskToLaunch(after: nil) && update.updateId == "offer~computer" && update.version == "0.134.0"
+      && update.minimum == "0.172.0" && !update.canAskToLaunch(after: update.code) && !olderServer.canAskToLaunch(after: nil)
+      && codexUntrusted.canAskToLaunch(after: update.code) && !codexUntrusted.canAskToLaunch(after: codexUntrusted.code))
   let others = [
     APIError.decode(status: 409, body: Data(#"{"error":"exists","message":"x","spaceId":"acme"}"#.utf8)),
     APIError.decode(status: 400, body: Data(#"{"error":"untrusted"}"#.utf8)),
@@ -801,6 +808,17 @@ func machinesE2E(first: Pairing, link: String, consent: AIConsent) async {
     if let chat = serverChats.first {
       let page = try await b.messages(chat.id)
       check("a call with the suffixed id reaches the server's own chat", page.agentId == MachineId.strip(chat.id, suffix), page.agentId ?? "-")
+    }
+    let body: [String: Any] = ["spaceId": space.id, "agentKind": "codex", "name": "update-test"]
+    do {
+      _ = try await b.createAgent(body)
+      check("the old Codex asks before starting", false)
+    } catch let e as APIError where e.canAskToLaunch(after: nil) {
+      guard let id = e.updateId else { throw e }
+      try await b.updateCodex(id)
+      let chat = try await b.createAgent(body)
+      try await b.resume(chat.id)
+      check("the phone updates Codex on the second machine and can resume its chat", chat.attachable == true && chat.id.hasSuffix(suffix))
     }
   } catch {
     check("the server through its own session", false, "\(error)")

@@ -20,6 +20,7 @@ const REPO = path.dirname(SERVER_DIR);
 const SANDBOX = path.join(REPO, '.sandbox', 'codex');
 const WORK = path.join(SANDBOX, 'work');
 const ARGS_LOG = path.join(SANDBOX, 'codex-args.log'); // every codex command line the fake was run with
+const VERSION_FILE = path.join(SANDBOX, 'version');
 const USER_HOME = path.join(SANDBOX, 'home'); // HOME of the server and its agents
 const HOME_DIR = path.join(SANDBOX, 'orbit-home');
 const ACCOUNTS = path.join(SANDBOX, 'codex-accounts');
@@ -131,7 +132,8 @@ async function main() {
   const { ORBIT_PARENT_PID: _parent, CODEX_HOME: _codex, ...env } = process.env;
   server = spawn('node', [path.join(SERVER_DIR, 'index.js')], {
     env: { ...env, HOME: USER_HOME, USERPROFILE: USER_HOME, ORBIT_HOME: HOME_DIR, ORBIT_CONTEXTS_FILE: ctxFile, ORBIT_FEEDBACK_URL: 'off', ORBIT_PORT: String(PORT), ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1',
-      ORBIT_CODEX_BIN: FAKE, ORBIT_CLAUDE_BIN: '/usr/bin/false', ORBIT_CODEX_ACCOUNTS_DIR: ACCOUNTS, FAKE_CODEX_TURN_MS: '1500', FAKE_CODEX_META_MS: '1200', FAKE_CODEX_ARGS_LOG: ARGS_LOG },
+      ORBIT_CODEX_BIN: FAKE, ORBIT_CLAUDE_BIN: '/usr/bin/false', ORBIT_CODEX_ACCOUNTS_DIR: ACCOUNTS, FAKE_CODEX_TURN_MS: '1500', FAKE_CODEX_META_MS: '1200', FAKE_CODEX_ARGS_LOG: ARGS_LOG,
+      FAKE_CODEX_VERSION_FILE: VERSION_FILE },
     stdio: ['ignore', log, log],
   });
   if (!(await waitFor(async () => (await api('GET', '/api/health').catch(() => ({}))).status === 200, 10000))) throw new Error('server did not start');
@@ -166,8 +168,26 @@ async function main() {
   const badKind = await api('POST', '/api/agents', { spaceId: 'cxdemo', name: 'cx-bad', prompt: 'x', agentKind: 'gpt' });
   check('unknown agent kind returns 400', badKind.status === 400 && badKind.data.error === 'bad_agent', String(badKind.status));
 
-  // A chat
-  const cr = await api('POST', '/api/agents', { spaceId: 'cxdemo', projectId: 'alpha', runIn: 'root', name: 'cx-first', prompt: 'hello', agentKind: 'codex' });
+  // An old CLI must not see the prompt or run an installer until the user accepts. A zero exit alone is not enough.
+  const start = () => api('POST', '/api/agents', { spaceId: 'cxdemo', projectId: 'alpha', runIn: 'root', name: 'cx-first', prompt: 'hello', agentKind: 'codex' });
+  const update = updateId => api('POST', '/api/codex/update', { updateId });
+  fs.writeFileSync(VERSION_FILE, '0.134.0');
+  const old = await start();
+  check('old Codex offers an update before starting a chat', old.status === 400 && old.data.error === 'codex_update_required'
+    && old.data.version === '0.134.0' && old.data.minimum === '0.172.0' && !!old.data.updateId, JSON.stringify(old.data));
+  check('no update without a matching offer', (await update('wrong')).status === 409 && !fs.existsSync(VERSION_FILE + '.log') && !fs.readFileSync(ARGS_LOG, 'utf8').includes('hello'));
+  for (const outcome of ['fail', 'stale']) {
+    const flag = VERSION_FILE + '.' + outcome;
+    fs.writeFileSync(flag, '');
+    const result = await update((await start()).data.updateId);
+    check('Codex update ' + outcome + ' keeps the chat stopped', result.data.error === 'codex_update_failed' && !JSON.stringify(result.data).includes('private installer') && !fs.readFileSync(ARGS_LOG, 'utf8').includes('hello'), JSON.stringify(result.data));
+    fs.unlinkSync(flag);
+  }
+  const { updateId } = (await start()).data;
+  const updated = await Promise.all([update(updateId), update(updateId)]);
+  check('two windows share one verified Codex update', updated.every(r => r.data.ok && r.data.version === '0.180.0') && fs.readFileSync(VERSION_FILE + '.log', 'utf8') === 'update\n'.repeat(3), JSON.stringify(updated));
+  if (!updated[0].data.ok) throw new Error('Codex update did not succeed');
+  const cr = await start();
   const a = cr.data;
   check('POST /api/agents agentKind codex → running Codex chat in the Space account', cr.status === 200 && a.agentKind === 'codex' && a.attachable && a.account === 'codex-cxdemo' && a.name === 'cx-first' && a.projectId === 'alpha' && a.cwd === WORK,
     `${cr.status} ${JSON.stringify(cr.data).slice(0, 200)}`);

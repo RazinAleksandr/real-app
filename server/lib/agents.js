@@ -14,7 +14,7 @@ import { orbitElsewhere, orbitRuntime } from './orbit-agent.js';
 import { qwenElsewhere, qwenRuntime } from './qwen.js';
 import { kimiElsewhere, kimiRuntime } from './kimi.js';
 import { opencodeRuntime } from './opencode.js';
-import { ownsCodexBackend, acquireBackend } from './codex-protocol.js';
+import { ownsCodexBackend, acquireBackend, requireCodexVersion } from './codex-protocol.js';
 import { isSharedCodexBackend } from './takeover.js';
 import { closeSenderFor, sendText, spawnPty, waitQuiet } from './pty.js';
 import { trustPromptChoice } from './trust-prompt.js';
@@ -318,6 +318,8 @@ export class Agents {
   async takeOver(id) {
     const a = this.require(id);
     if (a.attachable) return a; // already Real's
+    // Cancelling an update must leave the other terminal running.
+    if (a.agentKind === 'codex') await requireCodexVersion();
     const pid = await this.externalProcess(a);
     if (!pid && a.status === 'live_elsewhere' && a.agentKind !== 'codex') {
       throw new HttpError(409, { error: 'not_found', message: `Real could not find the process of ${a.name}. Close it in its terminal, then open it here.` });

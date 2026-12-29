@@ -435,6 +435,15 @@ public struct APIError: Error, LocalizedError, Sendable {
 
   /// The agent has to trust the chat's folder first (`path`): ask, trust it, and try again.
   public var isUntrusted: Bool { status == 409 && code == "untrusted" }
+  public var updateId: String?
+  public var version: String?
+  public var minimum: String?
+
+  /// An update can be followed by folder trust. Never ask the same question twice for one launch.
+  public func canAskToLaunch(after previous: String?) -> Bool {
+    if isUntrusted { return previous != code }
+    return previous == nil && status == 400 && code == "codex_update_required" && updateId?.isEmpty == false
+  }
 
   public init(status: Int, code: String?, message: String?, spaceId: String? = nil, path: String? = nil, agent: String? = nil) {
     (self.status, self.code, self.message, self.spaceId) = (status, code, message, spaceId)
@@ -447,12 +456,19 @@ public struct APIError: Error, LocalizedError, Sendable {
     let spaceId: String?
     let path: String?
     let agent: String?
+    let updateId: String?
+    let version: String?
+    let minimum: String?
   }
 
   /// A refusal as the Mac answers it: `{ error, message, … }`; a body that is not JSON keeps only the status.
   public static func decode(status: Int, body: Data) -> APIError {
     let e = try? JSONDecoder().decode(Body.self, from: body)
-    return APIError(status: status, code: e?.error, message: e?.message, spaceId: e?.spaceId, path: e?.path, agent: e?.agent)
+    var error = APIError(status: status, code: e?.error, message: e?.message, spaceId: e?.spaceId, path: e?.path, agent: e?.agent)
+    error.updateId = e?.updateId
+    error.version = e?.version
+    error.minimum = e?.minimum
+    return error
   }
 }
 
@@ -664,6 +680,20 @@ public struct RealAPI {
   /// refusal (`untrusted`, …) comes back as `APIError`.
   public func resume(_ agentId: String) async throws {
     try await call("POST", "/api/agents/\(Self.escape(local(agentId)))/resume", json: [:])
+  }
+
+  /// After confirmation, wait for the computer that offered the update to verify its Codex CLI.
+  public func updateCodex(_ updateId: String) async throws {
+    struct Result: Decodable { let pending: Bool?; let ok: Bool? }
+    while true {
+      try Task.checkCancellation()
+      let data = try await call("POST", "/api/codex/update", json: ["updateId": updateId])
+      let result = try JSONDecoder().decode(Result.self, from: data)
+      if result.ok == true { return }
+      if result.pending != true {
+        throw APIError(status: 200, code: "codex_update_failed", message: "Real could not verify the Codex update. Try again.")
+      }
+    }
   }
 
   /// Trusts a folder for an agent (`POST /api/trust`), as answering yes to its own "Do you trust this folder?": the

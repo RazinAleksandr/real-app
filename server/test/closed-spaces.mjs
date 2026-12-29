@@ -240,6 +240,7 @@ try {
     refused(await inS1.http('GET', `/api/files?path=${encodeURIComponent(path.join(acme, 'api', 'x'))}`));
     refused(await inS1.http('DELETE', '/api/spaces/acme'));
     for (const p of ['/api/usage', '/api/remote', '/api/relay', '/api/accounts']) refused(await inS1.http('GET', p), 'person_only');
+    refused(await inS1.http('POST', '/api/codex/update', { updateId: 'offer' }), 'person_only');
     refused(await inS1.http('GET', '/api/not/decided'));
     assert.equal((await inS1.http('POST', '/api/agents', { spaceId: 'side', name: 'x', parent: 'acme-lead' })).data.error, 'bad_parent');
     assert.doesNotMatch(typed('aaaa2222'), /psst/);

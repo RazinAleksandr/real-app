@@ -152,12 +152,16 @@ const homeB = path.join(TMP, 'server');
 fs.mkdirSync(path.join(homeB, 'orbit'), { recursive: true });
 fs.writeFileSync(path.join(homeB, 'orbit', 'config.json'), JSON.stringify({ port: PORT_B, activeDays: 1, remote: { enabled: true, token: TOKEN_B }, classifyNotes: false }));
 fs.writeFileSync(path.join(homeB, 'contexts.json'), JSON.stringify({ contexts: {} }));
+// Only the second machine has an old Codex. Its fake updater changes this file in the scratch home.
+const versionFile = path.join(homeB, 'codex-version');
+fs.writeFileSync(versionFile, '0.134.0');
 const startServerB = () =>
   spawn(process.execPath, ['index.js'], {
     cwd: path.join(repo, 'server'),
     stdio: 'ignore',
     env: {
-      ...env, HOME: homeB, ORBIT_HEADLESS: '1', ORBIT_HOST: '127.0.0.1', ORBIT_CLAUDE_BIN: FAKE, ORBIT_CODEX_BIN: path.join(TMP, 'no-codex'),
+      ...env, HOME: homeB, ORBIT_HEADLESS: '1', ORBIT_HOST: '127.0.0.1', ORBIT_CLAUDE_BIN: FAKE,
+      ORBIT_CODEX_BIN: path.join(repo, 'server', 'test', 'fake-codex.mjs'), FAKE_CODEX_VERSION_FILE: versionFile,
       ORBIT_HOME: path.join(homeB, 'orbit'), ORBIT_CONTEXTS_FILE: path.join(homeB, 'contexts.json'), ORBIT_FEEDBACK_URL: 'off', ORBIT_PORT: String(PORT_B),
       ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1', ORBIT_RELAY_URL: relay.url,
     },

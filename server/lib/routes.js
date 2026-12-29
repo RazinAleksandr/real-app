@@ -17,6 +17,7 @@ export const ROUTES = [
   ['GET POST', /^\/api\/star$/, 'open'],
   ['GET', /^\/api\/usage$/, 'person'],
   ['POST', /^\/api\/feedback$/, 'person'],
+  ['POST', /^\/api\/codex\/update$/, 'person'],
   // whole chats out of Real and into it, and the people who see them
   ['GET', /^\/api\/shares\/(destination|turns)$/, 'person'],
   ['POST', /^\/api\/shares\/(publish|open-link|prepare|export|inspect|import)$/, 'person'],

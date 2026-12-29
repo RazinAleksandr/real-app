@@ -34,8 +34,9 @@ struct NewChatSheet: View {
   @State private var finished = false
   @State private var busy = false
   @State private var error: String?
-  /// Start was refused: the agent hasn't trusted the folder yet (asked as Trust and Start).
-  @State private var untrusted: APIError?
+  /// Keep an empty sign-in chat separate from the draft when Start needs confirmation.
+  @State private var launchQuestion: APIError?
+  @State private var retrySignIn = false
   @State private var picking: Pick?
   /// A list was opened: the keyboard comes back when it closes.
   @State private var picked = false
@@ -286,7 +287,7 @@ struct NewChatSheet: View {
     .accessibilityLabel(busy ? "Starting" : "Start")
     .accessibilityHint("Starts the chat in \(project?.title ?? space?.title ?? "the Space").")
     // from Start, as the system's own confirmations come from the button that asked
-    .trustDialog($untrusted, agentKind: kind) { e in Task { await trustAndStart(e) } }
+    .launchDialog($launchQuestion, agentKind: kind) { e in Task { await prepareAndStart(e) } }
     .confirmationDialog("\(agentName) isn’t set up", isPresented: $signingIn, titleVisibility: .visible) {
       Button("Open Chat to Sign In") { Task { await create(toSignIn: true) } }
       Button("Cancel", role: .cancel) {}
@@ -456,10 +457,9 @@ struct NewChatSheet: View {
 
   // MARK: start
 
-  /// `trusted`: again after Trust and Start, so a second refusal shows as it is. `toSignIn`: an empty chat to sign the
-  /// agent in; what is written stays a draft.
-  private func create(trusted: Bool = false, toSignIn: Bool = false) async {
-    guard trusted || canStart, let spaceId else { return }
+  /// Retry after an update or folder trust. A sign-in chat leaves the draft here.
+  private func create(after: String? = nil, toSignIn: Bool = false) async {
+    guard after != nil || canStart, let spaceId else { return }
     busy = true
     error = nil
     // an empty chat sends nothing; a message, a note or a name does
@@ -494,8 +494,9 @@ struct NewChatSheet: View {
       dismiss()
       model.opening = id
       return
-    } catch let e as APIError where e.isUntrusted && !trusted {
-      untrusted = e
+    } catch let e as APIError where e.canAskToLaunch(after: after) {
+      retrySignIn = toSignIn
+      launchQuestion = e
     } catch let e as APIError where e.code == "bad_checkout" {
       // removed on the Mac since the list came
       let tried = folder
@@ -513,18 +514,17 @@ struct NewChatSheet: View {
     busy = false
   }
 
-  /// Trust and Start: the folder trusted on the machine of this Space, then Start once more.
-  private func trustAndStart(_ refusal: APIError) async {
+  private func prepareAndStart(_ refusal: APIError) async {
     busy = true
     error = nil
     do {
-      try await model.trustFolder(refusal, agentKind: kind, account: otherAccount, for: spaceId)
+      try await model.prepareLaunch(refusal, agentKind: kind, account: otherAccount, for: spaceId)
     } catch {
       self.error = error.localizedDescription
       busy = false
       return
     }
-    await create(trusted: true)
+    await create(after: refusal.code, toSignIn: retrySignIn)
   }
 }
 
