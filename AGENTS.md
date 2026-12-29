@@ -228,6 +228,11 @@ own, through TestFlight and App Review, days later.
   the phone page at once. What needs the system (Space windows, ⌥Space, Open in VS Code) is built per native shell,
   or the pull request says which client does not have it yet and why. The iPhone app gets the feature in the same
   pull request or in the next one, named in the first (AGENTS.md is no place for a backlog: say it in the PR).
+- **A phone feature is done when both phones have it.** The iPhone app and Real for Android show the same screens in the
+  same order, with the same words and colours; each keeps its system's own habits (Back, the keyboard, notifications).
+  A pull request that changes a screen of one brings the change to the other. When it cannot, its description has a
+  line `Android: <why, or the pull request that brings it>` or `iPhone: <…>`. It shows both screens side by side, from
+  the fixture world. Both apps are released together: each store approves first, then both are published.
 - **The server never breaks an older client.** iPhone users update late and App Review holds new versions, so an iPhone
   app a release behind keeps working with the newest Mac or server: API fields are added, never renamed or removed; a
   new route or field is optional for the client. What a client may show depends on what the server says it has
