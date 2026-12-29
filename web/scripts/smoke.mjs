@@ -3475,7 +3475,7 @@ try {
     }
   });
 
-  await check('Add Computer: + offers New Space, Add Computer and Connect iPhone; hosts of ~/.ssh/config; no Real there → the docs; a computer with no Spaces opens New Space with Where set to it; Choose… browses its folders and Create makes the Space there', async () => {
+  await check('Add Computer: + offers New Space, Add Computer and Connect Phone; hosts of ~/.ssh/config; no Real there → the docs; a computer with no Spaces opens New Space with Where set to it; Choose… browses its folders and Create makes the Space there', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'light' });
     const p = await ctx.newPage();
     watch(p);
@@ -3485,7 +3485,7 @@ try {
       await p.click('.ab-add');
       await p.waitForSelector('.cm-item:has-text("Add Computer…")');
       const items = (await p.locator('.cm-item').allInnerTexts()).map((t) => t.trim()).join(' | ');
-      expect(items === 'New Space… | Add Computer… | Connect iPhone…', `+ menu: ${items}`);
+      expect(items === 'New Space… | Add Computer… | Connect Phone…', `+ menu: ${items}`);
       await p.click('.cm-item:has-text("Add Computer…")');
       await p.waitForSelector('.cs-dialog h3:text-is("Add Computer")');
       await p.waitForSelector('.cs-host[data-host="build-box"]');
@@ -3683,7 +3683,7 @@ try {
     }
   });
 
-  await check('Add Computer and Connect iPhone, opened over a chat: what is typed goes to the dialog, not to the chat; Esc or a click outside closes it and gives the keyboard back', async () => {
+  await check('Add Computer and Connect Phone, opened over a chat (Connect Phone also by iphone and android): what is typed goes to the dialog, not to the chat; Esc or a click outside closes it and gives the keyboard back', async () => {
     const p = await browser.newPage();
     p.setDefaultTimeout(5000);
     try {
@@ -3706,7 +3706,7 @@ try {
         window.__typedInChat = '';
         document.querySelector('.xterm-helper-textarea').addEventListener('keydown', (e) => (window.__typedInChat += `${e.key} `), true);
       });
-      for (const [words, label, box] of [['add computer', 'Add Computer…', '.cs-dialog'], ['connect iphone', 'Connect iPhone…', '.ph-dialog']]) {
+      for (const [words, label, box] of [['add computer', 'Add Computer…', '.cs-dialog'], ['connect phone', 'Connect Phone…', '.ph-dialog'], ['connect iphone', 'Connect Phone…', '.ph-dialog'], ['android', 'Connect Phone…', '.ph-dialog']]) {
         for (const [way, leave] of [['Esc', () => p.keyboard.press('Escape')], ['a click outside', () => p.mouse.click(5, 400)]]) {
           await p.locator('.xterm-helper-textarea').focus();
           await p.keyboard.press('Meta+k');
@@ -3730,7 +3730,7 @@ try {
     } finally { await p.close(); }
   });
 
-  for (const [name, box] of [['Add Computer', '.cs-dialog'], ['Connect iPhone', '.ph-dialog']]) {
+  for (const [name, box] of [['Add Computer', '.cs-dialog'], ['Connect Phone', '.ph-dialog']]) {
     await check(`${name} from "+": the window takes the keyboard, Tab and Shift+Tab stay in it, Esc gives it back (WebKit, Chromium)`, () =>
       keepsKeyboard(`http://127.0.0.1:${PORT}/?fixtures=1&machines=1`, async (p) => {
         await p.click('.ab-add');
@@ -3760,7 +3760,7 @@ try {
     }
   });
 
-  await check('Connect iPhone…: from + and Settings → Computers; it turns the relay on by itself and shows the QR and the paired phones; on a server page too', async () => {
+  await check('Connect Phone…: from + and Settings → Computers; it turns the relay on by itself and shows the QR and the paired phones; on a server page too', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, colorScheme: 'light' });
     const p = await ctx.newPage();
     watch(p);
@@ -3768,8 +3768,8 @@ try {
       await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
       await p.waitForSelector('.ab-add');
       await p.click('.ab-add');
-      await p.click('.cm-item:has-text("Connect iPhone…")');
-      await p.waitForSelector('.ph-dialog h3:text-is("Connect iPhone")');
+      await p.click('.cm-item:has-text("Connect Phone…")');
+      await p.waitForSelector('.ph-dialog h3:text-is("Connect Phone")');
       await p.waitForSelector('.ph-dialog .relay-qr svg');
       await p.waitForSelector('.ph-dialog .relay-section .switch.on');
       await p.waitForSelector('.ph-dialog .relay-device:has-text("iPhone")');
@@ -3778,7 +3778,7 @@ try {
       expect(calls.join() === 'POST {"enabled":true}', `relay calls: ${calls.join()}`);
       await p.keyboard.press('Escape');
       await p.waitForSelector('.ph-dialog', { state: 'detached' });
-      // Settings → Computers → Connect iPhone…: the relay is on already, nothing more is asked
+      // Settings → Computers → Connect Phone…: the relay is on already, nothing more is asked
       await p.keyboard.press('Meta+,');
       await p.click('.sp-section[data-id="machines"] .mc-phone');
       await p.waitForSelector('.ph-dialog .relay-qr svg');
@@ -3786,7 +3786,7 @@ try {
       await p.waitForSelector('.ph-dialog', { state: 'detached' });
       const after = await p.evaluate(() => globalThis.__orbitFixtureRequests.filter((r) => r.path === '/api/relay').length);
       expect(after === 1, `relay POSTs: ${after}`);
-      // Real on a server: its own page has Connect iPhone… in Settings, and Where says This computer
+      // Real on a server: its own page has Connect Phone… in Settings, and Where says This computer
       await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&host=server`);
       await p.waitForSelector('.ab-add');
       await p.keyboard.press('Meta+,');
@@ -3851,7 +3851,7 @@ try {
       await p.keyboard.press('Escape');
       // New Space: the hint, and the folder check
       await p.click('.ab-add');
-      await p.click('.cm-item:has-text("New Space…")'); // + offers New Space…, Add Computer… and Connect iPhone…
+      await p.click('.cm-item:has-text("New Space…")'); // + offers New Space…, Add Computer… and Connect Phone…
       await p.waitForSelector('.ns-dialog');
       expect(!/worktree|repositor/i.test(await p.locator('.ns-dialog p.muted').innerText()), 'the intro talks about Git');
       expect((await p.locator('.ns-dialog .ns-hint:has-text("The folder that holds your projects.")').count()) === 1, 'no folder hint');
@@ -8120,7 +8120,7 @@ try {
         await p.waitForSelector('.ab-space.selected[data-space="northwind"]');
         await p.waitForSelector('.tab.active:has-text("atlas-main")');
         await p.click('.ab-add');
-        await p.click('.cm-item:has-text("New Space…")'); // + offers New Space…, Add Computer… and Connect iPhone…
+        await p.click('.cm-item:has-text("New Space…")'); // + offers New Space…, Add Computer… and Connect Phone…
         await p.fill('#ns-root', '~/work/duplicate-space');
         await name('  NORTHWIND STUDIO  ');
         await p.click('.ns-create');
@@ -8165,7 +8165,7 @@ try {
       await check('New Space in a browser: Choose… browses the server\'s folders (.. goes up, a click opens, hidden on request, Esc closes only the browser); Use This Folder fills the folder and the name', async () => {
         await b.waitForSelector('.ab-add');
         await b.click('.ab-add');
-        await b.click('.cm-item:has-text("New Space…")'); // + offers New Space…, Add Computer… and Connect iPhone…
+        await b.click('.cm-item:has-text("New Space…")'); // + offers New Space…, Add Computer… and Connect Phone…
         await b.waitForSelector('.ns-dialog');
         await b.click('.ns-choose');
         await b.waitForSelector('.fb .fb-dir');
@@ -8293,7 +8293,7 @@ try {
 
       await check('New Space dialog: Choose… asks the Mac\'s folder picker; the server refuses / and a folder that is a Space already', async () => {
         await n.click('.ab-add');
-        await n.click('.cm-item:has-text("New Space…")'); // + offers New Space…, Add Computer… and Connect iPhone…
+        await n.click('.cm-item:has-text("New Space…")'); // + offers New Space…, Add Computer… and Connect Phone…
         await n.waitForSelector('.ns-dialog');
         await n.evaluate(() => { window.__pickAnswer = '/Users/dev/work/newco'; });
         await n.click('.ns-choose');

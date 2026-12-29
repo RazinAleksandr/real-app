@@ -14,7 +14,7 @@ import {
 } from '../state.js';
 import { queueInput, peekSession, jumpToAgent } from '../terminals.js';
 import { post, panelHooks, enterSpace, closeSpace, saveSpace, isBusyOp } from '../app.js';
-import { bestScore, fuzzyScore, relTime, cx, MOD, CLOSE_ALL_KBD, WALL_KBD, isMac, shortPath, runsInOf, hasWindows, windowsSummary } from '../lib.js';
+import { bestScore, relTime, cx, MOD, CLOSE_ALL_KBD, WALL_KBD, isMac, shortPath, runsInOf, hasWindows, windowsSummary } from '../lib.js';
 import { StatusDot, Spinner, Marked } from './common.jsx';
 import { parseQuestion, answerQuestion } from '../questions.js';
 import { Dialog } from './Overlays.jsx';
@@ -183,7 +183,7 @@ function buildCommands(s) {
     // a narrow window has no room for the other one
     !s.narrow && !s.isMobile && { id: 'layout', label: s.simple ? 'Switch to Desktop Layout' : 'Switch to Mobile Layout', run: switchLayout },
   ].filter(Boolean);
-  if (!RELAY_MODE) cmds.splice(2, 0, { id: 'connect-server', label: 'Computers: Add Computer…', run: () => openConnectServer() }, { id: 'connect-phone', label: 'Computers: Connect iPhone…', run: () => openConnectPhone() });
+  if (!RELAY_MODE) cmds.splice(2, 0, { id: 'connect-server', label: 'Computers: Add Computer…', run: () => openConnectServer() }, { id: 'connect-phone', label: 'Computers: Connect Phone…', also: ['Connect iPhone…', 'Connect Android…'], run: () => openConnectPhone() });
   // Two Spaces side by side (⌥-click a Space in the left bar).
   const beside = spacesSideBySide(s);
   const others = visibleSpaces(s).filter((x) => !(beside || [s.selectedSpaceId]).includes(x.id));
@@ -261,6 +261,9 @@ function isNamed(item, words) {
   const name = (item?.cmd?.label || item?.project?.title || item?.space?.title || item?.agent?.name || '').toLowerCase();
   return words.length > 0 && words.every((w) => name.includes(w.toLowerCase()));
 }
+
+// By its name, or by another word for it (`also`).
+const commandScore = (query, c) => bestScore(query, [c.label, ...(c.also || [])]);
 
 // The whole name of a command, its "…" or not.
 const isWholeName = (query, label) => label.toLowerCase().replace(/…$/, '') === query.toLowerCase().replace(/(…|\.{3})$/, '');
@@ -441,7 +444,7 @@ function PaletteInner({ initial, panel = false, onDone }) {
 
     if (isCommand) {
       const cmds = commandsNow()
-        .map((c) => ({ c, s: query ? fuzzyScore(query, c.label) : 0 }))
+        .map((c) => ({ c, s: query ? commandScore(query, c) : 0 }))
         .filter((x) => x.s >= 0)
         .sort((a, b) => b.s - a.s)
         .map(({ c }) => ({ type: 'command', cmd: c, key: `c:${c.id}` }));
@@ -509,7 +512,7 @@ function PaletteInner({ initial, panel = false, onDone }) {
     if (sps.length && !routeEligible) out.push({ title: 'Spaces', items: spaceItems(sps.slice(0, 3).map(({ sp }) => sp)) });
 
     const cmds = commandsNow()
-      .map((c) => ({ c, s: fuzzyScore(query, c.label) }))
+      .map((c) => ({ c, s: commandScore(query, c) }))
       .filter((x) => x.s >= 0)
       .sort((a, b) => isWholeName(query, b.c.label) - isWholeName(query, a.c.label) || b.s - a.s)
       .slice(0, routeEligible ? 2 : 4)

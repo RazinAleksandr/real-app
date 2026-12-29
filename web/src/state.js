@@ -173,7 +173,7 @@ let state = {
   newForm: null, // { spaceId, projectId, role }
   spaceDialog: null, // New Space: { root, title, machine, nonce } (machine: Where, another computer's short id); Rename Space also has id
   serverDialog: null, // Add Computer…: { nonce, back } (back: the New Space it came from, reopened after)
-  phoneDialog: null, // Connect iPhone…: { nonce }
+  phoneDialog: null, // Connect Phone…: { nonce }
   projectForm: null, // New Project, the name field at the top of a Space's Projects: { spaceId, nonce }
   quickPick: null, // { title, placeholder, items: [{ id, label, detail, current }], onPick }
   permissionsRev: 0, // the default permissions of new chats changed (components/Permissions.jsx reads them again)
@@ -585,7 +585,7 @@ export function closeConnectServer() {
   if (state.serverDialog) setState({ serverDialog: null });
   if (back) openNewSpace(back);
 }
-// Connect iPhone…: the pairing QR of Real for iPhone in one dialog. It needs the relay, so opening it turns the relay
+// Connect Phone…: the pairing QR of the phone apps in one dialog. It needs the relay, so opening it turns the relay
 // on (Remote access → Use from anywhere, the same switch).
 export async function openConnectPhone() {
   if (state.isMobile || RELAY_MODE) return;

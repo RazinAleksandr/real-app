@@ -561,7 +561,7 @@ Every Space starts at **Off**: nothing is looked at until you pick a level. `"fe
 
 - A native app for iOS 26 (`ios/`): free, no account. It comes from the App Store (once it is there), the TestFlight
   beta, or a build from source ([ios/README.md](../ios/README.md)).
-- **Pair**: on the Mac, **+** under the Spaces → **Connect iPhone…** (it turns on **Use from anywhere** by itself, so
+- **Pair**: on the Mac, **+** under the Spaces → **Connect Phone…** (it turns on **Use from anywhere** by itself, so
   the QR code is there at once). On the iPhone, **Scan QR Code**. The code works once and for 10 minutes; a new one comes by itself. The iPhone then reaches the
   Mac from any network through the Real relay, end-to-end encrypted (Noise NK, keys from the QR code: the relay sees
   only ciphertext). The Mac lists the iPhone under the switch, and **Remove** there cuts it off.
@@ -714,7 +714,7 @@ Every Space starts at **Off**: nothing is looked at until you pick a level. `"fe
 
 - The same phone page as in the browser, as an app of its own (`android/`, built from source until it is on Google
   Play: [android/README.md](../android/README.md)). It runs in the phone's Chrome, full screen. Android 8 or later.
-- **Pair**: on the Mac, **+** under the Spaces → **Connect iPhone…** (the same code is for Android). On the phone tap
+- **Pair**: on the Mac, **+** under the Spaces → **Connect Phone…**. On the phone tap
   **Scan QR Code** and point it at the code, or scan it with the phone's camera app, or tap **Paste Link**. The app and
   Chrome share their storage, so pairing in one pairs both. The Mac lists the phone as *Android*. The camera app's link works with Real closed or
   open. A code of another computer asks first: **Pair** switches the phone to it, **Cancel** changes nothing. Unsent

@@ -87,7 +87,7 @@ struct MachinesView: View {
           }
         }
       } message: {
-        Text("This iPhone stops reaching \(removing?.name ?? "it"). Remove the iPhone there too: on that computer, + → Connect iPhone… lists the paired phones.")
+        Text("This iPhone stops reaching \(removing?.name ?? "it"). Remove the iPhone there too: on that computer, + → Connect Phone… lists the paired phones.")
       }
       .sheet(isPresented: $adding) { AddMachineView() }
     }
