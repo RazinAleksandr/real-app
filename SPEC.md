@@ -92,7 +92,7 @@ which the existing `ctx` tool already handles.
   stays. A cwd outside every Space whose repository is a project's (a worktree of the Codex app or Conductor) belongs
   to that project, not to Other. Folders not in Git stay one project each.
 - `~/.config/orbit/state.json` (server-owned):
-  `{ agents: { [sessionId]: { pinned?, archived?, parent?: sessionId, name? /* Codex */, permissions? /* what it was created with */ } }, settings: {...}, routerExamples: [...], proactive: { spaces: {[spaceId]: level}, projects: {["space/project"]: level}, muted: {[spaceId]: [kind]}, quiet: {from, to} \| null } }`
+  `{ agents: { [sessionId]: { pinned?, archived?, archivedAt?, archivedWhy?, archivedMark? /* the user's last message then */, keptAt? /* kept from Tidy Up */, parent?: sessionId, name? /* Codex */, permissions? /* what it was created with */ } }, settings: {...}, routerExamples: [...], proactive: { spaces: {[spaceId]: level}, projects: {["space/project"]: level}, muted: {[spaceId]: [kind]}, quiet: {from, to} \| null }, tidy: { days?, auto?, snoozedUntil?, autoAt?, batch?: {id, at, auto, ids, open?}, undone?, windows: {["client/window"]: {at, ids}}, unseen: {[sessionId]: ms}, unsent: {[sessionId]: ms} } /* "Tidy Up" */ }`
 - `~/.config/orbit/config.json` (optional): `{ port: 47800, permissions: "ask"|"auto"|"full", claudeArgs?: [...], codexArgs?: [...], activeDays: 21, remote: {enabled:false, token:"...", pushWhen:"away"|"always"} }`
 - `~/.config/orbit/cache/chat-search.sqlite` (with `-wal`, `-shm`): the chat search index ("Chat search"); it can be
   deleted at any time and is built again on the next search.
@@ -167,6 +167,8 @@ Agent   = { id: sessionId, short: id8, name, spaceId, projectId: string|null, cw
                                       // compaction or /branch gives the job a new session); null unless attachable
             pid: number|null, lastActive: number /*ms*/, lastPrompt: string|null,
             pinned: boolean, archived: boolean,
+            archivedAt?: number|null, archivedWhy?: "quiet"|"try"|"folder"|"you",  // archived chats only ("Tidy Up")
+            expiresAt?: number,       // a pinned Claude chat: when Claude Code deletes it if nobody uses it
             proactiveAt: number|null }  // Proactive sent it a message (Yes on a moment), ms; null again once the user
                                         // looked at the chat after that turn (POST /api/agents/:id/seen); an older
                                         // client ignores it
@@ -320,6 +322,15 @@ regardless.
 | POST | `/api/proactive/moments/:id/seen` | | The card was on screen (an unanswered seen moment is a weak no when it expires) |
 | POST | `/api/proactive/moments/:id/closed` | | Its notification was closed unopened (a weak "not now") |
 | POST | `/api/proactive/moments/:id/feedback` | `{rating?: 0–5, comment?}` | 400 `bad_rating`. Kept on the moment and in the log; a comment goes to the Space's profile |
+| GET | `/api/tidy` | `look=1` | "Tidy Up": `{days: 0\|7\|14\|30, auto, snoozedUntil, items: [{id, reason: "folder"\|"try"\|"quiet"}], last: {id, at, count, auto}\|null}`. `items` is empty with `auto` on or `days: 0`, unless `look` (the user asked). `/ws/events` sends `{type:'tidy'}` when it changed |
+| PUT | `/api/tidy` | `{days?, auto?}` | The view. 400 `bad_period`, `bad_setting` |
+| POST | `/api/tidy/snooze` | | Not Now: the card stays away for 30 days. The view |
+| PUT | `/api/tidy/held` | `{client, window, ids, viewing}` | What one window holds (tabs, Walls, unsent text, finished and not looked at) and shows. Kept in state.json; another computer's chats are passed on to it. 400 `bad_report` |
+| POST | `/api/tidy/archive` | `{ids, keep?}` | Archives each chat the rules allow at that moment; `keep`: unticked in Review. `{agents, tidy, last, archived, skipped}`; `last` is null when nothing was archived |
+| POST | `/api/tidy/undo` | `{id}` | Brings the batch back. `{agents, tidy}`; twice is fine; 409 `undo_gone` for an older batch |
+| GET | `/api/archive` | | `{claudeDays, chats: [Agent & {canDelete, subs, why}]}`, also chats past the list's age. `subs`: its sub-agents' chats, which go with it; `why`: why it cannot be deleted now (null: its agent has no command) |
+| POST | `/api/archive/restore` | `{ids}` | Unarchive several. `{agents, tidy}` |
+| POST | `/api/archive/delete` | `{ids}` | Deletes archived chats with their agents' own commands. `{agents, tidy, deleted: [id], failed: [{id, name, message}]}` |
 | GET | `/api/about` | | `{version, system: {os: "macos"\|"windows"\|"linux", version, arch, distro?}, agents: [{agent, version\|null}]}` for Report a Problem: read from files (`lib/about.js`), no agent is started; an agent's version is null when its install does not show it |
 | GET | `/api/star` | | `{starred: true\|false\|null, url}`: `gh api user/starred/RazinAleksandr/real-app` with the user's own GitHub CLI (`ORBIT_GH_BIN`); null when gh is missing or signed out. The UI asks only right before it would show the "Enjoying Real?" card, and when What's New opens (for its star line) |
 | POST | `/api/star` | | `{ok, url}`: `gh api -X PUT user/starred/…`, only on the user's click (the card, What's New's star line, or Settings → About) |
@@ -758,6 +769,7 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   Archive (stops the chat; one that is working or waiting for input asks first), Stop, Resume.
   Live updates remove chats that have disappeared from the registry, including when older dormant chats are shown.
   If Archive finds that the chat has already disappeared, the sidebar drops its row.
+  "Open Archive" on the Archived section opens the archive ("Tidy Up").
 - **New chat form**, an agent that is not installed: its button is off, the form picks one that is installed (also when that
   changes while it is open), and for Claude Code a line gives the official install command for Real's computer. With no
   agent installed Create is off. Nothing else offers to sign in to it: no chip in the Space header, no tab in Accounts…
@@ -1496,6 +1508,45 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   can't (no key), the generic alert shows. A tap opens the chat in the Spaces tab, on the machine `h` names. Apple's 410 (the app is gone, or the
   token is not for this app) makes the Mac forget the token. Forget Mac turns notifications off on the Mac and deletes
   the key (removing one of several machines unregisters only there). A relay without the APNs secrets answers 501 `push_not_configured` and the Mac logs it once.
+
+## Tidy Up and the archive
+
+`server/lib/tidy.js`, `chat-delete.js`; `web/src/tidy.js`, `held.js`, `components/Tidy.jsx`. Two steps: old chats go to the
+archive (one Undo brings them back), and only the user deletes. Plain rules, no model; it works with Proactive off.
+
+- **What can go**: the folder is gone for 3 days since the last message (a drive that is not connected does not count);
+  one message and 3 days; no message for `days` (14 by default). Only chats in the list, with a known last message.
+- **What never goes**: pinned; working, needs input, running in another terminal (Codex: another process has its file
+  open); in a tab or on a Wall of any window, with text not sent (in the Chat view, or typed in a terminal whose process
+  still runs), finished and not looked at; named by a note with a reminder or by a live Proactive moment; the parent of a
+  chat that runs. A chat the user kept (Undo, Unarchive, unticked in Review) comes up again only after a new message and
+  the whole period. Another computer's chats are its own server's.
+- **The windows' reports** (`PUT /api/tidy/held`) come a second after a change and every 5 minutes. The last one is kept, so
+  a closed Real still holds its tabs; a window silent for 15 minutes while another of the same app reports is closed; a
+  report older than 60 days is dropped.
+- **Asking**: the card in the orb's panel (desktop layout) with Archive, Review and Not Now, and `Tidy Up Chats…` in ⌘K, which
+  works at any time. After the first batch the card offers "Archive old chats by itself" (off until the user turns it on;
+  also in Settings → Chats): once in 24 hours, from 10 minutes after the start, without a notification; the panel shows
+  "Archived N chats · Undo" for a day. With `features.proactive` off there is no orb: the archive page says it at the
+  top, while the batch can be undone (`last`, null once none of its chats is archived).
+- **Review** lists them by Space → project → chat in the sidebar's order (General last, the longest unused chat first), with
+  the reason in the chat's line. A tick at each level; a part of a group shows as "some". Unticking a group keeps the chats
+  suggested in it now (`keep` has their ids; the server knows no groups). With one Space there is no Space level. From 60
+  chats the projects start folded. The list is one stop for Tab: ↑ ↓ Home End go through the lines, → ← unfold and fold.
+- **A batch** checks every chat again right before; running ones are stopped first, and one that started to work stays. Each
+  write to state.json has the archived chats and the batch together, so an Undo after a restart brings back exactly what was
+  archived; the daily run goes on in its batch. Changes run one at a time.
+- **The flight**: up to 14 rows on screen go to the orb, 0.9 s together; with Reduce Motion they just go.
+- **The archive** (tab `archive`): when and why, find, Unarchive (several), Delete…. Search finds archived chats and marks
+  them. A new message in an archived chat, from any client or terminal, brings it back; opening one does not.
+- **Delete** is by hand, after a question with the number of chats and of their sub-agents' chats. "Delete Older Than 30
+  Days…" (archived that long ago) shows only when there is something to delete. Commands: `codex delete --force <id>`,
+  `opencode session delete <id>`, `agy conversations clean <id> --yes` (1.5.19+). Claude Code, Qwen Code and Kimi Code have
+  none for one chat, so theirs have no Delete. Refused, with the reason: a pinned or running chat, one with a pinned or
+  running chat under it, a Codex chat another one was branched from (its file holds the branch's beginning), a Codex chat
+  open in another terminal. Real removes no agent files itself, and never worktrees, code, notes or boards.
+- **Claude Code's own cleanup**: it deletes a chat `cleanupPeriodDays` (30) after its file last changed, archived or pinned.
+  Real does not change the setting. The archive says it once; a pinned chat with less than 5 days left has a line over it.
 
 ## Proactive
 

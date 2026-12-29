@@ -85,6 +85,10 @@ const FREE = [
   /^POST \/api\/agents\/[^/]+\/(seen|resume|take-over|stop|paths)$/,
   // where a note went; its file on the computer
   /^POST \/api\/notes\/[^/]+\/(work|suggested-files)$/,
+  // Tidy Up and the archive: chats put away, brought back, deleted; which ones this page holds
+  /^PUT \/api\/tidy(\/held)?$/,
+  /^POST \/api\/tidy\/(snooze|archive|undo)$/,
+  /^POST \/api\/archive\/(restore|delete)$/,
   // Proactive: quiet hours, a kind wanted again, answers that send nothing
   /^PUT \/api\/proactive\/quiet$/,
   /^POST \/api\/proactive\/unmute$/,

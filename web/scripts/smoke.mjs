@@ -2010,6 +2010,272 @@ try {
     await page.click('.ab-space[title^="Northwind"]');
   });
 
+  // Tidy Up on its own page and world (fixtures-tidy.js)
+  const tidyPage = async (run, { query = 'tidy=1', proactive = 'quiet', ...options } = {}) => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', ...options });
+    try {
+      const p = await ctx.newPage();
+      const errors = [];
+      p.on('pageerror', (e) => errors.push(e.message));
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&features=proactive&proactive=${proactive}&${query}`);
+      await p.waitForSelector(options.viewport ? '.m-row, .m-card' : '.row-agent'); // a small window has the phone's layout
+      const sent = (path) => p.evaluate((x) => (globalThis.__orbitFixtureRequests || []).filter((r) => r.path.startsWith(x)).map((r) => ({ method: r.method, body: r.body })), path);
+      await run(p, sent);
+      expect(!errors.length, `page errors: ${errors}`);
+    } finally {
+      await ctx.close();
+    }
+  };
+  const untilSome = async (fn) => { for (let i = 0; i < 40; i++) { const v = await fn(); if (v) return v; await page.waitForTimeout(150); } return null; };
+  const runCommand = async (p, words) => {
+    await p.keyboard.press('Meta+k');
+    await p.waitForSelector('.pal-input');
+    await p.keyboard.type(`>${words}`);
+    await p.waitForSelector(`.pal-item:has-text("${words}")`);
+    await p.keyboard.press('Enter');
+  };
+
+  await check('Tidy Up: the card in the orb’s panel says how many and why; Archive takes them all, one Undo brings them back', () => tidyPage(async (p, sent) => {
+    await p.click('.orb-btn');
+    const card = await p.locator('.td-card').innerText();
+    const n = Number(/^(\d+) chats can go to the archive/.exec(card)?.[1]);
+    expect(n > 10 && /2 without their folder/.test(card) && /3 with one message/.test(card) && /quiet for 14 days/.test(card), card);
+    await p.click('.td-card .btn:has-text("Archive")');
+    await p.waitForSelector(`.td-done:has-text("Archived ${n} chats")`);
+    const ids = (await sent('/api/tidy/archive'))[0].body.ids;
+    expect(ids.length === n, `asked for ${ids.length}`);
+    await p.click('.td-done .link:has-text("Undo")');
+    await p.waitForSelector('.td-done', { state: 'detached' });
+    expect(!(await p.locator('.td-card').count()), 'chats brought back were suggested again');
+    expect(await p.locator('.row-agent:has-text("offsite-agenda")').count() || await p.locator('.row-more').count(), 'the chats did not come back');
+  }));
+
+  await check('Tidy Up: Review keeps the unticked ones; Not Now asks nothing for a month; ⌘K “Tidy Up Chats…” always works', () => tidyPage(async (p, sent) => {
+    await p.click('.orb-btn');
+    await p.click('.td-card .btn:has-text("Not Now")');
+    await p.waitForSelector('.td-card', { state: 'detached' });
+    await p.click('.orb-btn');
+    await runCommand(p, 'Tidy Up Chats');
+    await p.waitForSelector('.td-review');
+    const n = await p.locator('.td-review .td-row').count();
+    expect(n > 10, `${n} rows in Review`);
+    await p.click('.td-review .td-row:has-text("offsite-agenda")');
+    await p.waitForSelector('.td-foot:has-text("1 will stay")');
+    await p.click(`.td-review .btn.primary:has-text("Archive ${n - 1}")`);
+    await p.waitForSelector(`.toast:has-text("Archived ${n - 1} chats")`);
+    const { body } = (await sent('/api/tidy/archive'))[0];
+    expect(body.ids.length === n - 1 && body.keep.length === 1, JSON.stringify([body.ids.length, body.keep]));
+    await p.click('.toast:has-text("Archived") button:has-text("Undo")');
+    await p.waitForSelector('.toast:has-text("Archived")', { state: 'detached' });
+    expect((await sent('/api/tidy/undo')).length === 1, 'no Undo sent');
+  }));
+
+  const review = async (p) => {
+    await runCommand(p, 'Tidy Up Chats');
+    await p.waitForSelector('.td-review .td-group');
+    return {
+      // [level, name, count, ticked: true, false or 'some', folded]
+      groups: () => p.$$eval('.td-review .td-group', (l) => l.map((g) => {
+        const i = g.querySelector('input');
+        return [g.classList.contains('td-l2') ? 2 : 1, g.querySelector('.td-group-name').innerText.trim(), Number(g.querySelector('.count').textContent), i.indeterminate ? 'some' : i.checked, g.querySelector('.td-group-name').getAttribute('aria-expanded') === 'false'];
+      })),
+      group: (name) => p.locator('.td-review .td-group').filter({ has: p.locator(`.td-group-name > span:text-is("${name}")`) }).first(),
+      at: () => p.evaluate(() => document.activeElement?.getAttribute('aria-label') || document.activeElement?.textContent),
+    };
+  };
+
+  await check('Tidy Up: Review is by Space and project as in the sidebar; one tick keeps a whole project, "some" shows above it', () => tidyPage(async (p, sent) => {
+    const r = await review(p);
+    const was = await r.groups();
+    expect(was.filter((g) => g[0] === 1).map((g) => g[1]).join() === 'Northwind,Research,Personal', JSON.stringify(was));
+    expect(was.slice(1, 4).map((g) => g[1]).join() === 'Atlas,ledger,General', `projects: ${JSON.stringify(was)}`);
+    expect(was[0][2] === was[1][2] + was[2][2] + was[3][2], 'a Space counts its projects');
+    const ages = await p.$$eval('.td-review .td-row', (l) => l.slice(0, 5).map((x) => x.innerText.replace(/\s+/g, ' ')));
+    expect(/Quiet for a while/.test(ages[0]) && /atlas-onboarding-copy/.test(ages[0]), `not the oldest first, or no reason: ${ages}`);
+    await r.group('ledger').locator('input').click();
+    let now = await r.groups();
+    expect(now[0][3] === 'some' && now[1][3] === true && now[2][3] === false && now[4][3] === true, JSON.stringify(now));
+    await p.click('.td-review .td-row:has-text("ledger-rounding")'); // one of them goes after all
+    now = await r.groups();
+    expect(now[2][3] === 'some', JSON.stringify(now));
+    await r.group('ledger').locator('input').click(); // a part → all → none
+    expect((await r.groups())[2][3] === true, 'a tick on "some" does not take all');
+    await r.group('ledger').locator('input').click();
+    await r.group('ledger').locator('.td-group-name').click(); // folded, they still count
+    expect(!(await p.locator('.td-review .td-row:has-text("ledger-rounding")').count()) && (await r.groups())[2][4], 'not folded');
+    await r.group('Personal').locator('input').click();
+    const total = was.filter((g) => g[0] === 1).reduce((n, g) => n + g[2], 0);
+    const stay = was[2][2] + was.find((g) => g[1] === 'Personal')[2];
+    await p.waitForSelector(`.td-foot:has-text("${stay} will stay")`);
+    await p.click(`.td-review .btn.primary:has-text("Archive ${total - stay}")`);
+    const { body } = await untilSome(async () => (await sent('/api/tidy/archive'))[0]);
+    expect(body.keep.length === stay && body.ids.length === total - stay && !body.ids.some((id) => body.keep.includes(id)), JSON.stringify([body.ids.length, body.keep.length]));
+  }));
+
+  await check('Tidy Up: Review by the keyboard: one stop for Tab, arrows go through the lines and fold, Space ticks; the names a screen reader says', () => tidyPage(async (p) => {
+    const r = await review(p);
+    await p.waitForFunction(() => /^Archive/.test(document.activeElement?.textContent));
+    await p.keyboard.press('Shift+Tab');
+    await p.keyboard.press('Shift+Tab');
+    expect((await r.at()) === 'Northwind, 15 chats', `Tab came to ${await r.at()}`);
+    await p.keyboard.press('ArrowDown');
+    expect((await r.at()) === 'Atlas, 10 chats', await r.at());
+    await p.keyboard.press('ArrowDown');
+    expect(/^atlas-onboarding-copy, Quiet for a while, 3w ago$/.test(await r.at()), await r.at());
+    await p.keyboard.press('ArrowLeft'); // to its project
+    expect((await r.at()) === 'Atlas, 10 chats', await r.at());
+    await p.keyboard.press('ArrowLeft'); // folds it
+    await p.keyboard.press('ArrowDown');
+    expect((await r.at()) === 'ledger, 3 chats', await r.at());
+    await p.keyboard.press('Space');
+    const now = await r.groups();
+    expect(now[1][4] === true && now[2][3] === false && now[0][3] === 'some', JSON.stringify(now));
+    await p.keyboard.press('Tab');
+    expect((await r.at()) === 'Cancel', `Tab goes on to ${await r.at()}`);
+    await p.keyboard.press('Shift+Tab');
+    expect((await r.at()) === 'ledger, 3 chats', `Tab came back to ${await r.at()}`);
+    await p.keyboard.press('End');
+    const hidden = await p.evaluate(() => { const l = document.querySelector('.td-list').getBoundingClientRect(); const x = document.activeElement.getBoundingClientRect(); return x.top < l.top + 56 || x.bottom > l.bottom; });
+    expect(!hidden, 'the last line is not in sight');
+    await p.keyboard.press('Home');
+    expect((await r.at()) === 'Northwind, 15 chats', await r.at());
+    await p.keyboard.press('Escape');
+    await p.waitForSelector('.td-review', { state: 'detached' });
+  }));
+
+  await check('Tidy Up: Review of 339 chats starts folded by project; one Space has no level of its own; a narrow window fits', async () => {
+    await tidyPage(async (p, sent) => {
+      const r = await review(p);
+      expect(!(await p.locator('.td-review .td-row').count()) && (await r.groups()).every((g) => g[4] === (g[0] === 2)), JSON.stringify(await r.groups()));
+      const ms = await p.evaluate(async () => {
+        const t = performance.now();
+        for (const b of document.querySelectorAll('.td-l2 .td-group-name')) b.click();
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+        return performance.now() - t;
+      });
+      expect((await p.locator('.td-review .td-row').count()) === 339 && ms < 1500, `${await p.locator('.td-review .td-row').count()} rows in ${ms} ms`);
+      await r.group('Northwind').locator('input').click();
+      const { 2: n } = (await r.groups())[0];
+      await p.click(`.td-review .btn.primary:has-text("Archive ${339 - n}")`);
+      const { body } = await untilSome(async () => (await sent('/api/tidy/archive'))[0]);
+      expect(body.keep.length === n && body.ids.length === 339 - n, JSON.stringify([body.ids.length, body.keep.length]));
+    }, { query: 'tidy=many' });
+    await tidyPage(async (p) => {
+      const g = await (await review(p)).groups();
+      expect(g.map((x) => x[1]).join() === 'Atlas,ledger,General' && g.every((x) => x[0] === 1), JSON.stringify(g));
+    }, { query: 'tidy=one' });
+    await tidyPage(async (p) => {
+      await review(p);
+      const wide = await p.evaluate(() => { const l = document.querySelector('.td-list'); const n = document.querySelector('.td-row .td-name'); return { over: l.scrollWidth - l.clientWidth, page: document.documentElement.scrollWidth - innerWidth, name: n.clientWidth }; });
+      expect(wide.over <= 0 && wide.page <= 0 && wide.name >= 80, JSON.stringify(wide));
+    }, { viewport: { width: 390, height: 844 } });
+  });
+
+  await check('Tidy Up: the rows on screen fly to the orb in less than a second', () => tidyPage(async (p) => {
+    // the old chats are behind "Show N older": on screen first
+    for (let n = 0; n < 12 && await p.locator('.sidebar .row-more:has-text("older")').count(); n++) await p.locator('.sidebar .row-more:has-text("older")').first().click();
+    await p.locator('.row-agent:has-text("offsite-agenda")').first().scrollIntoViewIfNeeded();
+    await p.click('.orb-btn');
+    const ms = await p.evaluate(async () => {
+      [...document.querySelectorAll('.td-card .btn')].find((b) => b.textContent.startsWith('Archive')).click();
+      for (let i = 0; i < 300 && !document.querySelector('.tidy-pill'); i++) await new Promise((r) => setTimeout(r, 10)); // the server's answer
+      const t = performance.now();
+      const pills = document.querySelectorAll('.tidy-pill').length;
+      while (document.querySelector('.tidy-fly')) await new Promise((r) => setTimeout(r, 10));
+      return { ms: performance.now() - t, pills };
+    });
+    expect(ms.pills > 0 && ms.pills <= 14 && ms.ms < 1500, JSON.stringify(ms)); // by design 0.9 s; a busy machine is slower
+  }, { reducedMotion: 'no-preference' }));
+
+  await check('Tidy Up: this window tells what it holds: its tabs, unsent text, the chat on screen', () => tidyPage(async (p, sent) => {
+    await p.click('.row-agent:has-text("atlas-main")');
+    const id = await p.locator('.row-agent:has-text("atlas-main")').getAttribute('data-agent');
+    await p.evaluate(() => localStorage.setItem('orbit.chatDraft.some-chat', 'half a thought'));
+    const said = await untilSome(async () => (await sent('/api/tidy/held')).map((r) => r.body).find((b) => b.ids.includes(id) && b.viewing.includes(id) && b.ids.includes('some-chat')));
+    expect(said && said.client && said.window, 'no report with the tab and the draft');
+  }));
+
+  await check('Archive: when and why, find, Unarchive several; a chat found in ⌘K says Archived', () => tidyPage(async (p, sent) => {
+    await runCommand(p, 'Open Archive');
+    await p.waitForSelector('.td-arch');
+    const row = (name) => p.locator(`.td-arch:has-text("${name}")`);
+    expect(/Quiet for a while/.test(await row('contexts-icons').innerText()) && /By you/.test(await row('interview-questions').innerText()), 'why');
+    expect(/Claude Code deletes its own chats after 30 days without use/.test(await p.locator('.us-lead').innerText()), 'the line about Claude');
+    await row('atlas-0-9-notes').locator('input').check();
+    await row('tool-names-poll').locator('input').check();
+    await p.click('.td-picked .btn:has-text("Unarchive")');
+    await row('tool-names-poll').waitFor({ state: 'detached' });
+    expect((await sent('/api/archive/restore'))[0].body.ids.length === 2, 'Unarchive of two');
+    await p.locator('.td-find input').click();
+    await p.keyboard.type('proposal');
+    await p.waitForFunction(() => document.querySelectorAll('.td-arch').length === 1);
+    await p.keyboard.press('Meta+k');
+    await p.waitForSelector('.pal-input');
+    await p.keyboard.type('ledger-v1-import');
+    await p.waitForSelector('.pal-item:has-text("ledger-v1-import") .tag:has-text("Archived")');
+  }));
+
+  await check('Archive: Delete Older Than 30 Days… counts what goes, sub-agents too, names a failure, and is not there with nothing to delete', () => tidyPage(async (p, sent) => {
+    await runCommand(p, 'Open Archive');
+    await p.click('.btn:has-text("Delete Older Than 30 Days…")');
+    const q = await p.locator('.modal').innerText();
+    expect(/Delete 4 chats\?/.test(q) && /2 sub-agent chats under them will go too/.test(q) && /cannot be undone/.test(q), q);
+    await p.waitForFunction(() => document.activeElement?.textContent === 'Cancel', null, { timeout: 3000 }); // Enter must not delete
+    await p.click('.modal .btn:has-text("Delete 4")');
+    const t = await p.locator('.toast:has-text("Deleted 3")').innerText();
+    expect(/1 chat stayed/.test(t) && /proposal-2025-draft: It is open in another terminal/.test(t), t);
+    expect((await sent('/api/archive/delete'))[0].body.ids.length === 4, 'asked for 4');
+    // a chat of an agent without a command has no Delete; one that cannot go now says why
+    await p.click('.td-arch:has-text("atlas-0-9-notes")', { button: 'right' });
+    await p.waitForSelector('.cm-item:has-text("Unarchive")');
+    expect(!(await p.locator('.cm-item:has-text("Delete")').count()), 'Delete on a Claude chat');
+    await p.keyboard.press('Escape');
+    await p.click('.td-arch:has-text("hello")', { button: 'right' });
+    await p.waitForSelector('.cm-item:has-text("Delete…")[disabled]');
+    await p.keyboard.press('Escape');
+  }, { query: 'tidy=fail' }));
+
+  await check('Archive with nothing old: no Delete Older button; Settings → Chats has the period and the switch', () => tidyPage(async (p, sent) => {
+    await runCommand(p, 'Open Archive');
+    await p.waitForSelector('.td-arch:has-text("blog-draft")');
+    expect(!(await p.locator('.btn:has-text("Delete Older")').count()), 'a button with nothing to delete');
+    await p.keyboard.press('Meta+,');
+    await p.click('.sp-seg[aria-label="Tidy up chats not used for"] >> text=30 days');
+    await p.click('.sp-switch[aria-label="Archive old chats by itself"]');
+    const put = await untilSome(async () => { const r = (await sent('/api/tidy')).filter((x) => x.method === 'PUT' && ('days' in x.body || 'auto' in x.body)); return r.length === 2 && r; });
+    expect(put && put[0].body.days === 30 && put[1].body.auto === true, JSON.stringify(put));
+  }, { query: 'x=1' }));
+
+  await check('Archive: what Real archived by itself is said there, with Undo, only while there is no orb', async () => {
+    await tidyPage(async (p, sent) => {
+      expect(!(await p.locator('.orb-btn').count()), 'an orb with Proactive off');
+      await runCommand(p, 'Open Archive');
+      await p.waitForSelector('.td-by-itself:has-text("Archived 6 chats")');
+      const n = await p.locator('.td-arch').count();
+      await p.click('.td-by-itself .link:has-text("Undo")');
+      await p.waitForSelector('.td-by-itself', { state: 'detached' });
+      await p.waitForFunction((was) => document.querySelectorAll('.td-arch').length === was - 6, n);
+      expect((await sent('/api/tidy/undo'))[0].body.id === 'by-itself', 'not the batch');
+    }, { query: 'tidy=auto', proactive: 'none' });
+    await tidyPage(async (p) => {
+      await runCommand(p, 'Open Archive');
+      await p.waitForSelector('.td-arch');
+      expect(!(await p.locator('.td-by-itself').count()), 'said twice');
+      await p.click('.orb-btn');
+      await p.waitForSelector('.td-done:has-text("Archived 6 chats")');
+    }, { query: 'tidy=auto' });
+  });
+
+  await check('a pinned chat Claude Code is about to delete says so; the phone has no Tidy Up card and keeps its Archived list', async () => {
+    await tidyPage(async (p) => {
+      await p.click('.row-agent:has-text("release-checklist")');
+      await p.waitForSelector('.td-expiry:has-text("A new message keeps it")');
+    });
+    await tidyPage(async (p) => {
+      expect(!(await p.locator('.td-card').count()), 'a card on the phone');
+    }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  });
+
   await check('dormant agent: Resume then attach', async () => {
     await page.click('.row-agent:has-text("evals-report")');
     await page.waitForSelector('.agent-panel:has-text("is not running")');
@@ -10906,6 +11172,7 @@ try {
         await p.locator('.new-form .nf-permissions').selectOption('full');
         await press(p, '.new-form .btn.primary');
       }, '.modal.accept', { back: '.new-form' }],
+      ['Tidy Up Chats', command('tidy up chats', 'Tidy Up Chats…'), '.td-review'],
       ['Open a Space Beside', command('space beside', 'Open a Space Beside…'), '.quick-pick'],
       ['the palette', (p) => p.keyboard.press('Meta+k'), '.palette', { keys: false }],
       ['Accounts', async (p) => {
