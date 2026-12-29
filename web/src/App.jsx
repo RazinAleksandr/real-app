@@ -30,6 +30,7 @@ import { Spinner } from './components/common.jsx';
 import PairScreen from './components/Pair.jsx';
 import { RelayInstall, RelayPair, RelayWait, RelayBanner } from './components/RelayScreens.jsx';
 import { AboutReal, ConsentSheet } from './components/AboutReal.jsx';
+import { MobileSettings } from './components/MobileSettings.jsx';
 import { RELAY_MODE } from './api.js';
 
 // App shortcuts. Capture phase on window, so they win over xterm (which would otherwise eat the keys).
@@ -167,6 +168,7 @@ export default function App() {
       <Tour />
       <WhatsNew />
       <ZoomHud />
+      <MobileSettings />
       {RELAY_MODE && <AboutReal />}
       {RELAY_MODE && <ConsentSheet />}
     </div>

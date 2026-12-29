@@ -30,7 +30,7 @@ export function Round({ icon, label, title, onClick, className, size = 19 }) {
 
 // The bar: Back (round), the title (with `large`, only once the large title has scrolled away), the buttons.
 // `onTitle`: the title is a button (a chat's title opens Go to Chat). `onHoldBack`: touch and hold Back.
-export function NavBar({ title, sub, large = false, scrolled = false, onBack, onHoldBack, onTitle, actions }) {
+export function NavBar({ title, sub, large = false, scrolled = false, onBack, onHoldBack, onTitle, lead, actions }) {
   const hold = useRef(null);
   const held = useRef(false);
   const holdProps = onHoldBack
@@ -56,6 +56,7 @@ export function NavBar({ title, sub, large = false, scrolled = false, onBack, on
             <Icon name="back" size={19} strokeWidth={1.6} />
           </button>
         )}
+        {lead}
       </div>
       <TitleTag {...(onTitle ? { type: 'button', onClick: onTitle, 'aria-label': 'Go to Chat', className: 'm-title m-title-btn' } : { className: 'm-title' })}>
         <div className="m-title-main">

@@ -323,14 +323,14 @@ function slashBadge(c) {
   return plugin || (c.source === 'project' ? 'project' : 'custom');
 }
 // "/Compact now" → "/compact now" when the keyboard capitalized a known command.
-function canonical(text, commands) {
+export function canonical(text, commands) {
   if (!text.startsWith('/') || !commands) return text;
   const word = text.slice(1).split(/\s/)[0];
   const c = commands.find((x) => x.name.toLowerCase() === word.toLowerCase());
   return c && c.name !== word ? '/' + c.name + text.slice(1 + word.length) : text;
 }
 
-function SlashList({ sections, sel, onPick }) {
+export function SlashList({ sections, sel, onPick }) {
   let i = -1;
   return (
     <div className="c-slash" role="listbox" aria-label="Commands and skills">
@@ -389,33 +389,7 @@ function goToPlace(el, place) {
   return true;
 }
 
-// `onTerminal`: on a computer the chat's terminal takes the keys, so it is offered in place of the phone's key row.
-export function ChatView({ agent, chat, onTerminal = null }) {
-  const id = agent.id;
-  const list = useRef(null);
-  const input = useRef(null);
-  const near = useRef(!places.has(id));
-  const returning = useRef(places.has(id)); // go back to its place once the messages are there
-  const width = useRef(0);
-  const anchor = useRef(null); // scroll position to keep while older messages are prepended
-  const lastCount = useRef(0);
-  const [atBottom, setAtBottom] = useState(true);
-  const [unseen, setUnseen] = useState(false);
-  const [openSteps, setOpenSteps] = useState(() => new Set());
-  const [text, setText] = useState(() => readDraft(id));
-  useEffect(() => saveDraft(id, text), [id, text]);
-  useEffect(() => {
-    const take = (e) => e.detail.id === id && setText(e.detail.text);
-    window.addEventListener('orbit-chat-draft', take);
-    return () => window.removeEventListener('orbit-chat-draft', take);
-  }, [id]);
-  const [keys, setKeys] = useState(false);
-  const [error, setError] = useState(null);
-  const [chosen, setChosen] = useState({}); // question id -> option index tapped here
-  const [loadingEarlier, setLoadingEarlier] = useState(false);
-  const [notesOpen, setNotesOpen] = useState(false);
-  const notesFor = useNotesFor(agent);
-  const root = useRef(null);
+export function useAttachments(id, input, root, onNotes) {
   // Attachments (attachments.js), shown as cards above the message and sent as paths before its words, as the
   // terminal takes them: pictures and files dropped from Finder on the chat in Real.app (terminals.js dropPaths →
   // 'orbit-paths') or pasted with ⌘V (saved on the Mac first), and AJournal notes (the Notes button, or Add to chat in
@@ -446,10 +420,8 @@ export function ChatView({ agent, chat, onTerminal = null }) {
       el.removeEventListener('orbit-attach', onAttach);
     };
   }, []);
-  const onPaste = async (e) => {
-    const files = pastedFiles(e.clipboardData);
-    if (!files.length) return;
-    e.preventDefault();
+  // pasted, or picked with "+" on the phone: saved on the Mac first
+  const addFiles = async (files) => {
     try {
       const items = [];
       for (const f of files) items.push(fileItem((await uploadFile(f, uploadName(f))).path, f));
@@ -460,14 +432,17 @@ export function ChatView({ agent, chat, onTerminal = null }) {
   };
   // Notes into the message as attachments: each one's file and its pictures.
   const addNotes = async (list) => {
-    setNotesOpen(false);
+    onNotes();
     try {
       attach(await noteItems(list));
     } catch (err) {
       errorToast(err, list.length > 1 ? 'Could not attach the notes' : 'Could not attach the note');
     }
   };
+  return { attached, setAttached, detach, addFiles, addNotes };
+}
 
+export function useSlash(id, text, setText, input) {
   // "/" (or "$" for a Codex skill) while the message is still a bare name: the list of commands and skills
   const [commands, setCommands] = useState(null);
   const [slashSel, setSlashSel] = useState(0);
@@ -488,6 +463,80 @@ export function ChatView({ agent, chat, onTerminal = null }) {
     setText(tokenOf(c) + ' ');
     setTimeout(() => input.current?.focus(), 0);
   };
+  const browseSkills = () => {
+    setText('/');
+    setTimeout(() => input.current?.focus(), 0);
+  };
+  return { commands, slash, slashItems, slashSel, setSlashSel, pickSlash, browseSkills };
+}
+
+// "+" left of the message on the phone, as in the iPhone app: everything that goes into a message besides its words.
+export function ComposerPlus({ disabled, onFiles, onNotes, onSkill, extra }) {
+  const photos = useRef(null);
+  const files = useRef(null);
+  const picked = (e) => {
+    const list = [...e.target.files];
+    e.target.value = ''; // the same file can be picked again
+    if (list.length) onFiles(list);
+  };
+  const open = (e) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    openContextMenu(r.left, r.top - 6, [
+      { label: 'Photos', icon: 'image', run: () => photos.current.click() },
+      { label: 'Files', icon: 'folder', run: () => files.current.click() },
+      { label: 'Notes', icon: 'journal', run: onNotes },
+      { label: 'Skills and commands', icon: 'terminal', disabled: !onSkill, run: onSkill },
+      extra,
+    ]);
+  };
+  return (
+    <>
+      <button type="button" className="c-plus" aria-label="Attach" title="Attach" disabled={disabled} onClick={open}>
+        <Icon name="plus" size={20} strokeWidth={1.6} />
+      </button>
+      <input ref={photos} className="c-photos-in" type="file" accept="image/*" multiple hidden onChange={picked} />
+      <input ref={files} className="c-files-in" type="file" multiple hidden onChange={picked} />
+    </>
+  );
+}
+
+// `onTerminal`: on a computer the chat's terminal takes the keys, so it is offered in place of the phone's key row.
+export function ChatView({ agent, chat, onTerminal = null }) {
+  const id = agent.id;
+  const list = useRef(null);
+  const input = useRef(null);
+  const near = useRef(!places.has(id));
+  const returning = useRef(places.has(id)); // go back to its place once the messages are there
+  const width = useRef(0);
+  const anchor = useRef(null); // scroll position to keep while older messages are prepended
+  const lastCount = useRef(0);
+  const [atBottom, setAtBottom] = useState(true);
+  const [unseen, setUnseen] = useState(false);
+  const [openSteps, setOpenSteps] = useState(() => new Set());
+  const [text, setText] = useState(() => readDraft(id));
+  useEffect(() => saveDraft(id, text), [id, text]);
+  useEffect(() => {
+    const take = (e) => e.detail.id === id && setText(e.detail.text);
+    window.addEventListener('orbit-chat-draft', take);
+    return () => window.removeEventListener('orbit-chat-draft', take);
+  }, [id]);
+  const [keys, setKeys] = useState(false);
+  const [error, setError] = useState(null);
+  const [chosen, setChosen] = useState({}); // question id -> option index tapped here
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
+  const [notesOpen, setNotesOpen] = useState(false);
+  const notesFor = useNotesFor(agent);
+  const phone = useApp((s) => s.isMobile);
+  const root = useRef(null);
+  const { attached, setAttached, detach, addFiles, addNotes } = useAttachments(id, input, root, () => setNotesOpen(false));
+  const onPaste = (e) => {
+    const files = pastedFiles(e.clipboardData);
+    if (!files.length) return;
+    e.preventDefault();
+    addFiles(files);
+  };
+
+  const { commands, slash, slashItems, slashSel, setSlashSel, pickSlash, browseSkills } = useSlash(id, text, setText, input);
 
   const working = agent.status === 'working';
   const needsInput = agent.status === 'needs_input';
@@ -793,32 +842,44 @@ export function ChatView({ agent, chat, onTerminal = null }) {
         {slash.length > 0 && !readOnly && <SlashList sections={slash} sel={slashSel} onPick={pickSlash} />}
         {!readOnly && <AttachTray items={attached} onRemove={detach} />}
         <div className="c-input-row">
-          {!onTerminal && (
-            <button
-              type="button"
-              className={cx('c-kbd', keys && keysAllowed && 'on')}
-              aria-label="Keys"
-              aria-pressed={keys && keysAllowed}
-              title={keysAllowed ? 'Esc, arrows, Enter, Tab, Ctrl+C' : 'Keys work once the chat is running'}
-              disabled={!keysAllowed}
-              onPointerDown={(e) => e.preventDefault()}
-              onClick={() => setKeys(!keys)}
-            >
-              <Icon name="keyboard" size={20} />
-            </button>
+          {phone ? (
+            <ComposerPlus
+              disabled={readOnly}
+              onFiles={addFiles}
+              onNotes={() => setNotesOpen(true)}
+              onSkill={text.trim() ? null : browseSkills}
+              extra={{ label: keys && keysAllowed ? 'Hide Keys' : 'Show Keys', icon: 'keyboard', disabled: !keysAllowed, run: () => setKeys(!keys) }}
+            />
+          ) : (
+            <>
+              {!onTerminal && (
+                <button
+                  type="button"
+                  className={cx('c-kbd', keys && keysAllowed && 'on')}
+                  aria-label="Keys"
+                  aria-pressed={keys && keysAllowed}
+                  title={keysAllowed ? 'Esc, arrows, Enter, Tab, Ctrl+C' : 'Keys work once the chat is running'}
+                  disabled={!keysAllowed}
+                  onPointerDown={(e) => e.preventDefault()}
+                  onClick={() => setKeys(!keys)}
+                >
+                  <Icon name="keyboard" size={20} />
+                </button>
+              )}
+              <button
+                type="button"
+                className={cx('c-notes', notesFor > 0 && 'has')}
+                aria-label={`Notes${notesFor ? ` (${notesFor})` : ''}`}
+                title="Attach notes from AJournal to the message"
+                disabled={readOnly}
+                onPointerDown={(e) => e.preventDefault()}
+                onClick={() => setNotesOpen(true)}
+              >
+                <Icon name="journal" size={19} />
+                {notesFor > 0 && <span className="c-notes-count">{notesFor}</span>}
+              </button>
+            </>
           )}
-          <button
-            type="button"
-            className={cx('c-notes', notesFor > 0 && 'has')}
-            aria-label={`Notes${notesFor ? ` (${notesFor})` : ''}`}
-            title="Attach notes from AJournal to the message"
-            disabled={readOnly}
-            onPointerDown={(e) => e.preventDefault()}
-            onClick={() => setNotesOpen(true)}
-          >
-            <Icon name="journal" size={19} />
-            {notesFor > 0 && <span className="c-notes-count">{notesFor}</span>}
-          </button>
           <textarea
             ref={input}
             className="c-text"

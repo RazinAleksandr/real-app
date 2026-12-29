@@ -66,6 +66,24 @@ const P = {
     </>
   ),
   close: <path d="M4 4l8 8M12 4l-8 8" />,
+  help: (
+    <>
+      <circle cx="8" cy="8" r="6" />
+      <path d="M6.3 6.4a1.75 1.75 0 1 1 2.6 1.6c-.6.3-.9.7-.9 1.2M8 11.2h.01" />
+    </>
+  ),
+  lock: (
+    <>
+      <rect x="3.5" y="7" width="9" height="6.5" rx="1.5" />
+      <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" />
+    </>
+  ),
+  theme: (
+    <>
+      <circle cx="8" cy="8" r="6" />
+      <path d="M8 2v12a6 6 0 0 0 0-12z" fill="currentColor" />
+    </>
+  ),
   chevronRight: <path d="M6 3.5 10.5 8 6 12.5" />,
   chevronDown: <path d="M3.5 6 8 10.5 12.5 6" />,
   back: <path d="M10 3.5 5.5 8l4.5 4.5" />,

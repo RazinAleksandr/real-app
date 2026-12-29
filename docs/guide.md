@@ -708,7 +708,7 @@ Every Space starts at **Off**: nothing is looked at until you pick a level. `"fe
   (an iPhone Home Screen app does not see Safari's storage). Away from home, put the Mac and the phone on the same
   Tailscale network.
 - Push notifications need https (`tailscale serve --bg 47800`) and, on iPhone, Real added to the Home Screen: then
-  Home → This device → Notifications → Turn on.
+  the gear on Home → Notifications → Turn on.
 
 ### Real for Android
 
@@ -721,17 +721,22 @@ Every Space starts at **Off**: nothing is looked at until you pick a level. `"fe
   messages and notes stay on the phone and wait for their own computer.
 - **Try the Demo** shows sample chats without a computer. Nothing is sent. **Leave the Demo** is at the top.
 - **Permission to send**: before your first message, photo, file or note Real asks *Send to AI Services?* and lists what
-  is sent and to whom. **Allow** sends it; **Not Now** keeps your text on the phone. Change it in Home → This device →
-  **About Real** → **AI Services**.
+  is sent and to whom. **Allow** sends it; **Not Now** keeps your text on the phone. Change it in **Settings** →
+  **AI Services**.
 - **Back** (the gesture or the button) goes back as Back on the screen does: from a chat to the chat before or its
   Space, from a Space to Home; it closes a menu, a dialog or the file viewer. On Home it leaves Real. When you have
   typed in a new chat, Space or project, Back does nothing, so a stray swipe keeps your text: tap Cancel to close it.
-- **Notifications**: Home → This device → Notifications → **Turn on**. Android asks once. They come while you are
+- **Settings** (the gear at the top right of Home), in the same order as on the iPhone: **Theme** (System, Light, Dark),
+  **Open Chats In** (Terminal or Chat), notifications, the computer with **Pair with Another Mac…**, AI Services, the
+  privacy policy, support and About Real. Only App Icon is missing: Android takes the icon from the app itself.
+- **Swipe a chat's row** right to pin it, left to archive it.
+- **+** by the message, in Terminal and in Chat: Photos, Files, Notes, Skills and commands; in Chat also the row of keys.
+- **Notifications**: Settings → Notifications → **Turn on**. Android asks once. They come while you are
   away from the Mac, like the iPhone's, and a tap opens the chat, also when Real is closed. After pairing with another
   Mac they stay on. Turn them off there, or in Android Settings → Apps → Real → Notifications.
 - **Without a network** Real opens and says so, and connects when the phone is online.
-- What only the iPhone app has: several computers at once, notes written while the Mac is away, swipes on a chat's row
-  (touch and hold it instead).
+- What only the iPhone app has: several computers at once, notes written while the Mac is away, and the choice of
+  an app icon.
 - The same Back works in Chrome on Android without the app.
 
 ### The mobile layout on a computer
