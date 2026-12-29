@@ -12,12 +12,14 @@ import crypto from 'node:crypto';
 import { startDevRelay } from './dev-relay.mjs';
 import { startFakeApns, TEST_TOPIC } from './fake-apns.mjs';
 import { decodeOffer } from '../lib/relay-wire.js';
+import { remoteInfo } from '../lib/remote.js';
 
 const SERVER_DIR = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const PORT = Number(process.env.RELAY_TEST_PORT || 47806);
 const BASE = `http://127.0.0.1:${PORT}`;
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'real-relay-test-'));
 const HOME_DIR = path.join(TMP, 'orbit');
+const LAN_TOKEN = crypto.randomBytes(24).toString('base64url');
 const results = [];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const td = new TextDecoder();
@@ -100,7 +102,7 @@ async function startServer() {
 
 try {
   fs.mkdirSync(HOME_DIR, { recursive: true });
-  fs.writeFileSync(path.join(HOME_DIR, 'config.json'), JSON.stringify({ port: PORT, activeDays: 1, remote: { enabled: false } }));
+  fs.writeFileSync(path.join(HOME_DIR, 'config.json'), JSON.stringify({ port: PORT, activeDays: 1, remote: { enabled: false, token: LAN_TOKEN } }));
   fs.writeFileSync(path.join(TMP, 'contexts.json'), JSON.stringify({ contexts: {} }));
   // RELAY_TEST_URL: run against a real relay (wrangler dev, or the deployed one) instead of the local stand-in;
   // the checks that need to look inside the relay are skipped then.
@@ -138,15 +140,15 @@ try {
   // ---- what a paired device may not change ----
   {
     const ask = async (m, p, body) => { const r = await p1.c.request(m, p, body && { body: JSON.stringify(body) }); return { status: r.status, data: json(r) }; };
-    const localOn = await api('POST', '/api/remote', { enabled: true });
+    const here1 = await api('GET', '/api/remote');
     const mine = await ask('GET', '/api/remote');
-    const { token } = localOn.data;
-    check('remote access as a paired device sees it: the same fields', !!token && mine.status === 200 && mine.data.enabled === true
-      && Object.keys(mine.data).sort().join() === Object.keys(localOn.data).sort().join()
-      && mine.data.token === null && mine.data.pair === null && mine.data.qrSvg === null && mine.data.urls.length === 0 && !JSON.stringify(mine.data).includes(token), Object.keys(mine.data).join());
-    const flip = await ask('POST', '/api/remote', { enabled: false });
-    check('…and it does not turn it on or off', flip.status === 403 && flip.data.error === 'local_only' && !JSON.stringify(flip.data).includes(token) && (await api('GET', '/api/remote')).data.enabled === true, flip.status);
-    await api('POST', '/api/remote', { enabled: false });
+    check('remote access as a paired device sees it: the same fields', here1.data.token === LAN_TOKEN && mine.status === 200
+      && Object.keys(mine.data).sort().join() === Object.keys(here1.data).sort().join() && !JSON.stringify(mine.data).includes(LAN_TOKEN), Object.keys(mine.data).join());
+    // the same while it is on (not turned on here: Linux cannot listen on 127.0.0.1 and 0.0.0.0 at one port)
+    const on1 = await remoteInfo({ port: PORT, remote: { enabled: true, token: LAN_TOKEN } }, { access: false });
+    check('…also while it is on', on1.enabled === true && on1.urls.length === 0 && on1.token === null && on1.qrSvg === null && on1.pair === null, Object.keys(on1).join());
+    const flip = await ask('POST', '/api/remote', { enabled: true });
+    check('…and it does not turn it on or off', flip.status === 403 && flip.data.error === 'local_only' && (await api('GET', '/api/remote')).data.enabled === false, flip.status);
     const again = await ask('POST', '/api/relay', { enabled: true });
     check('a paired device does not turn Use from anywhere on', again.status === 403 && !again.data.pair, again.status);
     const stop = await ask('POST', '/api/relay', { enabled: false }).catch((e) => ({ status: e.message }));
