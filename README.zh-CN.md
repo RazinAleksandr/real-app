@@ -86,7 +86,7 @@ Real 也能运行在 Linux 服务器上（Docker、家用服务器、Coder 工�
 - 在 Linux 服务器上，不支持 Mac 版的窗口功能和 VS Code 功能（[docs/self-hosting.md](docs/self-hosting.md)）。
 - 并非所有功能都支持每个智能体。只有 Claude Code 聊天可以在 VS Code 中打开，它们在 Real 退出后也会继续运行；其他智能体的聊天会在你再次打开时继续。从聊天分叉出新聊天，以及每个 Space 使用单独账号，仅支持 Claude Code 和 Codex。
 - 未在任何窗口中打开的 Claude Code 后台会话大约一小时后会停止。它们显示为休眠，在你打开或发送消息时继续。
-- Real for Android（在 Chrome 中运行的手机页面，带通知）还没有上架 Google Play；可以从源码构建（[android/README.md](android/README.md)），
+- Real for Android（与 iPhone 版相同的原生应用）还没有上架 Google Play；可以从源码构建（[android/README.md](android/README.md)），
   或在手机的 Chrome 中扫描同一个二维码打开 Real。
 
 </details>

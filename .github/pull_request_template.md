@@ -2,6 +2,8 @@
 
 <!-- For the user first: what they see or can do now. Then anything a reviewer should know. -->
 
+<!-- The screens of one phone app changed and not the other's? Add a line: "Android: why not" or "iPhone: why not" (AGENTS.md). -->
+
 ## Checks
 
 CI runs the server units, the web smoke test and the relay smoke test (`checks`), and the privacy scan. These run on
@@ -14,4 +16,5 @@ a Mac, before this pull request (see AGENTS.md); write the counts:
 
 ## Screenshots
 
+<!-- A phone screen: both phones side by side. -->
 <!-- UI changes: the fixture world (?fixtures=1), dark and light. Never real data. -->

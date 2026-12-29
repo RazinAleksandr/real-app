@@ -8,7 +8,7 @@ when the console says something else.
 |---|---|
 | Name, short and full description, release notes, English and Russian | `listing/`, checked by `node android/play/check.mjs` |
 | Notes for the reviewer (App access, and the closed test) | `review_notes.txt` |
-| Screenshots 1080 × 1920, the feature graphic 1024 × 500, the icon 512 × 512 | `node android/play/screenshots.mjs`; they go outside the repository, `~/.config/real/play` |
+| Screenshots 1080 × 1920, the feature graphic 1024 × 500, the icon 512 × 512 | `node android/play/screenshots.mjs`, from the debug build on an emulator; they go outside the repository, `~/.config/real/play` |
 | The signed `.aab` and `.apk` | `android/release.sh`, see [android/README.md](../README.md) |
 
 ## Before the first upload
@@ -19,8 +19,7 @@ when the console says something else.
    ([what is public](https://support.google.com/googleplay/android-developer/answer/13628312)). It also asks whether you
    are a trader (EU); a trader's address and phone are public
    ([trader status](https://support.google.com/googleplay/android-developer/answer/17594752)).
-3. **The relay serves this version of the phone page and names the app.** Without that the app shows Chrome's address
-   bar and the reviewer sees an older page without the demo: deploy the relay from `main` first, then set `ANDROID_APPS`
+3. **The relay names the app**, or the pairing link opens in the browser: set `ANDROID_APPS`
    ([android/README.md](../README.md#the-relay-names-the-app)).
 4. **The privacy page with its Android section is online** (`site/`, published from `main`).
 
@@ -30,7 +29,7 @@ when the console says something else.
 2. Upload the `.aab` to **Internal testing** (Play App Signing on). Copy **all** SHA-256 fingerprints of the app signing
    keys from Test and release → App integrity (new apps have
    [three](https://support.google.com/googleplay/android-developer/answer/9842756)) into the relay's `ANDROID_APPS`, next to the upload key's.
-   Install from the internal test link: the page must open without an address bar.
+   Install from the internal test link and pair.
 3. Store listing and App content, from the tables below.
 4. **Closed testing**: a personal account made after 13 November 2023 needs at least 12 testers who stay opted in for
    14 days in a row before it can apply for production

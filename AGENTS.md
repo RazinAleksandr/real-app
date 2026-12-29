@@ -90,7 +90,7 @@ or `git stash pop`.
 | Part | When | Command |
 |---|---|---|
 | server | always | `cd server && node test/smoke.mjs` and `node test/usage.mjs` |
-| server units | the module changed | `node test/<name>.mjs`: `android-glyphs` (`web/src/android-glyphs.js`), `about` (also for `web/src/report-url.js` and the bug form), `boards`, `brain`, `branch`, `chat`, `codex`, `commands`, `consent` (also for the permission to send on Android), `deliver`, `dirs`, `files`, `headless`, `journal`, `machines`, `permissions`, `registry`, `remote`, `send`, `spaces`, `ssh`, `takeover`, `topics`, `term-size`, `trust-prompt`. CI runs most of them on Linux; `codex` and `remote` need a Mac PTY and network listener and run in the macOS web job |
+| server units | the module changed | `node test/<name>.mjs`: `android-glyphs` (`web/src/android-glyphs.js`), `about` (also for `web/src/report-url.js` and the bug form), `boards`, `brain`, `branch`, `chat`, `closed-spaces` (every new route of `server/index.js` gets its line in `server/lib/routes.js`), `codex`, `commands`, `consent` (also for the permission to send on Android), `deliver`, `dirs`, `files`, `headless`, `journal`, `machines`, `permissions`, `registry`, `remote`, `send`, `spaces`, `ssh`, `takeover`, `topics`, `term-size`, `trust-prompt`. CI runs most of them on Linux; `codex` and `remote` need a Mac PTY and network listener and run in the macOS web job |
 | self-host | `Dockerfile`, `contrib/self-host/`, `server/lib/host.js`, auth in `server/index.js` | `node contrib/self-host/smoke.mjs` (Docker: builds the image, runs it behind Caddy with a stand-in sign-on and Codex, removes it after) |
 | server, live `/branch` | resume, job ids or names of Claude chats changed | `node test/branch-live.mjs` (a signed-in Claude; one haiku prompt in `.sandbox/`, cleaned up after) |
 | relay | `server/lib/relay.js`, `relay-client.js`, `noise*.js`, `relay-wire.js`, `relay/`, `web/src/relay.js` | `node test/noise.mjs`, `node test/relay.mjs`, `cd web && npm run relay-smoke` |
@@ -101,7 +101,8 @@ or `git stash pop`.
 | ctx | `app/ctx/` | `python3 app/ctx/test_ctx.py` (fake windows: it opens nothing and asks no app; also in CI) |
 | Windows app | `windows/`, `server/lib/launch.js`, or a bridge message | the `windows` workflow (Windows units, the installer built, installed silently, its `--self-test`, an update over a running Real, the uninstaller); on a Windows machine `windows\build.ps1` and `Real.exe --self-test` |
 | iPhone | `ios/` changed | `cd ios/RealKit && swift run realkit-check && node scripts/e2e.mjs`, then `cd ios && xcodegen` and `xcodebuild -project Real.xcodeproj -scheme Real -destination 'generic/platform=iOS Simulator' build` |
-| Android | `android/` changed | `cd android && ./gradlew assembleDebug lint` (JDK 17+, Android SDK platform 37; `android/README.md`); store texts: `node android/play/check.mjs` |
+| Android | `android/` changed | `cd android && ./gradlew :core:test assembleDebug lintRelease` and `node scripts/e2e.mjs` (JDK 17+, Android SDK platform 37; `android/README.md`), then the screen on an emulator; store texts: `node android/play/check.mjs` |
+| both phones | a screen or an action of the iPhone or Android app changed | `node scripts/phone-parity.mjs` (`docs/phone-parity.json`: every action and where each app does it) and `node scripts/both-phones.test.mjs`; CI also asks a pull request into `main` that changes one phone's screens for the other's, or for a line `Android: <why not>` / `iPhone: <why not>` |
 
 - **The web smoke locally**: run the checks your change touches with `SMOKE_ONLY` (it also runs the checks they
   depend on), and the whole smoke when the change is broad: `state.js`, `api.js`, paths of `fixtures.js` that many

@@ -117,7 +117,7 @@ which the existing `ctx` tool already handles.
 ## Data model (JSON over the API)
 
 ```ts
-Space   = { id, title, root, chromeProfile, folders: string[], projects: Project[],
+Space   = { id, title, closed: boolean /* to other Spaces */, root, chromeProfile, folders: string[], projects: Project[],
             windows: { chromeWindows: number, vscodeOpen: boolean, savedAt } | null,  // from `ctx list --json`
             savedAt: ISO string | null,      // last snapshot (manual Save, Close or autosave)
             autosave: { everySec: number },  // 0 = autosave off
@@ -224,14 +224,15 @@ the relay; a phone's Noise NK session is authenticated by its device token, then
 and WebSockets (`/ws/events`, `/ws/term`; `?client=` and `?token=` dropped) are replayed against 127.0.0.1 with the
 header `x-real-relay: <per-process secret>`. Such requests count as remote (no pairing link, no VS Code channel) and
 work whether or not LAN remote is on. The relay also answers `/.well-known/assetlinks.json` (Digital Asset Links) from
-its `ANDROID_APPS` secret, `<app id>=<SHA-256>` pairs (empty list without it): Real for Android (`android/`) is a
-Trusted Web Activity around the relay's phone web app, and Chrome shows it without an address bar, and Android opens
-the pairing link in it, only for an app listed there.
+its `ANDROID_APPS` secret, `<app id>=<SHA-256>` pairs (empty list without it): Android opens the pairing link in Real
+for Android (`android/`, a native app; `android/README.md`) only for an app listed there. Version 1 of that app was a
+Trusted Web Activity around the relay's phone web app; Chrome shows it without an address bar by the same list.
 
 Phone notifications: on a registry notify (needs input, or done after ≥ 20 s of work) and when a note's reminder comes
 (`{title: "Reminder: <note>", noteId, kind: "reminder", url: "./?note=<id>"}`; a tap opens the note) the server sends
-Web Push to every subscription, and a chat's notification to every Real iPhone app that registered for it (APNs
-through the relay, "iPhone app notifications"; the iPhone app schedules a reminder itself), while remote or the relay
+Web Push to every subscription (the phone page and the Android app), and a chat's notification to every Real iPhone app that registered for it (APNs
+through the relay, "iPhone app notifications"; the iPhone app schedules a reminder itself; Real for Android gets
+Web Push: an address from Google Play services made for this computer's VAPID key, no Firebase), while remote or the relay
 is on, if nobody has touched the Mac for 2 minutes (`ioreg` HIDIdleTime); `remote.pushWhen: "always"` sends
 regardless.
 
@@ -282,7 +283,7 @@ regardless.
 | PUT · GET | `/api/boards/:id/image` | PUT: the PNG as the body (≤ 30 MB); GET: `?token=` | PUT: `Board` with `imageAt` (`rev` unchanged); GET: the PNG, 404 before the first one |
 | POST | `/api/boards/:ref/notes` | `{texts: [string] \| text, to?, color?}` | `Board` with `added` (ids): sticky notes from an agent (`orbit sticky`), in a column right of the drawing; `to`: an arrow to each from the element whose label (or text) says it, 404 `not_found` when none does. At most 40 at once |
 | POST | `/api/spaces` | `{title, root, machine?}` | `{space: Space, created}`: New Space. Writes `{title, folders: [root]}` to contexts.json (created if missing; never rewritten when it does not parse, 500 `bad_config`), id = slug of the title (else of the folder), unique. Creates the folder when missing (`created: true`). 400 `title_required`, `bad_title` (> 60), `bad_root` (not a full or `~` path), `too_broad` (`/`, the home folder or above), `not_a_folder`; 409 `exists` (already a Space's root, with `spaceId`), `title_exists` (name taken, with `spaceId`; trimmed, Unicode-normalized and case-insensitive; Other is reserved). Rescans, so the folder's chats leave Other; broadcasts `{type:"spaces"}` With `machine` (an other computer's short id, New Space's Where): made on that computer, `space.id` is `<id>~<m>`, its errors come back as they are; 404 `unknown_machine`, 503 `machine_offline`. |
-| PATCH | `/api/spaces/:id` | `{title}` | `{space: Space}`: Rename Space. Changes only the title in contexts.json; id, folders, accounts, projects, chats and window snapshots stay. Same name validation as creation; the current Space is excluded from duplicate checks. 400 `title_required`, `bad_title`; 409 `title_exists`; 404 `not_found` (including Other). Refreshes and broadcasts `{type:"spaces"}` |
+| PATCH | `/api/spaces/:id` | `{title?, closed?}` | `{space: Space}`: Space Settings. `closed`: closed to other Spaces ([Closed Spaces](#closed-spaces)); from an agent 403 `person_only`. `title` changes only the title in contexts.json; id, folders, accounts, projects, chats and window snapshots stay. Same name validation as creation; the current Space is excluded from duplicate checks. 400 `title_required`, `bad_title`; 409 `title_exists`; 404 `not_found` (including Other). Refreshes and broadcasts `{type:"spaces"}` |
 | DELETE | `/api/spaces/:id` | | `{ok}`: Remove Space: deletes the entry from contexts.json (Real and ctx forget it). The folder, files, chats and ctx snapshots stay; its chats go back to Other. 404 `not_found` |
 | GET | `/api/folder` | `path`, `machine?` | `{path, exists, repository, holdsCopies, copies: [[name]]}`: what the folder would be as a Space's folder, for the New Space dialog. `repository`: it is a Git repository or inside one (its `src`, `docs` would be projects); `holdsCopies`: it holds a bare repository, or all its folders are copies of one (the Space would be one project); `copies`: groups of its folders that are copies of one repository, the project's first. Reads files only With `machine`: checked on that computer. |
 | POST | `/api/spaces/:id/projects` | `{name}` | `{project: {id, title, path}}`: New Project, a new folder `<root>/<name>`. 400 `name_required`, `bad_name` (`/`, `\`, `:`, a leading dot, > 80), `no_root`; 409 `exists` |
@@ -303,7 +304,7 @@ regardless.
 | DELETE | `/api/machines/:id` | | forgets it here and, if it answers, removes this Real from its devices; its Spaces and chats leave the lists. This Mac only |
 | GET | `/api/m/:short/files?path=` | | a file of that machine's chat, through it, as `/api/files` there (inside its Spaces only), with the same sandbox headers |
 | GET | `/api/push` | | `{publicKey, subscriptions}` (VAPID) |
-| POST | `/api/push/subscribe` | `{subscription, label}` | stores a `PushSubscription` (https endpoint + keys) |
+| POST | `/api/push/subscribe` | `{subscription, label}` | stores a `PushSubscription` (https endpoint + keys); from a phone through the relay it is tied to that phone and goes when the phone is removed |
 | POST | `/api/push/unsubscribe` | `{endpoint}` | |
 | POST | `/api/push/test` | `{endpoint?}` | `{sent, failed, removed}`; 404/410 from the push service drops the subscription. With `endpoint`: that Web Push subscription; from the iPhone app (through the relay): that phone; from the Mac: every subscription and every iPhone app |
 | POST | `/api/push/apns` | `{token, topic, sandbox, key}` | the Real iPhone app turns on its notifications: its APNs device token (hex), its bundle id, `sandbox` for a development build, and a 32-byte key (base64) the notifications are sealed with. Only a phone through the relay (403 `relay_only`); 400 `bad_push_registration` |
@@ -615,6 +616,32 @@ ciphertext; nothing new is trusted. The tokens are in `ORBIT_HOME/machines.json`
   Mac: + → Connect iPhone…".
 - **Federation is one step.** A machine's own machines are not listed here, and `/api/m/` is not passed on.
 
+## <a id="closed-spaces"></a>Closed Spaces (`server/lib/closed-spaces.js`, `caller.js`, `routes.js`)
+
+`Space.closed`: agents of other Spaces do not see the Space's chats, projects, notes and boards through Real and cannot
+write there. Off at first; while no Space is closed nothing below runs. It guards against mistakes, not against a
+hostile agent: every agent runs as the same user, reads the files on the disk and could act as the person.
+
+- **Who asks.** Only loopback requests that did not come through the relay are looked at; a phone or another computer is
+  a person (that computer's Real asked its own agents). The server finds the process at the other end of the connection
+  (`lsof` on a Mac, `/proc` on Linux) and its ancestors. A chat's pid among them is that chat, whatever the request
+  says. An agent whose chat cannot be told (Codex and OpenCode run many chats in one process) is the one named in
+  `x-real-chat`, which `orbit` sends (`ORBIT_AGENT_ID`, `CODEX_THREAD_ID` or `CLAUDE_CODE_SESSION_ID`), else an unknown
+  agent, in no Space. No agent among them and no name: a person (the page, a terminal). A process that cannot be found
+  counts as an unknown agent unless the request is a page's. On Windows there is only the name.
+- **What it reaches.** `routes.js` lists every route with what it touches; a route without a line is refused to a limited
+  agent and fails `test/closed-spaces.mjs`. Ids and paths in the query and the body are checked the same way for every
+  route. Lists leave the closed Space out, by name it is not found, by id or path it is 403 `space_closed`. Routes about
+  all Spaces at once (`/ws/events`, usage, accounts, Proactive, the router, remote access and pairing) are 403
+  `person_only` for every agent while a Space is closed.
+- **Which Space.** The one a chat is shown in (`spaceId`); moving a chat across a closed border is the person's. The way
+  out stays open: a closed Space's chats see the others and can write there.
+- **Kept** in `ORBIT_HOME/closed-spaces.json` (`{closed: [{id, folders}]}`), so the rule outlives removing the Space: its
+  chats in Other stay closed, and a Space made of the same folder is closed. A file that does not read closes every
+  Space to agents of others.
+- **Other computers.** Their Spaces carry `closed` too, and this Real applies it to its own agents. A Real older than this
+  does not.
+
 ## Chat search (`server/lib/history-*.js`)
 
 - **What is searched**: the name, project and Space of every chat the registry knows (older ones and the Other Space
@@ -684,7 +711,7 @@ Computer… in Real on a Mac; `--json` prints only `{link, expiresAt, relay}` (w
 `orbit serve`: Real as a server in this terminal (`ORBIT_HEADLESS=1`). A server's first start with nothing paired
 (headless, no device on the relay) turns the relay on and prints the same text to its log (`docker compose logs`,
 `journalctl --user -u real`, `orbit serve`); later starts print nothing (`server/lib/pair-text.js`).
-The CLI sends the token from `config.json` (or `ORBIT_TOKEN`); a headless server wants it from loopback too.
+The CLI sends the token from `config.json` (or `ORBIT_TOKEN`) and the chat it runs in as `x-real-chat` ([Closed Spaces](#closed-spaces)); a headless server wants it from loopback too.
 These are thin HTTP clients of the server. A chat is found by name or id in every Space (`--space` by id or title
 narrows `send` and `tail`); an ambiguous name is an error listing the matches with Space · project and status. Any chat
 can use them when asked ("start a chat in alpha for …", "give this to the chat site-chat").
@@ -1264,7 +1291,7 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     and every chat
     keeps its group and place (a new one goes to the end of its group); its dot and text change in place. Then the new
     order slides in (FLIP, 220 ms; none with reduced motion).
-  - *Android's Back* (`web/src/back.js`, only on Android: Chrome and Real for Android): it presses the Back, Close or
+  - *Android's Back* (`web/src/back.js`, only in a browser on Android): it presses the Back, Close or
     Cancel on top of the page (the last visible control marked `data-back`: a screen's Back, Go to Chat's Cancel, a
     dialog's Cancel, the file and image viewers' Close, the AJournal's Back), or closes a menu or Quick Pick. While
     there is one, the page holds a `CloseWatcher`, which Chrome hands Back to before its history; its `close` presses
@@ -1275,7 +1302,7 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     project with something typed in it holds Back (its Cancel would discard the text); an empty one closes. A note is
     kept, so Back closes it as Done does. A window with no marked control gets Esc; AJournal, Map and Search go to the
     Spaces tab.
-  - *The relay's page on Android* (Real for Android is this page). **Permission to send** (`web/src/consent.js`): the
+  - *The relay's page on Android* (a browser, and version 1 of Real for Android). **Permission to send** (`web/src/consent.js`): the
     iPhone's rule ("iPhone app: permission to send", below) for this page: what carries the user's words, files or names
     waits in `RelayClient.request`, and typed terminal input in its sockets, until *Send to AI Services?* is answered;
     Not Now rejects with `cancelled`, which no screen shows as an error. The answer is `localStorage` `real.aiConsent`
@@ -1319,7 +1346,7 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
     the project stays in Active while the screen is open; nothing opens. A Space with a root and no projects also shows
     a **New project** row in Active.
   - *A Space's screen* (`MobileSpace`): the large title (the Space, its folder under it), a pencil (New chat in General),
-    Show on Map, and … (Rename Space…). **Find a project** filters by name (every word, `matchChat`), over Active, Older
+    Show on Map, and … (Space Settings…). **Find a project** filters by name (every word, `matchChat`), over Active, Older
     and General ("No projects match" when none). Without a query: **Now** (its chats that need input, the longest
     waiting first, then the working ones, newest first; each names its project), **Active**, **Older** and **General**
     by `spaceRows()` in `lib.js` (the same cases as the iPhone's `ChatOrder.spaceRows`, checked in the web smoke test):

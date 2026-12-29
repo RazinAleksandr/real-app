@@ -9608,6 +9608,8 @@ a.jn-asked-name:hover {
 .ns-root { flex: 1; }
 .ns-name { width: 100%; box-sizing: border-box; }
 .ns-hint { margin: 6px 0 4px; font-size: 11.5px; color: var(--fg-muted); }
+.ns-closed { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.ns-closed .sp-switch { flex: none; margin-top: 12px; }
 .ns-suggest { display: flex; flex-direction: column; gap: 2px; }
 .ns-sugg {
   display: flex;

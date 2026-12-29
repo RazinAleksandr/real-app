@@ -1,37 +1,41 @@
 # Real for Android
 
-The phone web app that the Real relay serves (`relay/`, `web/` in relay mode), opened full screen in the phone's
-Chrome as a Trusted Web Activity. It is the same page a phone's browser gets from the pairing QR code: your Mac's
-Spaces, chats (Chat and Terminal, the key row, "/", files and Notes in a message), Map, AJournal, Go to Chat, New
-chat, Space and project, and notifications. End to end encrypted like the iPhone app: the relay sees only ciphertext.
-Android 8 or later, with Chrome (or another browser that can host a Trusted Web Activity); without one it opens as a
-Chrome Custom Tab.
+Your Mac's or server's Real on an Android phone: the Spaces and projects, every chat with its transcript and its
+terminal, answers with one tap. A native app in Kotlin and Jetpack Compose, with the iPhone app's structure, words and
+colours and Android's own behaviour (Back, edge to edge, TalkBack, the system's font size). Android 8 or later.
 
-The app has no code of its own: `app/src/main/AndroidManifest.xml` tells
-[androidbrowserhelper](https://github.com/GoogleChrome/android-browser-helper) which address to open, with which
-colours, icon and splash, and which links are its own. So it needs nothing kept in step with the iPhone app or the
-web app: a change to the phone page reaches Android with the next relay deploy.
+It talks to your computer through the relay, end to end encrypted: the relay sees only ciphertext. Notifications
+need Google Play services on the phone (Web Push, sealed by the computer for this phone; no Firebase and no Google
+library); everything else works without them.
 
-- **Pair**: on the Mac, **+** under the Spaces → **Connect iPhone…**; then **Scan QR Code** or **Paste Link** in the app,
-  or the phone's camera app. The link opens in Real for Android (once the relay's `assetlinks.json` names the app,
-  below) or in Chrome, which keeps the same storage as the app, so the app is paired either way. It
-  works with the app closed, open or in the background; a link of another computer asks before it replaces the pairing.
-- **Without a computer**: **Try the Demo** on the first screen.
-- **Before the first message** it asks *Send to AI Services?*, as the iPhone app does (`web/src/consent.js`).
-- **Back** (the gesture or the button) goes back a screen or closes a sheet, as Back on the screen does
-  (`web/src/back.js`); on Home it leaves Real. It never discards typed text.
-- **Notifications**: Home → This device → Notifications → **Turn on** (Android 13 and later ask once). They are Web
-  Push, encrypted for this phone's Chrome, and show as Real's own notifications; a tap opens the chat.
-- **Without a network** the page opens from the phone and says so.
-- **Remove** in the Mac's Remote panel cuts the phone off, as for any paired phone.
+What it has and what the iPhone app has is one list, [docs/phone-parity.json](../docs/phone-parity.json);
+`node scripts/phone-parity.mjs` checks it.
 
-Compared with Real for iPhone it lacks: several machines at once, notes written while the Mac is offline, swipe to pin
-or archive (touch and hold a chat instead), and a native terminal (xterm.js, as in the browser).
+At the end of a Space, **Closed to other Spaces** is the switch of the computer's Space Settings (`PATCH
+/api/spaces/:id`): chats of other Spaces do not see this one. A computer without it (an older Real) shows none.
+
+## How it is made
+
+| Part | What |
+|---|---|
+| `core/` | the phone's logic without Android, the same as `ios/RealKit`: the encrypted relay session, the API, the order of the lists, the permission to send, the transcript, Markdown. Runs and is tested on a computer |
+| `app/` | the screens. `AppModel.kt` is the state (paired computers, chats, the demo), `MainActivity.kt` the tabs and their stacks, then one file per screen |
+| `app/…/Icons.kt`, `app/src/main/assets/demo.json` | written by `scripts/generate.mjs` from the web app's icons and the iPhone app's fixtures: change them there |
+| `assets/licenses` | the licences About Real shows: a new library adds its own |
+| `app/src/debug/assets`, `core/src/test/resources/map-layout.json` | also from `generate.mjs`: larger teams for screenshots of debug builds (`--es teams fleet` or `many`), and the web's Map layout that `MapTest` compares with |
+
+- **Libraries**: Compose, Navigation 3 and CameraX from AndroidX; kotlinx coroutines and serialization; OkHttp (the
+  WebSocket); Bouncy Castle (X25519 and ChaCha20-Poly1305, which Android 8 lacks); ZXing (the QR code); ConnectBot's
+  [termlib](https://github.com/connectbot/termlib) with libvterm (the terminal). All Apache-2.0 or MIT.
+- **Pairing** is a key and a token, encrypted with a key in the Android Keystore; they are in no backup. A pairing link
+  (`https://<relay>/#pair=…`) opens in the app once the relay names it (below) and always asks first.
+- **The web version** of this app (1.0.0, a page in Chrome) kept its pairing in Chrome, where no other app can read it:
+  the first start after the update says so and opens the scanner. Remove the old phone in the computer's Remote panel.
 
 ## Build
 
-Needs JDK 17 or later and the Android SDK with platform 37 (`platforms;android-37.0`). Android Studio has both, and so do
-the command-line tools.
+Needs JDK 17 or later and the Android SDK (Gradle downloads platform 37.1 when the licences are accepted). Android Studio has both, and so
+do the command-line tools.
 
 ```sh
 cd android
@@ -45,39 +49,38 @@ adb install app/build/outputs/apk/debug/app-debug.apk        # or copy the .apk 
 | Key | Default | What |
 |---|---|---|
 | `real.applicationId` | `local.real.phone` | the app's id (the package name on Google Play) |
-| `real.relayHost` | `real-relay.real-agents.workers.dev` | the relay whose phone web app it opens |
-| `real.versionName`, `real.versionCode` | `1.0.0`, `1` | the version on Google Play; a new code for every upload |
+| `real.relayHost` | `real-relay.real-agents.workers.dev` | the relay whose pairing links open in the app |
+| `real.versionName`, `real.versionCode` | see the file | the version on Google Play; a new code for every upload |
 | `real.keystore`, `real.keystorePassword`, `real.keyAlias`, `real.keyPassword` | none | the key a release build is signed with (Google Play's upload key) |
 
 ## The relay names the app
 
-Chrome shows the page without its address bar, and Android opens the pairing link in the app, only when the relay
-lists the app and the SHA-256 of the key it is signed with in `https://<relay>/.well-known/assetlinks.json`. The
-relay reads them from its `ANDROID_APPS` secret: `<application id>=<SHA-256>`, comma-separated, one entry per key
-(Google Play's app signing keys from Play Console → Test and release → App integrity, the upload key, and a debug key
-from `./gradlew signingReport` for builds from source).
+Android opens the pairing link in the app only when the relay lists the app and the SHA-256 of the key it is signed
+with in `https://<relay>/.well-known/assetlinks.json`. The relay reads them from its `ANDROID_APPS` secret:
+`<application id>=<SHA-256>`, comma-separated, one entry per key (Google Play's app signing keys from Play Console →
+Test and release → App integrity, the upload key, and a debug key from `./gradlew signingReport` for builds from source).
 
 ```sh
 cd relay
 npx wrangler secret put ANDROID_APPS     # e.g. com.example.real=14:6D:…:5B,com.example.real=AA:1F:…:09
 ```
 
-Without it the app works the same, with Chrome's address bar on top, and the QR link opens in Chrome.
+Without it the link opens in the browser; **Scan QR Code** and **Paste Link** in the app work the same.
 
 ## A release
 
 ```sh
 cd android
 ./release.sh init com.example.real   # once: the upload key and its settings, in ~/.config/real/android
-./release.sh                         # lint, then the signed .aab and .apk, in ~/.config/real/android/builds
+./release.sh                         # tests, lint, then the signed .aab and .apk, in ~/.config/real/android/builds
 ```
 
 - **The key stays outside the repository** (`REAL_ANDROID_DIR` for another folder), readable only by you. Keep a copy
   of the folder in a safe place. The application id can never change after the first upload.
 - **The version** is `real.versionName` in `gradle.properties`; `real.versionCode` goes up by one for every upload.
-  The app opens the relay's page, so most changes need a relay deploy and no new version of the app.
-- The script prints the `ANDROID_APPS` entry for its key. Google Play signs the app again with its own keys, and a new
-  app has three: add an entry for each (Play Console → Test and release → App integrity).
+- The script checks the signature and that the native libraries load with 16 KB memory pages, which Google Play asks
+  for, and prints the `ANDROID_APPS` entry for its key. Google Play signs the app again with its own keys: add an entry
+  for each.
 - The `.apk` installs by hand (`adb install`, or open it on the phone). It is signed with the upload key, so it cannot
   be updated by the one from Google Play: uninstall it first.
 - What Google Play asks for (texts, forms, pictures, steps): [play/README.md](play/README.md).
@@ -85,8 +88,19 @@ cd android
 ## Checks
 
 ```sh
-cd android && ./gradlew assembleDebug lint
-node android/play/check.mjs                     # the Google Play texts
-cd web && npm run build && npm run smoke       # Android's Back on the phone page (an emulated Pixel 7)
-cd web && npm run relay-smoke                  # on Android: pairing, permission to send, demo, offline, notifications, assetlinks.json
+cd android
+./gradlew :core:test assembleDebug lint       # the protocol runs on the vectors the server and the iPhone app use
+node scripts/e2e.mjs                          # pairs with a scratch server through a local relay: lists, chat, terminal
+node scripts/e2e.mjs --serve                  # a computer for the app in an emulator: it prints a pairing link. Its stand-in claude
+                                              # starts, resumes and branches chats, and asks to trust a folder;
+                                              # "Ask me" in a chat: it waits for an answer 4 s later (a notification)
+node ../scripts/phone-parity.mjs              # the list of screens and actions
+node play/check.mjs                           # the Google Play texts
 ```
+
+Debug builds open a screen of the demo for screenshots:
+`adb shell am start -n local.real.phone/.MainActivity --ez demo true --es open a1 --es mode chat --es theme DARK`.
+`--ez deadpush true` makes the push service forget this phone, and the app must get a new address by itself.
+The Map: `--es tab MAP --es teams many`; `--ez reader true` shows it as TalkBack gets it.
+Settings: `--es page Settings` (or `Computers`, `Ai`, `About`); the demo with three computers: `--ez computers true`;
+what comes by itself: `--es tour tour` (or `map`, `list`), else the demo of these commands shows none of it.

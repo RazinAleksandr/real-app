@@ -7,7 +7,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 're
 import Icon from '../icons.jsx';
 import {
   useApp, setState, getState, counts, agentById, openContextMenu, visibleSpaces, toast, errorToast,
-  setJournalAt, openAgent, openNewForm, openRenameSpace, branchedFrom, projectSortMenu, openMapAt, isDue, openNote,
+  setJournalAt, openAgent, openNewForm, openSpaceSettings, branchedFrom, projectSortMenu, openMapAt, isDue, openNote,
   mobileChatId, setChatMode, activeTabKey, openNewSpace, closeNewProject, noteOpened,
   toggleProactivePanel, proactiveMarked,
   machineFor, machineLine,
@@ -709,7 +709,7 @@ function MobileSpace({ id }) {
                 className="m-space-more"
                 onClick={(e) => {
                   const r = e.currentTarget.getBoundingClientRect();
-                  openContextMenu(r.right - 180, r.bottom, simple ? spaceMenuItems(space) : [{ label: 'Rename Space…', run: () => openRenameSpace(id) }]);
+                  openContextMenu(r.right - 180, r.bottom, simple ? spaceMenuItems(space) : [{ label: 'Space Settings…', run: () => openSpaceSettings(id) }]);
                 }}
               />
             )}

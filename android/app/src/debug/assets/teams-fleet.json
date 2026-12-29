@@ -1,0 +1,411 @@
+{
+ "agents": [
+  {
+   "id": "release-lead",
+   "name": "release-lead",
+   "spaceId": "northwind",
+   "status": "working",
+   "agentKind": "claude",
+   "attachable": true,
+   "lastActive": -1,
+   "lastPrompt": "Ship the spring release: split the work, check every result, tell me when it is ready",
+   "lastReply": "Most parts are back and three are running. The migration and the pricing table wait for you.",
+   "archived": false
+  },
+  {
+   "id": "passkeys",
+   "name": "passkeys",
+   "spaceId": "northwind",
+   "projectId": "atlas",
+   "status": "idle",
+   "agentKind": "claude",
+   "attachable": true,
+   "lastActive": -18,
+   "lastPrompt": "Add passkey sign-in and its tests",
+   "lastReply": "Passkey sign-in works on both browsers; 14 tests pass.",
+   "archived": false,
+   "parent": "release-lead"
+  },
+  {
+   "id": "data-migration",
+   "name": "data-migration",
+   "spaceId": "northwind",
+   "projectId": "atlas",
+   "status": "needs_input",
+   "agentKind": "claude",
+   "attachable": true,
+   "lastActive": -7,
+   "lastPrompt": "Move the old sessions table to the new schema",
+   "lastReply": "The dry run is clean. Should I keep the old table for a week?",
+   "archived": false,
+   "parent": "release-lead"
+  },
+  {
+   "id": "stream-fix",
+   "name": "stream-fix",
+   "spaceId": "northwind",
+   "projectId": "atlas",
+   "status": "working",
+   "agentKind": "claude",
+   "attachable": true,
+   "lastActive": -1,
+   "lastPrompt": "Stop the stream from dropping its last token",
+   "archived": false,
+   "parent": "release-lead"
+  },
+  {
+   "id": "invoice-totals",
+   "name": "invoice-totals",
+   "spaceId": "northwind",
+   "projectId": "billing",
+   "status": "idle",
+   "agentKind": "claude",
+   "attachable": true,
+   "lastActive": -52,
+   "lastPrompt": "Fix the rounding in invoice totals",
+   "lastReply": "Totals now match to the cent; added 9 cases.",
+   "archived": false,
+   "parent": "release-lead"
+  },
+  {
+   "id": "pricing-table",
+   "name": "pricing-table",
+   "spaceId": "northwind",
+   "projectId": "billing",
+   "status": "needs_input",
+   "agentKind": "claude",
+   "attachable": true,
+   "lastActive": -14,
+   "lastPrompt": "Update the pricing table for the new plans",
+   "lastReply": "Is the yearly discount 15% or 20%?",
+   "archived": false,
+   "parent": "release-lead"
+  },
+  {
+   "id": "icon-sweep",
+   "name": "icon-sweep",
+   "spaceId": "northwind",
+   "projectId": "design-system",
+   "status": "working",
+   "agentKind": "claude",
+   "attachable": true,
+   "lastActive": -3,
+   "lastPrompt": "Replace the old icons on the settings pages",
+   "archived": false,
+   "parent": "release-lead"
+  },
+  {
+   "id": "load-test",
+   "name": "load-test",
+   "spaceId": "northwind",
+   "projectId": "docs",
+   "status": "idle",
+   "agentKind": "claude",
+   "attachable": true,
+   "lastActive": -41,
+   "lastPrompt": "Run the load test at twice the usual traffic",
+   "lastReply": "p95 is 310 ms at double traffic; no errors.",
+   "archived": false,
+   "parent": "release-lead"
+  },
+  {
+   "id": "help-pages",
+   "name": "help-pages",
+   "spaceId": "research",
+   "projectId": "evals",
+   "status": "idle",
+   "agentKind": "claude",
+   "attachable": true,
+   "lastActive": -66,
+   "lastPrompt": "Update the help pages for passkeys",
+   "lastReply": "Six pages updated, two new screenshots.",
+   "archived": false,
+   "parent": "release-lead"
+  },
+  {
+   "id": "usage-panel",
+   "name": "usage-panel",
+   "spaceId": "research",
+   "projectId": "proposals",
+   "status": "failed",
+   "agentKind": "claude",
+   "attachable": true,
+   "lastActive": -27,
+   "lastPrompt": "Add a usage panel for the new plans",
+   "archived": false,
+   "parent": "release-lead"
+  },
+  {
+   "id": "launch-post",
+   "name": "launch-post",
+   "spaceId": "personal",
+   "projectId": "site",
+   "status": "working",
+   "agentKind": "claude",
+   "attachable": true,
+   "lastActive": -2,
+   "lastPrompt": "Draft the launch post",
+   "archived": false,
+   "parent": "release-lead"
+  },
+  {
+   "id": "release-script",
+   "name": "release-script",
+   "spaceId": "personal",
+   "projectId": "dotfiles",
+   "status": "idle",
+   "agentKind": "claude",
+   "attachable": true,
+   "lastActive": -95,
+   "lastPrompt": "Make the release script stop on a dirty tree",
+   "lastReply": "It stops and lists the changed files.",
+   "archived": false,
+   "parent": "release-lead"
+  },
+  {
+   "id": "glossary",
+   "name": "glossary",
+   "spaceId": "research",
+   "projectId": "evals",
+   "status": "dormant",
+   "agentKind": "claude",
+   "attachable": false,
+   "lastActive": -100,
+   "lastPrompt": "Add the new terms to the glossary",
+   "lastReply": "I started with the first four terms.",
+   "archived": false,
+   "parent": "release-lead"
+  },
+  {
+   "id": "old-changelog",
+   "name": "old-changelog",
+   "spaceId": "northwind",
+   "projectId": "docs",
+   "status": "dormant",
+   "agentKind": "claude",
+   "attachable": false,
+   "lastActive": -300,
+   "lastPrompt": "Collect the changelog",
+   "lastReply": "Collected.",
+   "archived": true,
+   "parent": "release-lead"
+  },
+  {
+   "id": "scroll-jump",
+   "name": "scroll-jump",
+   "spaceId": "northwind",
+   "projectId": "atlas",
+   "status": "dormant",
+   "agentKind": "claude",
+   "attachable": false,
+   "lastActive": -300,
+   "lastPrompt": "Reproduce the scroll jump on Safari",
+   "archived": false
+  },
+  {
+   "id": "tool-schemas",
+   "name": "tool-schemas",
+   "spaceId": "northwind",
+   "projectId": "atlas",
+   "status": "dormant",
+   "agentKind": "claude",
+   "attachable": false,
+   "lastActive": -2880,
+   "lastPrompt": "Validate every tool schema in CI",
+   "archived": false
+  },
+  {
+   "id": "ledger-export",
+   "name": "ledger-export",
+   "spaceId": "northwind",
+   "projectId": "billing",
+   "status": "idle",
+   "agentKind": "claude",
+   "attachable": true,
+   "lastActive": -240,
+   "lastPrompt": "Export a month as CSV",
+   "archived": false
+  },
+  {
+   "id": "standup-notes",
+   "name": "standup-notes",
+   "spaceId": "northwind",
+   "status": "dormant",
+   "agentKind": "claude",
+   "attachable": false,
+   "lastActive": -1500,
+   "lastPrompt": "Collect what changed since yesterday",
+   "archived": false
+  },
+  {
+   "id": "retrieval-eval",
+   "name": "retrieval-eval",
+   "spaceId": "research",
+   "projectId": "evals",
+   "status": "idle",
+   "agentKind": "claude",
+   "attachable": true,
+   "lastActive": -360,
+   "lastPrompt": "Compare the retrieval setups on the held-out questions",
+   "archived": false
+  },
+  {
+   "id": "grant-draft",
+   "name": "grant-draft",
+   "spaceId": "research",
+   "projectId": "proposals",
+   "status": "dormant",
+   "agentKind": "claude",
+   "attachable": false,
+   "lastActive": -4320,
+   "lastPrompt": "First draft of the grant proposal",
+   "archived": false
+  },
+  {
+   "id": "next-post",
+   "name": "next-post",
+   "spaceId": "personal",
+   "projectId": "site",
+   "status": "dormant",
+   "agentKind": "claude",
+   "attachable": false,
+   "lastActive": -1200,
+   "lastPrompt": "Outline my next post",
+   "archived": false
+  },
+  {
+   "id": "zsh-startup",
+   "name": "zsh-startup",
+   "spaceId": "personal",
+   "projectId": "dotfiles",
+   "status": "dormant",
+   "agentKind": "claude",
+   "attachable": false,
+   "lastActive": -5760,
+   "lastPrompt": "Speed up zsh startup, it takes 900 ms",
+   "archived": false
+  }
+ ],
+ "links": [
+  {
+   "source": "release-lead",
+   "target": "passkeys",
+   "since": -150,
+   "at": -150
+  },
+  {
+   "source": "passkeys",
+   "target": "release-lead",
+   "since": -18,
+   "at": -18
+  },
+  {
+   "source": "release-lead",
+   "target": "data-migration",
+   "since": -120,
+   "at": -120
+  },
+  {
+   "source": "release-lead",
+   "target": "stream-fix",
+   "since": -34,
+   "at": -34
+  },
+  {
+   "source": "stream-fix",
+   "target": "release-lead",
+   "since": -70,
+   "at": -70
+  },
+  {
+   "source": "release-lead",
+   "target": "invoice-totals",
+   "since": -170,
+   "at": -170
+  },
+  {
+   "source": "invoice-totals",
+   "target": "release-lead",
+   "since": -52,
+   "at": -52
+  },
+  {
+   "source": "release-lead",
+   "target": "pricing-table",
+   "since": -75,
+   "at": -75
+  },
+  {
+   "source": "release-lead",
+   "target": "icon-sweep",
+   "since": -48,
+   "at": -48
+  },
+  {
+   "source": "release-lead",
+   "target": "load-test",
+   "since": -110,
+   "at": -110
+  },
+  {
+   "source": "load-test",
+   "target": "release-lead",
+   "since": -41,
+   "at": -41
+  },
+  {
+   "source": "release-lead",
+   "target": "help-pages",
+   "since": -160,
+   "at": -160
+  },
+  {
+   "source": "help-pages",
+   "target": "release-lead",
+   "since": -66,
+   "at": -66
+  },
+  {
+   "source": "release-lead",
+   "target": "usage-panel",
+   "since": -90,
+   "at": -90
+  },
+  {
+   "source": "release-lead",
+   "target": "launch-post",
+   "since": -20,
+   "at": -20
+  },
+  {
+   "source": "release-lead",
+   "target": "release-script",
+   "since": -180,
+   "at": -180
+  },
+  {
+   "source": "release-script",
+   "target": "release-lead",
+   "since": -95,
+   "at": -95
+  },
+  {
+   "source": "release-lead",
+   "target": "glossary",
+   "since": -155,
+   "at": -155
+  },
+  {
+   "source": "release-lead",
+   "target": "old-changelog",
+   "since": -400,
+   "at": -400
+  },
+  {
+   "source": "old-changelog",
+   "target": "release-lead",
+   "since": -300,
+   "at": -300
+  }
+ ]
+}

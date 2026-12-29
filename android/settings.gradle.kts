@@ -1,4 +1,4 @@
-// Real for Android: a Trusted Web Activity around the phone web app the Real relay serves (see README.md).
+// Real for Android: a native app (app/, Jetpack Compose) on the phone's logic without Android (core/); see README.md.
 pluginManagement {
     repositories {
         google()
@@ -14,4 +14,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "Real"
-include(":app")
+include(":app", ":core")
