@@ -19,9 +19,9 @@ final class ClosedSpaceUITests: XCTestCase {
     add(shot)
 
     app.navigationBars.buttons.firstMatch.tap()
-    let other = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Research'")).firstMatch
-    for _ in 0..<6 where !(other.waitForExistence(timeout: 2) && other.isHittable) { app.swipeUp() }
-    other.tap()
+    let card = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Research' AND label CONTAINS 'project'")).firstMatch
+    for _ in 0..<6 where !(card.waitForExistence(timeout: 2) && card.isHittable) { app.swipeUp() }
+    card.tap()
     for _ in 0..<6 where !(toggle.waitForExistence(timeout: 2) && toggle.isHittable) { app.swipeUp() }
     XCTAssertEqual(toggle.value as? String, "1", "closed after leaving the Space and coming back")
   }
