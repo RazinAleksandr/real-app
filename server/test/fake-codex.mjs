@@ -18,7 +18,19 @@ const HOME = process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
 const TURN_MS = Number(process.env.FAKE_CODEX_TURN_MS || 1500);
 const META_MS = Number(process.env.FAKE_CODEX_META_MS || 0);
 const args = process.argv.slice(2);
-if (args.includes('--version')) { console.log('codex-cli 0.172.0'); process.exit(0); }
+const versionFile = process.env.FAKE_CODEX_VERSION_FILE;
+if (args.includes('--version')) {
+  const version = versionFile && fs.existsSync(versionFile) ? fs.readFileSync(versionFile, 'utf8') : '0.172.0';
+  console.log('codex-cli ' + version);
+  process.exit(0);
+}
+if (args[0] === 'update') {
+  if (!versionFile || args.length !== 1) process.exit(1);
+  fs.appendFileSync(versionFile + '.log', 'update\n');
+  if (fs.existsSync(versionFile + '.fail')) { console.error('private installer details'); process.exit(1); }
+  if (!fs.existsSync(versionFile + '.stale')) fs.writeFileSync(versionFile, '0.180.0');
+  process.exit(0);
+}
 if (args[0] === 'app-server' && args.includes('--listen')) {
   if (process.env.FAKE_CODEX_ARGS_LOG) fs.appendFileSync(process.env.FAKE_CODEX_ARGS_LOG, JSON.stringify(args) + '\n');
   await (await import('./fake-codex-protocol.mjs')).server();

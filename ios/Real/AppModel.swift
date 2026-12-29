@@ -353,10 +353,12 @@ final class AppModel {
     }
   }
 
-  /// Trust and Start: the folder of a 409 `untrusted` (starting or resuming a chat) trusted for its agent, as the
-  /// agent's own "Do you trust this folder?" (`POST /api/trust`), on the machine that refused (that of `id`, the chat
-  /// or Space). `agentKind`: the chat's, when the refusal names none (Claude Code's doesn't); `account`: the chat's.
-  func trustFolder(_ refusal: APIError, agentKind: String, account: String? = nil, for id: String?) async throws {
+  /// Carry out the confirmed action on the machine that refused the chat or Space.
+  func prepareLaunch(_ refusal: APIError, agentKind: String, account: String? = nil, for id: String?) async throws {
+    if refusal.code == "codex_update_required", let updateId = refusal.updateId {
+      guard let api = api(for: id) else { throw NotConnected() }
+      return try await api.updateCodex(updateId)
+    }
     guard let path = refusal.path, !path.isEmpty else { throw refusal }
     if isDemo {
       try? await Task.sleep(for: .milliseconds(600))

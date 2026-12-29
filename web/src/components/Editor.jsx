@@ -699,6 +699,7 @@ function TerminalView({ agent, active, mobile, fontSize }) {
   const untrusted = info && info.reason === 'untrusted';
   // ... and with reason "not_signed_in" when the account is signed out.
   const notSignedIn = info && info.reason === 'not_signed_in';
+  const needsUpdate = info?.reason === 'codex_update_required';
   const agentName = AGENT_SHORT[agentKindOf(agent)];
 
   return (
@@ -728,6 +729,8 @@ function TerminalView({ agent, active, mobile, fontSize }) {
                 ? 'The server rejected the token. Open the pairing URL again.'
                 : untrusted
                   ? 'Claude has not trusted this folder yet. The terminal above shows the details.'
+                  : needsUpdate
+                    ? 'This chat needs a newer version of Codex. Resume to review the update.'
                   : info?.reason === 'not_installed'
                     ? `${AGENT_NAMES[agent.agentKind || 'claude']} is not installed. The terminal above says how to install it.`
                   : info?.reason === 'permissions_not_accepted'
@@ -750,13 +753,13 @@ function TerminalView({ agent, active, mobile, fontSize }) {
                   Sign in…
                 </button>
               )}
-              <button type="button" className={cx('btn', !notSignedIn && 'primary')} onClick={() => session.reconnect()}>
+              {!needsUpdate && <button type="button" className={cx('btn', !notSignedIn && 'primary')} onClick={() => session.reconnect()}>
                 Reconnect
-              </button>
-              {(untrusted || agent.status === 'failed' || agent.status === 'dormant') && (
+              </button>}
+              {(needsUpdate || untrusted || agent.status === 'failed' || agent.status === 'dormant') && (
                 <button
                   type="button"
-                  className="btn"
+                  className={cx('btn', needsUpdate && 'primary')}
                   disabled={busy}
                   onClick={async () => {
                     setBusy(true);

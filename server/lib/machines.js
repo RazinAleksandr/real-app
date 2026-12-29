@@ -159,6 +159,8 @@ class Machine {
     try {
       data = JSON.parse(td.decode(r.body));
     } catch {}
+    // Send an accepted Codex update back to the computer whose CLI refused the launch.
+    if (data?.error === 'codex_update_required' && data.updateId) data.updateId += `~${this.m}`;
     if (r.status >= 400) throw new HttpError(r.status, data && data.error ? data : { error: 'machine_error', message: `${this.rec.name} answered ${r.status}.` });
     return rewrite(data, this.m);
   }
