@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import { CTX_BIN } from './util.js';
 import { IS_WINDOWS } from './launch.js';
+import { feedbackUrl } from './feedback.js';
 
 // Set by the Docker image, the systemd unit and the Coder module. Without it Real behaves as on a Mac (127.0.0.1 needs
 // no token), and what needs the Mac's tools is still offered only when they are here.
@@ -33,8 +34,9 @@ export function hasCtx() {
   return !HEADLESS && !IS_WINDOWS && fs.existsSync(CTX_BIN);
 }
 
-// What the page may offer: Space windows (Enter/Close/Save), Open in VS Code, the LAN remote mode of the Mac.
+// What the page may offer: Space windows (Enter/Close/Save), Open in VS Code, the LAN remote mode of the Mac, Send
+// Feedback (when its address is known).
 export function capabilities() {
   const ctx = hasCtx();
-  return { host: HEADLESS ? 'server' : IS_WINDOWS ? 'windows' : 'mac', windows: ctx, vscode: ctx, lan: !HEADLESS };
+  return { host: HEADLESS ? 'server' : IS_WINDOWS ? 'windows' : 'mac', windows: ctx, vscode: ctx, lan: !HEADLESS, feedback: !!feedbackUrl() };
 }

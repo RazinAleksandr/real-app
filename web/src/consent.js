@@ -85,6 +85,8 @@ const FREE = [
   /^POST \/api\/agents\/[^/]+\/(seen|resume|take-over|stop|paths)$/,
   // where a note went; its file on the computer
   /^POST \/api\/notes\/[^/]+\/(work|suggested-files)$/,
+  // Send Feedback: to Real's author, on the person's own Send, not to an AI
+  /^POST \/api\/feedback$/,
   // Proactive: quiet hours, a kind wanted again, answers that send nothing
   /^PUT \/api\/proactive\/quiet$/,
   /^POST \/api\/proactive\/unmute$/,

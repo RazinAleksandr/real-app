@@ -32,6 +32,12 @@ function systemText(s) {
   return [name, ARCHS.includes(s.arch) && s.arch].filter(Boolean).join(', ');
 }
 
+/** The line under Send Feedback, sent as it reads: "Real 0.12.0, macOS 15.6, arm64". */
+export function feedbackAbout(about) {
+  const version = release(about?.version);
+  return [version && `Real ${version}`, systemText(about?.system)].filter(Boolean).join(', ');
+}
+
 /** about: GET /api/about, or what the page knows without it; place: a key of PLACES; server: Real runs on a server. */
 export function reportUrl({ about, place, server = false } = {}) {
   const real = [release(about?.version), server && 'on a server', pick(PLACES, place)].filter(Boolean).join(', ');

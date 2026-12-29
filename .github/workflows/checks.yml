@@ -15,6 +15,10 @@ concurrency:
   group: checks-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+# No server started here writes to the author's feedback Worker (server/lib/feedback.js).
+env:
+  ORBIT_FEEDBACK_URL: 'off'
+
 jobs:
   server:
     name: server (units)
@@ -44,11 +48,14 @@ jobs:
         working-directory: server
         run: |
           failed=""
-          for t in launch about brain chat commands codex-events antigravity qwen kimi opencode history-search history-memory registry topics usage provider journal boards voice-providers dirs files term-size trust-prompt branch noise relay consent android-glyphs spaces headless machines ssh no-claude permissions send; do
+          for t in launch about feedback brain chat commands codex-events antigravity qwen kimi opencode history-search history-memory registry topics usage provider journal boards voice-providers dirs files term-size trust-prompt branch noise relay consent android-glyphs spaces headless machines ssh no-claude permissions send; do
             echo "::group::$t"
             node test/$t.mjs || failed="$failed $t"
             echo "::endgroup::"
           done
+          echo "::group::feedback Worker"
+          node ../feedback/test/worker.mjs || failed="$failed feedback-worker"
+          echo "::endgroup::"
           if [ -n "$failed" ]; then echo "::error::failed:$failed"; exit 1; fi
       - name: dl (the download link, on a stand-in D1)
         run: node dl/test/worker.mjs

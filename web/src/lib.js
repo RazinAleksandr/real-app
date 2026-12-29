@@ -429,7 +429,7 @@ export function spaceAccent(spaces, spaceId, theme = 'dark') {
 // What the server's machine offers (GET /api/health → capabilities), set once at boot. Real for Windows has no Space
 // windows (Chrome and VS Code desktops, a Mac feature) and no VS Code integration; Real on a server (Linux, Docker,
 // Coder) has neither, nor a LAN mode of its own. A server too old to say is a Mac.
-export const hostCaps = { host: 'mac', windows: true, vscode: true, lan: true };
+export const hostCaps = { host: 'mac', windows: true, vscode: true, lan: true, feedback: false };
 export function setHostCaps(caps) {
   if (caps && typeof caps === 'object') Object.assign(hostCaps, caps);
 }

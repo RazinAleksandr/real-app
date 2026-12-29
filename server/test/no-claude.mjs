@@ -72,7 +72,7 @@ const child = spawn(process.execPath, ['index.js'], {
   stdio: ['ignore', 'pipe', 'pipe'],
   env: {
     ...process.env, HOME: home, USERPROFILE: home, ORBIT_HOME: path.join(tmp, 'orbit'), ORBIT_CONTEXTS_FILE: path.join(tmp, 'contexts.json'),
-    ORBIT_PORT: String(port), ORBIT_PARENT_PID: '', ORBIT_NO_AUTOSAVE: '1', ORBIT_NO_OSNOTIFY: '1',
+    ORBIT_FEEDBACK_URL: 'off', ORBIT_PORT: String(port), ORBIT_PARENT_PID: '', ORBIT_NO_AUTOSAVE: '1', ORBIT_NO_OSNOTIFY: '1',
     ORBIT_CLAUDE_BIN: CLI, ORBIT_OPENCODE_BIN: 'opencode-standin', ORBIT_KIMI_BIN: 'kimi-standin', LOCALAPPDATA: path.join(home, 'AppData', 'Local'),
     ...(WINDOWS && { ORBIT_AGY_BIN: 'agy-standin' }), ORBIT_CODEX_BIN: path.join(tmp, 'none'), ORBIT_CTX_BIN: path.join(tmp, 'none'),
     ORBIT_CLAUDE_ACCOUNTS_DIR: path.join(home, '.claude-accounts'), ORBIT_CODEX_ACCOUNTS_DIR: path.join(home, '.codex-accounts'),
