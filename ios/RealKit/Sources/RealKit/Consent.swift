@@ -93,6 +93,8 @@ public enum AISharing {
     case ("POST", 2, "agents", _): return has("prompt") || has("name")
     case ("POST", 4, "agents", "branch"): return has("name")
     case ("PATCH", 3, "agents", _): return !only(["pinned", "archived"])
+    // a Space closed to other Spaces or opened; its new name goes along in the lists Real gives an AI
+    case ("PATCH", 3, "spaces", _): return !only(["closed"])
     // a note's reminder and place; where it went; its file on the computer
     case ("PATCH", 3, "notes", _): return !only(["remindAt", "spaceId", "projectId", "within"])
     case ("POST", 4, "notes", "work"), ("POST", 4, "notes", "suggested-files"): return false
