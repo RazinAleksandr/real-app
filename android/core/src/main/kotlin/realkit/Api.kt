@@ -121,6 +121,9 @@ class RealApi(val relay: RelayClient, val suffix: String? = null) {
     suspend fun permissions(spaceId: String): ChatPermissions = get("/api/permissions?space=${escape(local(spaceId))}")
 
     suspend fun createSpace(title: String, root: String): Space = post<NewSpaceOut>("/api/spaces", json("title" to title, "root" to root)).space.onMachine(suffix)
+    /** Closes the Space to other Spaces or opens it: the Space as it is now. */
+    suspend fun setSpaceClosed(spaceId: String, closed: Boolean): Space =
+        RealJson.decodeFromString<NewSpaceOut>(call("PATCH", "/api/spaces/${escape(local(spaceId))}", json("closed" to closed)).decodeToString()).space.onMachine(suffix)
     suspend fun createProject(spaceId: String, name: String): Project = post<NewProjectOut>("/api/spaces/${escape(local(spaceId))}/projects", json("name" to name)).project
 
     /** A new chat: its Space and folder (`RunFolder.body`), the agent, its first message and a name (both optional). */

@@ -45,10 +45,12 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -61,6 +63,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import realkit.Agent
 import realkit.ChatOrder
@@ -284,6 +287,7 @@ fun SpaceScreen(spaceId: String, go: (Route) -> Unit, onBack: () -> Unit) {
     val home = ChatOrder.home(chats)
     val live = home.needs + home.working
     var showsArchived by rememberSaveable { mutableStateOf(false) }
+    val closing = remember(spaceId) { Closing() }
 
     val folds = model.spaceFolds.lines().filter { it.isNotEmpty() }.toSet()
     fun isOpen(key: String) = ("$spaceId/$key" in folds) == (key == "older")
@@ -347,7 +351,44 @@ fun SpaceScreen(spaceId: String, go: (Route) -> Unit, onBack: () -> Unit) {
             section("archived", "Archived", archived.size, showsArchived, { showsArchived = !showsArchived })
             if (showsArchived) card(archived, { it.id }) { a -> ChatItem(a, { go(Route.Chat(a.id)) }) { ChatRow(a, PlaceText.INLINE, lines = 1, chevron = true) } }
         }
+        val closed = space?.closed
+        if (closed != null && !space.isOther) item("closed") { ClosedSwitch(spaceId, closed, closing) }
     }
+}
+
+/** What was asked of the computer and not answered yet, and its last refusal: kept while the switch is scrolled away. */
+private class Closing {
+    var asked by mutableStateOf<Boolean?>(null)
+    var refused by mutableStateOf<String?>(null)
+}
+
+/** Closed to other Spaces, at the end of a Space (the computer's Space Settings has the same switch and words). It
+ * shows what the computer says: moved, it waits for the answer, and goes back with the reason when refused. */
+@Composable
+private fun ClosedSwitch(spaceId: String, closed: Boolean, state: Closing) = Column(Modifier.padding(horizontal = 16.dp).padding(top = 10.dp)) {
+    val model = LocalModel.current
+    Group(null, null, {
+        SwitchRow("Closed to other Spaces", state.asked ?: closed, state.asked == null && model.readyFor(spaceId)) { on ->
+            state.asked = on
+            state.refused = null
+            model.scope.launch {
+                try {
+                    model.setClosed(spaceId, on)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    state.refused = AppModel.describe(e)
+                } finally {
+                    state.asked = null
+                }
+            }
+        }
+    })
+    state.refused?.let { Words(it, Type.note, Modifier.padding(horizontal = 16.dp).padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }, palette.failed) }
+    Words(
+        "Chats of other Spaces do not see this Space in Real and cannot write to it. Its own chats work as before. Agents run under your user account, so they can still read this Space’s files on disk.",
+        Type.note, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), palette.secondary,
+    )
 }
 
 @Composable

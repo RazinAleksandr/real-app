@@ -515,6 +515,19 @@ class AppModel(private val app: Application) {
         return made.id
     }
 
+    /** Closed to other Spaces, on or off; throws the computer's refusal. */
+    suspend fun setClosed(spaceId: String, closed: Boolean) {
+        if (demo != null) {
+            spaces = spaces.map { if (it.id == spaceId) it.copy(closed = closed) else it }
+            return
+        }
+        val m = machine(spaceId)
+        val now = (m?.api ?: throw RelayException.NotReachable(null)).setSpaceClosed(spaceId, closed)
+        // what it answered; its `spaces` event reads the whole list again
+        m.spaces = m.spaces.map { if (it.id == MachineId.strip(spaceId, m.suffix)) it.copy(closed = now.closed) else it }
+        rebuild()
+    }
+
     /** New project: its id, once the Space's projects list it. */
     suspend fun createProject(spaceId: String, name: String): String {
         if (demo != null) {

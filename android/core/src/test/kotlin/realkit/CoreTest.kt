@@ -111,12 +111,19 @@ class ConsentTest {
             Triple("GET", "/api/agents", null), Triple("DELETE", "/api/push/apns", null), Triple("POST", "/api/agents/search", """{"q":"x"}"""),
             Triple("POST", "/api/agents/a1/resume", "{}"), Triple("POST", "/api/agents/a1/seen", "{}"), Triple("PATCH", "/api/agents/a1", """{"pinned":true}"""),
             Triple("POST", "/api/agents", """{"spaceId":"n"}"""), Triple("POST", "/api/trust", """{"path":"/w"}"""), Triple("PUT", "/api/proactive/level", """{"level":"off"}"""),
+            Triple("PATCH", "/api/spaces/acme", """{"closed":true}"""),
         )) assertFalse(asks(m, p, b), "$m $p")
         for ((m, p, b) in listOf(
             Triple("POST", "/api/agents/a1/send", """{"text":"hi"}"""), Triple("POST", "/api/agents", """{"prompt":"hi"}"""), Triple("PATCH", "/api/agents/a1", """{"name":"x"}"""),
             Triple("PATCH", "/api/agents/a1", "{}"), Triple("POST", "/api/uploads?name=a.jpg", null), Triple("POST", "/api/notes", """{"text":"x"}"""),
             Triple("PUT", "/api/proactive/level", """{"level":"often"}"""), Triple("POST", "/api/something/new", null), Triple("POST", "/other", null),
+            Triple("PATCH", "/api/spaces/acme", """{"title":"Acme","closed":true}"""), Triple("PATCH", "/api/spaces/acme", """{"title":"Acme"}"""),
         )) assertTrue(asks(m, p, b), "$m $p")
+    }
+
+    @Test fun `a computer without closed Spaces has nothing to switch`() {
+        fun closed(json: String) = RealJson.decodeFromString<Space>(json).closed
+        assertEquals(listOf(null, false, true), listOf(closed("""{"id":"a"}"""), closed("""{"id":"a","closed":false}"""), closed("""{"id":"a","closed":true}""")))
     }
 
     @Test fun `a terminal's own answers pass, keys do not`() {

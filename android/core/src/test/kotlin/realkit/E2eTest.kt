@@ -44,6 +44,15 @@ class E2eTest {
         assertEquals(listOf("Say hello.", "Hello from **the scratch computer**."), t.messages.map { it.text })
         assertTrue(t.canSend && t.keysAllowed)
 
+        // closed to other Spaces and open again: a switch, not words, so no permission is asked; a new name asks
+        assertEquals(false, space.closed)
+        for (on in listOf(true, false)) {
+            assertEquals(on, api.setSpaceClosed(space.id, on).closed)
+            assertEquals(on, api.spaces().single { it.id == space.id }.closed)
+        }
+        assertEquals(404, assertFailsWith<ApiException> { api.setSpaceClosed("nowhere", true) }.status)
+        assertFailsWith<RelayException.NotAllowed> { api.call("PATCH", "/api/spaces/${space.id}", json("title" to "Acme 2")) }
+
         // held back on the phone until sending is allowed
         assertFailsWith<RelayException.NotAllowed> { api.send(chat.id, "held back") }
         val term = api.terminal(chat.id, 48, 30)

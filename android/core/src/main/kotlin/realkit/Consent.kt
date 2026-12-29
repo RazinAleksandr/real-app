@@ -40,6 +40,8 @@ object AISharing {
             // a chat opened, started again, its files looked up
             "POST 4 agents" -> if (last == "branch") has("name") else last !in setOf("seen", "resume", "paths")
             "PATCH 3 agents" -> !only("pinned", "archived")
+            // a Space closed to other Spaces or opened; its new name goes along in the lists Real gives an AI
+            "PATCH 3 spaces" -> !only("closed")
             // a note's reminder and place; where it went; its file on the computer
             "PATCH 3 notes" -> !only("remindAt", "spaceId", "projectId", "within")
             "POST 4 notes" -> if (last == "for-chat") has("text") else last !in setOf("work", "suggested-files")

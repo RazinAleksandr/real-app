@@ -742,6 +742,7 @@ Every Space starts at **Off**: nothing is looked at until you pick a level. `"fe
   says so and offers **Turn On**. To turn them off: Android Settings → Apps → Real → Notifications.
 - **Reminders** also come without the computer: the phone sets its own alarm. Then Android may be up to 10 minutes
   late, and up to an hour while the phone has long been lying still.
+- **Closed to other Spaces** is the last switch in a Space ([what it does](#closed-space)).
 - **Without the computer** you can write notes and record voice; they go to it when it is back.
 
 ### The mobile layout on a computer

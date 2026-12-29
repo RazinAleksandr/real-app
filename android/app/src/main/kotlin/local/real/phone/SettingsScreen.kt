@@ -95,6 +95,19 @@ fun Group(title: String? = null, note: String? = null, vararg rows: (@Composable
     if (note != null) Words(note, Type.note, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), palette.secondary)
 }
 
+/** A name and its switch; the whole row is the switch. */
+@Composable
+fun SwitchRow(title: String, on: Boolean, enabled: Boolean = true, change: (Boolean) -> Unit) = Row(
+    Modifier.fillMaxWidth().toggleable(on, enabled, Role.Switch, onValueChange = change).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+    Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+) {
+    Words(title, Type.body, Modifier.weight(1f))
+    Switch(on, null, enabled = enabled, colors = SwitchDefaults.colors(
+        checkedTrackColor = palette.open, checkedThumbColor = Color.White, checkedBorderColor = palette.open,
+        disabledCheckedTrackColor = palette.open.copy(alpha = 0.5f), disabledCheckedThumbColor = Color.White,
+    ))
+}
+
 /** A row: its icon, its name, its state, and the mark of what a tap does. Without a state and a mark it is a link. */
 @Composable
 fun SettingRow(icon: ImageVector?, title: String, state: String? = null, mark: ImageVector? = null, stateColor: Color = palette.secondary, picture: (@Composable () -> Unit)? = null, label: String? = null, enabled: Boolean = true, onClick: () -> Unit) {
@@ -209,13 +222,7 @@ private fun AiScreen(back: () -> Unit) = SettingsPage("AI Services", back) {
     val open = LocalUriHandler.current
     val on = model.allowed
     Group(null, if (on) "Turn it off and nothing more is sent. You can still read everything." else "Nothing is sent until you allow it. You can still read everything.", {
-        Row(
-            Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = model::answer).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp),
-            Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
-        ) {
-            Words("Send to AI Services", Type.body, Modifier.weight(1f))
-            Switch(on, null, colors = SwitchDefaults.colors(checkedTrackColor = palette.open, checkedThumbColor = Color.White, checkedBorderColor = palette.open))
-        }
+        SwitchRow("Send to AI Services", on, change = model::answer)
     })
     Card(Modifier.padding(top = 18.dp)) {
         Box(Modifier.padding(16.dp)) { ConsentText() }

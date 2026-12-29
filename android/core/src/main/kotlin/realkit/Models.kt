@@ -122,6 +122,8 @@ data class Space(
     /** By agent; an agent this app does not know yet is ignored. */
     val accounts: Map<String, Account?>? = null,
     val machine: String? = null,
+    /** Closed to other Spaces: their chats do not see it. null: a Real without this setting (or "Other"). */
+    val closed: Boolean? = null,
 ) {
     val isOther get() = id.substringBefore('~') == "other" || virtual == true
 

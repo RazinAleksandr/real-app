@@ -11,6 +11,9 @@ library); everything else works without them.
 What it has and what the iPhone app has is one list, [docs/phone-parity.json](../docs/phone-parity.json);
 `node scripts/phone-parity.mjs` checks it.
 
+At the end of a Space, **Closed to other Spaces** is the switch of the computer's Space Settings (`PATCH
+/api/spaces/:id`): chats of other Spaces do not see this one. A computer without it (an older Real) shows none.
+
 ## How it is made
 
 | Part | What |

@@ -3,6 +3,7 @@
   {
    "id": "northwind",
    "title": "Northwind",
+   "closed": false,
    "root": "~/work/northwind",
    "accounts": {
     "claude": {
@@ -79,6 +80,7 @@
   {
    "id": "research",
    "title": "Research",
+   "closed": false,
    "root": "~/work/fabrikam",
    "projects": [
     {
@@ -94,6 +96,7 @@
   {
    "id": "personal",
    "title": "Personal",
+   "closed": false,
    "root": "~/work/projects",
    "projects": [
     {
