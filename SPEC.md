@@ -303,7 +303,7 @@ regardless.
 | DELETE | `/api/machines/:id` | | forgets it here and, if it answers, removes this Real from its devices; its Spaces and chats leave the lists. This Mac only |
 | GET | `/api/m/:short/files?path=` | | a file of that machine's chat, through it, as `/api/files` there (inside its Spaces only), with the same sandbox headers |
 | GET | `/api/push` | | `{publicKey, subscriptions}` (VAPID) |
-| POST | `/api/push/subscribe` | `{subscription, label}` | stores a `PushSubscription` (https endpoint + keys) |
+| POST | `/api/push/subscribe` | `{subscription, label}` | stores a `PushSubscription` (https endpoint + keys); from a phone through the relay it is tied to that phone and goes when the phone is removed |
 | POST | `/api/push/unsubscribe` | `{endpoint}` | |
 | POST | `/api/push/test` | `{endpoint?}` | `{sent, failed, removed}`; 404/410 from the push service drops the subscription. With `endpoint`: that Web Push subscription; from the iPhone app (through the relay): that phone; from the Mac: every subscription and every iPhone app |
 | POST | `/api/push/apns` | `{token, topic, sandbox, key}` | the Real iPhone app turns on its notifications: its APNs device token (hex), its bundle id, `sandbox` for a development build, and a 32-byte key (base64) the notifications are sealed with. Only a phone through the relay (403 `relay_only`); 400 `bad_push_registration` |
