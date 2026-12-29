@@ -2317,7 +2317,7 @@ export function openSpaceSettings(id) {
 }
 
 // Sends only what changed.
-export async function saveSpace(id, { title, closed }) {
+export async function saveSpaceSettings(id, { title, closed }) {
   const sp = state.spaces.find((s) => s.id === id);
   const patch = { ...(title !== sp?.title && { title }), ...(sp?.closed !== undefined && closed !== sp.closed && { closed }) };
   if (!Object.keys(patch).length) return closeNewSpace();

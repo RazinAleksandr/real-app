@@ -286,7 +286,8 @@ A Space has a root folder, a browser profile and a VS Code window. Projects are 
     - A lead chat in another Space cannot start or message helpers in a closed one. Start the lead inside it.
     - A chat belongs to the Space it is shown in: move a chat into a closed Space and it is closed too. Only you move
       chats into it or out of it. If you remove the Space from Real, its chats stay closed.
-    - While any Space is closed, chats of other Spaces also do not get usage, accounts, Proactive and phone pairing.
+    - While any Space is closed, no chat gets usage, accounts, Proactive and phone pairing through Real: they are about
+      every Space at once. You do.
     - Only you can switch it, not a chat. A chat is recognised by its process; on Windows by the name the `orbit`
       command gives, so there it stops mistakes only.
     - It is not a wall around the files: agents run under your user account, so they can still read this Space's files
