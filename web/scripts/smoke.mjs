@@ -3079,7 +3079,7 @@ try {
     pg.on('pageerror', (e) => errors.push(e.message));
     pg.on('console', (msg) => msg.type() === 'error' && errors.push(msg.text()));
   };
-  const posted = (pg) => pg.evaluate(() => window.__posted.filter((m) => m.type !== 'ready' && m.type !== 'layout' && m.type !== 'theme')); // what it says at the start
+  const posted = (pg) => pg.evaluate(() => window.__posted.filter((m) => !['ready', 'layout', 'theme', 'feedback'].includes(m.type))); // what it says at the start
   const lastPosted = async (pg, n) => (await posted(pg)).slice(-n);
 
   {
@@ -3101,7 +3101,7 @@ try {
       await check('app: registers window.orbitApp and posts ready after boot', async () => {
         await a.waitForFunction(() => window.__posted.some((m) => m.type === 'ready'));
         const api = await a.evaluate(() => Object.keys(window.orbitApp || {}).sort().join(','));
-        expect(api === 'dropFiles,folderPicked,openAgent,openMap,openNote,openPalette,openSettings,openSuggestion,paletteShortcut,problemReportUrl,saveAll,selectSpace,spaceEvent,switchLayout,updateState,zoomChanged', `orbitApp: ${api}`);
+        expect(api === 'dropFiles,folderPicked,openAgent,openFeedback,openMap,openNote,openPalette,openSettings,openSuggestion,paletteShortcut,problemReportUrl,saveAll,selectSpace,spaceEvent,switchLayout,updateState,zoomChanged', `orbitApp: ${api}`);
       });
 
       await check('app: Spaces switch in place (no Space windows)', async () => {
@@ -5325,7 +5325,7 @@ try {
     }
   });
 
-  await check('Report a Problem: Settings, ⌘K and Help open the bug form with versions and no names; offline and without GitHub too', async () => {
+  await check('Report a Problem, in a Real that cannot send feedback: Settings, ⌘K and Help open the bug form with versions and no names; offline and without GitHub too', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
     const p = await ctx.newPage();
     watch(p);
@@ -5354,8 +5354,14 @@ try {
       await p.keyboard.press('Enter');
     };
     try {
-      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1&feedback=0`);
       await p.waitForSelector('.home');
+      await p.keyboard.press('Meta+k');
+      await p.keyboard.type('>feedback');
+      await wait(200);
+      expect((await p.locator('.pal-item:has-text("Send Feedback")').count()) === 0, 'Send Feedback is offered without an address');
+      await p.keyboard.press('Escape');
+      await p.waitForSelector('.palette', { state: 'detached' });
       await palette('>report a problem', 'Report a Problem…');
       same(await last(1), FULL);
       await palette('>report by email', 'Report by Email…');
@@ -5384,101 +5390,167 @@ try {
     }
   });
 
-  await check("What's New ends with a star line until you star or choose Don't ask again: gh, the browser, already starred, keyboard", async () => {
+  await check('Send Feedback: from ⌘K, Settings, Help and the app; sends what the window shows and nothing else, keeps the text when it cannot', async () => {
     for (const engine of [chromium, webkit]) {
       const b = engine === chromium ? browser : await webkit.launch();
       const ctx = await b.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
       const p = await ctx.newPage();
       watch(p);
-      const KEY = 'orbit.starAsk.fixtures';
       await ctx.addInitScript(() => {
         window.__opened = [];
         window.open = (url) => (window.__opened.push(url), null);
+        window.__orbitFixtureAbout = { version: '0.13.0', user: 'dev', spaces: ['Northwind'], system: { os: 'macos', version: '15.6', arch: 'arm64' }, agents: [{ agent: 'claude', version: '2.1.300' }] };
       });
-      const seed = (v) => p.evaluate(([k, v]) => (v ? localStorage.setItem(k, JSON.stringify(v)) : localStorage.removeItem(k)), [KEY, v]);
-      const saved = () => p.evaluate((k) => JSON.parse(localStorage.getItem(k) || '{}'), KEY);
-      const gets = () => p.evaluate(() => globalThis.__orbitFixtureStarGets || 0);
-      const gh = (x) => p.evaluate((x) => { globalThis.__orbitFixtureStar = x; }, x);
-      const line = '.whats-new .wn-star';
-      const notes = ['### New', '- **Home.** What needs you.', '', '### Fixed', '- A finished chat no longer shows as working.'].join('\n');
-      // What's New opens from Settings → About (Esc closes it alone); it asks GET /api/star once per opening, unless
-      // Real is starred or the user said Don't ask again (then it does not ask at all).
-      const open = async (asks = 1) => {
-        const n = await gets();
-        await p.click('.sp-update .btn:has-text("What\'s new")');
-        await p.waitForSelector('.whats-new h3');
-        await wait(300);
-        const got = (await gets()) - n;
-        expect(got === asks, `GET /api/star ${got} times, not ${asks}`);
-      };
-      const close = async () => {
-        await p.keyboard.press('Escape');
-        await p.waitForSelector('.whats-new', { state: 'detached' });
-      };
+      const box = '.modal.feedback';
+      const answer = (how) => p.evaluate((how) => { globalThis.__orbitFixtureFeedback = how; }, how);
+      const sent = () => p.evaluate(() => globalThis.__orbitFixtureSent || []);
+      const words = () => p.inputValue(`${box} textarea`);
+      const gone = () => p.waitForSelector(box, { state: 'detached' });
+      const ABOUT = 'Real 0.13.0, macOS 15.6, arm64';
       try {
         await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
         await p.waitForSelector('.home');
-        await p.evaluate((notes) => {
-          window.webkit = { messageHandlers: { orbit: { postMessage: () => {} } } };
-          window.orbitApp.updateState({ current: '0.3.0', canInstall: true, announce: false, phase: 'available', version: '9.9.0', notes });
-        }, notes);
+        // ⌘K finds it by the old names too, and the old items are not next to it.
+        await p.keyboard.press('Meta+k');
+        await p.waitForSelector('.palette input');
+        await p.keyboard.type('>report a problem');
+        await p.waitForSelector('.palette .pal-item:has-text("Send Feedback…")');
+        expect((await p.locator('.pal-item:has-text("Report a Problem…"), .pal-item:has-text("Report by Email…")').count()) === 0, 'the old items stayed in ⌘K');
+        await wait(200);
+        await p.keyboard.press('Enter');
+        await p.waitForSelector(box);
+        await p.waitForSelector(`${box} .feedback-about:has-text("Also sent: ${ABOUT}. Nothing else.")`);
+        expect(await p.locator(`${box} .btn.primary`).isDisabled(), 'Send without a word');
+
+        // Offline: the text stays, Esc and a new load keep it, and Try again is the same message.
+        await answer('offline');
+        await p.keyboard.type('The Map is great.');
+        await p.keyboard.press('Tab');
+        await p.keyboard.type('dev@northwind');
+        await p.keyboard.press('Meta+Enter');
+        await p.waitForSelector(`${box} .ns-error`);
+        expect(!(await sent()).length, 'a wrong email was sent');
+        await p.keyboard.type('.example');
+        await p.keyboard.press('Meta+Enter');
+        await p.waitForSelector(`${box} .ns-error:has-text("Not sent: no connection. Your text is saved here.")`);
+        await p.click(`${box} .ns-error .link`);
+        expect((await p.evaluate(() => window.__opened.at(-1))) === 'https://real-agents.dev/support/', 'the way to write an email');
+        const first = await p.evaluate(() => JSON.parse(localStorage.getItem('orbit.feedbackDraft')).id);
+        await p.keyboard.press('Escape');
+        await gone();
+        await p.reload();
+        await p.waitForSelector('.home');
         await p.keyboard.press('Meta+Comma');
         await p.click('.sp-nav button:has-text("About")');
-        const calls = await gets();
-        expect(calls === 0, `GET /api/star before What's New: ${calls}`);
+        expect((await p.locator('.sp-about-btns .btn:has-text("Report")').count()) === 0, 'the old buttons stayed in Settings');
+        await p.click('.sp-about-btns .btn:has-text("Send Feedback…")');
+        await p.waitForSelector(box);
+        expect((await words()) === 'The Map is great.' && (await p.inputValue('#fb-email')) === 'dev@northwind.example', 'the text was lost');
+        await answer('refused');
+        await p.click(`${box} .btn.primary`);
+        await p.waitForSelector(`${box} .ns-error:has-text("Your text is saved here.")`);
+        await answer(null);
+        await p.click(`${box} .btn.primary`);
+        await gone();
+        await p.waitForSelector('.toast:has-text("Thank you. A person will read it.")');
+        const got = await sent();
+        expect(got.length === 1 && JSON.stringify(got[0]) === JSON.stringify({ id: first, text: 'The Map is great.', email: 'dev@northwind.example', about: ABOUT }), `sent: ${JSON.stringify(got)}, first id ${first}`);
+        expect((await p.evaluate(() => localStorage.getItem('orbit.feedbackDraft'))) === null, 'the sent text stayed on this computer');
 
-        // Not starred, gh signed in: the line, reached with the keyboard; Enter stars it and says thanks.
-        await open();
-        await p.waitForSelector(`${line}:has-text("Enjoying Real? A star on GitHub helps the project grow.") .wn-star-btn:has-text("Star on GitHub")`);
-        for (let i = 0; i < 8 && !(await p.evaluate(() => document.activeElement?.matches('.wn-star-btn'))); i++) await p.keyboard.press('Shift+Tab');
-        expect(await p.evaluate(() => document.activeElement?.matches('.wn-star-btn')), 'Tab does not reach Star on GitHub');
-        await p.keyboard.press('Enter');
-        await p.waitForSelector(`${line} .wn-star-thanks:has-text("Thanks!")`);
-        expect((await p.locator(`${line} .wn-star-btn`).count()) === 0, 'the button stayed');
-        expect((await p.evaluate(() => globalThis.__orbitFixtureCalls)).includes('POST /api/star'), 'no POST /api/star');
-        expect(await p.evaluate(() => !!document.activeElement?.closest('.whats-new')), 'the keyboard left What\'s New');
-        expect((await saved()).done === true, 'starred but not done');
-        await close();
-        await open(0); // starred: no line, nothing asked
-        expect((await p.locator(line).count()) === 0, 'the line after starring');
-        await close();
+        // Help; a text too long stays; the public way is a link inside.
+        await p.click('.titlebar .help-btn');
+        expect((await p.locator('.guide-modal-foot .btn:has-text("Report")').count()) === 0, 'the old buttons stayed in Help');
+        await p.click('.guide-modal-foot .btn:has-text("Send Feedback…")');
+        await p.waitForSelector(box);
+        expect((await words()) === '', 'the sent text came back');
+        await p.fill(`${box} textarea`, 'x'.repeat(5001));
+        await p.waitForSelector(`${box} .ns-hint:has-text("1 characters too long")`);
+        await p.click(`${box} .btn.primary`);
+        await p.waitForSelector(`${box} .ns-error`);
+        expect((await sent()).length === 1, 'a text too long was sent');
+        await p.click(`${box} .feedback-public`);
+        const form = await p.evaluate(() => window.__opened.at(-1));
+        expect(form.startsWith('https://github.com/RazinAleksandr/real-app/issues/new?template=bug_report.yml&version=0.13.0') && !form.includes('xxx'), `the public form: ${form.slice(0, 200)}`);
+        await p.click(`${box} .btn:has-text("Cancel")`);
+        await gone();
 
-        // Already starred (gh says so): no line, and the card never asks.
-        await seed(null);
-        await gh({ starred: true });
-        await open();
-        expect((await p.locator(line).count()) === 0, 'the line although starred');
-        expect((await saved()).done === true, 'already starred but not done');
-        await close();
-
-        // Don't ask again: no line (not even asked).
-        await seed({ v: 2, turns: 9, firstAt: 1, next: 0, until: 0, asks: 1, done: true, never: true });
-        await gh({ starred: false });
-        await open(0);
-        expect((await p.locator(line).count()) === 0, 'the line after Don\'t ask again');
-        await close();
-
-        // gh cannot star: the button turns into Open GitHub, which opens the repository.
-        await seed(null);
-        await gh({ starred: false, ok: false });
-        await open();
-        await p.click(`${line} .wn-star-btn:has-text("Star on GitHub")`);
-        await p.waitForSelector(`${line} .wn-star-btn:has-text("Open GitHub")`);
-        await p.click(`${line} .wn-star-btn`);
-        await p.waitForSelector(`${line} .wn-star-thanks`);
-        // gh missing or signed out: Open GitHub at once.
-        await close();
-        await seed(null);
-        await gh({ starred: null });
-        await open();
-        await p.click(`${line} .wn-star-btn:has-text("Open GitHub")`);
-        await p.waitForSelector(`${line} .wn-star-thanks`);
-        const opened = await p.evaluate(() => window.__opened);
-        expect(opened.length === 2 && opened.every((u) => u === 'https://github.com/RazinAleksandr/real-app'), `opened: ${JSON.stringify(opened)}`);
-        await close();
+        // The Mac's Help menu asks the page.
+        expect(await p.evaluate(() => window.orbitApp.openFeedback()), 'orbitApp.openFeedback() said no');
+        await p.waitForSelector(box);
       } finally {
         await ctx.close();
         if (b !== browser) await b.close();
+      }
+    }
+  });
+
+  await check('Send Feedback on the phone; the app hears whether the page can send it', async () => {
+    for (const on of [true, false]) {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: 'light' });
+      const p = await ctx.newPage();
+      watch(p);
+      try {
+        await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1${on ? '' : '&feedback=0'}`);
+        await p.waitForSelector('.m-device', { state: 'attached' });
+        const row = p.locator('.m-about-row:has-text("Send Feedback…")');
+        expect((await row.count()) === (on ? 1 : 0), `Send Feedback rows: ${await row.count()}, the page can send: ${on}`);
+        if (on) {
+          await row.click();
+          await p.waitForSelector('.modal.feedback');
+          const size = await p.locator('.modal.feedback').boundingBox();
+          expect(size.x >= 0 && size.x + size.width <= 390, `wider than the phone: ${JSON.stringify(size)}`);
+          expect((await p.evaluate(() => getComputedStyle(document.querySelector('.feedback-text')).fontSize)) === '16px', 'the phone zooms into the text field');
+        }
+      } finally {
+        await ctx.close();
+      }
+      const mac = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      const m = await mac.newPage();
+      watch(m);
+      await mac.addInitScript(() => {
+        window.__posted = [];
+        window.webkit = { messageHandlers: { orbit: { postMessage: (x) => window.__posted.push(x) } } };
+      });
+      try {
+        await m.goto(`http://127.0.0.1:${PORT}/?fixtures=1${on ? '' : '&feedback=0'}`);
+        await m.waitForFunction(() => window.__posted.some((x) => x.type === 'ready'));
+        const said = await m.evaluate(() => window.__posted.filter((x) => x.type === 'feedback'));
+        expect(said.length === 1 && said[0].on === on, `posted: ${JSON.stringify(said)}`);
+        expect((await m.evaluate(() => window.orbitApp.openFeedback())) === on, 'orbitApp.openFeedback()');
+      } finally {
+        await mac.close();
+      }
+    }
+  });
+
+  await check("What's New ends with Send Feedback, reached with the keyboard, and no longer asks for a star", async () => {
+    for (const on of [true, false]) {
+      const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+      const p = await ctx.newPage();
+      watch(p);
+      try {
+        await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1${on ? '' : '&feedback=0'}`);
+        await p.waitForSelector('.home');
+        await p.evaluate(() => {
+          window.webkit = { messageHandlers: { orbit: { postMessage: () => {} } } };
+          window.orbitApp.updateState({ current: '0.3.0', canInstall: true, announce: false, phase: 'available', version: '9.9.0', notes: '### New\n- **Home.** What needs you.' });
+        });
+        await p.keyboard.press('Meta+Comma');
+        await p.click('.sp-nav button:has-text("About")');
+        await p.click('.sp-update .btn:has-text("What\'s new")');
+        await p.waitForSelector('.whats-new h3');
+        await wait(300);
+        expect(!/star/i.test(await p.locator('.whats-new').innerText()) && !(await p.evaluate(() => globalThis.__orbitFixtureStarGets)), 'What\'s New asks about a star');
+        expect((await p.locator('.wn-feedback').count()) === (on ? 1 : 0), 'the feedback row');
+        if (!on) continue;
+        const there = () => p.evaluate(() => !!document.activeElement?.closest('.wn-feedback'));
+        for (let i = 0; i < 8 && !(await there()); i++) await p.keyboard.press('Shift+Tab');
+        expect(await there(), 'Tab does not reach Send Feedback');
+        await p.keyboard.press('Enter');
+        await p.waitForSelector('.modal.feedback');
+        expect((await p.locator('.whats-new').count()) === 0, 'What\'s New stayed behind the window');
+      } finally {
+        await ctx.close();
       }
     }
   });
@@ -10920,6 +10992,7 @@ try {
         await help(p);
         await press(p, '.guide-modal .guide-demo');
       }, '.demo-player', { back: '.guide-modal' }],
+      ['Send Feedback', command('send feedback', 'Send Feedback…'), '.modal.feedback'],
       ["What's New", async (p) => {
         await p.evaluate(() => window.orbitApp.updateState({ current: '0.3.0', canInstall: true, announce: false, phase: 'available', version: '9.9.0',
           notesUrl: 'https://github.example/r/v9.9.0', notes: '### New\n\n- **Home.** The Spaces as cards.' }));

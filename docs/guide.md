@@ -858,20 +858,24 @@ Settings → About check now. Real only updates a copy in an Applications folder
 new installer and checks it against the release, and Restart to update installs it and opens Real again; Check for
 Updates… is in the notification-area menu. Real from the Microsoft Store is updated by the Store.
 
-Now and then, when a chat has just finished, Real asks for a star on GitHub ("Enjoying Real?"); What's new ends with
-the same ask in one line. **Later** asks again in two days, five times at most; **Don't ask again** ends it, and so
-does a star.
+Now and then, when a chat has just finished, Real asks for a star on GitHub ("Enjoying Real?"). **Later** asks
+again in two days, five times at most; **Don't ask again** ends it, and so does a star.
 
-## Report a problem
+## Send feedback
 
-**Report a Problem…** is in Settings → About, in ⌘K (Ctrl+K on Windows), in Help (**?**) and in the Mac's Help menu. It
-opens the bug form on GitHub in your browser, with Real's version, your system and the installed agents filled in. Say
-what happened, change or delete anything you like, and submit it yourself: Real sends nothing. The issue is public, so
-leave out private code and names. On a phone or in a browser, the form has the version and system of the computer Real
-runs on.
+**Send Feedback…** is in Settings → About, in ⌘K (Ctrl+K on Windows), in Help (**?**), in the Mac's Help menu, at the end
+of What's new, and on the phone page. Write what works, what doesn't and what is missing; a person reads every message.
+Leave an email if you want a reply or a short call.
 
-No GitHub account? **Report by Email…** next to it opens the [support page](https://real-agents.dev/support/),
-which has an email address.
+The window shows everything that is sent: your text, the email if you gave one, and Real's version with your system.
+Nothing else goes, and nothing goes before you press Send. If it cannot be sent, your text stays for the next time.
+
+**Report a bug on GitHub** in the same window opens the bug form in your browser, with Real's version, your system and
+the installed agents filled in. Say what happened, change or delete anything you like, and submit it yourself. The issue
+is public, so leave out private code and names.
+
+If your Real has no Send Feedback…, the same places have **Report a Problem…** (the GitHub form) and **Report by
+Email…** (the [support page](https://real-agents.dev/support/), which has an email address).
 
 ## Permissions of the agents
 

@@ -13,6 +13,7 @@ import {
   machineFor, machineLine,
 } from '../state.js';
 import { api, RELAY_MODE } from '../api.js';
+import { FEEDBACK_LABEL, canSendFeedback, openFeedback } from '../feedback.js';
 import { openAboutReal } from './AboutReal.jsx';
 import { askToSend } from '../consent.js';
 import { windowOpen } from '../focus.js';
@@ -401,6 +402,13 @@ function MobileHome() {
             <h2 className="m-section">This device</h2>
             <div className="m-card">
               {!IN_DEMO && <MobileNotify />}
+              {!RELAY_MODE && canSendFeedback() && (
+                <button type="button" className="m-about-row" onClick={openFeedback}>
+                  <Icon name="chat" size={18} />
+                  <span>{FEEDBACK_LABEL}</span>
+                  <Icon name="chevronRight" size={13} className="m-chev" />
+                </button>
+              )}
               {RELAY_MODE && (
                 <button type="button" className="m-about-row" onClick={openAboutReal}>
                   <Icon name="info" size={18} />
