@@ -12,12 +12,14 @@ import crypto from 'node:crypto';
 import { startDevRelay } from './dev-relay.mjs';
 import { startFakeApns, TEST_TOPIC } from './fake-apns.mjs';
 import { decodeOffer } from '../lib/relay-wire.js';
+import { remoteInfo } from '../lib/remote.js';
 
 const SERVER_DIR = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const PORT = Number(process.env.RELAY_TEST_PORT || 47806);
 const BASE = `http://127.0.0.1:${PORT}`;
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'real-relay-test-'));
 const HOME_DIR = path.join(TMP, 'orbit');
+const LAN_TOKEN = crypto.randomBytes(24).toString('base64url');
 const results = [];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const td = new TextDecoder();
@@ -100,7 +102,7 @@ async function startServer() {
 
 try {
   fs.mkdirSync(HOME_DIR, { recursive: true });
-  fs.writeFileSync(path.join(HOME_DIR, 'config.json'), JSON.stringify({ port: PORT, activeDays: 1, remote: { enabled: false } }));
+  fs.writeFileSync(path.join(HOME_DIR, 'config.json'), JSON.stringify({ port: PORT, activeDays: 1, remote: { enabled: false, token: LAN_TOKEN } }));
   fs.writeFileSync(path.join(TMP, 'contexts.json'), JSON.stringify({ contexts: {} }));
   // RELAY_TEST_URL: run against a real relay (wrangler dev, or the deployed one) instead of the local stand-in;
   // the checks that need to look inside the relay are skipped then.
@@ -134,6 +136,48 @@ try {
   check('a phone sees the devices but never the pairing link', relayView.pair === null && relayView.devices.length === 1 && relayView.devices[0].online === true);
   const newCode = await p1.c.request('POST', '/api/relay/pair');
   check('a phone cannot mint a pairing code (Mac only)', newCode.status === 403, newCode.status);
+
+  // ---- what a paired device may not change ----
+  {
+    const ask = async (m, p, body) => { const r = await p1.c.request(m, p, body && { body: JSON.stringify(body) }); return { status: r.status, data: json(r) }; };
+    const here1 = await api('GET', '/api/remote');
+    const mine = await ask('GET', '/api/remote');
+    check('remote access as a paired device sees it: the same fields', here1.data.token === LAN_TOKEN && mine.status === 200
+      && Object.keys(mine.data).sort().join() === Object.keys(here1.data).sort().join() && !JSON.stringify(mine.data).includes(LAN_TOKEN), Object.keys(mine.data).join());
+    // the same while it is on (not turned on here: Linux cannot listen on 127.0.0.1 and 0.0.0.0 at one port)
+    const on1 = await remoteInfo({ port: PORT, remote: { enabled: true, token: LAN_TOKEN } }, { access: false });
+    check('…also while it is on', on1.enabled === true && on1.urls.length === 0 && on1.token === null && on1.qrSvg === null && on1.pair === null, Object.keys(on1).join());
+    const flip = await ask('POST', '/api/remote', { enabled: true });
+    check('…and it does not turn it on or off', flip.status === 403 && flip.data.error === 'local_only' && (await api('GET', '/api/remote')).data.enabled === false, flip.status);
+    const again = await ask('POST', '/api/relay', { enabled: true });
+    check('a paired device does not turn Use from anywhere on', again.status === 403 && !again.data.pair, again.status);
+    const stop = await ask('POST', '/api/relay', { enabled: false }).catch((e) => ({ status: e.message }));
+    check('…or off', stop.status === 403 && (await api('GET', '/api/relay')).data.enabled === true, stop.status);
+
+    // a second one, to see that neither removes the other, and that it can leave by itself
+    const o2 = decodeOffer(new URL((await api('POST', '/api/relay/pair')).data.pair.link).hash.replace(/^#pair=/, ''));
+    const other = phone(relay, o2, { pair: o2.secret, label: 'Tablet' });
+    await other.c.whenSettled(8000);
+    const devices = async () => (await api('GET', '/api/relay')).data.devices;
+    const first = (await devices()).find((x) => x.label === 'iPhone');
+    const second = (await devices()).find((x) => x.label === 'Tablet');
+    const rm = await ask('DELETE', `/api/relay/devices/${second.id}`);
+    check('a paired device does not remove another one', rm.status === 403 && (await devices()).length === 2, rm.status);
+    await other.c.request('DELETE', `/api/relay/devices/${second.id}`).catch(() => null);
+    const left = await until(async () => { const l = await devices(); return l.length === 1 && l; });
+    check('…but takes itself off the list', left?.[0]?.id === first.id, JSON.stringify(left?.map((x) => x.label)));
+    other.c.stop();
+
+    const file = path.join(TMP, 'on-the-mac.txt');
+    fs.writeFileSync(file, 'from the Mac');
+    const note = (await ask('POST', '/api/notes', { text: 'a note from the phone', spaceId: null })).data;
+    const byPath = await ask('POST', `/api/notes/${note.id}/files/import`, { path: file });
+    const after = (await api('GET', `/api/notes/${note.id}`)).data;
+    check('a file is attached by its path on this computer only', byPath.status === 403 && after.attachments.length === 0, byPath.status);
+    const here = await api('POST', `/api/notes/${note.id}/files/import`, { path: file });
+    const sent = await p1.c.request('POST', `/api/notes/${note.id}/files?name=photo.txt`, { ct: 'application/octet-stream', body: new TextEncoder().encode('from the phone') });
+    check('…from it as before, and a paired device still sends its own files', here.status === 200 && sent.status === 200 && json(sent).attachments.length === 2, `${here.status} ${sent.status}`);
+  }
   const big = await p1.c.request('POST', '/api/uploads?name=big.bin', { ct: 'application/octet-stream', body: new Uint8Array(300 * 1024).fill(7) });
   const up = json(big);
   check('a 300 KB upload goes through in chunks and lands on the Mac', big.status === 200 && up.size === 300 * 1024 && fs.existsSync(up.path), `${big.status} ${up.size}`);
