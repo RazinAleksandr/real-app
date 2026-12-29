@@ -832,9 +832,10 @@ VS Code-like, dense, professional. Dark and light themes; light is close to Sola
   the attachments says so (Try Again; it also goes again by itself every 10 s), and `saveAll` counts it as failed; one
   over 30 MB is refused before it is sent. Until the note has it, a file is also kept on the device, as a recording is
   (below; one from Finder stays where it was), and the next start puts it in its note; its `key` makes sure it is
-  there once. What is written is also kept on the device as it is typed (`orbit.noteDraft`, 0.25 s after typing stops
-  and at least every second; dropped once a save lands), for a server that does not answer: the next start saves it
-  and says so (Open). A copy whose words the server has already (the page went before the answer came back) is dropped
+  there once. What is written is also kept on the device as it is typed (`orbit.noteDraft`, with every change, as a phone
+  may end the page without a word; dropped once a save lands), for a server that does not answer: the next start saves it
+  and says so (Open). Another layout (a phone turned on its side) makes the editor anew: it goes on with the same words, note id
+  and saves (`writing` in `Journal.jsx`). A copy whose words the server has already (the page went before the answer came back) is dropped
   without a word; a new note set to Auto is placed then. Its menus, dialogs and toasts open above it (layers: note
   200, picture 300, Go to Chat 350, dialog 400, toasts 450, menu 500). The place menu (Auto, the Spaces, a Space's
   Auto, General and projects; keys: ↓ opens, ← → levels, Esc closes only the menu), then Remind Me, Attach, the mic
