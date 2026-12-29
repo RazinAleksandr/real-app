@@ -9,7 +9,7 @@ import {
   activeTabKey, setSidebarWidth, inboxItems, reminderNotes, setRemote, loadRemote, refresh,
   errorToast, toast, openMapAt, openAccountDialog, accountNameOf, realSpaces, openNewSpace, openNewProject, closeNewProject,
   openWindowForm, closeWindowForm,
-  createProject, openRenameSpace, removeSpace, loadRelay, setRelayOn, branchedFrom, assignProject, projectSortMenu, openNote,
+  createProject, removeSpace, loadRelay, setRelayOn, branchedFrom, assignProject, projectSortMenu, openNote,
   machineFor, machineLine, proactiveMarked,
 } from '../state.js';
 import { api, RELAY_MODE } from '../api.js';

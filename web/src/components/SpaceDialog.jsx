@@ -1,9 +1,9 @@
-// Create a Space from a folder, on this computer or another one in this Real (Where), or rename it without changing
-// where its chats run.
+// Create a Space from a folder, on this computer or another one in this Real (Where), or change its settings (Space
+// Settings: its name, closed to other Spaces or not) without changing where its chats run.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import {
-  useApp, getState, closeNewSpace, createSpace, renameSpace, openNewSpace, updateSettings, selectSpace, inspectFolder, openConnectServer, machineStatus,
+  useApp, getState, closeNewSpace, createSpace, saveSpace, openNewSpace, updateSettings, selectSpace, inspectFolder, openConnectServer, machineStatus,
   sshHosts, connectFromWhere,
 } from '../state.js';
 import { RELAY_MODE } from '../api.js';
@@ -198,6 +198,7 @@ function SpaceDialogInner({ d }) {
   const [root, setRoot] = useState(d.root ? shortPath(d.root) : '');
   const [title, setTitle] = useState(d.title || (d.root ? folderTitle(d.root) : ''));
   const [named, setNamed] = useState(!!d.title); // the user typed a name: the folder no longer changes it
+  const [closed, setClosed] = useState(!!d.closed);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [browsing, setBrowsing] = useState(false); // Choose… without Real.app or on another computer: its folders below the field
@@ -265,7 +266,7 @@ function SpaceDialogInner({ d }) {
     setBusy(true);
     setError('');
     try {
-      if (renaming) await renameSpace(d.id, title.trim());
+      if (renaming) await saveSpace(d.id, { title: title.trim(), closed });
       else await createSpace({ title: title.trim(), root: root.trim(), machine });
     } catch (e) {
       setError(e?.message || String(e));
@@ -284,7 +285,7 @@ function SpaceDialogInner({ d }) {
   return (
     <div className="modal-backdrop" onKeyDown={onKey} onMouseDown={(e) => e.target === e.currentTarget && (e.preventDefault(), closeNewSpace())}>
       <div ref={dialogRef} className="modal ns-dialog" role="dialog" aria-labelledby="ns-title">
-        <h3 id="ns-title">{renaming ? 'Rename Space' : 'New Space'}</h3>
+        <h3 id="ns-title">{renaming ? 'Space Settings' : 'New Space'}</h3>
         {!renaming && (
           <>
             <p className="muted">A Space is a folder you work in. The folders inside it are its projects, and the chats that ran there show up in it.</p>
@@ -365,6 +366,20 @@ function SpaceDialogInner({ d }) {
           spellCheck={false}
           autoComplete="off"
         />
+        {renaming && d.closed !== undefined && (
+          <div className="ns-closed">
+            <div>
+              <div className="ns-label" id="ns-closed-label">Closed to other Spaces</div>
+              <div className="ns-hint" id="ns-closed-hint">
+                Chats of other Spaces do not see this Space in Real and cannot write to it. Its own chats work as before.
+                Agents run under your user account, so they can still read this Space's files on disk.
+              </div>
+            </div>
+            <button type="button" role="switch" aria-checked={closed} aria-labelledby="ns-closed-label" aria-describedby="ns-closed-hint" className={cx('sp-switch', closed && 'on')} onClick={() => setClosed(!closed)}>
+              <span />
+            </button>
+          </div>
+        )}
         {error && (
           <p className="ns-error" role="alert">
             {error}
@@ -375,7 +390,7 @@ function SpaceDialogInner({ d }) {
             Cancel
           </button>
           <button type="button" className="btn primary ns-create" onClick={submit} disabled={busy || !ready}>
-            {busy ? <Spinner size={10} /> : renaming ? 'Save Name' : 'Create Space'}
+            {busy ? <Spinner size={10} /> : renaming ? 'Save' : 'Create Space'}
           </button>
         </div>
       </div>
