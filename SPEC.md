@@ -709,7 +709,7 @@ hostile agent: every agent runs as the same user, reads the files on the disk an
   agent and fails `test/closed-spaces.mjs`. Ids and paths in the query and the body are checked the same way for every
   route. Lists leave the closed Space out, by name it is not found, by id or path it is 403 `space_closed`. Routes about
   all Spaces at once (`/ws/events`, usage, accounts, Proactive, the router, remote access and pairing) are 403
-  `person_only` for agents of other Spaces while a Space is closed.
+  `person_only` for every agent while a Space is closed.
 - **Which Space.** The one a chat is shown in (`spaceId`); moving a chat across a closed border is the person's. The way
   out stays open: a closed Space's chats see the others and can write there.
 - **Kept** in `ORBIT_HOME/closed-spaces.json` (`{closed: [{id, folders}]}`), so the rule outlives removing the Space: its

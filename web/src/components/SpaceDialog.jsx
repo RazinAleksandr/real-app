@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Icon from '../icons.jsx';
 import {
-  useApp, getState, closeNewSpace, createSpace, saveSpace, openNewSpace, updateSettings, selectSpace, inspectFolder, openConnectServer, machineStatus,
+  useApp, getState, closeNewSpace, createSpace, saveSpaceSettings, openNewSpace, updateSettings, selectSpace, inspectFolder, openConnectServer, machineStatus,
   sshHosts, connectFromWhere,
 } from '../state.js';
 import { RELAY_MODE } from '../api.js';
@@ -266,7 +266,7 @@ function SpaceDialogInner({ d }) {
     setBusy(true);
     setError('');
     try {
-      if (renaming) await saveSpace(d.id, { title: title.trim(), closed });
+      if (renaming) await saveSpaceSettings(d.id, { title: title.trim(), closed });
       else await createSpace({ title: title.trim(), root: root.trim(), machine });
     } catch (e) {
       setError(e?.message || String(e));
