@@ -1,7 +1,7 @@
 import RealKit
 import SwiftUI
 
-/// Computers…: the computers this iPhone is paired with, how each is now, and Rename, Remove, Add Computer….
+/// Settings → Computers: the computers this iPhone is paired with, how each is now, and Rename, Remove, Add Computer….
 struct MachinesView: View {
   @Environment(AppModel.self) private var model
   @Environment(\.dismiss) private var dismiss
@@ -28,69 +28,67 @@ struct MachinesView: View {
   }
 
   var body: some View {
-    NavigationStack {
-      List {
-        Section {
-          ForEach(rows) { row in
-            HStack(spacing: 12) {
-              Image(systemName: "circle.fill")
-                .font(.system(size: 9))
-                .foregroundStyle(row.online ? Theme.open : Color.secondary.opacity(0.5))
-                .accessibilityHidden(true)
-              VStack(alignment: .leading, spacing: 2) {
-                Text(row.name).font(.body.weight(.medium))
-                Text(row.status).font(.subheadline).foregroundStyle(.secondary)
-              }
-            }
-            .accessibilityElement(children: .combine)
-            .swipeActions {
-              if let m = row.machine {
-                Button("Remove", role: .destructive) { removing = m }
-                Button("Rename") { rename(m) }
-              }
-            }
-            .contextMenu {
-              if let m = row.machine {
-                Button("Rename…", systemImage: "pencil") { rename(m) }
-                Button("Remove…", systemImage: "trash", role: .destructive) { removing = m }
-              }
+    List {
+      Section {
+        ForEach(rows) { row in
+          HStack(spacing: 12) {
+            Image(systemName: "circle.fill")
+              .font(.system(size: 9))
+              .foregroundStyle(row.online ? Theme.open : Color.secondary.opacity(0.5))
+              .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+              Text(row.name).font(.body.weight(.medium))
+              Text(row.status).font(.subheadline).foregroundStyle(.secondary)
             }
           }
-        } footer: {
-          Text("Swipe a computer to rename or remove it. Each one is reached through the relay, end-to-end encrypted.")
-        }
-        Section {
-          Button("Add Computer…", systemImage: "plus") { adding = true }
-            .disabled(model.isDemo)
-        }
-      }
-      .navigationTitle("Computers")
-      .navigationBarTitleDisplayMode(.inline)
-      .toolbar {
-        ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
-      }
-      .alert("Rename Computer", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
-        TextField("Name", text: $newName)
-        Button("Cancel", role: .cancel) {}
-        Button("Rename") { if let m = renaming { model.rename(m, to: newName) } }
-      } message: {
-        Text("The name shows next to its Spaces on this iPhone.")
-      }
-      .confirmationDialog(
-        "Remove \(removing?.name ?? "")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
-        titleVisibility: .visible
-      ) {
-        Button("Remove", role: .destructive) {
-          if let m = removing {
-            model.remove(m)
-            if model.machines.isEmpty { dismiss() }
+          .accessibilityElement(children: .combine)
+          .swipeActions {
+            if let m = row.machine {
+              Button("Remove", role: .destructive) { removing = m }
+              Button("Rename") { rename(m) }
+            }
+          }
+          .contextMenu {
+            if let m = row.machine {
+              Button("Rename…", systemImage: "pencil") { rename(m) }
+              Button("Remove…", systemImage: "trash", role: .destructive) { removing = m }
+            }
           }
         }
-      } message: {
-        Text("This iPhone stops reaching \(removing?.name ?? "it"). Remove the iPhone there too: on that computer, + → Connect iPhone… lists the paired phones.")
+      } footer: {
+        Text("Swipe a computer to rename or remove it. Each one is reached through the relay, end-to-end encrypted.")
       }
-      .sheet(isPresented: $adding) { AddMachineView() }
+      Section {
+        Button("Add Computer…", systemImage: "plus") { adding = true }
+          .disabled(model.isDemo)
+      }
     }
+    .navigationTitle("Computers")
+    .navigationBarTitleDisplayMode(.inline)
+    .alert("Rename Computer", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+      TextField("Name", text: $newName)
+      Button("Cancel", role: .cancel) {}
+      Button("Rename") { if let m = renaming { model.rename(m, to: newName) } }
+    } message: {
+      Text("The name shows next to its Spaces on this iPhone.")
+    }
+    .confirmationDialog(
+      "Remove \(removing?.name ?? "")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+      titleVisibility: .visible
+    ) {
+      Button("Remove", role: .destructive) {
+        if let m = removing {
+          model.remove(m)
+          if model.machines.isEmpty { dismiss() }
+        }
+      }
+    } message: {
+      Text("This iPhone stops reaching \(removing?.name ?? "it"). Remove the iPhone there too: on that computer, + → Connect Phone… lists the paired phones.")
+    }
+    .sheet(isPresented: $adding) { AddMachineView() }
+    #if DEBUG
+      .onAppear { if Fixtures.route == "add-computer" { adding = true } }
+    #endif
   }
 
   private func rename(_ m: Machine) {

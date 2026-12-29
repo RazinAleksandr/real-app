@@ -1,11 +1,14 @@
 // Context menu builders shared by the sidebar tree, tabs and graph.
 
+import { openJoinDialog, openShareDialog, sharingMenuItem, sharingOn } from './share.js';
+import { canShareHere, showShare } from './components/ShareChat.jsx';
 import {
   openAgent, openRenameChat, openBranchChat, patchAgent, archiveAgent, stopAgent, resumeAgent, takeOverAgent, openInVscode, openNewForm, toast, toggleCollapsed,
   getState, openQuickPick, assignProject, assignSpace, openMapAt, proactiveLevel, setProactiveLevel, toggleProactivePanel, PROACTIVE_LEVELS,
-  addToWall, wallOf, focusedSpaceId,
+  addToWall, wallOf, focusedSpaceId, openContextMenu, openNewSpace, openConnectServer, openConnectPhone,
   openNewProject, openRenameSpace, removeSpace, openAccountDialog, refresh, errorToast,
 } from './state.js';
+import { RELAY_MODE } from './api.js';
 import { enterSpace, closeSpace, saveSpace, isBusyOp } from './app.js';
 import { MOD, hasWindows, windowsOpen, hostCaps, runsInOf, rootLabel, projectFolderLabel, projectTitle, shortPath, agentKindOf, resumeCommand, canBranch } from './lib.js';
 
@@ -30,6 +33,17 @@ function fallbackCopy(text) {
   } catch {
     return false;
   }
+}
+
+// The "+" by the Spaces: a new one, another computer, the phone.
+export function openNewSpaceMenu(e) {
+  if (RELAY_MODE) return openNewSpace();
+  const r = e.currentTarget.getBoundingClientRect();
+  openContextMenu(r.right + 4, r.top, [
+    { label: 'New Space…', run: () => openNewSpace() },
+    { label: 'Add Computer…', run: () => openConnectServer() },
+    { label: 'Connect Phone…', run: () => openConnectPhone() },
+  ]);
 }
 
 // Quick pick: the Space's projects, General, Automatic. A chat that runs inside a project folder
@@ -120,6 +134,7 @@ export function agentMenuItems(a, extra = []) {
       disabled: !a.userCount && !a.lastPrompt && !a.branchOf,
       hint: !a.userCount && !a.lastPrompt && !a.branchOf ? 'Send a first message, then branch it' : undefined,
     },
+    { label: 'Share…', run: () => openShareDialog(a.id), hidden: !sharingOn() || !!a.machine || !!a.pending },
     { label: 'Rename…', run: () => openRenameChat(a) },
     {
       label: 'Move to Project…',
@@ -135,6 +150,7 @@ export function agentMenuItems(a, extra = []) {
     { label: 'Resume', run: () => resumeAgent(a.id), disabled: !canResume },
     { label: 'Stop', run: () => stopAgent(a.id), disabled: !running },
     { separator: true },
+    { label: 'Share from Here…', run: () => showShare(a.id), hidden: !['claude', 'codex'].includes(a.agentKind || 'claude') || !canShareHere() },
     { label: 'Copy Session ID', run: () => copy(a.id, 'Session ID copied'), disabled: !!a.pending },
     {
       label: running && claude ? 'Copy Attach Command' : 'Copy Resume Command',
@@ -199,6 +215,7 @@ export function spaceMenuItems(space) {
   return [
     { label: 'New Chat', kbd: `${MOD}N`, run: () => openNewForm({ spaceId: space.id, projectId: last }) },
     !space.virtual && space.root && { label: 'New Project…', run: () => openNewProject(space.id) },
+    sharingOn() && !RELAY_MODE && { label: 'Open Invitation…', run: () => openJoinDialog() },
     withWindows && { separator: true },
     withWindows && { label: 'Enter Space', run: () => enterSpace(space.id), disabled: busy },
     withWindows && { label: 'Close Space', run: () => closeSpace(space.id), disabled: busy || windowsOpen(space) === false },
@@ -210,6 +227,7 @@ export function spaceMenuItems(space) {
     { label: 'Refresh', run: () => refresh().catch((e) => errorToast(e)) },
     !space.virtual && { separator: true },
     ...(!space.virtual ? proactiveMenuItems(space.id) : []),
+    !RELAY_MODE && sharingMenuItem(space),
     !space.virtual && { separator: true },
     !space.virtual && { label: 'Rename Space…', run: () => openRenameSpace(space.id) },
     !space.virtual && { label: 'Remove Space…', run: () => removeSpace(space.id) },

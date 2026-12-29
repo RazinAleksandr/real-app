@@ -39,11 +39,13 @@ final class SelfTest {
 
     func run() async -> Bool {
         print("Real self-test: \(Bundle.main.bundlePath)")
+        setenv("ORBIT_FEEDBACK_URL", "off", 1) // the servers it starts never write to the author
         testModels()
         testBridgeEncoding()
         testZoom()
         testProblemReport()
         await testPageZoom()
+        testAppIcon()
         await testWindowBar()
         await testBridgeRoundTrip()
         await testBridgeRejectsForeignPages()
@@ -195,15 +197,23 @@ final class SelfTest {
     private static let trickyText = "fix \"it\" \\ now\n</script><b>✓ ünï</b>\u{2028}end"
 
     private func testProblemReport() {
-        section("Help menu and Report a Problem")
+        section("Help menu, Send Feedback and Report a Problem")
         let none = Selector(("selfTest:"))
-        let report = Selector(("report:")), support = Selector(("support:"))
+        let feedback = Selector(("feedback:")), report = Selector(("report:")), support = Selector(("support:"))
         let main = MainMenu.build(MainMenu.Actions(settings: none, checkForUpdates: none, reload: none, zoomIn: none, zoomOut: none,
-                                                   actualSize: none, switchLayout: none, reportProblem: report, openSupport: support))
+                                                   actualSize: none, switchLayout: none, sendFeedback: feedback, reportProblem: report, openSupport: support))
         let help = main.items.last?.submenu
-        check("the last menu is Help, with both ways to report", help?.title == "Help"
-              && help?.items.map(\.title) == ["Report a Problem…", "Report by Email…"]
-              && help?.items.map(\.action) == [report, support], "\(help?.items.map(\.title) ?? [])")
+        let shown = { help?.items.filter { !$0.isHidden } ?? [] }
+        check("the last menu is Help, with both ways to report while the page cannot send feedback", help?.title == "Help"
+              && shown().map(\.title) == ["Report a Problem…", "Report by Email…"]
+              && shown().map(\.action) == [report, support], "\(shown().map(\.title))")
+        MainMenu.showFeedback(true, in: help)
+        check("when it can, Send Feedback… stands in for both", shown().map(\.title) == ["Send Feedback…"]
+              && shown().map(\.action) == [feedback], "\(shown().map(\.title))")
+        MainMenu.showFeedback(false, in: help)
+        check("and the two come back", shown().count == 2)
+        check("feedback message parses, a bad one is dropped", BridgeMessage(body: ["type": "feedback", "on": true]) == .feedback(on: true)
+              && BridgeMessage(body: ["type": "feedback"]) == nil)
         let system = OperatingSystemVersion(majorVersion: 15, minorVersion: 6, patchVersion: 0)
         let own = ProblemReport.form + "&version=0.12.0,%20Mac%20app&system=macOS%2015.6,%20arm64"
         let url = { (page: String?) in ProblemReport.url(fromPage: page, version: "0.12.0", system: system).absoluteString }
@@ -219,6 +229,9 @@ final class SelfTest {
               && BridgeMessage(body: ["type": "zoom", "action": "reset"]) == .zoom(.reset))
         check("zoom message with a bad action rejected", BridgeMessage(body: ["type": "zoom", "action": "200%"]) == nil
               && BridgeMessage(body: ["type": "zoom"]) == nil)
+        check("appIcon message and call", BridgeMessage(body: ["type": "appIcon", "id": "ink"]) == .appIcon(id: "ink")
+              && BridgeMessage(body: ["type": "appIcon"]) == nil
+              && BridgeCall.appIcon("ink").script == #"window.orbitApp && window.orbitApp.appIcon("ink")"#)
         check("zoomChanged call shape", BridgeCall.zoomChanged(1.1, announce: true).script
               == #"window.orbitApp && window.orbitApp.zoomChanged(1.1, {"announce":true})"#,
               BridgeCall.zoomChanged(1.1, announce: true).script)
@@ -249,6 +262,40 @@ final class SelfTest {
               && defaults.object(forKey: InterfaceZoom.defaultsKey) == nil)
         for _ in 0..<20 { zoom.apply(.zoomOut) }
         check("stops at 50 %; menu state", zoom.level == 0.5 && !zoom.canZoomOut && zoom.canZoomIn && !zoom.isActualSize)
+    }
+
+    /// Settings → App Icon: the choice in scratch defaults, the ten pictures, and the Dock's plugin, loaded here as the
+    /// Dock loads it.
+    private func testAppIcon() {
+        section("App icon")
+        let ids = ["classic", "ink", "pixel", "blocks", "sunrise", "keycap", "neon", "ribbon", "poster", "glass"]
+        let missing = ids.filter { AppIcon.picture($0) == nil }
+        check("the ten pictures are in the bundle", missing.isEmpty, missing.joined(separator: ", "))
+        let suite = "local.orbit.selftest.icon.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suite) else { return check("scratch defaults", false) }
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let icon = AppIcon(defaults: defaults)
+        check("Classic at first; an unknown or odd name is refused", icon.current == "classic" && !icon.choose("nope") && !icon.choose("../ink")
+              && icon.current == "classic")
+        check("a choice is remembered", icon.choose("ink") && AppIcon(defaults: defaults).current == "ink")
+        icon.apply()
+        let worn = NSApp.applicationIconImage.size
+        check("Classic again stores nothing", icon.choose("classic") && defaults.object(forKey: AppIcon.defaultsKey) == nil, "\(worn)")
+        icon.apply()
+
+        let url = Bundle.main.builtInPlugInsURL?.appendingPathComponent("RealDockTile.docktileplugin")
+        let plugin = url.flatMap(Bundle.init(url:))
+        let type = plugin?.principalClass as? (NSObject & NSDockTilePlugIn).Type
+        check("the Dock's plugin loads", type != nil && Bundle.main.object(forInfoDictionaryKey: "NSDockTilePlugIn") as? String == url?.lastPathComponent)
+        guard let type else { return }
+        let instance = type.init()
+        let tile = NSApp.dockTile
+        instance.setDockTile(tile)
+        check("… and draws the icon chosen in this app, nothing for Classic",
+              (tile.contentView == nil) == (AppIcon().current == AppIcon.classic))
+        instance.setDockTile(nil)
+        tile.contentView = nil
+        tile.display()
     }
 
     /// WebKit's page zoom is what ⌘+ changes: at 125 % an 800 px wide view lays out a 640 px CSS viewport.
@@ -362,12 +409,27 @@ final class SelfTest {
         check("opening a session from search preserves view-only mode",
               BridgeMessage(body: ["type": "openAgent", "agentId": "a", "viewOnly": true]) == .openAgent(agentId: "a", draft: nil, viewOnly: true)
               && BridgeCall.openAgent("a", draft: nil, viewOnly: true).script.contains(#""viewOnly":true"#))
+        let handoff = "realhandoff://open/id/commit#" + String(repeating: "a", count: 43)
+        check("handoff links route to the share dialog", isShareLink(URL(string: handoff)!)
+              && !isShareLink(URL(string: "https://example.com")!)
+              && BridgeCall.openShareLink(handoff).method == "openShareLink")
+        check("only handoff links can be copied by the share bridge",
+              BridgeMessage(body: ["type": "copyShareLink", "link": handoff]) == .copyShareLink(handoff)
+              && BridgeMessage(body: ["type": "copyShareLink", "link": "other"]) == nil)
         check("enterSpace parses", BridgeMessage(body: ["type": "enterSpace", "spaceId": "nw"]) == .enterSpace(spaceId: "nw"))
         check("openAgent with draft", BridgeMessage(body: ["type": "openAgent", "agentId": "a", "draft": "x"])
               == .openAgent(agentId: "a", draft: "x"))
         check("openAgent empty draft is nil", BridgeMessage(body: ["type": "openAgent", "agentId": "a", "draft": ""])
               == .openAgent(agentId: "a", draft: nil))
         check("ready with page", BridgeMessage(body: ["type": "ready", "page": "palette"]) == .ready(page: "palette"))
+        check("showSpaceWindow and removeSpaceWindow parse; a bad desktop is rejected",
+              BridgeMessage(body: ["type": "showSpaceWindow", "spaceId": "nw", "desktop": 2, "wid": 4012]) == .showSpaceWindow(spaceId: "nw", desktop: 2, wid: 4012)
+              && BridgeMessage(body: ["type": "showSpaceWindow", "spaceId": "nw", "desktop": 1]) == .showSpaceWindow(spaceId: "nw", desktop: 1, wid: nil)
+              && BridgeMessage(body: ["type": "showSpaceWindow", "spaceId": "nw", "desktop": 0]) == nil
+              && BridgeMessage(body: ["type": "removeSpaceWindow", "spaceId": "nw", "wid": 4012]) == .removeSpaceWindow(spaceId: "nw", wid: 4012)
+              && BridgeMessage(body: ["type": "removeSpaceWindow", "spaceId": "nw"]) == nil)
+        check("spaceWindowAdded call", BridgeCall.spaceWindowAdded(spaceId: "nw", wid: 7, title: "api", app: "com.microsoft.VSCode").script
+              .contains("\"wid\":7"))
         check("previewFile and openFile parse (a path is required)",
               BridgeMessage(body: ["type": "previewFile", "path": "/Users/dev/work/acme/README.md"]) == .previewFile(path: "/Users/dev/work/acme/README.md")
               && BridgeMessage(body: ["type": "openFile", "path": "/tmp/a.png"]) == .openFile(path: "/tmp/a.png")
@@ -383,6 +445,16 @@ final class SelfTest {
         check("a reminder opens its note; the old journalReminder message is gone (reminders live on the server)",
               BridgeMessage(body: ["type": "journalReminder", "requestId": "r", "noteId": "n", "action": "get"]) == nil
               && BridgeCall.openNote("n").script.hasSuffix(#"openNote("n")"#))
+        let featureDir = FileManager.default.temporaryDirectory.appendingPathComponent("real-features-\(UUID().uuidString)")
+        let featureConfig = featureDir.appendingPathComponent("config.json")
+        try? FileManager.default.createDirectory(at: featureDir, withIntermediateDirectories: true)
+        let offByDefault = !HeldFeature.journalActions.isOn(configFile: featureConfig)
+        try? Data(#"{"port":47800,"features":{"journalActions":1}}"#.utf8).write(to: featureConfig)
+        let onlyTrue = !HeldFeature.journalActions.isOn(configFile: featureConfig)
+        try? Data(#"{"features":{"journalActions":true}}"#.utf8).write(to: featureConfig)
+        let turnedOn = HeldFeature.journalActions.isOn(configFile: featureConfig) && !HeldFeature.sessionSearch.isOn(configFile: featureConfig)
+        try? FileManager.default.removeItem(at: featureDir)
+        check("features on hold (reminders) are off unless config.json sets them to true", offByDefault && onlyTrue && turnedOn)
         check("pickFolder parses (start optional)", BridgeMessage(body: ["type": "pickFolder", "requestId": "folder-1", "start": "~/work"])
               == .pickFolder(requestId: "folder-1", start: "~/work")
               && BridgeMessage(body: ["type": "pickFolder", "requestId": "folder-2", "start": ""]) == .pickFolder(requestId: "folder-2", start: nil)
@@ -392,6 +464,9 @@ final class SelfTest {
                 == #"window.orbitApp && window.orbitApp.folderPicked({"path":"/Users/dev/work/acme","requestId":"folder-1"})"#
               && BridgeCall.folderPicked(requestId: "folder-2", path: nil).script.hasSuffix(#"folderPicked({"path":null,"requestId":"folder-2"})"#),
               BridgeCall.folderPicked(requestId: "folder-2", path: nil).script)
+        check("Enter's buttons parse", BridgeMessage(body: ["type": "grantAccessibility"]) == .grantAccessibility
+              && BridgeMessage(body: ["type": "moveSpaceToDesktops", "spaceId": "nw"]) == .moveSpaceToDesktops(spaceId: "nw")
+              && BridgeMessage(body: ["type": "moveSpaceToDesktops"]) == nil)
         check("missing field rejected", BridgeMessage(body: ["type": "enterSpace"]) == nil)
         check("wrong field type rejected", BridgeMessage(body: ["type": "enterSpace", "spaceId": 5]) == nil)
         check("unknown type rejected", BridgeMessage(body: ["type": "rm -rf"]) == nil)
@@ -540,6 +615,11 @@ final class SelfTest {
               (answer?["saved"] as? Int) == 2 && (answer?["failed"] as? Int) == 0, "\(String(describing: answer))")
         let report = await bridge.problemReportURL(timeout: 2)
         check("Report a Problem asks the page for the form's address", report == "https://form.example/", report ?? "nil")
+        let opened = await bridge.openFeedback(timeout: 2)
+        check("Send Feedback opens the page's window", opened)
+        _ = await Self.evaluate(webView, "delete window.orbitApp.openFeedback; 'gone'")
+        let absent = await bridge.openFeedback(timeout: 2)
+        check("a page without it says no, so the app opens the support page", !absent)
         _ = await Self.evaluate(webView, "window.orbitApp.saveAll = () => new Promise(() => {}); 'hung'")
         let hangStarted = Date()
         let none = await bridge.saveAll(timeout: 0.5)
@@ -585,6 +665,7 @@ final class SelfTest {
     window.orbitApp = { openAgent: rec('openAgent'), selectSpace: rec('selectSpace'), openMap: rec('openMap'),
                         openPalette: rec('openPalette'), spaceEvent: rec('spaceEvent'),
                         problemReportUrl: () => Promise.resolve('https://form.example/'),
+                        openFeedback: () => true,
                         saveAll: () => new Promise((r) => setTimeout(() => r({ saved: 2, failed: 0 }), 200)) };
     const h = window.webkit.messageHandlers.orbit;
     h.postMessage({type: 'enterSpace', spaceId: 'nw'});
@@ -647,8 +728,22 @@ final class SelfTest {
             controller.enter("pe")
             await controller.idle()
             let calls = await api.calls
-            check("enter open: focus only, still entering → entered", calls == ["focus:pe"] && desktops.calls.isEmpty
-                  && events.value.first?.phase == .entering && events.value.last?.phase == .entered)
+            check("enter open on a shared desktop: what is missing opens, its own desktops are offered, nothing closes",
+                  calls == ["open:pe"] && desktops.calls.isEmpty && events.value.first?.phase == .entering
+                  && events.value.last?.phase == .entered && events.value.last?.action == .ownDesktops, "\(calls)")
+
+            controller.moveToOwnDesktops("pe")
+            await controller.idle()
+            let moved = await api.calls
+            check("Move to Its Own Desktops: Close, then Enter on a new desktop", moved == ["open:pe", "close:pe", "open:pe"]
+                  && desktops.calls == ["create"] && events.value.last?.phase == .entered && events.value.last?.action == nil,
+                  "\(moved) \(desktops.calls)")
+
+            await api.setResult(.close, WindowsActionResult(ok: true, output: "Closed 1 window", need: [.init(app: "VS Code", title: "api")]))
+            controller.moveToOwnDesktops("pe")
+            await controller.idle()
+            let kept = await api.calls
+            check("Move stops when a window has unsaved changes", kept.suffix(1) == ["close:pe"] && events.value.last?.phase == .closed, "\(kept)")
         }
         do { // desktop still has windows after close
             let (controller, _, desktops, store, events, _) = harness()
@@ -665,9 +760,19 @@ final class SelfTest {
             await controller.idle()
             let message = events.value.last?.message ?? ""
             let calls = await api.calls
-            check("without Accessibility: open here, suggest granting it", calls == ["open:nw"]
+            check("without Accessibility: open here, offer the settings", calls == ["open:nw"]
                   && desktops.calls.isEmpty && store.desktop(for: "nw") == nil && events.value.last?.phase == .entered
-                  && message.contains("Grant Accessibility"), message)
+                  && events.value.last?.action == .accessibility && message.contains("Accessibility"), message)
+            controller.accessPoll = (0.02, 5)
+            controller.enter("pe")
+            await controller.idle()
+            check("without Accessibility: the same message for a Space that is open", events.value.last?.spaceId == "pe"
+                  && events.value.last?.action == .accessibility)
+            let before = events.value.count
+            desktops.allow()
+            for _ in 0..<100 where events.value.count == before || events.value.last?.phase.isBusy == true { try? await Task.sleep(for: .milliseconds(20)) }
+            check("Accessibility allowed: Enter goes on by itself", events.value.count > before
+                  && events.value.last?.spaceId == "pe" && events.value.last?.action == .ownDesktops, "\(events.value.suffix(2))")
         }
         do { // ctx open fails: the new desktop is discarded
             let (controller, api, desktops, store, events, selected) = harness()
@@ -683,12 +788,11 @@ final class SelfTest {
             let (controller, api, desktops, store, _, _) = harness()
             store.remember(104, for: "nw")
             desktops.set(existing: [104], windows: [104: 0])
-            await api.setResult(.focus, WindowsActionResult(ok: false, output: "ctx: Northwind: no open windows to focus"))
             controller.enter("nw")
             await controller.idle()
             let calls = await api.calls
-            check("stale remembered desktop: focus, remove it, create a new one", calls == ["focus:nw", "open:nw"]
-                  && desktops.calls == ["remove:104", "create"] && store.desktop(for: "nw") == 101, "\(desktops.calls)")
+            check("stale remembered desktop: remove it, create a new one", calls == ["open:nw"]
+                  && desktops.calls == ["remove:104", "create"] && store.desktop(for: "nw") == 101, "\(calls) \(desktops.calls)")
         }
         do { // remembered desktop is gone
             let (controller, _, desktops, store, _, _) = harness()
@@ -706,7 +810,7 @@ final class SelfTest {
             let calls = await api.calls
             let maxInFlight = await api.maxInFlight
             check("one operation at a time, in order, duplicates dropped",
-                  calls == ["open:nw", "focus:pe"] && maxInFlight == 1 && desktops.calls == ["create"]
+                  calls == ["open:nw", "open:pe"] && maxInFlight == 1 && desktops.calls == ["create"]
                   && desktops.maxInFlight == 1, "\(calls) inFlight=\(maxInFlight)")
         }
         do { // a waiting request is replaced by a newer one for the same Space
@@ -718,7 +822,147 @@ final class SelfTest {
             let calls = await api.calls
             let finals = events.value.filter { !$0.phase.isBusy }.map { "\($0.spaceId):\($0.phase.rawValue)" }
             check("a newer request replaces a waiting one; each Space gets a final event",
-                  calls == ["focus:pe", "close:nw"] && finals == ["pe:entered", "nw:closed"], "\(calls) \(finals)")
+                  calls == ["open:pe", "close:nw"] && finals == ["pe:entered", "nw:closed"], "\(calls) \(finals)")
+        }
+        do { // three saved desktops: one new desktop each, its windows, then back to the desktop used last
+            let multi = [Space(id: "rs", title: "Research", windows: .init(chromeWindows: 0, vscodeOpen: false, savedAt: nil,
+                         mode: "single", desktops: [1, 2, 3], here: 2,
+                         list: [.init(desktop: 1, kind: "chrome", title: "Chrome", wid: nil),
+                                .init(desktop: 2, kind: "code", title: "api", wid: nil),
+                                .init(desktop: 3, kind: "finder", title: "Notes", wid: nil)]), savedAt: nil)]
+            let suite = "local.orbit.app.self-test"
+            UserDefaults().removePersistentDomain(forName: suite)
+            let store = DesktopStore(defaults: UserDefaults(suiteName: suite) ?? .standard, bootId: 1)
+            let api = FakeSpacesAPI(spaces: multi)
+            let desktops = FakeDesktops(available: true)
+            let controller = SpaceController(api: api, desktops: desktops, store: store)
+            controller.windowsTimeout = 0.05
+            controller.emptyDesktopTimeout = 0.1
+            var events: [SpaceController.Event] = []
+            var busy: [String] = []
+            controller.onEvent = { events.append($0) }
+            controller.onBusyChange = { id, on in busy.append("\(id):\(on)") }
+            controller.enter("rs")
+            await controller.idle()
+            let calls = await api.calls
+            check("enter by desktop: create and open desktop 1, 2, 3, back to 2",
+                  calls == ["open:rs:1", "open:rs:2", "open:rs:3"]
+                  && desktops.calls == ["create", "create", "create", "switch:102"]
+                  && store.desktops(for: "rs") == [101, 102, 103], "\(calls) \(desktops.calls)")
+            check("enter by desktop: progress names the desktop and its windows",
+                  events.contains { $0.message == "Desktop 2 of 3: api…" } && events.last?.phase == .entered
+                  && events.last?.message == "Opened 3 desktops.", events.map(\.message).joined(separator: " | "))
+            check("the watcher is told the Space is busy, then not", busy == ["rs:true", "rs:false"], "\(busy)")
+
+            controller.close("rs")
+            await controller.idle()
+            check("close removes every empty desktop of the Space", desktops.calls.suffix(3) == ["remove:101", "remove:102", "remove:103"]
+                  && store.desktops(for: "rs").isEmpty, "\(desktops.calls)")
+
+            // Mission Control fails after the first desktop: the rest opens on the current desktop.
+            let api2 = FakeSpacesAPI(spaces: multi)
+            let desktops2 = FakeDesktops(available: true)
+            desktops2.failCreateAfter = 1
+            let controller2 = SpaceController(api: api2, desktops: desktops2, store: store)
+            controller2.windowsTimeout = 0.05
+            var last: SpaceController.Event?
+            controller2.onEvent = { last = $0 }
+            controller2.enter("rs")
+            await controller2.idle()
+            let calls2 = await api2.calls
+            check("fallback: when a desktop cannot be created, the rest opens here",
+                  calls2 == ["open:rs:1", "open:rs:2", "open:rs:3"] && desktops2.calls == ["create", "create-failed"]
+                  && store.desktops(for: "rs") == [101] && last?.phase == .entered
+                  && (last?.message.contains("Opened on this desktop") ?? false), "\(calls2) \(desktops2.calls) \(last?.message ?? "")")
+
+            // Close leaves a window with unsaved changes: its desktop stays until that window closes.
+            let api3 = FakeSpacesAPI(spaces: multi)
+            await api3.setResult(.close, WindowsActionResult(ok: true, output: "Closed 2 windows; 1 needs you (unsaved changes)",
+                                                             need: [.init(app: "VS Code", title: "api")]))
+            let desktops3 = FakeDesktops(available: true)
+            store.remember([201, 202], for: "rs")
+            desktops3.set(existing: [201, 202], windows: [201: 0, 202: 1])
+            let controller3 = SpaceController(api: api3, desktops: desktops3, store: store)
+            controller3.emptyDesktopTimeout = 0.1
+            controller3.close("rs")
+            await controller3.idle()
+            check("need you: the empty desktop goes, the one with the unsaved window stays",
+                  desktops3.calls == ["remove:201"] && store.desktops(for: "rs") == [202] && controller3.leftOpen == ["rs"],
+                  "\(desktops3.calls) \(store.desktops(for: "rs"))")
+            desktops3.set(existing: [202], windows: [202: 0])
+            controller3.tidyIfDone("rs")
+            await controller3.idle()
+            check("need you: once that window closes, its desktop goes too",
+                  desktops3.calls == ["remove:201", "remove:202"] && store.desktops(for: "rs").isEmpty && controller3.leftOpen.isEmpty,
+                  "\(desktops3.calls)")
+
+            // An open Space: Enter goes to the desktop the user was on last.
+            let open = [Space(id: "rs", title: "Research", windows: .init(chromeWindows: 1, vscodeOpen: false, savedAt: nil,
+                        windowCount: 3, mode: "desktops", desktops: [1, 2], here: 2), savedAt: nil)]
+            let api4 = FakeSpacesAPI(spaces: open)
+            let desktops4 = FakeDesktops(available: true)
+            store.remember([301, 302], for: "rs")
+            desktops4.set(existing: [301, 302], windows: [301: 1, 302: 2])
+            let controller4 = SpaceController(api: api4, desktops: desktops4, store: store)
+            var last4: SpaceController.Event?
+            controller4.onEvent = { last4 = $0 }
+            controller4.enter("rs")
+            await controller4.idle()
+            let calls4 = await api4.calls
+            check("enter an open Space: switch to its desktop used last, no ctx call", calls4.isEmpty
+                  && desktops4.calls == ["switch:302"], "\(calls4) \(desktops4.calls)")
+            desktops4.current = 302
+            controller4.enter("rs")
+            await controller4.idle()
+            check("enter the Space you are in: the message says so", last4?.message.contains("already") ?? false, last4?.message ?? "")
+            controller4.show("rs", desktop: 1)
+            await controller4.idle()
+            check("Go to Desktop 1: switch to the Space's first desktop", desktops4.calls.last == "switch:301", "\(desktops4.calls)")
+
+            // One of its saved windows is not open: it opens on its desktop.
+            let partly = [Space(id: "rs", title: "Research", windows: .init(chromeWindows: 1, vscodeOpen: false, savedAt: nil,
+                          windowCount: 1, mode: "desktops", desktops: [1, 2], here: 2,
+                          list: [.init(desktop: 1, kind: "code", title: "api", wid: nil, open: false),
+                                 .init(desktop: 2, kind: "chrome", title: "Chrome", wid: 5, open: true)]), savedAt: nil)]
+            let api5 = FakeSpacesAPI(spaces: partly)
+            let desktops5 = FakeDesktops(available: true)
+            desktops5.set(existing: [301, 302], windows: [302: 1])
+            let controller5 = SpaceController(api: api5, desktops: desktops5, store: store)
+            controller5.windowsTimeout = 0.05
+            controller5.enter("rs")
+            await controller5.idle()
+            let calls5 = await api5.calls
+            check("enter a partly open Space: the missing window opens on its desktop, then back", calls5 == ["open:rs:1"]
+                  && desktops5.calls == ["switch:302", "switch:301", "switch:302"], "\(calls5) \(desktops5.calls)")
+
+            // A desktop added by hand and left empty is created too; there is nothing to open or wait for on it.
+            let empty = [Space(id: "rs", title: "Research", windows: .init(chromeWindows: 0, vscodeOpen: false, savedAt: nil,
+                         desktops: [1, 2], list: [.init(desktop: 1, kind: "chrome", title: "Chrome", wid: nil, open: false)]), savedAt: nil)]
+            store.forget("rs")
+            let api6 = FakeSpacesAPI(spaces: empty)
+            let desktops6 = FakeDesktops(available: true)
+            let controller6 = SpaceController(api: api6, desktops: desktops6, store: store)
+            controller6.windowsTimeout = 0.05
+            controller6.enter("rs")
+            await controller6.idle()
+            let calls6 = await api6.calls
+            check("enter with an empty desktop: both created, one opened", calls6 == ["open:rs:1"]
+                  && desktops6.calls == ["create", "create"], "\(calls6) \(desktops6.calls)")
+            UserDefaults().removePersistentDomain(forName: suite)
+        }
+        do { // the store reads an entry of the older version (one desktop)
+            let suite = "local.orbit.app.self-test"
+            UserDefaults().removePersistentDomain(forName: suite)
+            let defaults = UserDefaults(suiteName: suite) ?? .standard
+            defaults.set(["nw": ["desktop": 77, "boot": 1]], forKey: "desktopBySpace")
+            let store = DesktopStore(defaults: defaults, bootId: 1)
+            store.remember([77, 78], for: "pe")
+            store.setExcluded([5, 6], for: "pe")
+            check("desktop store: an older entry, a list, windows out of the Space",
+                  store.desktops(for: "nw") == [77] && store.desktops(for: "pe") == [77, 78] && store.excluded(for: "pe") == [5, 6]
+                  && DesktopStore(defaults: defaults, bootId: 2).desktops(for: "pe").isEmpty
+                  && store.spacesWithDesktops.count == 2)
+            UserDefaults().removePersistentDomain(forName: suite)
         }
         do { // unknown Space
             let (controller, _, _, _, events, _) = harness()
@@ -1042,7 +1286,13 @@ final class SelfTest {
             checkServerEnvironment(pid: pid, paths: paths)
         }
 
-        if let health = await client.health() { info("health", "version \(health.version ?? "?")") }
+        if let health = await client.health() {
+            info("health", "version \(health.version ?? "?")")
+            if !devServer {
+                check("the bundled server has AJournal actions and chat search on from the first start (scratch config)",
+                      health.features.map { $0.journalActions && $0.sessionSearch } == true)
+            }
+        }
         do {
             let spaces = try await client.spaces()
             check("GET /api/spaces decodes", true, "\(spaces.count) Spaces: \(spaces.map(\.id).joined(separator: ", "))")
@@ -1154,7 +1404,7 @@ final class SelfTest {
         let line = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         process.waitUntilExit()
         let expected = ["ORBIT_APP=1", "ORBIT_NO_OSNOTIFY=1", "ORBIT_CTX_BIN=\(paths.ctxBin.path)",
-                        "ORBIT_WEB_DIST=\(paths.webDist.path)", "/.local/bin"]
+                        "ORBIT_WEB_DIST=\(paths.webDist.path)", "ORBIT_FEEDBACK_URL=off", "/.local/bin"]
         let missing = expected.filter { !line.contains($0) }
         check("server started as Resources/node Resources/server/index.js with the app's environment",
               line.hasPrefix("\(paths.node.path) \(paths.serverEntry.path)") && missing.isEmpty && !line.contains("__CFBundleIdentifier"),
@@ -1228,8 +1478,8 @@ private actor FakeSpacesAPI: SpaceWindowsAPI {
 
     func spaces() async throws -> [Space] { spaceList }
 
-    func windows(_ action: WindowsAction, space spaceId: String) async throws -> WindowsActionResult {
-        calls.append("\(action.rawValue):\(spaceId)")
+    func windows(_ action: WindowsAction, space spaceId: String, desktop: Int?) async throws -> WindowsActionResult {
+        calls.append("\(action.rawValue):\(spaceId)" + (desktop.map { ":\($0)" } ?? ""))
         inFlight += 1
         maxInFlight = max(maxInFlight, inFlight)
         try? await Task.sleep(for: .milliseconds(40))
@@ -1241,9 +1491,11 @@ private actor FakeSpacesAPI: SpaceWindowsAPI {
 /// Records calls instead of touching Mission Control. Its state is guarded by a lock.
 private final class FakeDesktops: DesktopManaging, @unchecked Sendable {
     private let lock = NSLock()
-    private let available: Bool
+    private var available: Bool
+    var current = 1
     private var nextId = 101
     private var existing: Set<Int> = []
+    var failCreateAfter: Int?
     private var windows: [Int: Int] = [:]
     private var log: [String] = []
     private var inFlight = 0
@@ -1263,13 +1515,24 @@ private final class FakeDesktops: DesktopManaging, @unchecked Sendable {
         }
     }
 
-    var isAvailable: Bool { available }
+    var isAvailable: Bool { lock.withLock { available } }
+    func allow() { lock.withLock { available = true } }
     func requestAccess() {}
-    func currentDesktopId() -> Int? { 1 }
+    func currentDesktopId() -> Int? { current }
     func windowCount(onDesktop id: Int) -> Int? { lock.withLock { windows[id] ?? 0 } }
     func exists(_ id: Int) -> Bool { lock.withLock { existing.contains(id) } }
 
+    func switchTo(_ id: Int) async throws {
+        lock.withLock { log.append("switch:\(id)") }
+    }
+
     func createDesktopAndSwitch() async throws -> Int? {
+        let fail: Bool = lock.withLock {
+            guard let n = failCreateAfter, log.filter({ $0 == "create" }).count >= n else { return false }
+            log.append("create-failed")
+            return true
+        }
+        if fail { throw DesktopError.missionControlUnavailable("add-desktop button not found") }
         let id: Int = lock.withLock {
             log.append("create")
             inFlight += 1

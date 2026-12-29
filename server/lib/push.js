@@ -36,14 +36,15 @@ export function pushInfo() {
   return { publicKey: d.vapid.publicKey, subscriptions: d.subscriptions.length };
 }
 
-export function subscribe(sub, label) {
+// `device`: the paired phone it came from (through the relay), so that removing the phone ends its notifications too.
+export function subscribe(sub, label, device) {
   const endpoint = sub?.endpoint;
   if (typeof endpoint !== 'string' || !/^https:\/\//.test(endpoint) || !sub.keys?.p256dh || !sub.keys?.auth) {
     throw new HttpError(400, { error: 'bad_subscription', message: 'Expected a PushSubscription with an https endpoint and keys.' });
   }
   const d = load();
   d.subscriptions = d.subscriptions.filter((s) => s.endpoint !== endpoint);
-  d.subscriptions.push({ endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth }, label: String(label || '').slice(0, 60), createdAt: Date.now() });
+  d.subscriptions.push({ endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth }, label: String(label || '').slice(0, 60), ...(device ? { device } : {}), createdAt: Date.now() });
   d.subscriptions = d.subscriptions.slice(-MAX_SUBS);
   save();
   return { ok: true, subscriptions: d.subscriptions.length };
@@ -55,6 +56,16 @@ export function unsubscribe(endpoint) {
   d.subscriptions = d.subscriptions.filter((s) => s.endpoint !== endpoint);
   if (d.subscriptions.length !== before) save();
   return { ok: true, subscriptions: d.subscriptions.length };
+}
+
+// A paired phone was removed: nothing more goes to it, also before it hears of that.
+export function forgetDevice(device) {
+  if (!fs.existsSync(FILE)) return;
+  const d = load();
+  const left = d.subscriptions.filter((s) => s.device !== device);
+  if (left.length === d.subscriptions.length) return;
+  d.subscriptions = left;
+  save();
 }
 
 // Send one payload to every subscription (or one endpoint). Gone subscriptions (404/410) are dropped.

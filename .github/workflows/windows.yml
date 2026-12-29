@@ -17,6 +17,10 @@ concurrency:
   group: windows-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+# No server started here writes to the author's feedback Worker (server/lib/feedback.js).
+env:
+  ORBIT_FEEDBACK_URL: 'off'
+
 jobs:
   server:
     name: server (Windows units)

@@ -2,10 +2,11 @@
 import XCTest
 
 final class VoiceIdeasTests: XCTestCase {
-  /// No recording outside a note: the home has New Note; a note has Attach and the mic.
+  /// No recording outside a note: the home has New Note; a note has Attach and the mic (Remind Me is on hold here:
+  /// `-RealJournalActions YES` turns it on).
   @MainActor func testRecordingIsInsideTheNote() {
     let app = XCUIApplication()
-    app.launchArguments = ["-RealFixtures", "YES", "-RealTab", "journal"]
+    app.launchArguments = ["-RealFixtures", "YES", "-RealJournalActions", "YES", "-RealTab", "journal"]
     app.launch()
     let new = app.buttons["New Note"]
     XCTAssertTrue(new.waitForExistence(timeout: 10))

@@ -91,7 +91,7 @@ async function main() {
   const { ORBIT_PARENT_PID: _p, CLAUDE_CONFIG_DIR: _c, ...env } = process.env;
   const serverEnv = {
     ...env, ORBIT_HEADLESS: '1', ORBIT_HOST: '127.0.0.1', ORBIT_PUBLIC_URL: PUBLIC, ORBIT_HOME: HOME_DIR, ORBIT_CONTEXTS_FILE: ctxFile,
-    ORBIT_PORT: String(PORT), ORBIT_NO_AUTOSAVE: '1', ORBIT_CODEX_BIN: FAKE, ORBIT_CLAUDE_BIN: '/usr/bin/false',
+    ORBIT_FEEDBACK_URL: 'off', ORBIT_PORT: String(PORT), ORBIT_NO_AUTOSAVE: '1', ORBIT_CODEX_BIN: FAKE, ORBIT_CLAUDE_BIN: '/usr/bin/false',
     ORBIT_CTX_BIN: '/usr/bin/true', // even a ctx on PATH is never used by a server
     ORBIT_CLAUDE_ACCOUNTS_DIR: path.join(TMP, 'claude-accounts'), ORBIT_CODEX_ACCOUNTS_DIR: path.join(TMP, 'codex-accounts'),
     ORBIT_RELAY_URL: 'https://relay.invalid', FAKE_CODEX_TURN_MS: '800',

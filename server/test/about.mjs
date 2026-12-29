@@ -28,7 +28,7 @@ fs.writeFileSync(path.join(home, '.nvm/versions/node/v22.3.0/lib/node_modules/@o
 const qwen = program(path.join(home, 'northwind-tools/qwen'));
 Object.assign(process.env, {
   ORBIT_HOME: path.join(home, 'orbit'), ORBIT_CLAUDE_BIN: 'claude-t', ORBIT_CODEX_BIN: 'codex-t', ORBIT_QWEN_BIN: qwen,
-  ORBIT_KIMI_BIN: 'no-kimi-here', ORBIT_AGY_BIN: 'no-agy-here', ORBIT_OPENCODE_BIN: 'no-opencode-here',
+  ORBIT_KIMI_BIN: 'no-kimi-here', ORBIT_AGY_BIN: 'no-agy-here', ORBIT_OPENCODE_BIN: 'no-opencode-here', ORBIT_AGENT_BIN: 'no-orbit-agent-here',
   PATH: [bin, process.env.PATH].join(path.delimiter),
 });
 const { about, versionOf } = await import('../lib/about.js');
@@ -72,16 +72,16 @@ const dirty = ['Northwind', '/Users/dev/work/atlas', 'dev@northwind.example', 'C
 let bad = '', longest = 0;
 for (const v of dirty) {
   const url = reportUrl({
-    about: { version: v, system: { os: v, distro: v, version: v, arch: v }, agents: [{ agent: v, version: v }, ...['claude', 'codex', 'antigravity', 'qwen', 'kimi', 'opencode'].map((agent) => ({ agent, version: v, path: v }))], user: v, spaces: [v] },
+    about: { version: v, system: { os: v, distro: v, version: v, arch: v }, agents: [{ agent: v, version: v }, ...['claude', 'codex', 'antigravity', 'qwen', 'kimi', 'opencode', 'orbit'].map((agent) => ({ agent, version: v, path: v }))], user: v, spaces: [v] },
     place: v,
   });
   const u2 = reportUrl({ about: { system: { os: 'linux', distro: v, version: v, arch: v } }, place: v });
   longest = Math.max(longest, url.length, u2.length);
-  if (url !== `${FORM}&agents=${encodeURIComponent('Claude Code, Codex, Antigravity, Qwen Code, Kimi Code, OpenCode')}` || u2 !== `${FORM}&system=Linux`) bad ||= `${url} ${u2}`;
+  if (url !== `${FORM}&agents=${encodeURIComponent('Claude Code, Codex, Antigravity, Qwen Code, Kimi Code, OpenCode, Orbit')}` || u2 !== `${FORM}&system=Linux`) bad ||= `${url} ${u2}`;
 }
 check('private names, paths, addresses and long text never get into the address', !bad, bad.slice(0, 300));
 const max = '99999999.99999999.99999999.99999999';
-longest = Math.max(longest, reportUrl({ about: { version: '99999.99999.99999-alpha.999', system: { os: 'linux', distro: 'rhel', version: max, arch: 'arm64' }, agents: ['claude', 'codex', 'antigravity', 'qwen', 'kimi', 'opencode'].map((agent) => ({ agent, version: max })) }, place: 'phone', server: true }).length);
+longest = Math.max(longest, reportUrl({ about: { version: '99999.99999.99999-alpha.999', system: { os: 'linux', distro: 'rhel', version: max, arch: 'arm64' }, agents: ['claude', 'codex', 'antigravity', 'qwen', 'kimi', 'opencode', 'orbit'].map((agent) => ({ agent, version: max })) }, place: 'phone', server: true }).length);
 check('the longest address stays under 1,000 characters (GitHub takes about 8,000)', longest < 1000, longest);
 
 // The form has a field for every parameter, and asks only for what happened.

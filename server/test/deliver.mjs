@@ -9,7 +9,7 @@ import path from 'node:path';
 import Module, { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { removeSandboxTranscripts } from './sandbox-cleanup.mjs';
+import { removeSandboxTranscripts, untilStopped } from './sandbox-cleanup.mjs';
 
 const require = createRequire(import.meta.url);
 const pty = require('node-pty');
@@ -49,7 +49,7 @@ async function main() {
   fs.writeFileSync(path.join(TMP, 'contexts.json'), JSON.stringify({ contexts: {} }));
   server = spawn(process.execPath, ['index.js'], {
     cwd: SERVER_DIR, stdio: 'ignore',
-    env: { ...process.env, ORBIT_HOME: home, ORBIT_CONTEXTS_FILE: path.join(TMP, 'contexts.json'), ORBIT_PORT: String(PORT), ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1' },
+    env: { ...process.env, ORBIT_HOME: home, ORBIT_CONTEXTS_FILE: path.join(TMP, 'contexts.json'), ORBIT_FEEDBACK_URL: 'off', ORBIT_PORT: String(PORT), ORBIT_NO_OSNOTIFY: '1', ORBIT_NO_AUTOSAVE: '1' },
   });
   await waitFor(async () => { try { return (await api('GET', '/api/health')).status === 200; } catch { return false; } }, 15000, 250);
 
@@ -147,8 +147,9 @@ async function main() {
 
 let createdBg = null;
 
+removeSandboxTranscripts(path.dirname(DEMO)); // of a run that was killed
 try {
-  await main();
+  await untilStopped(main);
 } catch (e) {
   check('deliver test completed', false, e.stack || e.message);
 } finally {

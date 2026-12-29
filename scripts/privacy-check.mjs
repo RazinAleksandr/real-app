@@ -39,7 +39,7 @@ const OK_IDENTITY = /@users\.noreply\.github\.com$/i;
 // Images and videos are not read, so a screenshot of real data would pass: new ones are allowed only in the folders
 // that hold the demo media (made from the fixture worlds).
 const MEDIA = /\.(png|jpe?g|gif|webp|heic|tiff?|bmp|mp4|mov|m4v|webm|mkv|avi|pdf)$/i;
-const MEDIA_DIRS = /^(site\/static|web\/public|demo\/assets|app\/Resources|ios\/Real\/Assets\.xcassets)\//;
+const MEDIA_DIRS = /^(site\/static|web\/public|demo\/assets|app\/Resources|ios\/Real\/Assets\.xcassets|android\/app\/src\/main\/res\/drawable-nodpi)\//;
 
 function git(args, input) {
   return execFileSync('git', args, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, input });

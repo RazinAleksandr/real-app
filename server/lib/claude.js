@@ -123,6 +123,17 @@ export function jobActivity(id, configDir = null) {
   }
 }
 
+// Whether a job left something running (a command, a subagent, a monitor) that will start its next turn.
+export function backgroundWork(id, configDir = null) {
+  if (!/^[0-9a-f]{8}$/.test(id || '')) return false;
+  try {
+    const { inFlight: f } = JSON.parse(fs.readFileSync(path.join(configDir || CLAUDE_DIR, 'jobs', id, 'state.json'), 'utf8'));
+    return !!(f?.tasks || f?.queued || f?.drainableMonitors);
+  } catch {
+    return false;
+  }
+}
+
 // A job's options without its name (-n/--name), to start a session with them under another name.
 export function jobArgs(id, configDir = null) {
   const flags = readJob(id, configDir)?.respawnFlags;

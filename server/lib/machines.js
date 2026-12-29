@@ -83,7 +83,7 @@ export function parseLink(link) {
 const PAIR_ERRORS = {
   offer_expired: 'This link has expired or was already used. Run orbit pair on that computer again and paste the new link.',
   bad_secret: 'This link has expired or was already used. Run orbit pair on that computer again and paste the new link.',
-  too_many_devices: 'That computer already has 20 paired devices. Remove one there (+ → Connect iPhone… lists them), then try again.',
+  too_many_devices: 'That computer already has 20 paired devices. Remove one there (+ → Connect Phone… lists them), then try again.',
 };
 
 class Machine {
@@ -137,7 +137,7 @@ class Machine {
   }
 
   info() {
-    return { id: this.rec.id, short: this.m, name: this.rec.name, ssh: this.rec.ssh || null, status: this.status, error: this.error, lastSeen: this.lastSeen, version: this.version };
+    return { id: this.rec.id, short: this.m, name: this.rec.name, ssh: this.rec.ssh || null, status: this.status, error: this.error, lastSeen: this.lastSeen, version: this.version, host: this.host || null };
   }
 
   // → { status, ct, body: Uint8Array }
@@ -169,6 +169,7 @@ class Machine {
     try {
       const [health, spaces, agents] = await Promise.all([this.call('GET', '/api/health'), this.call('GET', '/api/spaces'), this.call('GET', '/api/agents')]);
       this.version = health?.version || null;
+      this.host = health?.capabilities?.host || null;
       this.spaces = Array.isArray(spaces) ? spaces.filter((s) => !s.virtual) : [];
       this.agents = Array.isArray(agents) ? agents : [];
       this.hub.emit('spaces');
@@ -223,7 +224,9 @@ class Machine {
     } else if (msg.type === 'spaces') {
       this.loadSpaces().catch(() => {});
     } else if (msg.type === 'agent_renamed' && msg.from && msg.to) {
-      this.hub.emit('event', { type: 'agent_renamed', from: `${msg.from}~${m}`, to: `${msg.to}~${m}` });
+      this.hub.emit('event', { type: 'agent_renamed', from: `${msg.from}~${m}`, to: `${msg.to}~${m}`, reuse: msg.reuse });
+    } else if (msg.type === 'talk' && msg.source && msg.target) {
+      this.hub.emit('event', { type: 'talk', source: `${msg.source}~${m}`, target: `${msg.target}~${m}`, at: msg.at });
     } else if (msg.type === 'notify' && msg.agentId) {
       this.hub.emit('notify', { ...msg, agentId: `${msg.agentId}~${m}`, machine: m });
     }

@@ -98,7 +98,7 @@ Any other reverse proxy works if it passes WebSockets (`/ws/…`) and keeps the 
   code ran out (10 minutes, one use), `orbit pair` on the server (`docker compose exec real orbit pair`) prints a new
   one. In Real for iPhone: **Scan QR Code** on its first screen, or the computer menu → **Add Computer…** next to
   your Mac. In an SSH app on the iPhone itself you cannot scan your own screen: copy the link and tap **Paste Link**.
-  Real's own page shows the same code under **+ → Connect iPhone…** (and Settings → Computers). The phone talks to
+  Real's own page shows the same code under **+ → Connect Phone…** (and Settings → Computers). The phone talks to
   the server through the relay, end-to-end encrypted; the way in above is not involved.
 - **Real on your Mac:** **+** → **Add Computer…** in Real on the Mac, then pick this server from your SSH hosts:
   the Mac signs in with your SSH key, runs `orbit pair --json` here and connects, with nothing to copy. It needs
@@ -177,6 +177,7 @@ their terminals, the Map and the phone app.
 | `ORBIT_HOST` | `127.0.0.1` | the address Real listens on; the image sets `0.0.0.0` inside the container. Keep loopback in it (`127.0.0.1` or `0.0.0.0`): the phone relay and `orbit` talk to Real there |
 | `ORBIT_PORT` | `47800` | the port |
 | `ORBIT_PUBLIC_URL` | none | the address people open: the one browser origin Real accepts besides its own Host, and the base of `orbit access` links |
+| `ORBIT_FEEDBACK_URL` | Real's author | where Send Feedback sends a message; `off`: Real offers GitHub and email instead |
 | `ORBIT_HOME` | `~/.config/orbit` | Real's settings, token, journal and caches |
 | `DISABLE_AUTOUPDATER` | `1` in the image | Claude Code does not update itself |
 

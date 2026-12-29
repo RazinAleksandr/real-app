@@ -37,6 +37,7 @@ check(`each of the ${held.length} calls that carry something of the user's needs
 
 const free = [
   ['GET', '/api/agents'], ['GET', '/api/notes?limit=5000'], ['GET', '/api/files?path=a.md'],
+  ['POST', '/api/feedback', '{"id":"x","text":"words"}'], // to Real's author, on the person's own Send
   ['POST', '/api/push/subscribe', '{"subscription":{}}'], ['POST', '/api/push/unsubscribe', '{"endpoint":"x"}'], ['POST', '/api/push/test', '{}'],
   ['POST', '/api/agents/search', '{"q":"api"}'], ['POST', '/api/trust', '{"path":"/w"}'],
   ['POST', '/api/agents/a1/seen', '{}'], ['POST', '/api/agents/a1/resume'], ['POST', '/api/agents/a1/stop'], ['POST', '/api/agents/a1/paths', '{"paths":["a.md"]}'],

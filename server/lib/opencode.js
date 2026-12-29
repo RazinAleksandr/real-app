@@ -156,6 +156,15 @@ export async function scanOpenCode() {
   return found;
 }
 
+// The sub-agents' chats under this one, which `opencode session delete` deletes with it.
+export async function opencodeSubs(id) {
+  if (!fs.existsSync(opencodeDb())) return [];
+  const db = await openDb(opencodeDb());
+  try {
+    return db.prepare('WITH RECURSIVE under(id) AS (SELECT id FROM session_v2 WHERE parent_id = ? UNION SELECT s.id FROM session_v2 s JOIN under u ON s.parent_id = u.id) SELECT id FROM under').all(id).map((r) => r.id);
+  } finally { db.close(); }
+}
+
 // Interrupt a chat's turn in the OpenCode service (closing its terminal would leave it running there).
 async function interrupt(id) {
   const service = readJson(path.join(OPENCODE_STATE_DIR, 'service.json'), null);

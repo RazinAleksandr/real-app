@@ -34,11 +34,15 @@ flowchart LR
 | Qwen Code | No | No, one setup | No |
 | Kimi Code | No | No, one setup | No |
 | OpenCode 2 | No | No, one setup | No |
+| Orbit (new) | No | No, one setup | No |
 
 ## Privacy and network
 
 - Real has no account and no analytics. Your sessions talk to each agent's own service (Anthropic for Claude Code,
   OpenAI for Codex, or the provider you set) exactly as the agent does on its own.
+- **Send Feedback** is the one thing that goes to Real's author, and only when you press Send: your text, your email if
+  you give one, and Real's version with your system. The author gets all of it, the team's group
+  in Telegram gets it without the email. How long it is kept: the [privacy policy](https://real-agents.dev/privacy/#feedback).
 - The server listens on `127.0.0.1` only. When you turn on Remote, it also listens on your local network, and every
   device needs the token it gets by pairing. Remote is off by default.
 - **Use from anywhere** (off by default) goes through the Real relay, a small Cloudflare Worker. The phone and the
@@ -47,7 +51,7 @@ flowchart LR
 - Real for iPhone has no account and collects no data (App Store label: Data Not Collected). It keeps its pairing in
   the Keychain and talks only to your Mac. Details: the [privacy policy](https://real-agents.dev/privacy/).
 - Push notifications in a phone's browser go through that browser's push service, only after you turn them on.
-- Real for iPhone's notifications go through the relay and Apple's push service, encrypted on the Mac for that
+  Real for iPhone's notifications go through the relay and Apple's push service, encrypted on the Mac for that
   iPhone: both see only "A chat is waiting for you", never a chat's name or text.
 - AJournal notes stay in `~/.config/orbit/journal`. A note left on Auto is read once by Claude haiku on your default
   account to pick its place; `"classifyNotes": false` in `~/.config/orbit/config.json` turns that off.

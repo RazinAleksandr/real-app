@@ -8,6 +8,7 @@
 import { useSyncExternalStore } from 'react';
 import { api, isFixtures } from './api.js';
 import { store } from './lib.js';
+import { holdIntros } from './intro.js';
 
 export const REPO_URL = 'https://github.com/RazinAleksandr/real-app';
 const HOUR = 3600 * 1000;
@@ -86,6 +87,7 @@ async function ask() {
   if (starred === true) return void save({ done: true }); // already starred: never ask
   const v = load();
   if (v.done || ui.open) return;
+  holdIntros();
   // A show counts, and sets the next one as Later would (the card may be left open, or the window closed under it).
   save({ asks: v.asks + 1, next: v.turns + AGAIN, until: Date.now() + LATER_MS });
   set({ open: true, mode: starred === false ? 'gh' : 'web', busy: false, thanks: false });
@@ -133,30 +135,6 @@ export async function starNow() {
     if (ui.open) close();
   }
   return ok;
-}
-
-/** What's New's last line, asked when the dialog opens: null (hidden: starred or "Don't ask again"), 'gh' (star with
- * gh) or 'web' (gh is missing or signed out: open the repository). */
-export async function starLineMode() {
-  if (load().done) return null;
-  let starred = null;
-  try {
-    ({ starred } = await api.starStatus());
-  } catch { /* unknown: offer the browser */ }
-  if (starred === true) {
-    save({ done: true });
-    return null;
-  }
-  return load().done ? null : starred === false ? 'gh' : 'web';
-}
-
-/** The line's button, as the card's: true once starred (or the repository opened), else 'web' (gh could not). */
-export async function starFromLine(mode) {
-  if (mode === 'web') {
-    openRepo();
-    return true;
-  }
-  return (await starNow()) || 'web';
 }
 
 /** The repository in the browser (from a click: WebKit opens windows only on a user gesture). */

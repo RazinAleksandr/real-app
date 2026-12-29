@@ -1,4 +1,4 @@
-// Connect iPhone…: the one place with the pairing QR of Real for iPhone. Opening it turns the relay on (the phone
+// Connect Phone…: the one place with the pairing QR of Real for iPhone and Android. Opening it turns the relay on (the phone
 // reaches this computer only through it); the QR, the paired phones and the switch are the Remote panel's own
 // (RelaySection in Sidebar.jsx).
 import { useEffect, useRef } from 'react';
@@ -31,10 +31,10 @@ function PhoneDialogInner() {
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && (e.preventDefault(), closeConnectPhone())}>
       <div ref={dialogRef} className="modal ns-dialog ph-dialog" role="dialog" aria-labelledby="ph-title">
-        <h3 id="ph-title">Connect iPhone</h3>
+        <h3 id="ph-title">Connect Phone</h3>
         <p className="muted">
-          Open Real on your iPhone and tap <b>Scan QR Code</b>. Already paired with another computer? Tap the computer menu
-          at the top right, then <b>Add Computer…</b>
+          Open Real on your iPhone or Android phone and tap <b>Scan QR Code</b>. iPhone already paired with another
+          computer? Tap the computer menu at the top right, then <b>Add Computer…</b>
         </p>
         {!relay?.enabled ? (
           <div className="ns-hint">
