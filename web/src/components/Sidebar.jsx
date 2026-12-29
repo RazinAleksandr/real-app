@@ -6,7 +6,7 @@ import {
   useApp, getState, setState, openAgent, openNewForm, toggleCollapsed, openContextMenu,
   activeTabKey, setSidebarWidth, inboxItems, setRemote, loadRemote, refresh,
   errorToast, toast, openMapAt, openAccountDialog, accountNameOf, realSpaces, openNewSpace, openNewProject, closeNewProject,
-  createProject, openRenameSpace, removeSpace, loadRelay, setRelayOn, branchedFrom, assignProject, projectSortMenu, openNote, proactiveMarked, machineFor, machineLine,
+  createProject, removeSpace, loadRelay, setRelayOn, branchedFrom, assignProject, projectSortMenu, openNote, proactiveMarked, machineFor, machineLine,
 } from '../state.js';
 import { api, RELAY_MODE } from '../api.js';
 import {

@@ -7,7 +7,7 @@ import {
   setRemote, setTheme, refresh, closeActiveTab, closeAllTabs, closeOtherTabs, newAgentHere, openNewForm, selectSpace, toggleCollapsed,
   agentById, rememberHistoryAgent, activeAgent, createAgent, newChatKind, sendToAgent, deliverText, toast, errorToast, visibleSpaces,
   openMapAt, openBoard, createBoard, syncTheme, openSettings, openUsage, openQuickPick, switchLayout, openSpaceBeside, spacesSideBySide, closeSpaceSide,
-  openNewSpace, openRenameSpace, openNewProject, removeSpace, openAddAccount,
+  openNewSpace, openSpaceSettings, openNewProject, removeSpace, openAddAccount,
   focusedSpaceId, activeTabKey, wallOf, wallPresets, fillWall, openWall, addToWall, loadWallLayout, toggleWallZoom, clearWall, nextNeedsInput,
   openConnectServer,
   openConnectPhone,
@@ -227,7 +227,7 @@ function buildCommands(s) {
   if (sp && !sp.virtual && sp.root) {
     cmds.push(
       { id: 'new-project', label: `Projects: New Project in ${sp.title}…`, run: () => openNewProject(sp.id) },
-      { id: 'rename-space', label: `Spaces: Rename ${sp.title}…`, run: () => openRenameSpace(sp.id) },
+      { id: 'space-settings', label: `Spaces: ${sp.title} Settings…`, run: () => openSpaceSettings(sp.id) },
       { id: 'remove-space', label: `Spaces: Remove ${sp.title}…`, run: () => removeSpace(sp.id) },
     );
   }

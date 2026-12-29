@@ -1,9 +1,9 @@
 <!-- /compare/: a dated comparison. Every cell comes from the product's own site, docs or repo (links under the table),
-     checked on 2026-12-12 (Real's own row on 2026-12-25, for Real 0.12.0); "not stated" = we found nothing on it. Update
+     checked on 2026-12-29 (Real's own row for Real 0.13.0); "not stated" = we found nothing on it. Update
      the date when you change a cell. -->
 <article class="doc">
   <h1>Desktop apps for Claude Code and Codex, compared</h1>
-  <p class="doc-date">Checked December 12, 2026, Real’s row updated December 25 · written by the author of Real</p>
+  <p class="doc-date">Checked December 29, 2026 · written by the author of Real</p>
   <p class="doc-lede">Several apps put a window around coding agents like Claude Code and Codex. They solve different problems: most are built around reviewing code (worktrees, diffs, pull requests), a few around keeping many sessions moving. This page lists what each one states about itself, with links, so you can pick.</p>
 
   <div class="doc-table">
@@ -15,26 +15,39 @@
         <tr class="us"><th scope="row">Real</th><td>Yes, MIT</td><td>Claude Code, Codex, Google Antigravity, Qwen Code, Kimi Code, OpenCode</td><td>macOS (Apple silicon), Windows 10 and 11 (x64); Linux as a server, used from a browser</td><td>iPhone app (beta on TestFlight, coming soon to the App Store) with notifications; any phone's browser</td><td>Space → project → chat, by folder; an account and a desktop per Space</td><td>No, on purpose</td><td>Free</td></tr>
         <tr><th scope="row">Claude Code desktop</th><td>No</td><td>Claude Code</td><td>macOS, Windows, Linux (beta), web</td><td>Claude app (iOS, Android)</td><td>Sessions, optional worktree per session</td><td>Yes</td><td>Claude plan or API key</td></tr>
         <tr><th scope="row">ChatGPT app (Codex)</th><td>App: not stated; Codex CLI: Apache-2.0</td><td>Codex</td><td>macOS, Windows, Linux</td><td>ChatGPT app (Remote tab)</td><td>Projects, worktrees</td><td>Yes</td><td>Included in ChatGPT plans, Free and up</td></tr>
-        <tr><th scope="row">Conductor</th><td>Not stated</td><td>Claude Code, Codex, Cursor, OpenCode and others</td><td>macOS</td><td>iOS app, end-to-end encrypted, with a Conductor account</td><td>A workspace per task, on git worktrees, locally or in Conductor Cloud</td><td>Yes</td><td>Free</td></tr>
+        <tr><th scope="row">Conductor</th><td>Not stated</td><td>Claude Code, Codex, Grok Build (formerly Cursor), OpenCode and others</td><td>macOS</td><td>iOS app, end-to-end encrypted, with a Conductor account</td><td>A workspace per task, on git worktrees, locally or in Conductor Cloud</td><td>Yes</td><td>Free</td></tr>
         <tr><th scope="row">T3 Code</th><td>Yes, MIT</td><td>Claude Code, Codex, OpenCode and others, any ACP agent</td><td>macOS, Windows, Linux, web</td><td>iOS, Android</td><td>Threads, optional worktree per thread</td><td>Yes</td><td>Free; paid plans for more relay hosts</td></tr>
-        <tr><th scope="row">Orca</th><td>Yes, MIT</td><td>27 named agents and any CLI agent</td><td>macOS, Windows, Linux</td><td>iOS, Android</td><td>Parallel worktrees in workspaces</td><td>Yes</td><td>Free</td></tr>
-        <tr><th scope="row">Happy</th><td>Yes, MIT</td><td>Claude, Codex, Gemini, OpenCode and others</td><td>App: macOS; CLI: macOS, Windows, Linux; web</td><td>iOS, Android</td><td>Sessions shared across devices</td><td>Shows diffs; PRs not stated</td><td>Free; voice is a paid option</td></tr>
+        <tr><th scope="row">Orca</th><td>Yes, MIT</td><td>More than 40 named agents and any CLI agent</td><td>macOS, Windows, Linux</td><td>iOS, Android</td><td>Parallel worktrees in workspaces</td><td>Yes</td><td>Free</td></tr>
+        <tr><th scope="row">Happy</th><td>Yes, MIT</td><td>Claude, Codex, Grok, Gemini, OpenCode and others, any ACP agent</td><td>macOS, Windows, Linux, web</td><td>iOS, Android</td><td>Sessions shared across devices</td><td>Shows diffs; PRs not stated</td><td>Free; voice is a paid option</td></tr>
         <tr><th scope="row">Paseo</th><td>Yes, Apache-2.0</td><td>Claude Code, Codex, OpenCode and others</td><td>macOS, Windows, Linux, web</td><td>iOS, Android</td><td>An agent per worktree, on one machine or several</td><td>Yes</td><td>Free</td></tr>
         <tr><th scope="row">Herdr</th><td>Yes, Apache-2.0</td><td>Any terminal agent</td><td>macOS (Apple silicon), Windows, Linux</td><td>iOS, Android, over SSH or Tailscale, no account</td><td>Spaces (usually a repository) with tabs and panes; remote machines over SSH</td><td>Not stated</td><td>Free</td></tr>
-        <tr><th scope="row">Rex</th><td>Not stated</td><td>Claude Code, Codex and others</td><td>macOS 15+; Windows alpha</td><td>iPhone and iPad, over Tailscale or SSH</td><td>Agent sessions on a Rex server, by machine, in a terminal</td><td>Not stated</td><td>Free, no account</td></tr>
-        <tr><th scope="row">cmux</th><td>Yes, GPL-3.0</td><td>Any terminal agent</td><td>macOS</td><td>iOS beta with Pro</td><td>Workspaces as vertical tabs in a terminal</td><td>No (shows PR status and diffs)</td><td>Free; paid Pro</td></tr>
+        <tr><th scope="row">Rex</th><td>Not stated</td><td>Claude Code, Codex and others</td><td>macOS 15+; Windows beta</td><td>iPhone and iPad, over Tailscale or SSH</td><td>Agent sessions on a Rex server, by machine, in a terminal</td><td>Not stated</td><td>Free, no account</td></tr>
+        <tr><th scope="row">cmux</th><td>Yes, GPL-3.0 (its server: BUSL-1.1)</td><td>Any terminal agent</td><td>macOS</td><td>iOS beta with Pro</td><td>Workspaces as vertical tabs in a terminal</td><td>No (shows PR status and diffs)</td><td>Free; paid plans from $15 a month</td></tr>
       </tbody>
     </table>
   </div>
 
   <h2 id="accounts">Two accounts of the same agent</h2>
-  <p>A common question: how to use a work and a personal Claude account on one machine. A request for this in Claude's own apps (<a href="https://github.com/anthropics/claude-code/issues/18435" rel="noopener">anthropics/claude-code#18435</a>) is open, with about 1,190 upvotes.</p>
+  <p>A common question: how to use a work and a personal Claude account on one machine. A request for this in Claude's own apps (<a href="https://github.com/anthropics/claude-code/issues/18435" rel="noopener">anthropics/claude-code#18435</a>) is open, with about 1,280 upvotes.</p>
   <ul>
     <li><b>Real:</b> an account per Space, for Claude Code and for Codex, side by side (<a href="{{href use-cases/separate-accounts/}}">how it works</a>).</li>
     <li><b>T3 Code:</b> several Claude accounts, each with its own <code>CLAUDE_CONFIG_DIR</code>.</li>
     <li><b>Happy:</b> extra Claude and Codex accounts as separate providers.</li>
-    <li><b>Orca:</b> switching between saved accounts, one active at a time.</li>
+    <li><b>Orca:</b> saved Claude and Codex accounts with one selected for new sessions; a terminal session keeps the account it started with. An account per project is <a href="https://github.com/stablyai/orca/issues/23227" rel="noopener">requested</a> (43 upvotes, open on December 29, 2026).</li>
     <li><b>Claude Code desktop:</b> not documented. The others: not stated.</li>
+  </ul>
+
+  <h2 id="complaints">What users complain about and ask for</h2>
+  <p>Quotes and requests, with the date and what has changed since. We looked only at Orca and T3 Code here, not at the other apps in the table. Checked on December 29, 2026.</p>
+  <ul>
+    <li><b>Finding the chat that waits, Orca.</b> "updated threads are easy to miss while scrolling" (<a href="https://github.com/stablyai/orca/discussions/25461" rel="noopener">October 5</a>, 20 upvotes, open). An experimental Threads view has come since; <a href="https://github.com/stablyai/orca/discussions/25461" rel="noopener">on December 21</a> a user wrote that it does not solve this for them.</li>
+    <li><b>Too much at once, Orca.</b> "It's just way too overwhelming in the beginning" (<a href="https://github.com/stablyai/orca/discussions/52424" rel="noopener">November 29</a>). A maintainer answered that they are simplifying the first steps.</li>
+    <li><b>A worktree for every edit, Orca.</b> "Anything you do, even quick edits starts with a worktree" (<a href="https://news.ycombinator.com/item?id=50313454" rel="noopener">October 31</a>). Partly fixed: Orca's guide now describes <a href="https://orca.dev/docs/model/worktrees" rel="noopener">folder projects</a> that share one folder.</li>
+    <li><b>Telemetry, T3 Code.</b> Called a "telemetry debacle" on Hacker News (<a href="https://news.ycombinator.com/item?id=51079021" rel="noopener">December 27</a>). Today its guide <a href="https://github.com/pingdotgg/t3code/blob/main/docs/user/telemetry.md" rel="noopener">lists what is sent</a>; it is on by default and can be turned off. Orca's is <a href="https://orca.dev/docs/telemetry" rel="noopener">on until you opt out</a> too.</li>
+    <li><b>Groups of projects, T3 Code.</b> <a href="https://github.com/pingdotgg/t3code/discussions/6733" rel="noopener">Spaces for projects and threads</a> has 92 upvotes and is open. Its <a href="https://github.com/pingdotgg/t3code/blob/main/docs/user/thread-sidebar.md" rel="noopener">thread groups</a> are in beta. In Real, projects sit in a Space.</li>
+    <li><b>Chats side by side, T3 Code.</b> <a href="https://github.com/pingdotgg/t3code/discussions/6746" rel="noopener">Requested</a> with 63 upvotes, open. A thread can open in its own window if you turn that on in Labs. Real's Wall shows up to 12 chats in one window.</li>
+    <li><b>Moving a chat, T3 Code.</b> <a href="https://github.com/pingdotgg/t3code/discussions/23882" rel="noopener">Requested</a> with 74 upvotes and since added: "Move to project…" keeps the conversation, and the next message runs in the new project's folder. In Real a chat can move to another Space, or to a project if it runs in the Space's own folder. It keeps the folder it runs in.</li>
+    <li><b>Real.</b> No diff view and no pull requests. Two chats in one folder change the same files. A session open in another terminal shows as "runs elsewhere", so Real can't tell when it waits. An agent in one Space can list the chats of the others and write to them. The <code>orbit tail</code> command reads only Claude Code's background sessions (<a href="https://github.com/RazinAleksandr/real-app/issues/264" rel="noopener">#264</a>, open). The Windows installer isn't code-signed.</li>
   </ul>
 
   <h2 id="pick">Which one fits</h2>
@@ -50,14 +63,14 @@
   <ul class="doc-src">
     <li>Claude Code: <a href="https://code.claude.com/docs/en/desktop" rel="noopener">desktop</a>, <a href="https://code.claude.com/docs/en/remote-control" rel="noopener">Remote Control</a>, <a href="https://code.claude.com/docs/en/quickstart" rel="noopener">quickstart</a>, <a href="https://github.com/anthropics/claude-code" rel="noopener">repository</a></li>
     <li>ChatGPT app with Codex: <a href="https://help.openai.com/en/articles/20001276-moving-from-the-codex-app-and-chatgpt-app-to-the-new-chatgpt-app" rel="noopener">the Codex app became the ChatGPT app</a>, <a href="https://learn.chatgpt.com/docs/app" rel="noopener">docs</a>, <a href="https://learn.chatgpt.com/docs/pricing" rel="noopener">pricing</a>, <a href="https://github.com/openai/codex" rel="noopener">Codex CLI</a></li>
-    <li>Conductor: <a href="https://www.conductor.build/docs/" rel="noopener">docs</a>, <a href="https://www.conductor.build/llms-full.txt" rel="noopener">full docs (remote control, price)</a>, <a href="https://www.conductor.build/docs/concepts/workspaces-and-branches" rel="noopener">workspaces</a>, <a href="https://www.conductor.build/changelog/0.94.2-conductor-is-back" rel="noopener">changelog: still developed after joining Meta</a></li>
+    <li>Conductor: <a href="https://www.conductor.build/docs/" rel="noopener">docs</a>, <a href="https://www.conductor.build/llms-full.txt" rel="noopener">full docs (remote control, price)</a>, <a href="https://www.conductor.build/docs/concepts/workspaces-and-branches" rel="noopener">workspaces</a>, <a href="https://www.conductor.build/changelog/0.94.2-conductor-is-back" rel="noopener">changelog: still developed after joining Meta</a>, <a href="https://www.conductor.build/changelog" rel="noopener">Cursor is now Grok Build</a></li>
     <li>T3 Code: <a href="https://github.com/pingdotgg/t3code" rel="noopener">repository</a>, <a href="https://github.com/pingdotgg/t3code/blob/main/docs/user/remote-access.md" rel="noopener">remote access</a>, <a href="https://github.com/pingdotgg/t3code/blob/main/docs/user/providers-claude.md" rel="noopener">Claude accounts</a></li>
-    <li>Orca: <a href="https://github.com/stablyai/orca" rel="noopener">repository</a>, <a href="https://orca.dev/" rel="noopener">site</a>, <a href="https://orca.dev/docs/agents/usage-tracking" rel="noopener">accounts</a></li>
-    <li>Happy: <a href="https://github.com/slopus/happy" rel="noopener">repository</a>, <a href="https://happy.engineering/" rel="noopener">site</a>, <a href="https://github.com/slopus/slopus.github.io/blob/main/content/docs/faq.mdx" rel="noopener">FAQ</a>, <a href="https://github.com/slopus/slopus.github.io/blob/main/content/desktop/recepies/accounts-and-models.mdx" rel="noopener">accounts</a></li>
+    <li>Orca: <a href="https://github.com/stablyai/orca" rel="noopener">repository</a>, <a href="https://orca.dev/" rel="noopener">site</a>, <a href="https://orca.dev/docs/agents/codex-hot-swap" rel="noopener">accounts</a></li>
+    <li>Happy: <a href="https://github.com/slopus/happy" rel="noopener">repository</a>, <a href="https://github.com/slopus/happy-desktop" rel="noopener">desktop app</a>, <a href="https://happy.engineering/" rel="noopener">site</a>, <a href="https://github.com/slopus/slopus.github.io/blob/main/content/docs/faq.mdx" rel="noopener">FAQ</a>, <a href="https://github.com/slopus/slopus.github.io/blob/main/content/desktop/recepies/accounts-and-models.mdx" rel="noopener">accounts</a></li>
     <li>Paseo: <a href="https://github.com/getpaseo/paseo" rel="noopener">repository</a>, <a href="https://paseo.sh/" rel="noopener">site</a></li>
     <li>Herdr: <a href="https://herdr.dev/" rel="noopener">site</a>, <a href="https://github.com/herdrdev/herdr" rel="noopener">repository</a>, <a href="https://github.com/herdrdev/herdr-app" rel="noopener">desktop app</a></li>
-    <li>Rex: <a href="https://www.superlogical.com/rex" rel="noopener">site</a>, <a href="https://www.superlogical.com/updates/rex-available-to-everyone" rel="noopener">announcement</a></li>
-    <li>cmux: <a href="https://github.com/manaflow-ai/cmux" rel="noopener">repository</a>, <a href="https://cmux.com/" rel="noopener">site</a></li>
+    <li>Rex: <a href="https://www.superlogical.com/rex" rel="noopener">site</a>, <a href="https://www.superlogical.com/updates/rex-available-to-everyone" rel="noopener">announcement</a>, <a href="https://www.superlogical.com/rex/download" rel="noopener">downloads</a></li>
+    <li>cmux: <a href="https://github.com/manaflow-ai/cmux" rel="noopener">repository</a>, <a href="https://cmux.com/" rel="noopener">site</a>, <a href="https://cmux.com/pricing" rel="noopener">pricing</a></li>
     <li>Real: <a href="{{repo}}" rel="noopener">repository</a>, <a href="{{repo}}/blob/main/docs/guide.md" rel="noopener">guide</a></li>
   </ul>
   <p>Something here is wrong or out of date? <a href="{{repo}}/issues" rel="noopener">Open an issue</a> and it gets fixed.</p>

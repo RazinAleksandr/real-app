@@ -1,7 +1,7 @@
 import Icon from '../icons.jsx';
 import {
   useApp, getState, setState, listShown, selectSpace, showSidebarView, openMapAt, openSettings, openUsage, visibleSpaces, inboxItems, activeTabKey, screenTabs,
-  openSpaceBeside, spacesSideBySide, openContextMenu, setSpaceDrag, assignSpace, openNewSpace, openRenameSpace, removeSpace, toggleJournal, openBoard, remoteAccess,
+  openSpaceBeside, spacesSideBySide, openContextMenu, setSpaceDrag, assignSpace, openNewSpace, openSpaceSettings, removeSpace, toggleJournal, openBoard, remoteAccess,
   openWall, addToWall,
   machineFor, machineLine, openConnectServer, openConnectPhone,
 } from '../state.js';
@@ -59,7 +59,7 @@ export default function ActivityBar() {
       { separator: true },
       { label: 'New Space…', run: () => openNewSpace() },
       !RELAY_MODE && { label: 'Add Computer…', run: () => openConnectServer() },
-      !sp.virtual && { label: 'Rename Space…', run: () => openRenameSpace(sp.id) },
+      !sp.virtual && { label: 'Space Settings…', run: () => openSpaceSettings(sp.id) },
       !sp.virtual && { label: 'Remove Space…', run: () => removeSpace(sp.id) },
       ...(!sp.virtual ? proactiveMenuItems(sp.id) : []),
     ]);
