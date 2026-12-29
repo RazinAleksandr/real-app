@@ -186,12 +186,18 @@ try {
     await until(() => typed('aaaa2222').includes('hello from side'), 'typed into the open Space\'s chat');
   });
 
+  // what the person's map and Proactive are made of; only `closed` may change
+  const personSees = async () => JSON.stringify(await Promise.all(['/api/graph', '/api/proactive', '/api/spaces', '/api/agents?all=1'].map(async (p) => (await api('GET', p)).data)),
+    (k, v) => (['closed', 'savedAt', 'scanMs', 'lastActive', 'at', 'today'].includes(k) ? undefined : v));
+  const before = await personSees();
+
   await test('an agent cannot close or open a Space; the person can', async () => {
     refused(await inS1.http('PATCH', '/api/spaces/acme', { closed: true }), 'person_only');
     const r = await close(true);
     assert.equal(r.status, 200, JSON.stringify(r));
     assert.equal(r.data.space.closed, true);
     assert.equal(r.data.space.title, 'Acme');
+    assert.equal(await personSees(), before, 'the person\'s map, Proactive and lists changed');
     refused(await inA1.http('PATCH', '/api/spaces/acme', { closed: false }), 'person_only');
     refused(await inS1.http('PATCH', '/api/spaces/side', { closed: true }), 'person_only');
   });
