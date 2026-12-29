@@ -9,7 +9,7 @@ import {
   activeTabKey, setSidebarWidth, inboxItems, reminderNotes, setRemote, loadRemote, refresh,
   errorToast, toast, openMapAt, openAccountDialog, accountNameOf, realSpaces, openNewSpace, openNewProject, closeNewProject,
   openWindowForm, closeWindowForm,
-  createProject, openRenameSpace, removeSpace, loadRelay, setRelayOn, branchedFrom, assignProject, projectSortMenu, openNote,
+  createProject, removeSpace, loadRelay, setRelayOn, branchedFrom, assignProject, projectSortMenu, openNote,
   machineFor, machineLine, proactiveMarked,
 } from '../state.js';
 import { api, RELAY_MODE } from '../api.js';
@@ -1207,7 +1207,7 @@ export function RemoteView() {
       </div>
       <div className="pane-body">
         {!RELAY_MODE && <RelaySection />}
-        {!hostCaps.lan ? null : remote ? <LocalAccess remote={remote} relayOn={relayOn} /> : <p className="muted">Remote status unavailable.</p>}
+        {RELAY_MODE || !hostCaps.lan ? null : remote ? <LocalAccess remote={remote} relayOn={relayOn} /> : <p className="muted">Remote status unavailable.</p>}
         <PushTest />
       </div>
     </div>

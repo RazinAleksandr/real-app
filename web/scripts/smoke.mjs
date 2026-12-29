@@ -1867,7 +1867,7 @@ try {
     } finally { await p.close(); }
   });
 
-  await check('New Space, Rename Space, New Project, Open a Space Beside and New Chat, closed without a choice: the keyboard goes back to the field it was in', async () => {
+  await check('New Space, Space Settings, New Project, Open a Space Beside and New Chat, closed without a choice: the keyboard goes back to the field it was in', async () => {
     const p = await browser.newPage();
     p.setDefaultTimeout(5000);
     try {
@@ -1888,7 +1888,7 @@ try {
       const outside = () => p.mouse.click(5, 400);
       const windows = [
         ['New Space…', command('new space', 'New Space…'), '.ns-dialog', outside],
-        ['Rename Space…', command('rename northwind', 'Rename Northwind…'), '.ns-dialog', outside],
+        ['Space Settings…', command('northwind settings', 'Northwind Settings'), '.ns-dialog', outside],
         ['New Project…', command('new project', 'New Project in Northwind…'), '.new-project'],
         ['Open a Space Beside…', command('space beside', 'Open a Space Beside…'), '.quick-pick', outside],
         ['New Chat', command('new chat', 'New Chat in Current Project'), '.new-form'],
@@ -8178,7 +8178,7 @@ try {
       await m.waitForSelector('.s-list [data-section="now"] .m-row.open .m-row-name:text-is("ledger-perf")');
       await m.click('.m-space-more');
       const menu = (await m.locator('.cm-item').allInnerTexts()).join('|');
-      for (const item of ['New Chat', 'New Project', 'Rename Space', 'Remove Space']) expect(menu.includes(item), `${item} is not in the Space's menu: ${menu}`);
+      for (const item of ['New Chat', 'New Project', 'Space Settings', 'Remove Space']) expect(menu.includes(item), `${item} is not in the Space's menu: ${menu}`);
       await m.keyboard.press('Escape');
       for (const section of ['windows', 'archived']) {
         const head = m.locator(`.s-list [data-section="${section}"] .m-fold-btn`);
@@ -9364,15 +9364,15 @@ try {
         await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
         await p.click('.row-agent:has-text("atlas-main")');
         await p.click('.ab-space[data-space="northwind"]', { button: 'right' });
-        await p.click('.cm-item:has-text("Rename Space")');
-        await p.waitForSelector('.ns-dialog:has-text("Rename Space")');
+        await p.click('.cm-item:has-text("Space Settings")');
+        await p.waitForSelector('.ns-dialog:has-text("Space Settings")');
         expect(await p.inputValue('#ns-title-input') === 'Northwind', 'the current name was not prefilled');
         expect(await p.locator('#ns-root').count() === 0, 'rename offers to change the folder');
         await name('Cancelled name');
         await p.click('.ns-dialog .btn:has-text("Cancel")');
         expect(!(await p.evaluate(() => (globalThis.__orbitFixtureRequests || []).some((r) => r.method === 'PATCH' && r.path === '/api/spaces/northwind'))), 'Cancel renamed the Space');
         await p.click('.space-menu-btn');
-        await p.click('.cm-item:has-text("Rename Space")');
+        await p.click('.cm-item:has-text("Space Settings")');
         await name('  RESEARCH  ');
         await p.click('.ns-create');
         await p.waitForSelector('.ns-error:has-text("already exists")');
@@ -9394,7 +9394,36 @@ try {
       }
     });
   }
-  await check('narrow window: Rename Space rejects an existing name and saves a unique name', async () => {
+  await check('Space Settings: Closed to other Spaces is off at first, is saved, and says what it does not give', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+    const p = await ctx.newPage();
+    watch(p);
+    const patches = () => p.evaluate(() => (globalThis.__orbitFixtureRequests || []).filter((r) => r.method === 'PATCH' && r.path === '/api/spaces/northwind').map((r) => r.body));
+    const open = async () => {
+      await p.click('.ab-space[data-space="northwind"]', { button: 'right' });
+      await p.click('.cm-item:has-text("Space Settings")');
+      await p.waitForSelector('.ns-dialog:has-text("Space Settings")');
+      return p.getAttribute('.ns-dialog [role="switch"]', 'aria-checked');
+    };
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.ab-space[data-space="northwind"]');
+      expect(await open() === 'false', 'a Space is closed at first');
+      expect(/can still read this Space's files on disk/.test(await p.innerText('.ns-dialog')), 'the limit is not said');
+      await p.click('.ns-dialog [role="switch"]');
+      await p.click('.ns-dialog .btn:has-text("Cancel")');
+      expect(await open() === 'false', 'Cancel closed the Space');
+      await p.click('.ns-dialog [role="switch"]');
+      await p.click('.ns-create');
+      await p.waitForSelector('.ns-dialog', { state: 'detached' });
+      const sent = await patches();
+      expect(sent.length === 1 && JSON.stringify(sent[0]) === '{"closed":true}', `sent ${JSON.stringify(sent)}`);
+      expect(await open() === 'true', 'the switch did not stay on');
+    } finally {
+      await ctx.close();
+    }
+  });
+  await check('narrow window: Space Settings rejects an existing name and saves a unique name', async () => {
     const ctx = await browser.newContext({ viewport: { width: 480, height: 900 } });
     const p = await ctx.newPage();
     watch(p);
@@ -9402,7 +9431,7 @@ try {
       await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
       await p.click('.m-row-name:text-is("Northwind")');
       await p.click('button[aria-label="Space actions"]');
-      await p.click('.cm-item:has-text("Rename Space")');
+      await p.click('.cm-item:has-text("Space Settings")');
       await p.fill('#ns-title-input', ' personal ');
       await p.click('.ns-create');
       await p.waitForSelector('.ns-error:has-text("already exists")');
@@ -9426,7 +9455,7 @@ try {
       await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
       await p.click('.row-agent:has-text("atlas-main")');
       await p.click('.ab-space[data-space="northwind"]', { button: 'right' });
-      await p.click('.cm-item:has-text("Rename Space")');
+      await p.click('.cm-item:has-text("Space Settings")');
       await p.click('#ns-title-input');
       await p.keyboard.press('Meta+a');
       await p.keyboard.insertText(long);
@@ -12419,7 +12448,7 @@ try {
         const item = p.locator('.cm-item:has-text("New Space…")'); // where "+" opens a menu
         if (await item.count()) await item.click();
       }, '.ns-dialog'],
-      ['Rename Space', command('rename northwind', 'Rename Northwind…'), '.ns-dialog'],
+      ['Space Settings', command('northwind settings', 'Northwind Settings'), '.ns-dialog'],
       ['Remove Space (a question)', command('remove northwind', 'Remove Northwind…'), '[role="alertdialog"]'],
       ['Trust This Folder', async (p) => {
         await p.click('.ab-space[data-space="personal"]');

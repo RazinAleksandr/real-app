@@ -22,9 +22,10 @@ const STOPPED = new Set(['failed', 'dormant', 'idle']);
 const LINE = { failed: 'failed', gone: 'stopped in the middle of its work', finished: 'finished its turn without reporting back' };
 
 export class NoReport {
-  // deps: registry; send(id, text): as `orbit send` types it.
-  constructor({ registry, send, gone = GONE_MS, finished = FINISHED_MS, now = Date.now }) {
-    Object.assign(this, { registry, send, delays: { failed: gone, gone, finished }, now });
+  // deps: registry; send(id, text): as `orbit send` types it; apart(a, b): a closed Space's border is between two chats
+  // (lib/closed-spaces.js). The message quotes the helper, so it does not cross one.
+  constructor({ registry, send, apart = () => false, gone = GONE_MS, finished = FINISHED_MS, now = Date.now }) {
+    Object.assign(this, { registry, send, apart, delays: { failed: gone, gone, finished }, now });
     this.startedAt = now();
     this.worked = new Set(); // chats seen working in this run
     this.last = new Map(); // chat id → its status in the last look
@@ -154,6 +155,8 @@ export class NoReport {
     const link = this.registry.state.links?.[item.key];
     const a = this.registry.agents.get(item.id);
     if (!link?.mark || link.last !== item.asked || !a || a.archived) return null;
+    const lead = this.registry.agents.get(item.lead);
+    if (!lead || this.apart(lead, a)) return null;
     if (item.kind === 'finished' && !link.starts) return null; // sent into a turn that was already running
     const file = this.registry.meta.get(a.id)?.transcript;
     const kind = a.agentKind || 'claude';

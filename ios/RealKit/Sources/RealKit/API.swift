@@ -140,10 +140,13 @@ public struct Space: Codable, Identifiable, Sendable, Hashable {
   public let accounts: Accounts?
   /// A Space a Mac hub passes on from another machine (as `Agent.machine`).
   public let machine: String?
+  /// Closed to other Spaces: their chats do not see it. nil: a Real without this setting (or "Other").
+  public var closed: Bool?
 
-  public init(id: String, title: String, root: String?, projects: [Project]?, virtual: Bool?, accounts: Accounts?, machine: String? = nil) {
+  public init(id: String, title: String, root: String?, projects: [Project]?, virtual: Bool?, accounts: Accounts?, machine: String? = nil, closed: Bool? = nil) {
     (self.id, self.title, self.root, self.projects, self.virtual, self.accounts) = (id, title, root, projects, virtual, accounts)
     self.machine = machine
+    self.closed = closed
   }
 
   /// One account per agent the Mac runs (web lib.js spaceAccount); a Mac without an agent leaves it out, and an
@@ -545,6 +548,13 @@ public struct RealAPI {
   public func createSpace(title: String, root: String) async throws -> Space {
     struct Out: Decodable { let space: Space }
     return try JSONDecoder().decode(Out.self, from: try await call("POST", "/api/spaces", json: ["title": title, "root": root])).space.onMachine(suffix)
+  }
+
+  /// Closes the Space to other Spaces or opens it (`PATCH /api/spaces/:id`): the Space as it is now.
+  public func setSpaceClosed(_ spaceId: String, _ closed: Bool) async throws -> Space {
+    struct Out: Decodable { let space: Space }
+    let path = "/api/spaces/\(Self.escape(local(spaceId)))"
+    return try JSONDecoder().decode(Out.self, from: try await call("PATCH", path, json: ["closed": closed])).space.onMachine(suffix)
   }
 
   /// New project: a folder in the Space's folder (name_required, bad_name, exists, no_root).

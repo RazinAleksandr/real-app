@@ -326,8 +326,22 @@ A Space has a root folder, a browser profile and its windows. Projects are the f
   are projects, and which project the chat belongs to. Asked to clone a repository or make branches, it keeps them in
   that project's folder instead of the Space's. Real passes this when it starts the agent; it writes no file in your
   folders. If your Codex `config.toml` has its own `developer_instructions`, Real keeps them and adds nothing.
-- **Rename Space**: "…" in the sidebar, or right-click the Space in the left bar → *Rename Space…*. On a narrow
-  window, use "…" at the top of the Space. Enter a unique name and save. Its folder, chats, accounts and saved windows stay attached to it.
+- **Space Settings**: "…" in the sidebar, or right-click the Space in the left bar → *Space Settings…*. On a narrow
+  window, use "…" at the top of the Space. The iPhone app has the switch below at the end of the Space.
+  - **Name**: enter a unique name and save. The Space's folder, chats, accounts and saved windows stay attached to it.
+  - <a id="closed-space"></a>**Closed to other Spaces** (off at first): chats of other Spaces do not see this Space's
+    chats, projects, notes and boards through Real, do not find them in search, and cannot write to its chats, start
+    chats in it or leave notes in it. You see everything as before, and its own chats work with each other as usual.
+    They also see the other Spaces and can write there, so a chat that must stay unknown there should not report out.
+    - A lead chat in another Space cannot start or message helpers in a closed one. Start the lead inside it.
+    - A chat belongs to the Space it is shown in: move a chat into a closed Space and it is closed too. Only you move
+      chats into it or out of it. If you remove the Space from Real, its chats stay closed.
+    - While any Space is closed, no chat gets usage, accounts, Proactive and phone pairing through Real: they are about
+      every Space at once. You do.
+    - Only you can switch it, not a chat. A chat is recognised by its process; on Windows by the name the `orbit`
+      command gives, so there it stops mistakes only.
+    - It is not a wall around the files: agents run under your user account, so they can still read this Space's files
+      on disk. For that, use another user account or another computer.
 - **Remove Space**: "…" in the sidebar, or right-click the Space in the left bar. Real and ctx forget it; the folder,
   its files and its chats stay (the chats go back to Other).
 
@@ -945,7 +959,7 @@ about the folder it runs in, `orbit board` reads a board.
 Ask a chat to pass something on ("give these instructions to the chat site-chat in Personal") and it sends it with
 `orbit send`: the other chat can be in any Space, and a stopped one starts. A working chat gets the message after the
 step it is on, as when you type while it works. Real puts `orbit` in `~/.config/orbit/bin` and tells every new chat in
-a Space about it, so you do not have to.
+a Space about it, so you do not have to. A Space can be [closed](#closed-space) to chats of other Spaces.
 
 ## Usage: limits and cost per account
 

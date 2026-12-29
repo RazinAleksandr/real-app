@@ -265,7 +265,7 @@ export const api = {
   // The folder picker without Real.app: folder names in one folder of the server (its home folder or a Space).
   dirs: (path = '', hidden = false, machine = null) => request('GET', `/api/dirs?path=${encodeURIComponent(path)}${hidden ? '&hidden=1' : ''}${machine ? `&machine=${encodeURIComponent(machine)}` : ''}`),
   inspectFolder: (path, machine = null) => request('GET', `/api/folder?path=${encodeURIComponent(path)}${machine ? `&machine=${encodeURIComponent(machine)}` : ''}`),
-  renameSpace: (id, title) => request('PATCH', `/api/spaces/${encodeURIComponent(id)}`, { title }),
+  patchSpace: (id, patch) => request('PATCH', `/api/spaces/${encodeURIComponent(id)}`, patch),
   removeSpace: (id) => request('DELETE', `/api/spaces/${encodeURIComponent(id)}`),
   createProject: (spaceId, name) => request('POST', `/api/spaces/${encodeURIComponent(spaceId)}/projects`, { name }),
   // {q, latest?, includeOther?, prefix?, limit?} → {results: [{agent, nameRanges, snippet}], indexing: {done, total}|null}
