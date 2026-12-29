@@ -29,7 +29,7 @@ const test = async (name, fn) => {
 
 // Two chats, "lead" and "helper"; the lead asked, the helper works. `w.set` changes a chat, `w.pass` moves the clock.
 let worlds = 0;
-function world({ saved, asked = true, helpers = ['helper'] } = {}) {
+function world({ saved, asked = true, helpers = ['helper'], apart } = {}) {
   let clock = saved?.clock || 1e12;
   const state = saved?.state || { agents: {}, links: {} };
   const registry = new Registry({ config: { activeDays: 21 }, state });
@@ -62,12 +62,22 @@ function world({ saved, asked = true, helpers = ['helper'] } = {}) {
     async pass(ms) { clock += ms; await w.watch.check(); },
     restart(status) { w.watch.stop(); return world({ saved: { clock: clock + 1, state: JSON.parse(JSON.stringify(state)), status }, helpers }); },
   };
-  w.watch = new NoReport({ registry, now: () => clock, send: async (id, text) => { sent.push({ id, text }); } });
+  w.watch = new NoReport({ registry, apart, now: () => clock, send: async (id, text) => { sent.push({ id, text }); } });
   w.watch.start();
   if (asked && !saved) for (const h of helpers) { w.ask(h); w.says(h, ['user', ASK], ['assistant', 'Found the cause.\nThe totals are fixed.']); w.set(h, 'working'); }
   return w;
 }
 const silent = async (w, ms = 60 * MIN) => { await w.pass(ms); await w.pass(ms); assert.deepEqual(w.sent, []); };
+
+await test('a closed Space between the lead and the helper: silence, and the others of the same lead are told about', async () => {
+  const w = world({ helpers: ['helper', 'closed-helper'], apart: (a, b) => a.id === 'lead' && b.id === 'closed-helper' });
+  w.set('helper', 'failed');
+  w.set('closed-helper', 'failed');
+  await w.pass(60 * MIN);
+  assert.equal(w.sent.length, 1);
+  assert.match(w.sent[0].text, /- helper failed/);
+  assert.doesNotMatch(w.sent[0].text, /closed-helper/);
+});
 
 await test('failed: after a minute, once, to the lead; the text is Real\'s, with the last line as a quotation', async () => {
   const w = world();

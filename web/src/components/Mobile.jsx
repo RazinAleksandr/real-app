@@ -9,7 +9,7 @@ import { openShared, sharedMenuItems } from '../share.js';
 import { MobileShared, sharedDot } from './Share.jsx';
 import {
   useApp, setState, getState, counts, agentById, openContextMenu, visibleSpaces, toast, errorToast,
-  setJournalAt, openAgent, openNewForm, openRenameSpace, branchedFrom, projectSortMenu, openMapAt, isDue, reminderNotes, openNote,
+  setJournalAt, openAgent, openNewForm, openSpaceSettings, branchedFrom, projectSortMenu, openMapAt, isDue, reminderNotes, openNote,
   mobileChatId, setChatMode, activeTabKey, openNewSpace, closeNewProject, noteOpened,
   machineFor, machineLine, toggleProactivePanel, proactiveMarked, paintBar,
 } from '../state.js';
@@ -755,7 +755,7 @@ function MobileSpace({ id }) {
                 className="m-space-more"
                 onClick={(e) => {
                   const r = e.currentTarget.getBoundingClientRect();
-                  openContextMenu(r.right - 180, r.bottom, simple ? spaceMenuItems(space) : [{ label: 'Rename Space…', run: () => openRenameSpace(id) }]);
+                  openContextMenu(r.right - 180, r.bottom, simple ? spaceMenuItems(space) : [{ label: 'Space Settings…', run: () => openSpaceSettings(id) }]);
                 }}
               />
             )}

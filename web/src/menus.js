@@ -6,7 +6,7 @@ import {
   openAgent, openRenameChat, openBranchChat, patchAgent, archiveAgent, stopAgent, resumeAgent, takeOverAgent, openInVscode, openNewForm, toast, toggleCollapsed,
   getState, openQuickPick, assignProject, assignSpace, openMapAt, proactiveLevel, setProactiveLevel, toggleProactivePanel, PROACTIVE_LEVELS,
   addToWall, wallOf, focusedSpaceId, openContextMenu, openNewSpace, openConnectServer, openConnectPhone,
-  openNewProject, openRenameSpace, removeSpace, openAccountDialog, refresh, errorToast,
+  openNewProject, openSpaceSettings, removeSpace, openAccountDialog, refresh, errorToast,
 } from './state.js';
 import { RELAY_MODE } from './api.js';
 import { enterSpace, closeSpace, saveSpace, isBusyOp } from './app.js';
@@ -229,7 +229,7 @@ export function spaceMenuItems(space) {
     ...(!space.virtual ? proactiveMenuItems(space.id) : []),
     !RELAY_MODE && sharingMenuItem(space),
     !space.virtual && { separator: true },
-    !space.virtual && { label: 'Rename Space…', run: () => openRenameSpace(space.id) },
+    !space.virtual && { label: 'Space Settings…', run: () => openSpaceSettings(space.id) },
     !space.virtual && { label: 'Remove Space…', run: () => removeSpace(space.id) },
   ].filter(Boolean);
 }

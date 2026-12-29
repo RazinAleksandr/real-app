@@ -177,7 +177,7 @@ let state = {
   chatDrafts: wls.get('chatDrafts', {}),
   startingDrafts: {},
   newForm: null, // { spaceId, projectId, role }
-  spaceDialog: null, // New Space: { root, title, machine, nonce } (machine: Where, another computer's short id); Rename Space also has id
+  spaceDialog: null, // New Space: { root, title, machine, nonce } (machine: Where, another computer's short id); Space Settings also has id and closed
   // people to share chats with, the chats shown to them, and theirs here (share.js); empty while the server has it off
   people: [],
   myName: null,
@@ -2446,14 +2446,19 @@ export function closeNewSpace() {
   if (state.spaceDialog) setState({ spaceDialog: null });
 }
 
-export function openRenameSpace(id) {
+// Space Settings: its name, and closed to other Spaces (absent from an older server's Spaces: no switch then).
+export function openSpaceSettings(id) {
   const sp = state.spaces.find((s) => s.id === id);
   if (!sp || sp.virtual) return;
-  setState({ spaceDialog: { id, title: sp.title, nonce: Date.now() }, contextMenu: null, palette: null, quickPick: null });
+  setState({ spaceDialog: { id, title: sp.title, closed: sp.closed, nonce: Date.now() }, contextMenu: null, palette: null, quickPick: null });
 }
 
-export async function renameSpace(id, title) {
-  const { space } = await api.renameSpace(id, title);
+// Sends only what changed.
+export async function saveSpaceSettings(id, { title, closed }) {
+  const sp = state.spaces.find((s) => s.id === id);
+  const patch = { ...(title !== sp?.title && { title }), ...(sp?.closed !== undefined && closed !== sp.closed && { closed }) };
+  if (!Object.keys(patch).length) return closeNewSpace();
+  const { space } = await api.patchSpace(id, patch);
   setState({ spaceDialog: null });
   await refresh();
   return space;

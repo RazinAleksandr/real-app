@@ -696,6 +696,7 @@ function spacesView() {
   // autosave: the server snapshots each Space's windows every 15 s (savedAt = last snapshot)
   const tick = Math.floor(Date.now() / 15000) * 15000;
   const out = d.spaces.map((s, i) => ({
+    closed: false, // closed to other Spaces (server lib/closed-spaces.js)
     ...s,
     windows: s.windows ? structuredClone(s.windows) : null,
     savedAt: s.id === 'other' ? null : new Date(tick - i * 3000).toISOString(),
@@ -2298,7 +2299,8 @@ export async function fixtureRequest(method, rawPath, body, { keepalive = false 
   if (m && method === 'PATCH') {
     const s = d.spaces.find((x) => x.id === decodeURIComponent(m[1]));
     if (!s || s.virtual) throw new FixtureHttpError(404, { error: 'not_found', message: 'unknown Space' });
-    s.title = spaceTitle(body?.title, s.id);
+    if (body && ('title' in body || !('closed' in body))) s.title = spaceTitle(body.title, s.id);
+    if (body && 'closed' in body) s.closed = !!body.closed;
     setTimeout(() => emit({ type: 'spaces' }), 30);
     return { space: spacesView().find((x) => x.id === s.id) };
   }

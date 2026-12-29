@@ -80,12 +80,16 @@ function parseArgs(argv) {
   return { flags, pos };
 }
 
+// The chat this command runs in, if any (Real checks it against the processes it knows, lib/caller.js).
+// Codex first: its shell may carry the Claude id of the chat its backend was started from.
+const thisChat = () => process.env.ORBIT_AGENT_ID || process.env.CODEX_THREAD_ID || process.env.CLAUDE_CODE_SESSION_ID || null;
+
 async function call(method, p, body) {
   let res;
   try {
     res = await fetch(baseUrl() + p, {
       method,
-      headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(token() ? { 'x-orbit-token': token() } : {}) },
+      headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(token() ? { 'x-orbit-token': token() } : {}), ...(thisChat() ? { 'x-real-chat': thisChat() } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     });
   } catch (e) {
@@ -115,6 +119,7 @@ async function spaces() {
 async function spaceOf(q) {
   const list = (await spaces()).filter((s) => !s.virtual);
   const s = list.find((x) => x.id === q) || list.find((x) => x.title.toLowerCase() === String(q).toLowerCase());
+  if (!s) await call('GET', `/api/agents?space=${encodeURIComponent(q)}`); // one closed to this chat: the server says so
   if (!s) die(`orbit: no Space "${q}"; the Spaces: ${list.map((x) => x.title).join(', ') || '(none)'}`);
   return s;
 }
