@@ -232,8 +232,9 @@ Phone notifications: on a registry notify (needs input, or done after ≥ 20 s o
 (`{title: "Reminder: <note>", noteId, kind: "reminder", url: "./?note=<id>"}`; a tap opens the note) the server sends
 Web Push to every subscription, and a chat's notification to every Real iPhone app that registered for it (APNs
 through the relay, "iPhone app notifications"; the iPhone app schedules a reminder itself), while remote or the relay
-is on, if nobody has touched the Mac for 2 minutes (`ioreg` HIDIdleTime); `remote.pushWhen: "always"` sends
-regardless.
+is on, if nobody has touched the computer for 2 minutes (`lib/idle.js`: `ioreg` HIDIdleTime on the Mac,
+`GetLastInputInfo` through PowerShell on Windows; when it cannot be read, on Linux and on a server the push is sent);
+`remote.pushWhen: "always"` sends regardless.
 
 | Method | Path | Body / query | Result |
 | GET | `/api/health` | | public: `{ok, version, scanMs, authed, capabilities: {host: "mac"\|"server", windows, vscode, lan}}`. `windows`/`vscode`: ctx is here (Space windows, Open in VS Code); `lan`: the Mac's local network mode. The page hides what is false |
