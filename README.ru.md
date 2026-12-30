@@ -75,9 +75,11 @@ brew install --cask razinaleksandr/real/real
 Или скачайте [Real.dmg](https://dl.real-agents.dev/mac?src=readme) и перетащите Real в «Программы». Приложение подписано и
 проверено Apple (нотаризация). Обновляется само.
 
-**Windows** (10 версии 1903 или новее либо 11; x64). Скачайте
-[Real-Setup.exe](https://dl.real-agents.dev/windows?src=readme) и запустите. Права администратора не нужны, обновляется
-само. Установщик пока не подписан: если Windows покажет «Система Windows защитила ваш компьютер», нажмите
+**Windows** (10 или 11, x64). Установите Real из [Microsoft Store](https://apps.microsoft.com/detail/9nd6cbgjtv7x), он же
+будет его обновлять (Windows 10 версии 2004 или новее).
+
+Или скачайте [Real-Setup.exe](https://dl.real-agents.dev/windows?src=readme) и запустите (версия 1903 или новее). Права
+администратора не нужны, обновляется само. Этот установщик пока не подписан: если Windows покажет «Система Windows защитила ваш компьютер», нажмите
 **Подробнее**, затем **Выполнить в любом случае**.
 
 **iPhone.** Бета в TestFlight: [присоединиться к бете](https://testflight.apple.com/join/J3vRyPaR). Скоро в App Store. Ещё можно
