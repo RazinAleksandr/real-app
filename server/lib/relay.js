@@ -24,7 +24,8 @@ import { encodeMessage, encodeOffer, prologue, Reassembler, toB64url } from './r
 import { pairingText } from './pair-text.js';
 
 // The relay Real uses unless relay.json or ORBIT_RELAY_URL names another (a self-hosted copy of relay/).
-export const DEFAULT_RELAY_URL = 'https://real-relay.real-agents.workers.dev';
+// Up to 0.13 it was real-relay.real-agents.workers.dev: the same Worker, which stays for the phones paired there.
+export const DEFAULT_RELAY_URL = 'https://relay.real-agents.dev';
 
 const FILE = path.join(ORBIT_HOME, 'relay.json');
 const OFFER_TTL = 10 * 60 * 1000;
