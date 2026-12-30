@@ -44,6 +44,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:host="${relayHost}" android:scheme="https" />
+                <data android:host="${relayHostOld}" android:scheme="https" />
             </intent-filter>
         </activity>
         <!-- The name the app before this one had: an icon on somebody's home screen stays after the update -->

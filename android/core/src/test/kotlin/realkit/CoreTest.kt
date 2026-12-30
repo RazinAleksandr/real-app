@@ -97,6 +97,9 @@ class WireTest {
         assertEquals(V.initRemoteStatic, o.key.hex())
         assertEquals("abcdefghijklmnopqrstuv", o.secret)
         assertEquals(o, Offer.parse("https://real-relay.example/?$tail"))
+        // the public relay's two addresses: a computer shows one or the other, and the phone keeps the one it was shown
+        for (base in listOf("https://relay.real-agents.dev", "https://real-relay.real-agents.workers.dev"))
+            assertEquals(Offer(base, o.hostId, o.key, o.secret), Offer.parse("$base/#$tail"))
         assertEquals("http://127.0.0.1:47830", Offer.parse("http://127.0.0.1:47830/#$tail")?.base)
         for (bad in listOf("http://evil.example/#$tail", "https://real-relay.example/#pair=v1.F1xtur3sH0st1d00000000.AAAA.abcdefghijklmnopqrstuv", "https://example.com/", "hello world", ""))
             assertNull(Offer.parse(bad), bad)

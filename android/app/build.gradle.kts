@@ -28,7 +28,9 @@ android {
         versionCode = setting("real.versionCode")!!.toInt()
         versionName = setting("real.versionName")
         // The pairing link (https://<relay>/#pair=…) opens the app: the relay's assetlinks.json names it.
+        // The public relay has two addresses, and both open the app; a relay of your own has the one you set.
         manifestPlaceholders["relayHost"] = setting("real.relayHost") ?: error("real.relayHost is not set")
+        manifestPlaceholders["relayHostOld"] = setting(if (local.getProperty("real.relayHost") == null) "real.relayHostOld" else "real.relayHost")!!
     }
 
     buildFeatures {
