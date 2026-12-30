@@ -205,6 +205,10 @@ p { margin: 0; }
 .doc-table tbody th { color: var(--fg); font-weight: 600; white-space: nowrap; }
 .doc-table .us th, .doc-table .us td { background: var(--card); }
 .doc-src { font-size: 14px; }
+/* /compare/: what people report stands apart from how each app answers it */
+.doc .cmp-say { padding-left: 16px; border-left: 3px solid var(--line-2); }
+.doc .cmp-src { margin-top: 14px; }
+.doc .cmp-src summary { cursor: pointer; }
 
 /* ------------------------------------------------------------ responsive */
 @media (max-width: 1000px) {
@@ -222,6 +226,17 @@ p { margin: 0; }
   body { font-size: 16px; }
   .doc-cards { grid-template-columns: 1fr; }
   .doc { padding-top: 104px; }
+  /* the comparison table as one card per app: nothing to scroll sideways */
+  .cmp-table { width: auto; left: 0; transform: none; overflow: visible; border: 0; border-radius: 0; }
+  .cmp-table table { min-width: 0; font-size: 15px; }
+  .cmp-table table, .cmp-table tbody, .cmp-table tr, .cmp-table th, .cmp-table td { display: block; }
+  .cmp-table thead { display: none; }
+  .cmp-table tbody tr { padding: 14px 16px; border: 1px solid var(--line-2); border-radius: 12px; }
+  .cmp-table tbody tr + tr { margin-top: 12px; }
+  .cmp-table tbody tr.us { background: var(--card); }
+  .cmp-table tbody th { padding: 0 0 4px; border: 0; font-size: 17px; }
+  .cmp-table tbody td { display: grid; grid-template-columns: 112px 1fr; gap: 10px; padding: 5px 0; border: 0; background: none; }
+  .cmp-table tbody td::before { content: attr(data-l); color: var(--dim); }
   .ip-hero { padding-top: 104px; }
   .ip-vis .iphone, .ip-hero-vis .iphone { width: min(230px, 62vw); }
   .ip-two .iphone { width: 46%; }
