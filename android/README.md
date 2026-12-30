@@ -45,7 +45,7 @@ adb install app/build/outputs/apk/debug/app-debug.apk        # or copy the .apk 
 | Key | Default | What |
 |---|---|---|
 | `real.applicationId` | `local.real.phone` | the app's id (the package name on Google Play) |
-| `real.relayHost` | `real-relay.real-agents.workers.dev` | the relay whose phone web app it opens |
+| `real.relayHost` | `relay.real-agents.dev` | the relay whose phone web app it opens |
 | `real.versionName`, `real.versionCode` | `1.0.0`, `1` | the version on Google Play; a new code for every upload |
 | `real.keystore`, `real.keystorePassword`, `real.keyAlias`, `real.keyPassword` | none | the key a release build is signed with (Google Play's upload key) |
 

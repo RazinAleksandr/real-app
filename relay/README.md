@@ -48,7 +48,10 @@ different code, which is true of any hosted web app. Self-host the relay if that
 - `build.mjs` builds the phone web app (`web` in `relay` mode) into `./public`.
 - `../server/test/dev-relay.mjs` is the same protocol on Node, for tests. Keep the two in step.
 
-Real uses `https://real-relay.real-agents.workers.dev` unless told otherwise.
+Real uses `https://relay.real-agents.dev` unless told otherwise. It was `https://real-relay.real-agents.workers.dev`
+before, an address that does not open in mainland China. Both lead to the same Worker and the same Durable Objects, so
+a phone paired at the old one reaches a computer that connects through the new one. **The old address stays for good**:
+paired phones keep the address of their QR code, and a browser keeps its pairing per address.
 
 ## Deploy (your own Cloudflare account; the free plan is enough)
 

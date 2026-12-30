@@ -49,9 +49,9 @@ async function until(fn, ms = 8000, step = 50) {
   return null;
 }
 
-const { RelayClient } = await import('../../web/src/relay.js');
+const { RelayClient, offerFromLink } = await import('../../web/src/relay.js');
 
-function phone(relay, offer, auth) {
+function phone(relay, offer, auth) { // relay: { url }, the address this phone keeps
   const states = [];
   let paired = null;
   const c = new RelayClient({
@@ -73,7 +73,7 @@ let apple;
 let serverLog = '';
 // Not ORBIT_PARENT_PID: run from a terminal inside Real, the test server would watch that Real.app and stop with it.
 const { ORBIT_PARENT_PID: _parent, ...envWithoutParent } = process.env;
-async function startServer() {
+async function startServer(url = relay.url) {
   server = spawn(process.execPath, ['index.js'], {
     cwd: SERVER_DIR,
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -84,7 +84,7 @@ async function startServer() {
       ORBIT_PORT: String(PORT),
       ORBIT_NO_OSNOTIFY: '1',
       ORBIT_NO_AUTOSAVE: '1',
-      ORBIT_RELAY_URL: relay.url,
+      ORBIT_RELAY_URL: url,
     },
   });
   server.stdout.on('data', (d) => (serverLog += d));
@@ -245,6 +245,48 @@ try {
   await startServer();
   const afterRestart = await until(async () => p2.c.state === 'ready' && (await p2.c.request('GET', '/api/health').then((r) => r.status === 200, () => false)), 20000, 250);
   check('Mac restarted: the phone waits ("Mac offline") and resumes with the same token', !!afterRestart && /waiting|connecting/.test(whileOff), `${whileOff} → ${p2.c.state}`);
+
+  // ---- the relay's second address: the Mac moves to it, the phones paired at the first one stay there ----
+  const second = process.env.RELAY_TEST_URL2 || (relay.stats && relay.url.replace('127.0.0.1', 'localhost'));
+  if (second) {
+    const answers = (c) => c.request('GET', '/api/health').then((r) => r.status === 200, () => false);
+    const movedFrom = p2.states.length;
+    server.kill('SIGTERM');
+    await until(() => server.exitCode !== null, 5000);
+    await until(() => p2.c.state !== 'ready', 5000);
+    await startServer(second);
+    const stayed = await until(async () => p2.c.state === 'ready' && (await answers(p2.c)), 20000, 250);
+    check('the Mac moved to the relay’s second address: a phone paired at the first comes back with its token', !!stayed && p2.c.base === relay.url, `${p2.states.slice(movedFrom).join(' → ')} at ${p2.c.base}`);
+    const live = p2.c.socket('/ws/events');
+    let frames = 0;
+    live.onmessage = () => frames++;
+    check('and its WebSocket streams', !!(await until(() => frames > 0, 6000)), `${frames} frames`);
+    live.close();
+    const link2 = (await until(async () => (await api('GET', '/api/relay')).data.pair))?.link || '';
+    const offer2 = decodeOffer(new URL(link2).hash.replace(/^#pair=/, ''));
+    check('the QR code has the second address, the Mac’s id and key are the same', link2.startsWith(`${second}/#pair=v1.`) && offer2.hostId === offer.hostId && offer2.key === offer.key, new URL(link2).origin);
+    const p3 = phone({ url: second }, offer2, { pair: offer2.secret, label: 'New phone' });
+    await p3.c.whenSettled(8000);
+    check('a new phone pairs at the second address while the first phone works at the old one', p3.c.state === 'ready' && (await answers(p3.c)) && (await answers(p2.c)), `${p3.c.state}, ${p2.c.state}`);
+    const p4offer = decodeOffer(new URL((await api('POST', '/api/relay/pair')).data.pair.link).hash.replace(/^#pair=/, ''));
+    const p4 = phone(relay, p4offer, { pair: p4offer.secret, label: 'Old page, new code' });
+    await p4.c.whenSettled(8000);
+    check('a code with the second address pairs a phone whose page is at the first', p4.c.state === 'ready' && (await answers(p4.c)), p4.c.state);
+    p3.c.stop();
+    p4.c.stop();
+  }
+  // The page takes a code of either address of the public relay, and of no other relay.
+  const PUBLIC = ['https://relay.real-agents.dev', 'https://real-relay.real-agents.workers.dev'];
+  const at = (origin, link) => {
+    globalThis.location = { origin };
+    const r = offerFromLink(link);
+    delete globalThis.location;
+    return r;
+  };
+  const code = `/#pair=v1.${offer.hostId}.${offer.key}.${offer.secret}`;
+  const pairs = PUBLIC.flatMap((page) => PUBLIC.map((qr) => at(page, qr + code)?.hostId === offer.hostId));
+  const others = [at(PUBLIC[0], `https://relay.example${code}`), at('https://relay.example', PUBLIC[0] + code)];
+  check('the page reads a code of the public relay’s old and new address on either; another relay’s is refused', pairs.every(Boolean) && others.every((o) => o?.elsewhere), `${pairs.join(',')} ${others.map((o) => o?.elsewhere).join(',')}`);
 
   // ---- revoke ----
   const devs = (await api('GET', '/api/relay')).data.devices;
