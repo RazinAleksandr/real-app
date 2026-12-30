@@ -7,12 +7,12 @@ export default {
     langName: 'English version',
     locale: 'en_US',
     path: '',
-    title: 'Real: desktop and phone app for Claude Code, Codex and more',
+    title: 'Real: ADE for Claude Code and Codex, on desktop and phone',
     // while Board and Proactive are not in the release (site.config.json nextVersion), and with them
     description:
       'Claude Code, Codex and other coding agents in one free, open-source app for Mac and Windows: a live map of who is on what, a journal you both read, and answers from your phone.',
     descriptionFull:
-      'Run Claude Code, Codex, Antigravity, Qwen Code, Kimi Code and OpenCode in one free, open-source app for Mac and Windows. See which chat waits for you and answer from your phone.',
+      'A free, open-source agentic development environment (ADE) for Mac and Windows. Run Claude Code, Codex, Antigravity, Qwen Code, Kimi Code and OpenCode in one app, see which chat waits for you, answer from your phone.',
     inNext: 'In the next version',
     ogTitle: 'Real — stop reading code. Talk to your agents.',
     skip: 'Skip to content',
@@ -204,11 +204,11 @@ export default {
     langName: 'Русская версия',
     locale: 'ru_RU',
     path: 'ru/',
-    title: 'Real: приложение для Claude Code и Codex на компьютере и телефоне',
+    title: 'Real: ADE для Claude Code и Codex на компьютере и телефоне',
     description:
       'Claude Code, Codex и другие coding-агенты в одном бесплатном приложении для Mac и Windows: на живой карте видно, кто чем занят, журнал у вас общий, а ответить можно с телефона. Код открыт.',
     descriptionFull:
-      'Claude Code, Codex, Antigravity, Qwen Code, Kimi Code и OpenCode в одном бесплатном приложении для Mac и Windows. Видно, какой чат ждёт ответа, и ответить можно с телефона. Код открыт.',
+      'Бесплатная среда разработки с ИИ-агентами (ADE) для Mac и Windows. Claude Code, Codex, Antigravity, Qwen Code, Kimi Code и OpenCode в одном приложении. Видно, какой чат ждёт ответа, ответить можно с телефона. Код открыт.',
     inNext: 'В следующей версии',
     ogTitle: 'Real — хватит читать код. Говорите с агентами.',
     skip: 'К содержимому',

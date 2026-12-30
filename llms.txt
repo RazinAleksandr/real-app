@@ -101,8 +101,8 @@ Beta on TestFlight: https://testflight.apple.com/join/J3vRyPaR (soon in the App 
 
 ## Pages
 
-- [Real (English)](https://real-agents.dev/): Run Claude Code, Codex, Antigravity, Qwen Code, Kimi Code and OpenCode in one free, open-source app for Mac and Windows. See which chat waits for you and answer from your phone.
-- [Real (Русский)](https://real-agents.dev/ru/): Claude Code, Codex, Antigravity, Qwen Code, Kimi Code и OpenCode в одном бесплатном приложении для Mac и Windows. Видно, какой чат ждёт ответа, и ответить можно с телефона. Код открыт.
+- [Real (English)](https://real-agents.dev/): A free, open-source agentic development environment (ADE) for Mac and Windows. Run Claude Code, Codex, Antigravity, Qwen Code, Kimi Code and OpenCode in one app, see which chat waits for you, answer from your phone.
+- [Real (Русский)](https://real-agents.dev/ru/): Бесплатная среда разработки с ИИ-агентами (ADE) для Mac и Windows. Claude Code, Codex, Antigravity, Qwen Code, Kimi Code и OpenCode в одном приложении. Видно, какой чат ждёт ответа, ответить можно с телефона. Код открыт.
 - [Real (简体中文)](https://real-agents.dev/zh/): 免费开源的 Mac 和 Windows 桌面应用，统一管理 Claude Code、Codex、Qwen Code、Kimi Code、OpenCode 和 Antigravity 的会话：看清哪个在等你回复，用手机也能回复。Claude Code 和 Codex 可多账号同时登录，Claude Code 可接入 DeepSeek、GLM。
 - [Real for iPhone](https://real-agents.dev/iphone/): A free iPhone app (beta) for the coding agents on your computer. See which Claude Code or Codex chat waits for you, get a notification, answer, or start a new chat. No account, open source.
 - [Privacy Policy](https://real-agents.dev/privacy/): What Real for Mac, Windows and iPhone, the Real relay and this website do with your data: what stays on your computer, what is sent and where.

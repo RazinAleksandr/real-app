@@ -91,7 +91,7 @@ const PAGES = [
   { id: 'uc-many-sessions', path: 'use-cases/many-sessions/', title: 'ucManyTitle', description: 'ucManyDescription', langs: ['en'], updated: '2026-12-31' },
   { id: 'uc-separate-accounts', path: 'use-cases/separate-accounts/', title: 'ucAccTitle', description: 'ucAccDescription', langs: ['en'], updated: '2026-12-31' },
   { id: 'uc-phone', path: 'use-cases/phone/', title: 'ucPhoneTitle', description: 'ucPhoneDescription', langs: ['en'], updated: '2026-12-31' },
-  { id: 'compare', path: 'compare/', title: 'cmpTitle', description: 'cmpDescription', langs: ['en'], updated: '2026-12-29' },
+  { id: 'compare', path: 'compare/', title: 'cmpTitle', description: 'cmpDescription', langs: ['en'], updated: '2026-12-31' },
   { id: 'blog', path: 'blog/', title: 'blogTitle', description: 'blogDescription', langs: ['en'], updated: '2026-12-12' },
   { id: 'blog-many-agents', path: 'blog/many-coding-agents/', title: 'post1Title', description: 'post1Description', langs: ['en'], post: '2026-12-12', updated: '2026-12-12' },
   // Real in Chinese: the other language of the home page, as a page of text
