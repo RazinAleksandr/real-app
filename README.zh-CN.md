@@ -58,7 +58,9 @@ brew install --cask razinaleksandr/real/real
 
 或者下载 [Real.dmg](https://dl.real-agents.dev/mac?src=readme)，把 Real 拖到“应用程序”。应用经过 Apple 签名和公证，并会自动更新。
 
-**Windows**（Windows 10 1903 或更高版本，或 Windows 11；x64）。下载 [Real-Setup.exe](https://dl.real-agents.dev/windows?src=readme) 并运行。不需要管理员权限，会自动更新。安装程序暂未签名：如果 Windows 提示“Windows 已保护你的电脑”，点击 **更多信息**，再点击 **仍要运行**。
+**Windows**（Windows 10 或 11，x64）。从 [Microsoft Store](https://apps.microsoft.com/detail/9nd6cbgjtv7x) 安装，并由商店自动更新（需要 Windows 10 2004 或更高版本）。
+
+也可以下载 [Real-Setup.exe](https://dl.real-agents.dev/windows?src=readme) 并运行（需要 1903 或更高版本）。不需要管理员权限，会自动更新。这个安装程序暂未签名：如果 Windows 提示“Windows 已保护你的电脑”，点击 **更多信息**，再点击 **仍要运行**。
 
 **iPhone。** TestFlight 测试版：[加入测试](https://testflight.apple.com/join/J3vRyPaR)。即将上架 App Store。也可以[从源码构建](ios/README.md)，或扫描 Mac 上的二维码，在手机浏览器里打开 Real。
 

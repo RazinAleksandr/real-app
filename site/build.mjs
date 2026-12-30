@@ -469,7 +469,7 @@ lose track of which session is waiting for them.
 - ${e.q4} ${e.a4}
 - ${e.q5} ${e.a5}
 - ${e.qInstall} ${e.aInstall.replace(/<\/?code>/g, "`")}
-- ${e.qWin} ${e.aWin}
+- ${e.qWin} ${e.aWin.replace(/<a href="([^"]+)">([^<]+)<\/a>/g, "$2 ($1)")}
 - ${e.q7} ${e.a7}
 - ${e.qOss} ${strip(e.aOss)}
 - ${e.q6} ${e.a6}
