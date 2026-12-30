@@ -73,10 +73,12 @@ brew install --cask razinaleksandr/real/real
 Or download [Real.dmg](https://dl.real-agents.dev/mac?src=readme) and drag Real to Applications. Signed and notarized by
 Apple; updates itself.
 
-**Windows** (10 version 1903 or later, or 11; x64). Download
-[Real-Setup.exe](https://dl.real-agents.dev/windows?src=readme) and run it. No administrator rights needed; updates
-itself. The installer isn't code-signed yet: if Windows says "Windows protected your PC", choose **More info**, then
-**Run anyway**.
+**Windows** (10 or 11, x64). Get Real from the [Microsoft Store](https://apps.microsoft.com/detail/9nd6cbgjtv7x), which also
+updates it (Windows 10 version 2004 or later).
+
+Or download [Real-Setup.exe](https://dl.real-agents.dev/windows?src=readme) and run it (version 1903 or later). No
+administrator rights needed; updates itself. This installer isn't code-signed yet: if Windows says "Windows protected
+your PC", choose **More info**, then **Run anyway**.
 
 **iPhone.** Beta on TestFlight: [join the beta](https://testflight.apple.com/join/J3vRyPaR). Soon in the App Store. You can also
 [build it from source](ios/README.md), or scan the QR code on your computer and open Real in the phone's browser.
