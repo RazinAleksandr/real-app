@@ -1,13 +1,13 @@
 // Builds the static website into site/dist/: node site/build.mjs (no dependencies, Node 18+).
 //   /index.html and /ru/index.html: the home page (src/home/, one template with both languages);
 //   /iphone/ (src/iphone.html), /privacy/ and /support/ (src/pages/<page>.<lang>.html) in both languages, the use cases,
-//   the comparison and the blog in English, all in src/layout.html;
+//   the comparison and the blog in English, /zh/ (one page about Real in Chinese), all in src/layout.html;
 //   404.html, sitemap.xml, llms.txt, the redirects from old addresses, and site/static/* as is (static/live/ is the
 //   built copy of the app that the home page shows: tools/live-app.mjs).
 // Every page has the same bar and footer: src/bar.html, src/foot.html, src/frame.css and src/frame.js.
 // Templates: {{key}} is a string of i18n.mjs (or a value below), {{>name}} the partial src/name.html, [[English||Русский]]
-// both languages in place, {{#next}}…{{/next}} what is there only while site.config.json nextVersion is true ({{^next}}
-// the opposite; en, ru, home and ga work the same way), and on the iPhone page {{phone <screen> <alt key>}} a phone with
+// both languages in place (a third text, [[English||Русский||中文]], is for /zh/, which otherwise gets the English one), {{#next}}…{{/next}} what is there only while site.config.json nextVersion is true ({{^next}}
+// the opposite; en, ru, zh, home and ga work the same way), and on the iPhone page {{phone <screen> <alt key>}} a phone with
 // media/iphone-<screen>-{390,780}.webp.
 // Settings live in site/site.config.json: siteUrl (absolute, with the trailing slash), repoUrl (the public source code),
 // downloadUrl (Real.dmg), downloadUrlWindows (Real-Setup.exe), downloadLink (dl.real-agents.dev, the Worker in dl/ that
@@ -37,7 +37,7 @@ const CLIP = ['clip.mp4', 'clip.webp'].every((f) => existsSync(path.join(here, '
 // A template in one language: {{>name}} → src/name.html, the comments (notes for whoever edits them) go, then
 // [[English||Русский]] and the {{#flag}} blocks.
 function template(name, lang, flags = {}) {
-  const on = { next: NEXT, en: lang === 'en', ru: lang === 'ru', ga: !!GA, home: false, ...flags };
+  const on = { next: NEXT, en: lang === 'en', ru: lang === 'ru', zh: lang === 'zh', ga: !!GA, home: false, ...flags };
   return src(name)
     .replace(/\{\{>(\w+)\}\}/g, (m, n) => src(`${n}.html`))
     .replace(/<!--[\s\S]*?-->\n?/g, '')
@@ -45,7 +45,10 @@ function template(name, lang, flags = {}) {
       if (!(k in on)) throw new Error(`site/src/${name}: unknown block ${k}`);
       return on[k] === (how === '#') ? body : '';
     })
-    .replace(/\[\[([\s\S]*?)\|\|([\s\S]*?)\]\]/g, (m, en, ru) => (lang === 'ru' ? ru : en));
+    .replace(/\[\[([\s\S]*?)\]\]/g, (m, body) => {
+      const [en, ru, zh] = body.split('||');
+      return { ru, zh: zh ?? en }[lang] ?? en;
+    });
 }
 // The styles and scripts: the frame (bar, menu, footer, analytics) goes into both; the home page's parts ship as one file.
 const home = (f) => src(`home/${f}`);
@@ -57,7 +60,6 @@ const ASSETS = {
   'js/home.js': home('home.js') + home('world.js') + home('day.js') + home('phone.js') + newYear('js') + src('frame.js'),
 };
 const v = createHash('sha1').update(Object.values(ASSETS).join('')).digest('hex').slice(0, 8);
-const today = new Date().toISOString().slice(0, 10);
 // The date the Privacy Policy last changed: bump it with the policy (both languages).
 const POLICY_DATE = '2026-12-28';
 
@@ -76,19 +78,24 @@ const REPO = cfg.repoUrl;
 const IOS_SRC = `${REPO}/blob/main/ios/README.md`; // how to build the iPhone app
 const SUPPORT_EMAIL = cfg.supportEmail || AUTHOR.email;
 // The pages besides the home page: their path under the language's root, and their template
-// `langs`: the languages a page exists in (default: both). The English-only pages (use cases, the comparison, the blog)
+// `langs`: the languages a page exists in (default: English and Russian). The English-only pages (use cases, the comparison, the blog)
 // have no Russian copy: their language switch leads to the Russian home page, and the sitemap lists no alternate.
+// `updated`: the day its text last changed, for the sitemap and for {{updatedOn}} on the page: change it with the text.
 // `post`: a blog post's date (BlogPosting JSON-LD). Their titles and descriptions are in i18n.mjs (en).
+const HOME_UPDATED = '2026-12-31'; // the home page's text, in both languages
 const PAGES = [
-  { id: 'iphone', path: 'iphone/', title: 'ipTitle', description: 'ipDescription' },
-  { id: 'privacy', path: 'privacy/', title: 'privacyTitle', description: 'privacyDescription' },
-  { id: 'support', path: 'support/', title: 'supportTitle', description: 'supportDescription' },
-  { id: 'use-cases', path: 'use-cases/', title: 'ucTitle', description: 'ucDescription', langs: ['en'] },
-  { id: 'uc-many-sessions', path: 'use-cases/many-sessions/', title: 'ucManyTitle', description: 'ucManyDescription', langs: ['en'] },
-  { id: 'uc-separate-accounts', path: 'use-cases/separate-accounts/', title: 'ucAccTitle', description: 'ucAccDescription', langs: ['en'] },
-  { id: 'compare', path: 'compare/', title: 'cmpTitle', description: 'cmpDescription', langs: ['en'] },
-  { id: 'blog', path: 'blog/', title: 'blogTitle', description: 'blogDescription', langs: ['en'] },
-  { id: 'blog-many-agents', path: 'blog/many-coding-agents/', title: 'post1Title', description: 'post1Description', langs: ['en'], post: '2026-12-12' },
+  { id: 'iphone', path: 'iphone/', title: 'ipTitle', description: 'ipDescription', updated: '2026-12-31' },
+  { id: 'privacy', path: 'privacy/', title: 'privacyTitle', description: 'privacyDescription', updated: POLICY_DATE },
+  { id: 'support', path: 'support/', title: 'supportTitle', description: 'supportDescription', updated: '2026-12-31' },
+  { id: 'use-cases', path: 'use-cases/', title: 'ucTitle', description: 'ucDescription', langs: ['en'], updated: '2026-12-31' },
+  { id: 'uc-many-sessions', path: 'use-cases/many-sessions/', title: 'ucManyTitle', description: 'ucManyDescription', langs: ['en'], updated: '2026-12-31' },
+  { id: 'uc-separate-accounts', path: 'use-cases/separate-accounts/', title: 'ucAccTitle', description: 'ucAccDescription', langs: ['en'], updated: '2026-12-31' },
+  { id: 'uc-phone', path: 'use-cases/phone/', title: 'ucPhoneTitle', description: 'ucPhoneDescription', langs: ['en'], updated: '2026-12-31' },
+  { id: 'compare', path: 'compare/', title: 'cmpTitle', description: 'cmpDescription', langs: ['en'], updated: '2026-12-29' },
+  { id: 'blog', path: 'blog/', title: 'blogTitle', description: 'blogDescription', langs: ['en'], updated: '2026-12-12' },
+  { id: 'blog-many-agents', path: 'blog/many-coding-agents/', title: 'post1Title', description: 'post1Description', langs: ['en'], post: '2026-12-12', updated: '2026-12-12' },
+  // Real in Chinese: the other language of the home page, as a page of text
+  { id: 'home-zh', path: '', title: 'title', description: 'description', langs: ['zh'], updated: '2026-12-31' },
 ];
 // Old addresses of pages that moved: GitHub Pages can't send a 301, so each gets a stub with a canonical link and an
 // immediate refresh to the new page, which search engines treat as a permanent redirect. Not in the sitemap.
@@ -97,7 +104,10 @@ const REDIRECTS = [
   { from: 'lab/', to: '' }, // the home page was made here
   { from: 'ru/lab/', to: 'ru/' },
 ];
-const inLang = (page, lang) => !page.langs || page.langs.includes(lang);
+const LANGS = ['en', 'ru', 'zh'];
+const inLang = (page, lang) => (page.langs || ['en', 'ru']).includes(lang);
+// The home page in each language, for hreflang
+const HOMES = [['en', ''], ['ru', 'ru/'], ['zh-Hans', 'zh/'], ['x-default', '']];
 // The app's version, for the JSON-LD (softwareVersion)
 const VERSION = JSON.parse(readFileSync(path.join(here, '..', 'server', 'package.json'), 'utf8')).version;
 const LICENSE_URL = `${REPO}/blob/main/LICENSE`;
@@ -196,6 +206,7 @@ function storeButton(lang, base, t, cls = 'btn btn-primary') {
 function common(lang, page) {
   const t = T[lang];
   const pagePath = page ? page.path : '';
+  const isHome = !page || page.id === 'home-zh';
   // relative paths up to the site's root and to this language's root
   const base = '../'.repeat((lang === 'en' ? 0 : 1) + (page ? page.path.split('/').filter(Boolean).length : 0));
   const href = (p) => base + t.path + p || './';
@@ -211,22 +222,24 @@ function common(lang, page) {
       homeHref: href(''),
       homeAt: page ? href('') : '', // before the #anchor of one of the home page's sections
       homeTop: page ? href('') : '#top',
-      iphoneHref: href('iphone/'),
-      privacyHref: href('privacy/'),
-      supportHref: href('support/'),
+      iphoneHref: lang === 'zh' ? `${base}iphone/` : href('iphone/'), // /zh/ is one page: the others are the English ones
+      privacyHref: lang === 'zh' ? `${base}privacy/` : href('privacy/'),
+      supportHref: lang === 'zh' ? `${base}support/` : href('support/'),
       blogHref: `${base}blog/`, // the blog is in English; the Russian pages link to it too, labelled «Блог»
       curIphone: page?.id === 'iphone' ? ' aria-current="page"' : '',
       curBlog: page?.id.startsWith('blog') ? ' aria-current="page"' : '',
       langs: `<div class="langs" role="group" aria-label="${esc(t.langLabel)}">` +
-        ['en', 'ru'].map((l) => (l === lang
-          ? `<span aria-current="page" lang="${l}">${l.toUpperCase()}</span>`
-          : `<a href="${base + T[l].path + (inLang(page || {}, l) ? pagePath : '') || './'}" hreflang="${l}" lang="${l}" title="${esc(t.navOtherLabel)}">${l.toUpperCase()}</a>`)).join('') + '</div>',
-      alternates: inLang(page || {}, 'ru')
+        LANGS.map((l) => (l === lang
+          ? `<span aria-current="page" lang="${T[l].lang}">${T[l].langShort}</span>`
+          : `<a href="${base + T[l].path + (inLang(page || {}, l) ? pagePath : '') || './'}" hreflang="${T[l].lang}" lang="${T[l].lang}" title="${esc(T[l].langName)}">${T[l].langShort}</a>`)).join('') + '</div>',
+      alternates: isHome
+        ? HOMES.map(([l, p]) => `<link rel="alternate" hreflang="${l}" href="${siteUrl + p}">\n`).join('')
+        : inLang(page, 'ru')
         ? `<link rel="alternate" hreflang="en" href="${siteUrl + pagePath}">\n<link rel="alternate" hreflang="ru" href="${siteUrl}ru/${pagePath}">\n<link rel="alternate" hreflang="x-default" href="${siteUrl + pagePath}">\n`
         : '',
       otherLocale: T[lang === 'en' ? 'ru' : 'en'].locale,
       ogImage: `${siteUrl}${lang === 'ru' ? 'og-ru.png' : 'og.png'}`,
-      authorName: AUTHOR.name[lang],
+      authorName: AUTHOR.name[lang] || AUTHOR.name.en,
       authorEmail: AUTHOR.email,
       authorLinkedin: AUTHOR.linkedin,
       authorSite: AUTHOR.site,
@@ -261,19 +274,25 @@ function render(lang, page) {
   const { t, href, vars } = common(lang, page);
   const file = page.id === 'iphone' ? 'iphone.html' : `pages/${page.id}.${lang}.html`;
   Object.assign(vars, {
-    pageTitle: `${t[page.title]}${page.id === 'iphone' ? '' : ' · Real'}`,
+    pageTitle: `${t[page.title]}${['iphone', 'home-zh'].includes(page.id) ? '' : ' · Real'}`,
     pageDescription: t[page.description],
     storeBtn: storeButton(lang, vars.base, t),
     ipStoreNote: cfg.iosBetaUrl && !cfg.iosAppUrl ? ` · ${t.storeSoon}` : '', // beside the beta button
     sourceBtn: `<a class="btn" href="${esc(REPO)}" rel="noopener">${GH}${esc(t.source)}</a>`,
     pvMoreHtml: t.pvMore.replace('{privacy}', esc(href('privacy/'))),
-    updatedOn: new Intl.DateTimeFormat(t.locale.replace('_', '-'), { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(POLICY_DATE)),
-    ldTag: page.post ? ldScript(postLd(t, page, vars.url)) : page.id === 'iphone' ? ldScript(iphoneLd(t, vars.url)) : '',
+    updatedOn: new Intl.DateTimeFormat(t.locale.replace('_', '-'), { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(page.updated)),
+    version: VERSION,
+    iosBeta: cfg.iosAppUrl || cfg.iosBetaUrl,
+    dlMac: dlHref('mac', 'page'),
+    dlWin: dlHref('windows', 'page'),
+    ldTag: page.post ? ldScript(postLd(t, page, vars.url)) : page.id === 'iphone' ? ldScript(iphoneLd(t, vars.url)) : page.id === 'home-zh' ? ldScript(appLd(t, vars.url, t.description)) : '',
   });
   const html = template('layout.html', lang).replace('{{content}}', () => template(file, lang))
     .replace(/\{\{phone (\w+) (\w+)( eager)?\}\}/g, (m, screen, alt, eager) => phoneFrame(vars.base, t, screen, alt, eager))
-    // {{href use-cases/many-sessions/}}: a link to another page of this language, relative to this one
-    .replace(/\{\{href ([\w\-/]+)\}\}/g, (m, p) => {
+    // {{href use-cases/many-sessions/}}: a link to another page of this language, relative to this one; {{href compare/ en}}
+    // to the English page from another language
+    .replace(/\{\{href ([\w\-/]+)( en)?\}\}/g, (m, p, en) => {
+      if (en && PAGES.some((x) => x.path === p && inLang(x, 'en'))) return esc(vars.base + p);
       if (!PAGES.some((x) => x.path === p && inLang(x, lang))) throw new Error(`site/src/${file}: no page ${p} in ${lang}`);
       return esc(href(p));
     });
@@ -351,27 +370,10 @@ function renderHome(lang) {
     apple: APPLE,
     win: WIN,
     // The name search engines put above the site's results.
-    ldTag: ldScript({ '@context': 'https://schema.org', '@type': 'WebSite', name: 'Real: Agent Spaces', alternateName: ['Real Agent Spaces', 'real-agents.dev'], url: siteUrl }) + ldScript({
-      '@context': 'https://schema.org',
-      '@type': 'SoftwareApplication',
-      name: 'Real',
-      alternateName: ['Real: Agent Spaces', 'real-app'],
-      description,
-      url: vars.url,
-      softwareVersion: VERSION,
-      inLanguage: lang,
-      operatingSystem: 'macOS 13.3 or later (Apple silicon), Windows 10 (version 1903 or later) or 11 (x64)',
-      applicationCategory: 'DeveloperApplication',
-      author: { '@type': 'Person', name: AUTHOR.name.en, url: AUTHOR.site, sameAs: [AUTHOR.linkedin] },
-      softwareRequirements: `At least one of these coding agents, installed: ${AGENTS.join(', ')}`,
-      license: 'https://opensource.org/licenses/MIT',
-      isAccessibleForFree: true,
-      offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
-      sameAs: [REPO, 'https://apps.microsoft.com/detail/9nd6cbgjtv7x'],
+    // Google reads it from the site's root only, and og:site_name on every page says the same.
+    ldTag: (lang === 'en' ? ldScript({ '@context': 'https://schema.org', '@type': 'WebSite', name: 'Real: Agent Spaces', alternateName: ['Real Agent Spaces', 'real-agents.dev'], url: siteUrl }) : '') + ldScript({
+      ...appLd(t, vars.url, description),
       ...(showDl ? { interactionStatistic: { '@type': 'InteractionCounter', interactionType: 'https://schema.org/DownloadAction', userInteractionCount: downloads } } : {}),
-      image: vars.ogImage,
-      screenshot: `${siteUrl}media/home/hero-mac-2560.webp`,
-      downloadUrl: [cfg.downloadUrl, cfg.downloadUrlWindows],
     }) + ldScript({
       '@context': 'https://schema.org',
       '@type': 'FAQPage',
@@ -382,7 +384,32 @@ function renderHome(lang) {
   return fill(template('home/index.html', lang, { home: true }), vars, 'home/index.html', lang);
 }
 
-// Real for iPhone in search results: a free MobileApplication that needs Real for Mac
+// The app in search results, on the home page in each language
+function appLd(t, url, description) {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'SoftwareApplication',
+    name: 'Real',
+    alternateName: ['Real: Agent Spaces', 'real-app'],
+    description,
+    url,
+    softwareVersion: VERSION,
+    inLanguage: t.lang,
+    operatingSystem: 'macOS 13.3 or later (Apple silicon), Windows 10 (version 1903 or later) or 11 (x64)',
+    applicationCategory: 'DeveloperApplication',
+    author: { '@type': 'Person', name: AUTHOR.name.en, url: AUTHOR.site, sameAs: [AUTHOR.linkedin] },
+    softwareRequirements: `At least one of these coding agents, installed: ${AGENTS.join(', ')}`,
+    license: 'https://opensource.org/licenses/MIT',
+    isAccessibleForFree: true,
+    offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+    sameAs: [REPO, 'https://apps.microsoft.com/detail/9nd6cbgjtv7x'],
+    image: `${siteUrl}${t.lang === 'ru' ? 'og-ru.png' : 'og.png'}`,
+    screenshot: `${siteUrl}media/home/hero-mac-2560.webp`,
+    downloadUrl: [cfg.downloadUrl, cfg.downloadUrlWindows],
+  };
+}
+
+// Real for iPhone in search results: a free MobileApplication that needs Real on a computer
 function iphoneLd(t, url) {
   return {
     '@context': 'https://schema.org',
@@ -394,7 +421,7 @@ function iphoneLd(t, url) {
     operatingSystem: 'iOS 26',
     applicationCategory: 'DeveloperApplication',
     author: { '@type': 'Person', name: AUTHOR.name.en, url: AUTHOR.site },
-    softwareRequirements: 'Real for Mac on a Mac with Apple silicon',
+    softwareRequirements: 'Real on a Mac with Apple silicon, a Windows PC or a Linux server',
     license: 'https://opensource.org/licenses/MIT',
     isAccessibleForFree: true,
     offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
@@ -434,15 +461,17 @@ ${meHead}<link rel="icon" href="${basePath}favicon.ico" sizes="32x32"><link rel=
 `;
 }
 
-// every page in both languages, each with its alternates
+// Every page in its languages, each with its alternates. lastmod is the day its text changed, not the day of the build:
+// search engines stop believing a date that is always today.
 const urlEntry = (page) => {
   const p = page ? page.path : '';
-  if (page && !inLang(page, 'ru')) return `  <url><loc>${siteUrl}${p}</loc><lastmod>${today}</lastmod></url>\n`;
-  const alt = `
-    <xhtml:link rel="alternate" hreflang="en" href="${siteUrl}${p}"/>
-    <xhtml:link rel="alternate" hreflang="ru" href="${siteUrl}ru/${p}"/>
-    <xhtml:link rel="alternate" hreflang="x-default" href="${siteUrl}${p}"/>`;
-  return ['', 'ru/'].map((l) => `  <url><loc>${siteUrl}${l}${p}</loc><lastmod>${today}</lastmod>${alt}\n  </url>\n`).join('');
+  const lastmod = `<lastmod>${page ? page.updated : HOME_UPDATED}</lastmod>`;
+  const link = (l, to) => `\n    <xhtml:link rel="alternate" hreflang="${l}" href="${siteUrl}${to}"/>`;
+  const homes = HOMES.map(([l, to]) => link(l, to)).join('');
+  if (page?.id === 'home-zh') return `  <url><loc>${siteUrl}zh/</loc>${lastmod}${homes}\n  </url>\n`;
+  if (page && !inLang(page, 'ru')) return `  <url><loc>${siteUrl}${p}</loc>${lastmod}</url>\n`;
+  const alt = page ? link('en', p) + link('ru', `ru/${p}`) + link('x-default', p) : homes;
+  return ['', 'ru/'].map((l) => `  <url><loc>${siteUrl}${l}${p}</loc>${lastmod}${alt}\n  </url>\n`).join('');
 };
 const sitemap = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
@@ -482,8 +511,11 @@ lose track of which session is waiting for them.
 
 - Someone runs many coding-agent sessions at once (${AGENTS.join(', ')})
   and wants to see which one is working and which one waits for an answer, across all projects, in one window.
-- Someone needs separate Claude Code or Codex accounts side by side (work and personal, several clients) on one Mac.
-- Someone wants to answer their coding agents from an iPhone without an account or a VPN, end-to-end encrypted.
+- Someone needs separate Claude Code or Codex accounts side by side (work and personal, several clients) on one
+  Mac or Windows PC.
+- Someone wants to answer their coding agents from a phone: an iPhone app (beta) or any phone's browser, with no account
+  with Real, end-to-end encrypted through Real's relay.
+- Someone runs Claude Code on another provider (DeepSeek, Kimi, GLM, Qwen) next to a Claude account.
 - Someone wants to keep using the official CLIs: every chat in Real is the agent's own session, which can go on in a
   terminal without Real.
 
@@ -546,6 +578,7 @@ ${strip(e.ipLede)} ${e.ipFacts}.${cfg.iosBetaUrl && !cfg.iosAppUrl ? `\n\nBeta o
 
 - ${pageLink('uc-many-sessions')}
 - ${pageLink('uc-separate-accounts')}
+- ${pageLink('uc-phone')}
 - ${pageLink('compare')}
 
 ## Blog
@@ -554,8 +587,9 @@ ${strip(e.ipLede)} ${e.ipFacts}.${cfg.iosBetaUrl && !cfg.iosAppUrl ? `\n\nBeta o
 
 ## Pages
 
-- [Real (English)](${siteUrl}): ${e.description}
-- [Real (Русский)](${siteUrl}ru/): ${T.ru.description}
+- [Real (English)](${siteUrl}): ${NEXT ? e.description : e.descriptionFull}
+- [Real (Русский)](${siteUrl}ru/): ${NEXT ? T.ru.description : T.ru.descriptionFull}
+- [Real (简体中文)](${siteUrl}zh/): ${T.zh.description}
 - [Real for iPhone](${siteUrl}iphone/): ${e.ipDescription}
 - [Privacy Policy](${siteUrl}privacy/): ${e.privacyDescription}
 - [Support](${siteUrl}support/): ${e.supportDescription} Issues: ${REPO}/issues
@@ -565,10 +599,10 @@ ${strip(e.ipLede)} ${e.ipFacts}.${cfg.iosBetaUrl && !cfg.iosAppUrl ? `\n\nBeta o
 await rm(dist, { recursive: true, force: true });
 await cp(path.join(here, 'static'), dist, { recursive: true, filter: (f) => !f.endsWith('.DS_Store') && !f.endsWith(path.join('live', 'README.md')) });
 for (const [name, text] of Object.entries(ASSETS)) await writeFile(path.join(dist, name), text);
-for (const lang of ['en', 'ru']) {
+for (const lang of LANGS) {
   const dir = path.join(dist, T[lang].path);
   await mkdir(dir, { recursive: true });
-  await writeFile(path.join(dir, 'index.html'), renderHome(lang));
+  if (lang !== 'zh') await writeFile(path.join(dir, 'index.html'), renderHome(lang));
   for (const page of PAGES.filter((p) => inLang(p, lang))) {
     await mkdir(path.join(dir, page.path), { recursive: true });
     await writeFile(path.join(dir, page.path, 'index.html'), render(lang, page));

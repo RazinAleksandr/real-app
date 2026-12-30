@@ -1,0 +1,82 @@
+<!-- /zh/: Real in Chinese, one page of text for a reader in China. Facts: docs/guide.md and README.zh-CN.md (0.13.0).
+     The relay's reachability from the mainland: measured on 2026-12-30 from eight data centres there; test again and
+     change #phone when the relay gets another address. -->
+<article class="doc">
+  <h1>在一个窗口里管理 Claude Code、Codex 等编程智能体的会话</h1>
+  <p class="doc-date">更新于 {{updatedOn}} · Real {{version}}</p>
+  <p class="doc-lede">Real 是一款免费、开源（MIT）的桌面应用，支持 Mac 和 Windows。它把 Claude Code、Codex、Google Antigravity、Qwen Code、Kimi Code 和 OpenCode 的会话按项目放在一起，等你回复的排在最前面。不在电脑前时，可以用手机回复。</p>
+  <p><a class="btn btn-primary" href="{{dlMac}}" data-dl="Real.dmg">下载 Mac 版</a> <a class="btn" href="{{dlWin}}" data-dl="Real-Setup.exe">下载 Windows 版</a> <a class="btn" href="{{repo}}" rel="noopener">GitHub</a></p>
+  <figure class="doc-fig">
+    <img src="{{base}}media/map.webp" width="1280" height="800" alt="Real 的地图（示例数据）：三个 Space，每个 Space 里是项目和会话，一个会话正在工作，一个在等待回复" decoding="async">
+    <figcaption>地图：所有项目的会话在一个画面里。蓝色表示正在工作，黄色表示在等你。图中为示例数据。</figcaption>
+  </figure>
+
+  <h2 id="why">会话开多了，哪个在等你？</h2>
+  <p>同时开着五六个终端，很容易漏掉其中一个：它问了你一个问题，然后就一直停在那里。Real 的首页会列出这些会话和智能体的最后一条消息。按 <kbd>⇧⌘I</kbd> 可以直接打开等得最久的那个，电脑上也会弹出通知。</p>
+  <p>按 <kbd>⌘K</kbd> 可以搜索历史会话的内容，包括安装 Real 之前的会话。最多可以把 12 个会话并排显示。</p>
+  <p>会话由智能体自己保存。不打开 Real，也能在终端里继续，例如 Claude Code 用 <code>claude --resume</code>。</p>
+
+  <h2 id="agents">支持哪些智能体</h2>
+  <div class="doc-table">
+    <table>
+      <thead><tr><th scope="col">智能体</th><th scope="col">登录方式</th><th scope="col">每个 Space 单独账号</th><th scope="col">会话分叉（fork）</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Claude Code</th><td>Claude 账号，或其他服务商的 API 地址和密钥</td><td>支持</td><td>支持</td></tr>
+        <tr><th scope="row">Codex</th><td>ChatGPT 账号</td><td>支持</td><td>支持</td></tr>
+        <tr><th scope="row">Qwen Code</th><td>在会话里输入 <code>/auth</code>：阿里云百炼、OpenRouter 或兼容 OpenAI 接口的密钥</td><td>不支持</td><td>不支持</td></tr>
+        <tr><th scope="row">Kimi Code</th><td>在会话里输入 <code>/login</code> 登录 Kimi 账号，或在配置文件里填写密钥</td><td>不支持</td><td>不支持</td></tr>
+        <tr><th scope="row">OpenCode 2</th><td>不登录也能用它的免费模型；输入 <code>/connect</code> 添加服务商</td><td>不支持</td><td>不支持</td></tr>
+        <tr><th scope="row">Google Antigravity</th><td>Google 账号</td><td>不支持</td><td>不支持</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>需要先在电脑上装好至少一个编程智能体（Agent）。会话分叉是指带着当前的对话内容另开一个新会话，原会话不变。</p>
+  <p>电脑上已有的 Claude Code、Codex、Qwen Code、Kimi Code 和 OpenCode 会话会按文件夹出现在 Real 里，Antigravity 只显示从 Real 里新建的会话。Claude Code 如果正开在另一个终端里，在那里输入 <code>/bg</code>，就可以把会话交给 Real 继续。</p>
+
+  <h2 id="providers">Claude Code 接入 DeepSeek、Kimi、GLM、Qwen</h2>
+  <p>如果服务商提供兼容 Anthropic 的接口，可以在 Real 里把它添加为一个账号：<b>Add Account… → Claude → Another provider</b>，填入接口地址、API 密钥，模型名可选填。这个账号可以给整个 Space 用，也可以只给某一个会话用。它的配置放在单独的文件夹里，原来的 Claude 登录不受影响。</p>
+
+  <h2 id="accounts">公司账号和个人账号同时在线</h2>
+  <p>Real 用 Space 区分不同的工作，例如一家公司、一个客户或自己的项目。每个 Space 对应一个文件夹，可以有自己的 Claude Code 账号和 Codex 账号，切换 Space 时不用退出再登录。</p>
+  <figure class="doc-fig">
+    <img src="{{base}}media/account.webp" width="924" height="714" alt="Acme 这个 Space 的账号窗口（示例数据），每个智能体一个标签页" loading="lazy" decoding="async">
+    <figcaption>Space 的账号设置。Real 的界面是英文。</figcaption>
+  </figure>
+
+  <h2 id="phone">用手机查看和回复</h2>
+  <p>手机上能看到电脑里的会话，可以回复、批准操作，也可以新建会话。iPhone 应用正在 <a href="{{iosBeta}}">TestFlight</a> 测试（需要 iOS 26），安卓暂时没有应用，可以用手机浏览器访问。会话在电脑上运行，所以电脑要开着。</p>
+  <p>在中国大陆使用时，连接方式要注意：</p>
+  <ul>
+    <li>iPhone 应用和扫码远程访问默认经过 Real 的中继服务器。2026 年 12 月 30 日，我们从大陆的 8 个机房节点测试，都连不上这台服务器。在大陆网络下，请当作它不可用，iPhone 应用的通知也依赖它。</li>
+    <li>手机和电脑在同一个 Wi‑Fi 下，可以不经过中继，直接用手机浏览器打开：在电脑上点 Remote → <b>Local network and Tailscale</b> → <b>Allow on this network</b>，再用手机扫码。这种连接没有加密，请只在可信的网络里使用。iPhone 应用不支持这种方式。</li>
+    <li>人在外面时，可以把手机和电脑加入同一个 Tailscale 网络，同样用浏览器打开；也可以<a href="{{repo}}/blob/main/relay/README.md" rel="noopener">自己部署中继</a>（英文文档）。它运行在 Cloudflare Workers 上，要绑定自己的域名，默认的 workers.dev 地址在大陆很可能同样连不上。</li>
+  </ul>
+  <p>经过中继时，手机和电脑之间是端到端加密，中继看不到内容。</p>
+
+  <h2 id="unfinished">找出做到一半的任务</h2>
+  <p>有时智能体写了“下一步做登录”就停了，你也忘了回来。打开 Proactive 后，Real 会查看最近的会话，找出没回复的问题和没做完的工作，并拟好下一条消息。你点了 Yes 才会发送。</p>
+  <p>这个功能默认关闭，需要为每个 Space 单独开启。检查时会把会话的片段发给 Claude Haiku，如果没有登录 Claude，就发给 Codex，用的是你自己的账号。</p>
+
+  <h2 id="install">安装</h2>
+  <p>Mac 需要 Apple 芯片和 macOS 13.3 或更高版本。可以下载 <a href="{{dlMac}}" data-dl="Real.dmg">Real.dmg</a>，也可以用 Homebrew：</p>
+  <pre><code>brew install --cask razinaleksandr/real/real</code></pre>
+  <p>Windows 需要 Windows 10（1903 或更高版本）或 Windows 11，x64。可以从 <a href="https://apps.microsoft.com/detail/9nd6cbgjtv7x" rel="noopener">Microsoft Store</a> 安装（需要 Windows 10 2004 或更高版本），也可以下载 <a href="{{dlWin}}" data-dl="Real-Setup.exe">Real-Setup.exe</a>。Real-Setup.exe 还没有代码签名，如果 Windows 弹出“Windows 已保护你的电脑”，点“更多信息”，再点“仍要运行”。</p>
+  <p>第一次打开时，点左侧的 <b>+</b>，选一个平时工作的文件夹。里面的子文件夹会成为项目，在这些文件夹里运行过的会话也会列出来。</p>
+
+  <h2 id="faq">常见问题</h2>
+  <dl class="doc-qa">
+    <dt>Real 有中文界面吗？</dt>
+    <dd>还没有，目前是英文界面。GitHub 上有<a href="{{repo}}/blob/main/README.zh-CN.md" rel="noopener">中文 README</a>。</dd>
+    <dt>Real 收费吗？需要注册吗？</dt>
+    <dd>免费，不需要注册，应用里也没有遥测。智能体和模型的费用由各自的服务商收取。</dd>
+    <dt>代码会传到 Real 的服务器吗？</dt>
+    <dd>不会。Real 在你的电脑上运行，智能体直接连接各自的服务商。只有用手机远程连接，或连接另一台电脑上的 Real 时，会话内容才经过中继，而且是端到端加密。</dd>
+    <dt>能看 diff、提 PR 吗？</dt>
+    <dd>不能，Real 也不会自动创建 worktree。需要这些功能的话，Orca 或 T3 Code 更合适，可以看<a href="{{href compare/ en}}">对比页</a>（英文）。</dd>
+    <dt>Windows 版和 Mac 版有什么区别？</dt>
+    <dd>Windows 版暂时没有每个 Space 的独立桌面、VS Code 集成，以及可在任意应用中用 ⌥Space 唤起的输入框。快捷键大多是把 ⌘ 换成 Ctrl，个别不同，例如并排显示会话是 Ctrl+Shift+E。</dd>
+    <dt>支持 Linux 吗？</dt>
+    <dd>没有 Linux 桌面版。可以在 Linux 服务器或 Docker 里运行，再用浏览器打开。</dd>
+  </dl>
+  <p>遇到问题，可以在 <a href="{{repo}}/issues" rel="noopener">GitHub 上提 issue</a>，中文或英文都可以。</p>
+</article>

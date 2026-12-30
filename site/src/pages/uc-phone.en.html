@@ -1,0 +1,69 @@
+<!-- /use-cases/phone/: the question "how do I use Claude Code / Codex from my phone?". The makers' own ways first, from
+     their docs (links in Sources, checked on 2026-12-31), then Real 0.13.0, from docs/guide.md (Phone). -->
+<article class="doc">
+  <h1>How to use Claude Code and Codex from your phone</h1>
+  <p class="doc-date">Updated {{updatedOn}} · written by the author of Real</p>
+  <p class="doc-lede">In every way described here the agent keeps running on your computer, and the phone shows its chats and sends your answers. If you use only Claude Code or only Codex, start with what its maker offers. Real is for when you use several agents or accounts and want one list on the phone.</p>
+
+  <h2 id="ways">Four ways to do it</h2>
+  <div class="doc-table">
+    <table>
+      <thead>
+        <tr><th scope="col">Way</th><th scope="col">Agents</th><th scope="col">On the phone</th><th scope="col">What it needs</th></tr>
+      </thead>
+      <tbody>
+        <tr><th scope="row">Claude Code Remote Control</th><td>Claude Code</td><td>The Claude app (iOS, Android) or a browser</td><td>A paid Claude plan (on Team and Enterprise an Owner turns it on first). It doesn't work with an API key, Amazon Bedrock or another provider's address</td></tr>
+        <tr><th scope="row">Codex in the ChatGPT app</th><td>Codex</td><td>The ChatGPT app (iOS, Android)</td><td>The ChatGPT desktop app open on a Mac or a Windows PC, with the same account and workspace on both</td></tr>
+        <tr><th scope="row">SSH and tmux</th><td>Any agent in a terminal</td><td>An SSH app</td><td>An SSH server on the computer and a network that reaches it, such as Tailscale</td></tr>
+        <tr class="us"><th scope="row">Real</th><td>Claude Code, Codex, Google Antigravity, Qwen Code, Kimi Code, OpenCode</td><td>An iPhone app in beta, or any phone's browser</td><td>Real running on a Mac, a Windows PC or a Linux server. No account with Real</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 id="claude">Claude Code: Remote Control</h2>
+  <p>In a session that is already open, type <code>/remote-control</code>. To let the phone start new sessions in a folder, run <code>claude remote-control</code> there and leave it running. Then open the address it prints on the phone. For a QR code, press the spacebar, or run <code>/remote-control</code> again in an open session. In <code>/config</code> you can turn on push notifications for questions and permission prompts.</p>
+  <p>Closing the terminal takes the session offline.</p>
+
+  <h2 id="codex">Codex: the ChatGPT app</h2>
+  <p>In the ChatGPT desktop app, open Settings → Connections → <b>Control this Mac or PC</b>, press <b>Set up</b> and scan the QR code with the phone. The computer has to stay awake with the app open. You can't set this up from the Codex CLI alone.</p>
+
+  <h2 id="ssh">Any agent: SSH and tmux</h2>
+  <p>Start the agent inside <code>tmux</code>, connect from an SSH app on the phone and run <code>tmux attach</code>. The session survives a lost connection. You read a full terminal on a small screen, and notifications are yours to set up.</p>
+
+  <h2 id="real">Several agents in one list: Real</h2>
+  <p>Real is a free, open-source app for Mac and Windows that keeps the chats of six coding agents by project. The phone gets the same list: the chats waiting for your answer come first, the longest waiting on top.</p>
+  <figure class="doc-fig doc-fig-narrow">
+    <img src="{{base}}media/iphone-home-780.webp" width="780" height="1695" alt="Real for iPhone, sample data: a chat that needs an answer at the top, then the Spaces Northwind, Research and Personal" loading="lazy" decoding="async">
+    <figcaption>The first screen of the iPhone app, with sample data.</figcaption>
+  </figure>
+  <ol>
+    <li>Install <a href="{{homeHref}}">Real</a> on the computer where your agents run. Press <b>+</b> in the left bar and pick a folder you work in, and the chats that ran there show up.</li>
+    <li>In the same <b>+</b> menu choose <b>Connect iPhone…</b>. A QR code appears. It works once, for 10 minutes, and a new one comes by itself.</li>
+    <li>On an iPhone with iOS 26, install the beta from <a href="{{iosBeta}}">TestFlight</a> and tap <b>Scan QR Code</b>. On Android, or without the app, scan the same code with the camera: Real opens in the browser.</li>
+    <li>Open a chat. <b>Chat</b> shows messages, with the agent's questions as buttons. <b>Terminal</b> shows the session itself, with Esc, Tab and the arrows above the keyboard. You can also start a new chat with any agent installed on the computer.</li>
+  </ol>
+  <p>The iPhone app notifies you when a chat needs an answer or finishes longer work. With a Mac, it waits until you have been away from the keyboard and mouse for two minutes. In a browser opened from the QR code, turn notifications on under Home → This device; on an iPhone, add Real to the Home Screen first (<a href="{{repo}}/blob/main/docs/guide.md#in-a-phones-browser" rel="noopener">the guide</a>).</p>
+  <p>The phone reaches the computer through Real's relay. The two encrypt the traffic end to end, so the relay can't read it. You can run your own relay. You can also skip it and open Real in the phone's browser over Wi‑Fi or Tailscale. Over plain Wi‑Fi the traffic is not encrypted, so do that only on a network you trust. Phone access is off until you turn it on.</p>
+
+  <h2 id="limits">Limits</h2>
+  <ul>
+    <li>The computer has to be on and awake, with Real running. A Linux server that stays on works too.</li>
+    <li>There is no Android app yet. On Android you use Real in the browser, and pair it from the same <b>Connect iPhone…</b> window.</li>
+    <li>Boards don't open on the phone.</li>
+    <li>From mainland China the default relay did not answer when we tested it on December 30, 2026. There, open Real in the phone's browser over the same Wi‑Fi or Tailscale. The iPhone app always needs a relay it can reach.</li>
+  </ul>
+
+  <h2 id="more">More</h2>
+  <ul>
+    <li><a href="{{iphoneHref}}">Real for iPhone, screen by screen</a></li>
+    <li><a href="{{href use-cases/many-sessions/}}">Run multiple Claude Code and Codex sessions and see which one waits</a></li>
+    <li><a href="{{href compare/}}">Claude Code apps compared: Orca, T3 Code, Conductor, Real</a>, with which phones each one supports</li>
+  </ul>
+
+  <h2 id="sources">Sources</h2>
+  <ul class="doc-src">
+    <li>Claude Code: <a href="https://code.claude.com/docs/en/remote-control" rel="noopener">Remote Control</a></li>
+    <li>Codex: <a href="https://learn.chatgpt.com/docs/remote-connections" rel="noopener">Remote connections</a></li>
+    <li>Real: <a href="{{repo}}/blob/main/docs/guide.md#phone-remote" rel="noopener">Phone, in the guide</a>, <a href="{{repo}}/blob/main/relay/README.md" rel="noopener">the relay and how to host it</a></li>
+  </ul>
+</article>

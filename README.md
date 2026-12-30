@@ -9,11 +9,20 @@ notification on your iPhone and answer there.
 
 <p><a href="docs/guide.md"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/needs-you-phone.webp"><img width="100%" src="demo/assets/readme/needs-you.webp" alt="Home in Real, the block Needs you: chats that wait for an answer. Each card has the chat’s name, how long ago it stopped, the agent’s last message, and its client and project."></picture></a></p>
 
-**Real** is a free, open-source desktop app for running many Claude Code and Codex chats at once, on Mac and Windows. It
-keeps the chats of your coding agents by project, next to a journal and a whiteboard the agents can use too. It runs
-Claude Code, Codex, Google Antigravity, Qwen Code, Kimi Code and OpenCode.
+**Real** is a free, open-source desktop app for Mac and Windows that runs Claude Code, Codex, Google Antigravity, Qwen Code,
+Kimi Code and OpenCode in one window. It keeps their chats by project, next to a journal and a whiteboard the agents can
+use too, and you can answer from your phone.
 
 [Website](https://real-agents.dev/) · [Guide](docs/guide.md) · [Releases](https://github.com/RazinAleksandr/real-app/releases) · **English** · [Русский](README.ru.md) · [简体中文](README.zh-CN.md)
+
+## Your agents on your phone
+
+The same chats open in the iPhone app (beta) and in any phone's browser: scan one QR code, without signing up. Read what the
+agent did, tap an answer to its question, or start a new chat on the computer. The iPhone app (iOS 26) notifies you when a
+chat needs an answer.
+
+It works with a Mac and with a Windows PC, and the computer has to be on. [How to set it up](docs/guide.md#phone-remote), and
+[other ways to use Claude Code and Codex from a phone](https://real-agents.dev/use-cases/phone/).
 
 ## Find a chat from two weeks ago
 
@@ -57,8 +66,6 @@ Yes just puts the draft in the chat for you to finish. This is called Proactive.
   On Windows the map is Ctrl+G and the chats side by side are Ctrl+Shift+E.
 - Chats stay the agents' own sessions. `claude --resume`, for example, opens a Claude Code chat without Real.
 - You can move a chat to another Space. It keeps its folder and account.
-- Your phone shows the same chats, in the iPhone app (beta) or in the browser. It works with a Mac and with a
-  Windows PC, and the computer has to be on.
 
 <p><a href="https://real-agents.dev/media/clip.mp4"><img width="100%" src="demo/assets/readme/demo.gif" alt="Real in 15 seconds, with sample data: answer a chat from the phone while the Map shows every Space; the agent explains a bug with sticky notes on the board; the journal on the Mac and the phone; Proactive suggests the next step and the chat starts working. Click for the video."></a></p>
 
@@ -97,6 +104,8 @@ up in them.
 
 - The app has no sign-up and no telemetry. It checks GitHub for updates. The download links here
   [count downloads](https://real-agents.dev/privacy/). A phone connects through our relay, end-to-end encrypted.
+  From mainland China that relay did not answer in our test: there, open Real in
+  the phone's browser over the same Wi‑Fi or Tailscale. The iPhone app always needs a relay.
 - An agent in one Space can see the list of chats in the other Spaces and write to them.
 - In a new Real, agents start in their own Auto mode: they do routine work without asking and ask before what they find
   risky. You can choose another mode for each chat.
