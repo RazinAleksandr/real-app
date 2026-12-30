@@ -269,6 +269,7 @@ func offline() throws {
   check("New chat offers the agents the Mac has installed, Claude Code first; an unknown one is left out",
     six.agentKinds == ["claude", "codex", "qwen", "kimi"] && !six.offers("future-agent") && !six.offers("opencode"))
   check("a Mac without the new agents offers none of them", old.agentKinds == ["claude", "codex"] && Space(id: "x", title: "x", root: nil, projects: nil, virtual: nil, accounts: nil).agentKinds == ["claude"])
+  check("a Mac without closed Spaces: nothing to switch", old.closed == nil)
   check("an agent that signs in inside its chat: how, and the model it runs",
     six.accounts?["qwen"]?.signIn == "terminal" && six.accounts?["qwen"]?.label == "qwen3-coder-plus" && six.accounts?["kimi"]?.loggedIn == false
       && AgentKind.signInCommand("kimi") == "/login" && AgentKind.name("opencode") == "OpenCode")
@@ -550,6 +551,12 @@ func e2e(_ link: String, second: String? = nil) async {
     check("New project from the phone: a folder in the Space's", p.id == "api", p.id)
     let listed = try await api.spaces().first { $0.id == sp.id }?.projects?.map(\.id) ?? []
     check("the new project is in the Space's projects", listed.contains("api"), listed.joined(separator: ","))
+    var closed = [sp.closed]
+    for on in [true, false] {
+      closed.append(try await api.setSpaceClosed(sp.id, on).closed)
+      closed.append(try await api.spaces().first { $0.id == sp.id }?.closed)
+    }
+    check("the phone closes a Space to other Spaces and opens it", closed == [false, true, true, false, false], "\(closed)")
   } catch {
     check("New Space and project from the phone", false, "\(error)")
   }

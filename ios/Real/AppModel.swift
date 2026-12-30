@@ -431,7 +431,7 @@ final class AppModel {
       var id = base
       var n = 2
       while spaces.contains(where: { $0.id == id }) || id == "other" { (id, n) = ("\(base)-\(n)", n + 1) }
-      let space = Space(id: id, title: title, root: NewSpace.tilde(root), projects: [], virtual: nil, accounts: nil)
+      let space = Space(id: id, title: title, root: NewSpace.tilde(root), projects: [], virtual: nil, accounts: nil, closed: false)
       withAnimation(.snappy) { spaces.insert(space, at: spaces.firstIndex { $0.isOther } ?? spaces.count) }
       return id
     }
@@ -458,7 +458,7 @@ final class AppModel {
       let p = Project(id: name, title: name, agentCount: 0, lastActive: nil)
       let sp = spaces[k]
       withAnimation(.snappy) {
-        spaces[k] = Space(id: sp.id, title: sp.title, root: sp.root, projects: (sp.projects ?? []) + [p], virtual: sp.virtual, accounts: sp.accounts)
+        spaces[k] = Space(id: sp.id, title: sp.title, root: sp.root, projects: (sp.projects ?? []) + [p], virtual: sp.virtual, accounts: sp.accounts, closed: sp.closed)
       }
       return name
     }
@@ -469,6 +469,20 @@ final class AppModel {
       rebuild()
     }
     return p.id
+  }
+
+  /// Closed to other Spaces, on or off (`PATCH /api/spaces/:id`); the machine's refusal comes back as its `APIError`.
+  func setClosed(_ spaceId: String, _ closed: Bool) async throws {
+    if isDemo {
+      if let k = spaces.firstIndex(where: { $0.id == spaceId }) { spaces[k].closed = closed }
+      return
+    }
+    guard let m = machine(for: spaceId), let api = m.api else { throw NotConnected() }
+    _ = try await api.setSpaceClosed(spaceId, closed)
+    if let list = try? await m.rawAPI?.spaces() {
+      m.spaces = list
+      rebuild()
+    }
   }
 
   /// The Mac's checks of a new Space (server/lib/spaces.js createSpace), for the demo.

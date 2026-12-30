@@ -131,8 +131,8 @@ export class Journal extends EventEmitter {
 
   // Newest first. space/project narrow it (project "" or "general": the Space's General); a chat stands for its
   // project (or its Space's General), cwd for the Space and project of a folder (`orbit notes` run in a project);
-  // q searches the text.
-  list({ spaceId, projectId, agentId, cwd, q, limit } = {}) {
+  // q searches the text; sees: only the notes it lets through (lib/closed-spaces.js).
+  list({ spaceId, projectId, agentId, cwd, q, limit, sees } = {}) {
     if (agentId) {
       const a = this.registry.get(agentId);
       if (!a || a.spaceId === OTHER_SPACE) return { notes: [], total: 0 };
@@ -144,6 +144,7 @@ export class Journal extends EventEmitter {
     }
     const needle = String(q || '').trim().toLowerCase();
     let out = [...this.notes.values()];
+    if (sees) out = out.filter(sees);
     if (spaceId === 'unsorted') out = out.filter((n) => !n.spaceId);
     else if (spaceId) out = out.filter((n) => n.spaceId === spaceId);
     if (projectId === 'general' || projectId === '') out = out.filter((n) => !n.projectId);
@@ -310,7 +311,7 @@ export class Journal extends EventEmitter {
       placedBy: place.spaceId || (inSpace && !auto) ? 'user' : null, placing: auto, reason: null, confidence: null, attachments: [],
       ...(remind && { remindAt: remind }),
       // Nothing to read yet (a recording to come): placed when its words arrive.
-      ...(!place.spaceId && !words && { placeLater: { spaceId: context?.spaceId || null, within: inSpace?.id || null } }),
+      ...(!place.spaceId && !words && !context?.sees && { placeLater: { spaceId: context?.spaceId || null, within: inSpace?.id || null } }),
     };
     // Nothing to read (only attachments to come) and no place: it goes where the user was.
     if (!n.spaceId && !auto && context?.spaceId && getSpace(context.spaceId)) Object.assign(n, { spaceId: getSpace(context.spaceId).id, placedBy: 'auto', reason: 'Where you were when you wrote it' });
@@ -461,12 +462,13 @@ export class Journal extends EventEmitter {
     this.save({ ...n, ...out, placing: false, placedBy: out.spaceId ? 'auto' : null, updatedAt: Date.now() });
   }
 
+  // context.sees: only the Spaces and chats it lets through count (a note written by an agent, lib/closed-spaces.js).
   // haiku picks the place. → { spaceId, projectId, confidence, reason } or null when it fails. The recent chats tell it
   // what each project is about. context.within: only that Space's projects are offered.
   async classify(text, context = {}, attachments = [], signal) {
-    const spaces = loadSpaces().filter((s) => s.id !== OTHER_SPACE && (!context.within || s.id === context.within));
+    const spaces = loadSpaces().filter((s) => s.id !== OTHER_SPACE && (!context.within || s.id === context.within) && (!context.sees || context.sees({ spaceId: s.id })));
     if (!spaces.length) return null;
-    const chats = this.registry.list().filter((a) => !a.archived && a.spaceId !== OTHER_SPACE && (!context.within || a.spaceId === context.within)).slice(0, MAX_CHATS);
+    const chats = this.registry.list().filter((a) => !a.archived && a.spaceId !== OTHER_SPACE && (!context.within || a.spaceId === context.within) && (!context.sees || context.sees(a))).slice(0, MAX_CHATS);
     const prompt = this.buildPrompt(text, spaces, chats, context, attachments);
     fs.mkdirSync(CLASSIFY_DIR, { recursive: true });
     const r = await run(
@@ -495,7 +497,7 @@ export class Journal extends EventEmitter {
     const now = Date.now();
     const here = context.agentId ? this.registry.get(context.agentId) : null;
     const hereSpace = context.spaceId ? getSpace(context.spaceId) : here ? getSpace(here.spaceId) : null;
-    const examples = this.examples.slice(-MAX_EXAMPLES).map((e) => `- "${clip(e.text, 160)}" → ${e.spaceId} / ${e.projectId || 'General'}`);
+    const examples = this.examples.filter((e) => !context.sees || context.sees(e)).slice(-MAX_EXAMPLES).map((e) => `- "${clip(e.text, 160)}" → ${e.spaceId} / ${e.projectId || 'General'}`);
     const kinds = [...new Set(attachments.map((f) => f.kind))];
     return [
       'You file notes in Real, a workspace of coding agents organised as Space → project.',
@@ -525,7 +527,7 @@ export class Journal extends EventEmitter {
   // Without haiku (off, signed out, offline): a project whose name (or one of whose chats' names) the note mentions,
   // else the Space the user was in, else Unsorted.
   guess(text, context = {}) {
-    const only = (spaceId) => !context.within || spaceId === context.within;
+    const only = (spaceId) => (!context.within || spaceId === context.within) && (!context.sees || context.sees({ spaceId }));
     const w = new Set(words(text));
     const hit = (name) => {
       const parts = words(String(name).replace(/[-_.]/g, ' '));
@@ -544,7 +546,7 @@ export class Journal extends EventEmitter {
     }
     if (best && best.score > 1) return { ...best.place, confidence: 0.4, reason: best.reason };
     const sp = context.within ? getSpace(context.within) : context.spaceId ? getSpace(context.spaceId) : context.agentId ? getSpace(this.registry.get(context.agentId)?.spaceId) : null;
-    if (sp && sp.id !== OTHER_SPACE) return { spaceId: sp.id, projectId: null, confidence: 0.2, reason: 'Where you were when you wrote it' };
+    if (sp && sp.id !== OTHER_SPACE && only(sp.id)) return { spaceId: sp.id, projectId: null, confidence: 0.2, reason: 'Where you were when you wrote it' };
     return { spaceId: null, projectId: null, confidence: 0, reason: 'No place fits yet' };
   }
 

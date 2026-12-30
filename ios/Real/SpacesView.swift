@@ -500,6 +500,7 @@ struct SpaceView: View {
           .font(.footnote.weight(.semibold))
         }
       }
+      if let space, let closed = space.closed, !space.isOther { ClosedSwitch(spaceId: spaceId, closed: closed) }
     }
     .listStyle(.insetGrouped)
     #if DEBUG
@@ -574,6 +575,38 @@ struct SpaceView: View {
     return NavigationLink(value: Route.chat(a.id)) { ChatRow(agent: a).padding(.leading, 14) }
       .modifier(ChatSwipes(agent: a))
       .modifier(BranchHint(agent: a))
+  }
+}
+
+/// Closed to other Spaces, at the end of a Space (the Mac's Space Settings has the same switch and words). It shows
+/// what the Mac says: moved, it waits for the answer, and goes back with the Mac's reason when refused.
+private struct ClosedSwitch: View {
+  @Environment(AppModel.self) private var model
+  let spaceId: String
+  let closed: Bool
+  /// Asked of the Mac, not answered yet.
+  @State private var asked: Bool?
+  @State private var error: String?
+
+  var body: some View {
+    Section {
+      Toggle("Closed to other Spaces", isOn: Binding(get: { asked ?? closed }, set: { set($0) }))
+        .disabled(asked != nil || !model.isReady(for: spaceId))
+        .accessibilityIdentifier("space-closed")
+    } footer: {
+      VStack(alignment: .leading, spacing: 6) {
+        if let error { Text(error).foregroundStyle(Theme.failed) }
+        Text("Chats of other Spaces do not see this Space in Real and cannot write to it. Its own chats work as before. Agents run under your user account, so they can still read this Space’s files on disk.")
+      }
+    }
+  }
+
+  private func set(_ on: Bool) {
+    (asked, error) = (on, nil)
+    Task {
+      do { try await model.setClosed(spaceId, on) } catch { self.error = error.localizedDescription }
+      asked = nil
+    }
   }
 }
 

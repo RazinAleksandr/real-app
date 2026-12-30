@@ -4,7 +4,7 @@ import {
   openAgent, openRenameChat, openBranchChat, patchAgent, archiveAgent, stopAgent, resumeAgent, takeOverAgent, openInVscode, openNewForm, toast, toggleCollapsed,
   getState, openQuickPick, assignProject, assignSpace, openMapAt, proactiveLevel, setProactiveLevel, toggleProactivePanel, PROACTIVE_LEVELS,
   addToWall, wallOf, focusedSpaceId,
-  openNewProject, openRenameSpace, removeSpace, openAccountDialog, refresh, errorToast,
+  openNewProject, openSpaceSettings, removeSpace, openAccountDialog, refresh, errorToast,
 } from './state.js';
 import { enterSpace, closeSpace, saveSpace, isBusyOp } from './app.js';
 import { MOD, hasWindows, windowsOpen, hostCaps, runsInOf, rootLabel, projectFolderLabel, projectTitle, shortPath, agentKindOf, resumeCommand, canBranch } from './lib.js';
@@ -211,7 +211,7 @@ export function spaceMenuItems(space) {
     !space.virtual && { separator: true },
     ...(!space.virtual ? proactiveMenuItems(space.id) : []),
     !space.virtual && { separator: true },
-    !space.virtual && { label: 'Rename Space…', run: () => openRenameSpace(space.id) },
+    !space.virtual && { label: 'Space Settings…', run: () => openSpaceSettings(space.id) },
     !space.virtual && { label: 'Remove Space…', run: () => removeSpace(space.id) },
   ].filter(Boolean);
 }

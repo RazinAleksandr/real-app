@@ -165,11 +165,12 @@ export class Boards extends EventEmitter {
     return b;
   }
 
-  // A board by its id, or by its title (the CLI takes either).
-  find(ref) {
+  // A board by its id, or by its title (the CLI takes either). sees: only the boards it lets through
+  // (lib/closed-spaces.js).
+  find(ref, sees = () => true) {
     if (validId(ref) && this.boards.has(ref)) return this.boards.get(ref);
     const want = oneLine(ref).toLowerCase();
-    const hits = [...this.boards.values()].filter((b) => b.title.toLowerCase() === want);
+    const hits = [...this.boards.values()].filter((b) => b.title.toLowerCase() === want && sees(b));
     if (hits.length === 1) return hits[0];
     if (hits.length > 1) throw new HttpError(409, { error: 'ambiguous', message: `${hits.length} boards are called "${ref}": use the id.` });
     throw new HttpError(404, { error: 'not_found', message: `No board "${ref}". orbit boards --all lists them.` });
@@ -177,12 +178,13 @@ export class Boards extends EventEmitter {
 
   // Newest first. space/project narrow it ("general": the Space's General); cwd stands for the Space and project of a
   // folder (`orbit boards` run in a project).
-  list({ spaceId, projectId, cwd } = {}) {
+  list({ spaceId, projectId, cwd, sees } = {}) {
     if (cwd && !spaceId) {
       const loc = locate(path.resolve(cwd));
       if (loc.spaceId !== OTHER_SPACE) ({ spaceId, projectId } = { spaceId: loc.spaceId, projectId: loc.projectId ?? 'general' });
     }
     let out = [...this.boards.values()];
+    if (sees) out = out.filter(sees);
     if (spaceId === 'unsorted') out = out.filter((b) => !b.spaceId);
     else if (spaceId) out = out.filter((b) => b.spaceId === spaceId);
     if (projectId === 'general' || projectId === '') out = out.filter((b) => !b.projectId);
