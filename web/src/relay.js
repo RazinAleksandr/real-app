@@ -75,6 +75,11 @@ export function readOffer() {
   return decodeOffer(hash.get('pair') || query.get('pair'));
 }
 
+// The public relay's two addresses (server/lib/relay.js DEFAULT_RELAY_URL and the one before it): one Worker, so a page
+// opened from either reaches the computers of both.
+const PUBLIC_RELAY = ['https://relay.real-agents.dev', 'https://real-relay.real-agents.workers.dev'];
+const sameRelay = (a, b) => a === b || (PUBLIC_RELAY.includes(a) && PUBLIC_RELAY.includes(b));
+
 // A pairing link as scanned or pasted on the pairing screen → its offer, null when it is not one, or { elsewhere: host }
 // when it is of another relay (this page reaches only the relay it came from).
 export function offerFromLink(text) {
@@ -85,7 +90,7 @@ export function offerFromLink(text) {
     return null;
   }
   const offer = decodeOffer(new URLSearchParams(url.hash.slice(1)).get('pair') || url.searchParams.get('pair'));
-  return offer && url.origin !== location.origin ? { elsewhere: url.host } : offer;
+  return offer && !sameRelay(url.origin, location.origin) ? { elsewhere: url.host } : offer;
 }
 
 // Safari on iPhone: a Home Screen app has its own storage and starts from the address it was added from (the relay

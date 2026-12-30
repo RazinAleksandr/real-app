@@ -59,7 +59,7 @@
   <p>Код: <a href="{{repo}}/tree/main/android" rel="noopener">android/</a>, <a href="{{repo}}/tree/main/web" rel="noopener">web/</a>.</p>
 
   <h2 id="relay">Relay Real</h2>
-  <p>Relay позволяет телефону связаться с Mac из любой сети без открытых портов. Он работает на Cloudflare Workers по адресу <code>real-relay.real-agents.workers.dev</code> и используется, только когда включено Use from anywhere.</p>
+  <p>Relay позволяет телефону связаться с Mac из любой сети без открытых портов. Он работает на Cloudflare Workers по адресу <code>relay.real-agents.dev</code> (подключённые раньше телефоны продолжают ходить через старый адрес, <code>real-relay.real-agents.workers.dev</code>) и используется, только когда включено Use from anywhere.</p>
   <ul>
     <li><b>Что через него проходит:</b> зашифрованные кадры между вашим Mac и его телефонами. Ключи — на вашем Mac и в QR-коде, но не на relay, поэтому он не может ни прочитать, ни изменить то, что передаёт.</li>
     <li><b>Что он видит:</b> что соединение есть, размер и время кадров, IP-адреса и id вашего Mac в relay (хеш секрета, который есть только у вашего Mac).</li>
