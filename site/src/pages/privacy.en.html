@@ -59,7 +59,7 @@
   <p>Code: <a href="{{repo}}/tree/main/android" rel="noopener">android/</a>, <a href="{{repo}}/tree/main/web" rel="noopener">web/</a>.</p>
 
   <h2 id="relay">The Real relay</h2>
-  <p>The relay lets your phone reach your Mac from any network without opening ports. It runs on Cloudflare Workers at <code>relay.real-agents.dev</code> and is used only when Use from anywhere is on.</p>
+  <p>The relay lets your phone reach your Mac from any network without opening ports. It runs on Cloudflare Workers at <code>relay.real-agents.dev</code> (phones paired earlier keep using its old address, <code>real-relay.real-agents.workers.dev</code>) and is used only when Use from anywhere is on.</p>
   <ul>
     <li><b>What passes through:</b> encrypted frames between your Mac and its phones. The keys are on your Mac and in the QR code, never on the relay, so it cannot read or change what passes.</li>
     <li><b>What it can see:</b> that a connection exists, the size and timing of the frames, IP addresses, and your Mac’s relay id (a hash of a secret only your Mac has).</li>
