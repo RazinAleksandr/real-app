@@ -45,6 +45,7 @@ import { checkPaths, fallbackDirs, openInVscode, spaceFile } from './lib/files.j
 import { listDirs } from './lib/dirs.js';
 import { about } from './lib/about.js';
 import { sendFeedback } from './lib/feedback.js';
+import { someoneHere } from './lib/idle.js';
 import { starRepo, starStatus } from './lib/star.js';
 import { HEADLESS, LISTEN_HOST, PUBLIC_URL, capabilities, hasCtx } from './lib/host.js';
 import { Usage } from './lib/usage.js';
@@ -1248,13 +1249,13 @@ tidy.on('changed', () => broadcast({ type: 'tidy' }));
 setInterval(() => tidy.tick().catch((e) => console.error('[orbit] tidy up:', e.message)), Number(process.env.ORBIT_TIDY_TICK_MS) || 10 * 60e3).unref();
 journal.startReminders();
 
-// Push to the phone only while nobody is at the Mac (no keyboard/mouse for 2 minutes), unless
-// config.remote.pushWhen is "always".
-// A push to the phone when nobody is at the Mac: Web Push to the phone page, and the Real iPhone app's chats and
-// moments through the relay (it schedules note reminders itself).
+// Push to the phone only while nobody is at the computer (no keyboard/mouse for 2 minutes, lib/idle.js), unless
+// config.remote.pushWhen is "always". Nobody sits at a server.
+// Web Push goes to the phone page, and the Real iPhone app's chats and moments through the relay (it schedules note
+// reminders itself).
 async function phoneNotify(ev, payload = notifyPayload(ev)) {
   if ((!config.remote.enabled && !relayEnabled()) || (!hasSubscriptions() && !hasPushDevices())) return;
-  if (config.remote.pushWhen !== 'always' && (await macIdleSeconds()) < 120) return;
+  if (config.remote.pushWhen !== 'always' && !HEADLESS && (await someoneHere())) return;
   // The iPhone app schedules a note's reminder itself; its APNs notifications are only about chats (a moment opens its
   // chat there).
   await Promise.all([hasSubscriptions() && sendPush(payload), (ev || payload.kind === 'moment') && hasPushDevices() && pushToDevices(payload)]);
@@ -1263,17 +1264,6 @@ async function phoneNotify(ev, payload = notifyPayload(ev)) {
 // A moment as a push: the phone page opens its chat with the card; the iPhone app opens the chat (`agentId`).
 function momentPayload(mo) {
   return { title: mo.title, body: mo.why || '', kind: 'moment', suggestionId: mo.id, agentId: mo.agentId || undefined, url: `./?suggestion=${encodeURIComponent(mo.id)}` };
-}
-
-async function macIdleSeconds() {
-  if (HEADLESS || process.platform !== 'darwin') return Infinity; // nobody sits at a server
-  try {
-    const out = await run('ioreg', ['-c', 'IOHIDSystem', '-d', '4', '-r', '-k', 'HIDIdleTime'], { timeout: 3000 });
-    const m = /"HIDIdleTime" = (\d+)/.exec(typeof out === 'string' ? out : out?.stdout || '');
-    return m ? Number(m[1]) / 1e9 : Infinity;
-  } catch {
-    return Infinity;
-  }
 }
 
 function osNotify(title, body) {

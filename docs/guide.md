@@ -821,9 +821,9 @@ Every Space starts at **Off**: nothing is looked at until you pick a level. `"fe
   as **Add to chat** does on the Mac: the chat gets the note's file, not its text, and its photos as photos. In the
   chat it shows as a chip with the note's title.
 - **Notifications**: after pairing the iPhone app asks whether it may notify you. Then, while you are away from the
-  Mac (no keyboard or mouse for 2 minutes), it tells you when a chat needs your answer, or is done after working a
-  while: the chat's name and its last words. A tap opens that chat. What the notification says is encrypted on the Mac
-  for this iPhone only, so the relay and Apple see just "A chat is waiting for you". Turn them off in iOS Settings →
+  computer, Mac or Windows (no keyboard or mouse for 2 minutes), it tells you when a chat needs your answer, or is
+  done after working a while: the chat's name and its last words. A tap opens that chat. What the notification says is
+  encrypted on the Mac for this iPhone only, so the relay and Apple see just "A chat is waiting for you". Turn them off in iOS Settings →
   Notifications → Real; **Forget** the Mac turns them off on the Mac too.
 
 ### In a phone's browser
@@ -894,8 +894,8 @@ Every Space starts at **Off**: nothing is looked at until you pick a level. `"fe
   Space, from a Space to Home; it closes a menu, a dialog or the file viewer. On Home it leaves Real. When you have
   typed in a new chat, Space or project, Back does nothing, so a stray swipe keeps your text: tap Cancel to close it.
 - **Notifications**: Home → This device → Notifications → **Turn on**. Android asks once. They come while you are
-  away from the Mac, like the iPhone's, and a tap opens the chat, also when Real is closed. After pairing with another
-  Mac they stay on. Turn them off there, or in Android Settings → Apps → Real → Notifications.
+  away from the computer, like the iPhone's, and a tap opens the chat, also when Real is closed. After pairing with
+  another Mac they stay on. Turn them off there, or in Android Settings → Apps → Real → Notifications.
 - **Without a network** Real opens and says so, and connects when the phone is online.
 - What only the iPhone app has: several computers at once, notes written while the Mac is away, swipes on a chat's row
   (touch and hold it instead).

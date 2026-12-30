@@ -254,7 +254,9 @@ Phone notifications: on a registry notify (needs input, or done after ≥ 20 s o
 every subscription, and the same notification to every Real iPhone app that registered for it (APNs through the
 relay, "iPhone app notifications"). When a note's reminder comes (`{title: "Reminder: <note>", noteId, kind:
 "reminder", url: "./?note=<id>"}`; a tap opens the note) it sends Web Push only: the iPhone app schedules reminders
-itself. Both while remote or the relay is on, if nobody has touched the Mac for 2 minutes (`ioreg` HIDIdleTime);
+itself. Both while remote or the relay is on, if nobody has touched the computer for 2 minutes (`lib/idle.js`: `ioreg`
+HIDIdleTime on the Mac, `GetLastInputInfo` through PowerShell on Windows; when it cannot be read, on Linux and on a
+server the push is sent);
 `remote.pushWhen: "always"` sends regardless.
 
 | Method | Path | Body / query | Result |
