@@ -9,9 +9,9 @@ notification on your iPhone and answer there.
 
 <p><a href="docs/guide.md"><picture><source media="(max-width: 600px)" srcset="demo/assets/readme/needs-you-phone.webp"><img width="100%" src="demo/assets/readme/needs-you.webp" alt="Home in Real, the block Needs you: chats that wait for an answer. Each card has the chat’s name, how long ago it stopped, the agent’s last message, and its client and project."></picture></a></p>
 
-**Real** is a free, open-source app for Mac and Windows. It keeps the chats of your coding agents by project, next to a
-journal and a whiteboard the agents can use too. It runs Claude Code, Codex, Google Antigravity, Qwen Code, Kimi Code and
-OpenCode.
+**Real** is a free, open-source desktop app for running many Claude Code and Codex chats at once, on Mac and Windows. It
+keeps the chats of your coding agents by project, next to a journal and a whiteboard the agents can use too. It runs
+Claude Code, Codex, Google Antigravity, Qwen Code, Kimi Code and OpenCode.
 
 [Website](https://real-agents.dev/) · [Guide](docs/guide.md) · [Releases](https://github.com/RazinAleksandr/real-app/releases) · **English** · [Русский](README.ru.md) · [简体中文](README.zh-CN.md)
 
