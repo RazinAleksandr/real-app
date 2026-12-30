@@ -1,9 +1,10 @@
-// Real for Android: one Trusted Web Activity (androidbrowserhelper) that opens the relay's phone web app full screen
-// in the phone's Chrome. No code of its own: the manifest says which address, colours, icon and links.
+// Real for Android: the app's screens (Jetpack Compose) on :core, the phone's logic.
 import java.util.Properties
 
 plugins {
     id("com.android.application")
+    kotlin("plugin.compose")
+    kotlin("plugin.serialization")
 }
 
 // The file release.sh names (the app id and the signing key, outside the repository) first, then local.properties
@@ -14,11 +15,11 @@ val local = Properties().apply {
 }
 fun setting(name: String): String? = local.getProperty(name) ?: providers.gradleProperty(name).orNull
 
-val relayHost = setting("real.relayHost") ?: error("real.relayHost is not set")
-
 android {
     namespace = "local.real.phone"
+    // termlib's view asks for the 37.1 SDK
     compileSdk = 37
+    compileSdkMinor = 1
 
     defaultConfig {
         applicationId = setting("real.applicationId")
@@ -26,18 +27,20 @@ android {
         targetSdk = 37
         versionCode = setting("real.versionCode")!!.toInt()
         versionName = setting("real.versionName")
-        manifestPlaceholders["relayHost"] = relayHost
-        // The site this app speaks for (Digital Asset Links): with the relay's /.well-known/assetlinks.json naming
-        // this app, Chrome drops its address bar and the pairing link opens here.
-        resValue(
-            "string",
-            "asset_statements",
-            """[{\"relation\":[\"delegate_permission/common.handle_all_urls\"],\"target\":{\"namespace\":\"web\",\"site\":\"https://$relayHost\"}}]""",
-        )
+        // The pairing link (https://<relay>/#pair=…) opens the app: the relay's assetlinks.json names it.
+        // The public relay has two addresses, and both open the app; a relay of your own has the one you set.
+        manifestPlaceholders["relayHost"] = setting("real.relayHost") ?: error("real.relayHost is not set")
+        manifestPlaceholders["relayHostOld"] = setting(if (local.getProperty("real.relayHost") == null) "real.relayHostOld" else "real.relayHost")!!
     }
 
     buildFeatures {
-        resValues = true
+        compose = true
+        buildConfig = true
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
     }
 
     signingConfigs {
@@ -56,11 +59,30 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfigs.findByName("release")?.let { signingConfig = it }
         }
     }
+
+    packaging { resources { excludes += setOf("META-INF/versions/9/OSGI-INF/**", "org/bouncycastle/pqc/**", "META-INF/LICENSE*") } }
 }
 
 dependencies {
-    implementation("com.google.androidbrowserhelper:androidbrowserhelper:2.8.0")
+    implementation(project(":core"))
+    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.activity:activity-compose:1.13.1")
+    implementation("androidx.core:core-ktx:1.20.0")
+    implementation("androidx.core:core-splashscreen:1.2.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-navigation3:2.11.1")
+    implementation("androidx.navigation3:navigation3-ui:1.2.2")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+    // the camera and the QR code, without Google Play services
+    implementation("androidx.camera:camera-camera2:1.7.0")
+    implementation("androidx.camera:camera-lifecycle:1.7.0")
+    implementation("androidx.camera:camera-compose:1.7.0")
+    implementation("com.google.zxing:core:3.6.0")
+    // the chat's terminal: libvterm drawn by Compose
+    implementation("org.connectbot:termlib:0.5.1")
 }

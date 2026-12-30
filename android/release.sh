@@ -34,7 +34,7 @@ export ANDROID_HOME="$sdk" REAL_ANDROID_RELEASE="$PROPS"
 id="$(prop "$PROPS" real.applicationId)"
 version="$(prop gradle.properties real.versionName)" code="$(prop gradle.properties real.versionCode)"
 
-./gradlew -q lintRelease bundleRelease assembleRelease
+./gradlew --max-workers=4 -q :core:test lintRelease bundleRelease assembleRelease
 mkdir -p "$OUT"
 name="Real-Android-$version-$code"
 cp app/build/outputs/bundle/release/app-release.aab "$OUT/$name.aab"
@@ -45,11 +45,11 @@ sha="$("$apksigner" verify --print-certs "$OUT/$name.apk" | sed -n 's/^.*certifi
 want="$(STOREPASS="$(prop "$PROPS" real.keystorePassword)" keytool -list -v -keystore "$(prop "$PROPS" real.keystore)" -storepass:env STOREPASS -alias upload | sed -n 's/^.*SHA256: //p' | head -1)"
 colons="$(echo "$sha" | tr a-f A-F | sed 's/../&:/g; s/:$//')"
 [ "$colons" = "$want" ] || { echo "The .apk is not signed with the upload key." >&2; exit 1; }
-if unzip -l "$OUT/$name.aab" | grep -q '\.so$'; then echo "The .aab has native code: check its 16 KB pages." >&2; exit 1; fi
+node scripts/check-16k.mjs "$OUT/$name.aab" "$OUT/$name.apk"
 
 echo "$OUT/$name.aab   for Google Play"
 echo "$OUT/$name.apk   to install by hand"
 echo
-echo "$id $version ($code), signed with the upload key. The relay names the app (no address bar, links open in it) with:"
+echo "$id $version ($code), signed with the upload key. The relay names the app (the pairing link opens in it) with:"
 echo "  ANDROID_APPS = $id=$colons"
 echo "plus one entry for each of the app signing keys in Play Console → Test and release → App integrity."

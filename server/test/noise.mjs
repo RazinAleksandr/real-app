@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // lib/noise.js (Noise NK) and lib/relay-wire.js: the cacophony test vector with both primitive sets (Node crypto for
 // the Mac, @noble for the phone), interop between them, and tampering. No server, no network.
+import fs from 'node:fs';
 import { createNoise } from '../lib/noise.js';
 import { nodePrims } from '../lib/noise-node.js';
 import { encodeMessage, Reassembler, CHUNK, encodeOffer, decodeOffer, toB64url, fromB64url } from '../lib/relay-wire.js';
@@ -22,20 +23,11 @@ try {
 }
 
 // Noise_NK_25519_ChaChaPoly_SHA256 from github.com/haskell-cryptography/cacophony vectors/cacophony.txt
-const V = {
-  prologue: '4a6f686e2047616c74',
-  initEphemeral: '893e28b9dc6ca8d611ab664754b8ceb7bac5117349a4439a6b0569da977c464a',
-  initRemoteStatic: '31e0303fd6418d2f8c0e78b91f22e8caed0fbe48656dcf4767e4834f701b8f62',
-  respStatic: '4a3acbfdb163dec651dfa3194dece676d437029c62a408b4c5ea9114246e4893',
-  respEphemeral: 'bbdb4cdbd309f1a1f2e1456967fe288cadd6f712d65dc7b7793d5e63da6b375b',
-  handshakeHash: '2efa38a9c7c93ac98f3a097af25c2f58b9e7673787717bc27e98827118c2c1a5',
-  messages: [
-    ['4c756477696720766f6e204d69736573', 'ca35def5ae56cec33dc2036731ab14896bc4c75dbb07a61f879f8e3afa4c79448134d00711fdb390a0d178fa008f6d47d2891e5ea18ae136c3b4c23ac384efb0'],
-    ['4d757272617920526f746862617264', '95ebc60d2b1fa672c1f46a8aa265ef51bfe38e7ccb39ec5be34069f1448088438ea16e3701bc0d77744f117bee22451c9afa7f4cdbbcff00c04a8ee0913c88'],
-    ['462e20412e20486179656b', 'a62de29ce27cb80245d440d986ed816c156e9d757d7008df2198b0'],
-    ['4361726c204d656e676572', '174a35f11c689f4530d7208618e0564ae12f2f50ba8eb4df5382ff'],
-  ],
-};
+// (relay-vectors.json: the Android app runs the same file, the iPhone app keeps a copy of it)
+const V = JSON.parse(fs.readFileSync(new URL('./relay-vectors.json', import.meta.url), 'utf8')).noise;
+const swift = fs.readFileSync(new URL('../../ios/RealKit/Sources/realkit-check/main.swift', import.meta.url), 'utf8');
+const missing = [...Object.values(V).filter((x) => typeof x === 'string'), ...V.messages.flat()].filter((x) => !swift.includes(x));
+check('the iPhone app checks the same vector', !missing.length, missing.join(' '));
 
 function runVector(initPrims, respPrims) {
   const ni = createNoise(initPrims);

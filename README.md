@@ -132,7 +132,7 @@ privacy and network, FAQ), [use cases](https://real-agents.dev/use-cases/), and
   quits; the others resume when you open them. Branching a chat and an account per Space are for Claude Code and Codex.
 - Idle Claude Code background sessions stop after about an hour if nobody has them open. They show as asleep and resume when
   you open or message them.
-- Real for Android (the phone page in Chrome, with notifications) isn't on Google Play yet; build it from source
+- Real for Android (a native app, like the iPhone's) isn't on Google Play yet; build it from source
   ([android/README.md](android/README.md)) or open Real in Chrome on the phone from the same QR code.
 
 </details>

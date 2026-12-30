@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Real for Android keeps nothing of yours: the pairing and the page's data live in Chrome. So nothing goes to a
+<!-- The pairings belong to this phone (their key is in its Keystore, so a copy could not read them): nothing goes to a
      cloud backup or to a new phone (Android 12 and later; android:allowBackup="false" says the same before). -->
 <data-extraction-rules>
     <cloud-backup>

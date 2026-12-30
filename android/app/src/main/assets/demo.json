@@ -1,0 +1,870 @@
+{
+ "spaces": [
+  {
+   "id": "northwind",
+   "title": "Northwind",
+   "root": "~/work/northwind",
+   "accounts": {
+    "claude": {
+     "id": "northwind",
+     "agent": "claude",
+     "loggedIn": true,
+     "email": "dev@northwind.example",
+     "orgName": "Northwind",
+     "label": "Northwind"
+    },
+    "codex": {
+     "id": "codex",
+     "agent": "codex",
+     "loggedIn": true,
+     "email": "dev@northwind.example",
+     "plan": "team",
+     "label": "dev@northwind.example"
+    },
+    "antigravity": {
+     "id": "antigravity",
+     "loggedIn": true,
+     "email": "dev@personal.example"
+    },
+    "qwen": {
+     "loggedIn": true,
+     "signIn": "terminal",
+     "label": "qwen3-coder-plus"
+    },
+    "kimi": {
+     "loggedIn": false,
+     "signIn": "terminal"
+    },
+    "opencode": {
+     "loggedIn": true,
+     "signIn": "terminal",
+     "label": "opencode/big-pickle"
+    }
+   },
+   "projects": [
+    {
+     "id": "atlas",
+     "title": "atlas",
+     "path": "/Users/dev/work/northwind/atlas",
+     "checkouts": [
+      {
+       "path": "/Users/dev/work/northwind/atlas/atlas-main",
+       "branch": "main",
+       "main": true
+      },
+      {
+       "path": "/Users/dev/work/northwind/atlas/atlas-passkeys",
+       "branch": "feat/passkeys"
+      },
+      {
+       "path": "/Users/dev/work/northwind/atlas/atlas-streaming",
+       "branch": "fix/stream-flush"
+      }
+     ]
+    },
+    {
+     "id": "billing",
+     "title": "billing"
+    },
+    {
+     "id": "design-system",
+     "title": "design-system"
+    },
+    {
+     "id": "docs",
+     "title": "docs"
+    }
+   ]
+  },
+  {
+   "id": "research",
+   "title": "Research",
+   "root": "~/work/fabrikam",
+   "projects": [
+    {
+     "id": "evals",
+     "title": "evals"
+    },
+    {
+     "id": "proposals",
+     "title": "proposals"
+    }
+   ]
+  },
+  {
+   "id": "personal",
+   "title": "Personal",
+   "root": "~/work/projects",
+   "projects": [
+    {
+     "id": "site",
+     "title": "site"
+    },
+    {
+     "id": "dotfiles",
+     "title": "dotfiles"
+    }
+   ]
+  }
+ ],
+ "accounts": [
+  {
+   "id": "northwind",
+   "agent": "claude",
+   "loggedIn": true,
+   "email": "dev@northwind.example",
+   "orgName": "Northwind",
+   "label": "Northwind"
+  },
+  {
+   "id": "default",
+   "agent": "claude",
+   "loggedIn": true,
+   "email": "dev@personal.example",
+   "label": "dev@personal.example"
+  },
+  {
+   "id": "fabrikam",
+   "agent": "claude",
+   "loggedIn": false,
+   "label": "fabrikam"
+  },
+  {
+   "id": "codex",
+   "agent": "codex",
+   "loggedIn": true,
+   "email": "dev@northwind.example",
+   "plan": "team",
+   "label": "dev@northwind.example"
+  }
+ ],
+ "permissions": {
+  "mode": "auto",
+  "agents": {
+   "claude": {
+    "modes": [
+     "ask",
+     "auto",
+     "full"
+    ],
+    "mode": "auto"
+   },
+   "codex": {
+    "modes": [
+     "ask",
+     "auto",
+     "full"
+    ],
+    "mode": "auto"
+   },
+   "antigravity": {
+    "modes": [
+     "ask",
+     "auto",
+     "full"
+    ],
+    "mode": "auto"
+   },
+   "qwen": {
+    "modes": [
+     "ask",
+     "auto",
+     "full"
+    ],
+    "mode": "auto"
+   },
+   "kimi": {
+    "modes": [
+     "ask",
+     "auto",
+     "full"
+    ],
+    "mode": "auto"
+   },
+   "opencode": {
+    "modes": [],
+    "mode": null
+   }
+  }
+ },
+ "files": {
+  "docs/streaming.md": "# Streaming replies\n\nThe server sends a reply as it is written, one chunk at a time, over a single HTTP response.\n\n## How a reply ends\n\n1. The model's last token arrives and goes into the **write buffer**\n2. `flush()` sends what the buffer holds\n3. Only then does the reader close the stream\n\nBefore the fix, step 3 could run before step 2 on a slow connection, so the last token was lost.\n\n## Settings\n\n| Setting | Default | What it does |\n|---|---|---|\n| `chunkSize` | 512 | Bytes per chunk |\n| `flushAfter` | 50 ms | Longest wait before a partial chunk goes out |\n\n> Keep `flushAfter` short: a reply that stalls looks broken to the user.\n\n```ts\nawait reader.flush()\nreader.close()\n```",
+  "src/stream/flush.ts": "// Streaming a reply: chunks go out as the model writes them; the stream ends only after the last one is sent.\nimport type { Socket } from './socket'\n\nexport interface StreamOptions {\n  chunkSize: number\n  flushAfter: number\n}\n\nconst defaults: StreamOptions = { chunkSize: 512, flushAfter: 50 }\n\nexport class ReplyWriter {\n  private buffer: string[] = []\n  private size = 0\n  private timer: ReturnType<typeof setTimeout> | null = null\n\n  constructor(private socket: Socket, private options: StreamOptions = defaults) {}\n\n  write(token: string) {\n    this.buffer.push(token)\n    this.size += token.length\n    if (this.size >= this.options.chunkSize) return this.flush()\n    this.timer ??= setTimeout(() => this.flush(), this.options.flushAfter)\n  }\n\n  async flush() {\n    if (this.timer) clearTimeout(this.timer)\n    this.timer = null\n    if (!this.buffer.length) return\n    const chunk = this.buffer.join('')\n    this.buffer = []\n    this.size = 0\n    await this.socket.send(chunk)\n  }\n\n  // The reply is over: what is still buffered goes out first, then the stream ends.\n  async end() {\n    // A slow socket used to be closed here while the last chunk was still waiting in the buffer.\n    if (this.socket.closed) return\n    await this.socket.drain()\n    // Now the buffer, and only then the end of the stream.\n\n    await this.flush()\n    await this.socket.close()\n  }\n}\n\nexport async function streamReply(socket: Socket, tokens: Iterable<string>, options?: StreamOptions) {\n  const writer = new ReplyWriter(socket, options)\n  for (const t of tokens) writer.write(t)\n  await writer.end()\n}\n",
+  "test/stream.test.ts": "import { describe, expect, it } from 'vitest'\nimport { slowSocket } from './helpers/sockets'\nimport { streamReply } from '../src/stream/flush'\n\ndescribe('streamReply', () => {\n  it('keeps the last token on a slow connection', async () => {\n    const socket = slowSocket({ bytesPerSecond: 400 })\n    await streamReply(socket, ['Hello', ', ', 'world', '.'])\n    expect(socket.received()).toBe('Hello, world.')\n  })\n})"
+ },
+ "agents": [
+  {
+   "id": "a1",
+   "name": "atlas-passkeys",
+   "cwd": "/Users/dev/work/northwind/atlas/atlas-passkeys",
+   "spaceId": "northwind",
+   "projectId": "atlas",
+   "status": "needs_input",
+   "agentKind": "claude",
+   "attachable": true,
+   "lastActive": -2,
+   "lastPrompt": "Add passkey sign-in to the admin console, keep password login as a fallback"
+  },
+  {
+   "id": "a2",
+   "name": "billing-retries",
+   "spaceId": "northwind",
+   "projectId": "billing",
+   "status": "working",
+   "agentKind": "claude",
+   "attachable": true,
+   "lastActive": -0.2,
+   "lastPrompt": "Retry failed invoices with exponential backoff and a dead-letter queue"
+  },
+  {
+   "id": "a3",
+   "name": "atlas-tests",
+   "spaceId": "northwind",
+   "projectId": "atlas",
+   "status": "idle",
+   "agentKind": "codex",
+   "attachable": true,
+   "lastActive": -48,
+   "lastPrompt": "Make the **session-expiry** test deterministic",
+   "lastReply": "The `session-expiry` test now passes."
+  },
+  {
+   "id": "a4",
+   "name": "eval-harness",
+   "spaceId": "research",
+   "projectId": "evals",
+   "status": "idle",
+   "agentKind": "claude",
+   "attachable": true,
+   "lastActive": -190,
+   "lastPrompt": "Compare the three retrieval setups on the held-out questions"
+  },
+  {
+   "id": "a5",
+   "name": "reading-notes",
+   "spaceId": "research",
+   "projectId": null,
+   "status": "dormant",
+   "agentKind": "claude",
+   "lastActive": -1500,
+   "lastPrompt": "Summarize the two papers on long-context evaluation"
+  },
+  {
+   "id": "a6",
+   "name": "site-redesign",
+   "spaceId": "personal",
+   "projectId": "site",
+   "status": "dormant",
+   "agentKind": "claude",
+   "lastActive": -4300,
+   "lastPrompt": "Make the landing page lighter and faster"
+  },
+  {
+   "id": "a7",
+   "name": "atlas-release-notes",
+   "spaceId": "northwind",
+   "projectId": "atlas",
+   "status": "dormant",
+   "agentKind": "claude",
+   "pinned": true,
+   "lastActive": -4400,
+   "lastPrompt": "Draft the release notes for atlas 1.8 from the merged pull requests"
+  },
+  {
+   "id": "a8",
+   "name": "atlas-streaming",
+   "cwd": "/Users/dev/work/northwind/atlas/atlas-streaming",
+   "spaceId": "northwind",
+   "projectId": "atlas",
+   "status": "idle",
+   "agentKind": "claude",
+   "attachable": true,
+   "branchOf": "a1",
+   "branchedAt": -59.5,
+   "lastActive": -180,
+   "lastPrompt": "Fix the stream dropping its last token on slow connections"
+  },
+  {
+   "id": "a9",
+   "name": "atlas-i18n",
+   "spaceId": "northwind",
+   "projectId": "atlas",
+   "status": "dormant",
+   "agentKind": "claude",
+   "lastActive": -7300,
+   "lastPrompt": "Answer in the user’s language; check the Japanese prompts"
+  },
+  {
+   "id": "a10",
+   "name": "atlas-rate-limits",
+   "spaceId": "northwind",
+   "projectId": "atlas",
+   "status": "dormant",
+   "agentKind": "claude",
+   "lastActive": -11600,
+   "lastPrompt": "Per-user rate limits with a friendly message"
+  },
+  {
+   "id": "a11",
+   "name": "billing-export",
+   "spaceId": "northwind",
+   "projectId": "billing",
+   "status": "live_elsewhere",
+   "agentKind": "claude",
+   "lastActive": -12,
+   "lastPrompt": "Export the current ledger view to CSV"
+  },
+  {
+   "id": "a12",
+   "name": "billing-flaky-test",
+   "spaceId": "northwind",
+   "projectId": "billing",
+   "status": "failed",
+   "agentKind": "claude",
+   "attachable": true,
+   "lastActive": -300,
+   "lastPrompt": "Find out why the currency test fails on CI only"
+  },
+  {
+   "id": "a13",
+   "name": "weekly-notes",
+   "spaceId": "northwind",
+   "projectId": null,
+   "status": "idle",
+   "agentKind": "claude",
+   "attachable": false,
+   "branchOf": "a-deleted",
+   "branchedAt": -59.5,
+   "lastActive": -1560,
+   "lastPrompt": "Summarize this week: merged pull requests, incidents, decisions"
+  },
+  {
+   "id": "a14",
+   "name": "eval-report",
+   "spaceId": "research",
+   "projectId": "evals",
+   "status": "working",
+   "agentKind": "claude",
+   "attachable": true,
+   "lastActive": -9,
+   "lastPrompt": "Write the weekly comparison of the retrieval setups"
+  },
+  {
+   "id": "a16",
+   "name": "eval-questions",
+   "spaceId": "research",
+   "projectId": "evals",
+   "status": "needs_input",
+   "agentKind": "claude",
+   "attachable": true,
+   "lastActive": -6,
+   "lastPrompt": "Write 40 held-out questions for the retrieval evals"
+  },
+  {
+   "id": "a17",
+   "name": "atlas-old-spike",
+   "spaceId": "northwind",
+   "projectId": "atlas",
+   "status": "dormant",
+   "agentKind": "claude",
+   "archived": true,
+   "lastActive": -17300,
+   "lastPrompt": "Spike: streaming tool calls over SSE"
+  },
+  {
+   "id": "a18",
+   "name": "docs-search-draft",
+   "spaceId": "northwind",
+   "projectId": "docs",
+   "status": "dormant",
+   "agentKind": "codex",
+   "archived": true,
+   "lastActive": -23000,
+   "lastPrompt": "Draft a search page for the docs"
+  },
+  {
+   "id": "o1",
+   "name": "acme-api-auth",
+   "spaceId": "other",
+   "cwd": "/Users/dev/work/acme/api",
+   "status": "dormant",
+   "agentKind": "claude",
+   "lastActive": -16000,
+   "lastPrompt": "Add API keys with scopes to the admin endpoints"
+  },
+  {
+   "id": "o2",
+   "name": "acme-web-forms",
+   "spaceId": "other",
+   "cwd": "/Users/dev/work/acme/web",
+   "status": "dormant",
+   "agentKind": "claude",
+   "lastActive": -17500,
+   "lastPrompt": "Validate the signup form on the client too"
+  },
+  {
+   "id": "o3",
+   "name": "scratch-script",
+   "spaceId": "other",
+   "cwd": "/Users/dev/scratch",
+   "status": "dormant",
+   "agentKind": "claude",
+   "lastActive": -21000,
+   "lastPrompt": "A script that renames the photos by date"
+  },
+  {
+   "id": "a15",
+   "name": "zsh-startup",
+   "spaceId": "personal",
+   "projectId": "dotfiles",
+   "status": "idle",
+   "agentKind": "codex",
+   "attachable": true,
+   "lastActive": -1200,
+   "lastPrompt": "Speed up zsh startup, it takes 900 ms"
+  }
+ ],
+ "plan": [
+  {
+   "id": "m1",
+   "role": "user",
+   "ts": -9,
+   "text": "Add passkey sign-in to the admin console, keep password login as a fallback"
+  },
+  {
+   "id": "m2",
+   "role": "assistant",
+   "ts": -8,
+   "text": "I’ll look at how sign-in works today, then add **WebAuthn** next to it."
+  },
+  {
+   "id": "m3",
+   "role": "tool",
+   "ts": -8,
+   "tool": {
+    "name": "Grep",
+    "title": "signIn|session in admin/",
+    "status": "ok"
+   }
+  },
+  {
+   "id": "m4",
+   "role": "tool",
+   "ts": -8,
+   "tool": {
+    "name": "Read",
+    "title": "admin/auth/session.ts",
+    "status": "ok"
+   }
+  },
+  {
+   "id": "m5",
+   "role": "tool",
+   "ts": -7,
+   "tool": {
+    "name": "Read",
+    "title": "admin/auth/password.ts",
+    "status": "ok"
+   }
+  },
+  {
+   "id": "m6",
+   "role": "assistant",
+   "ts": -6,
+   "text": "Here is the plan:\n\n1. Add a `passkeys` table keyed by user and credential id\n2. Register and verify with `@simplewebauthn/server`\n3. Show **Sign in with a passkey** above the password form\n\n```ts\nconst options = await generateAuthenticationOptions({ rpID, userVerification: 'preferred' })\n```\n\nOne thing to decide first."
+  },
+  {
+   "id": "m7",
+   "role": "question",
+   "ts": -2,
+   "question": {
+    "header": "Recovery",
+    "text": "What should happen when someone loses their only passkey?",
+    "multiSelect": false,
+    "options": [
+     {
+      "label": "Fall back to password",
+      "description": "Keep the password login for everyone"
+     },
+     {
+      "label": "Email a one-time link",
+      "description": "Recovery link valid for 15 minutes"
+     },
+     {
+      "label": "Ask an admin",
+      "description": "An admin resets the account by hand"
+     }
+    ]
+   }
+  }
+ ],
+ "notes": [
+  {
+   "id": "n10",
+   "title": "",
+   "text": "",
+   "createdAt": -20,
+   "spaceId": "northwind",
+   "projectId": "atlas",
+   "placedBy": "auto",
+   "attachments": [
+    {
+     "name": "voice-memo.m4a",
+     "kind": "audio",
+     "voice": {
+      "status": "ready",
+      "provider": "Codex Voice",
+      "title": "Evals, the vocoder node and the weekly notes",
+      "passages": [
+       {
+        "start": 0,
+        "end": 4,
+        "text": "Rerun the evals with the old system prompt before deciding."
+       },
+       {
+        "start": 4,
+        "end": 9,
+        "text": "Ask the lab which node has 24 GB for the streaming vocoder."
+       },
+       {
+        "start": 9,
+        "end": 13,
+        "text": "Attach the latency report to the weekly notes."
+       }
+      ],
+      "entries": [
+       {
+        "id": "n10",
+        "first": 0,
+        "last": 0,
+        "title": "Rerun the evals first",
+        "topic": "Evals",
+        "text": "Rerun the evals with the old system prompt before deciding.",
+        "files": []
+       },
+       {
+        "id": "memo-vocoder",
+        "first": 1,
+        "last": 1,
+        "title": "Which node has 24 GB",
+        "topic": "Vocoder",
+        "text": "Ask the lab which node has 24 GB for the streaming vocoder.",
+        "files": []
+       },
+       {
+        "id": "memo-weekly",
+        "first": 2,
+        "last": 2,
+        "title": "Latency report for the weekly notes",
+        "topic": "Weekly",
+        "text": "Attach the latency report to the weekly notes.",
+        "files": [],
+        "projectFiles": [
+         "reports/latency-report.pdf"
+        ]
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "n9",
+   "title": "Ask about the burst limit",
+   "text": "Check with billing whether 50 requests a second is per key or per account.",
+   "createdAt": -180,
+   "spaceId": "northwind",
+   "projectId": "atlas",
+   "placedBy": "user",
+   "source": {
+    "agentId": "a10",
+    "role": "assistant",
+    "quote": "The limiter allows 50 requests a second per key; bursts above that get 429 with Retry-After."
+   },
+   "remindAt": -40,
+   "reminded": -40
+  },
+  {
+   "id": "n1",
+   "title": "Passkeys: open questions",
+   "text": "- recovery when the only passkey is lost\n- one passkey per device or synced ones\n- what the admin sees in the audit log",
+   "createdAt": -63,
+   "spaceId": "northwind",
+   "projectId": "atlas",
+   "placedBy": "auto",
+   "remindAt": 1440,
+   "work": {
+    "agentId": "a1",
+    "at": -5
+   }
+  },
+  {
+   "id": "n2",
+   "title": "Whiteboard after the design review",
+   "text": "Router → tools → ranking. Keep the ranking step separate so it can be tested on its own.",
+   "createdAt": -1431,
+   "spaceId": "northwind",
+   "projectId": "atlas",
+   "placedBy": "user",
+   "attachments": [
+    {
+     "name": "board-1.jpg",
+     "kind": "image"
+    },
+    {
+     "name": "board-2.jpg",
+     "kind": "image"
+    },
+    {
+     "name": "board-3.jpg",
+     "kind": "image"
+    }
+   ]
+  },
+  {
+   "id": "n3",
+   "title": "",
+   "text": "Invoices that fail twice should land in the dead-letter queue with the reason, not only the status code.",
+   "createdAt": -2871,
+   "spaceId": "northwind",
+   "projectId": "billing",
+   "placedBy": "user",
+   "attachments": [
+    {
+     "name": "voice-billing.m4a",
+     "kind": "audio",
+     "voice": {
+      "status": "ready",
+      "passages": [
+       {
+        "start": 0,
+        "end": 3,
+        "text": "Check the invoice PDF."
+       },
+       {
+        "start": 4,
+        "end": 6,
+        "text": "Schedule the team call."
+       }
+      ],
+      "entries": [
+       {
+        "id": "topic-invoice",
+        "first": 0,
+        "last": 0,
+        "title": "Check invoice",
+        "topic": "Billing",
+        "text": "Review the latest invoice.",
+        "files": [],
+        "projectFiles": [
+         "reports/invoice.pdf"
+        ]
+       },
+       {
+        "id": "topic-call",
+        "first": 1,
+        "last": 1,
+        "title": "Arrange a call",
+        "topic": "Planning",
+        "text": "Schedule the team call.",
+        "files": [],
+        "projectFiles": []
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "n4",
+   "title": "Eval idea",
+   "text": "Score answers by whether they cite the passage, not only by the final answer.",
+   "createdAt": -4311,
+   "spaceId": "research",
+   "projectId": "evals",
+   "placedBy": "auto"
+  },
+  {
+   "id": "n5",
+   "title": "Reading list",
+   "text": "1. Long-context evaluation survey\n2. Retrieval with small models",
+   "createdAt": -12951,
+   "spaceId": "research",
+   "projectId": null,
+   "placedBy": "user"
+  },
+  {
+   "id": "n6",
+   "title": "Landing page",
+   "text": "Lighter hero, one screenshot, the install command right under it.",
+   "createdAt": -23031,
+   "spaceId": "personal",
+   "projectId": "site",
+   "placedBy": "user",
+   "attachments": [
+    {
+     "name": "sketch.jpg",
+     "kind": "image"
+    }
+   ]
+  },
+  {
+   "id": "n7",
+   "title": "",
+   "text": "Ask about the offsite dates",
+   "createdAt": -57591,
+   "spaceId": null,
+   "projectId": null
+  },
+  {
+   "id": "n8",
+   "title": "Retro notes",
+   "text": "What went well: fewer flaky tests. What to change: smaller pull requests.",
+   "createdAt": -107991,
+   "spaceId": "northwind",
+   "projectId": null,
+   "placedBy": "user"
+  }
+ ],
+ "proactive": {
+  "spaces": {
+   "northwind": "high",
+   "research": "light"
+  },
+  "projects": {},
+  "muted": {},
+  "quiet": {
+   "from": 22,
+   "to": 9
+  },
+  "looking": [],
+  "today": {
+   "spaces": {
+    "northwind": {
+     "looks": 6,
+     "costUsd": 0.021
+    },
+    "research": {
+     "looks": 2,
+     "costUsd": 0.006
+    }
+   }
+  },
+  "moments": [
+   {
+    "id": "mo1",
+    "kind": "unfinished",
+    "spaceId": "northwind",
+    "projectId": "billing",
+    "agentId": "a12",
+    "action": "send",
+    "status": "shown",
+    "createdAt": -50,
+    "shownAt": -50,
+    "title": "Finish the CI-only currency test fix",
+    "why": "The agent found the cause 5 hours ago and stopped; the test still fails.",
+    "evidence": "The currency test still fails on CI; I have not changed the formatter yet.",
+    "draft": "Make the currency formatter use the invoice’s locale, not the machine’s, then run the whole suite. Stop before pushing."
+   },
+   {
+    "id": "mo2",
+    "kind": "owed",
+    "spaceId": "northwind",
+    "projectId": "atlas",
+    "agentId": "a8",
+    "action": "draft",
+    "status": "shown",
+    "createdAt": -35,
+    "shownAt": -35,
+    "title": "Check the stream fix on a slow connection",
+    "why": "The agent finished the fix and asked for a check by hand; no answer since.",
+    "evidence": "Before and after on a slow connection",
+    "draft": "Checked the stream on a slow connection: …"
+   },
+   {
+    "id": "mo3",
+    "kind": "next_step",
+    "spaceId": "northwind",
+    "projectId": "atlas",
+    "agentId": "a3",
+    "action": "send",
+    "status": "shown",
+    "createdAt": -20,
+    "shownAt": -20,
+    "title": "Run the session-expiry test fifty times",
+    "why": "It passes now, but it used to fail once in a dozen runs.",
+    "evidence": "The session-expiry test now passes.",
+    "draft": "Run the session-expiry test fifty times with random order and tell me how many runs failed."
+   },
+   {
+    "id": "mo4",
+    "kind": "idea",
+    "spaceId": "northwind",
+    "projectId": "atlas",
+    "agentId": null,
+    "action": "new_chat",
+    "status": "shown",
+    "createdAt": -12,
+    "shownAt": -12,
+    "title": "Measure the cold start of atlas",
+    "why": "Two chats this week guessed at the start time; none measured it.",
+    "evidence": "probably the cold start again",
+    "draft": "Measure the cold start of atlas on a clean build and tell me where the time goes. Do not change code yet."
+   },
+   {
+    "id": "mo5",
+    "kind": "unfinished",
+    "spaceId": "northwind",
+    "projectId": "atlas",
+    "agentId": "a10",
+    "action": "send",
+    "status": "snoozed",
+    "createdAt": -200,
+    "shownAt": -200,
+    "snoozedUntil": 120,
+    "title": "Pick up the rate limits again",
+    "why": "The limits stopped before the friendly message.",
+    "evidence": "with a friendly message",
+    "draft": "Pick up the rate limits where they stopped."
+   },
+   {
+    "id": "mo6",
+    "kind": "unfinished",
+    "spaceId": "research",
+    "projectId": "evals",
+    "agentId": "a4",
+    "action": "send",
+    "status": "accepted",
+    "answer": "sent",
+    "createdAt": -1560,
+    "shownAt": -1560,
+    "answeredAt": -1500,
+    "title": "Rerun the evals with the old prompt",
+    "why": "The drop was all in multi-tool questions.",
+    "evidence": "the drop is all in multi-tool questions",
+    "draft": "Rerun the eval suite with the old system prompt."
+   }
+  ]
+ },
+ "streamingReply": "Found it: the reader closed the stream before the last chunk was flushed. The fix is in `src/stream/flush.ts:42`, with a test in test/stream.test.ts.\n\n- How it works now: docs/streaming.md\n- Before and after on a slow connection: traces/slow-3g.png and reports/latency.pdf\n- The other readers in src/stream/ are unchanged; src/stream/legacy.ts was already gone.",
+ "links": [
+  {
+   "source": "a14",
+   "target": "a4",
+   "since": -260,
+   "at": -260
+  },
+  {
+   "source": "a4",
+   "target": "a14",
+   "since": -190,
+   "at": -190
+  },
+  {
+   "source": "a14",
+   "target": "a16",
+   "since": -95,
+   "at": -95
+  }
+ ]
+}
