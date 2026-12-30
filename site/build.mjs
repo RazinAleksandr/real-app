@@ -350,7 +350,8 @@ function renderHome(lang) {
       : L(`Today you can <a href="${esc(IOS_SRC)}" rel="noopener">build it from source</a>.`, `Сейчас его можно <a href="${esc(IOS_SRC)}" rel="noopener">собрать из исходников</a>.`),
     apple: APPLE,
     win: WIN,
-    ldTag: ldScript({
+    // The name search engines put above the site's results.
+    ldTag: ldScript({ '@context': 'https://schema.org', '@type': 'WebSite', name: 'Real: Agent Spaces', alternateName: ['Real Agent Spaces', 'real-agents.dev'], url: siteUrl }) + ldScript({
       '@context': 'https://schema.org',
       '@type': 'SoftwareApplication',
       name: 'Real',
@@ -366,7 +367,7 @@ function renderHome(lang) {
       license: 'https://opensource.org/licenses/MIT',
       isAccessibleForFree: true,
       offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
-      sameAs: [REPO],
+      sameAs: [REPO, 'https://apps.microsoft.com/detail/9nd6cbgjtv7x'],
       ...(showDl ? { interactionStatistic: { '@type': 'InteractionCounter', interactionType: 'https://schema.org/DownloadAction', userInteractionCount: downloads } } : {}),
       image: vars.ogImage,
       screenshot: `${siteUrl}media/home/hero-mac-2560.webp`,

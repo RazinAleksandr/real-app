@@ -5,12 +5,12 @@ export default {
     lang: 'en',
     locale: 'en_US',
     path: '',
-    title: 'Real: the place you share with Claude Code, Codex and others',
+    title: 'Real: Agent Spaces | Desktop app for Claude Code and Codex',
     // while Board and Proactive are not in the release (site.config.json nextVersion), and with them
     description:
       'Claude Code, Codex and other coding agents in one free, open-source app for Mac and Windows: a live map of who is on what, a journal you both read, and answers from your phone.',
     descriptionFull:
-      'Claude Code, Codex and other coding agents in one free, open-source app: a live map of who is on what, a board you both write on, a journal you both read, and a nudge when something is left undone.',
+      'Free, open-source app for Mac and Windows. Run many Claude Code and Codex sessions at once, see which one waits for you, and answer from your phone.',
     inNext: 'In the next version',
     ogTitle: 'Real — stop reading code. Talk to your agents.',
     skip: 'Skip to content',
@@ -66,7 +66,7 @@ export default {
     a1: 'Real is a native app for macOS and Windows that gathers your coding-agent sessions in one window. Sessions are grouped as Space → project → chat, shown on a live map, and opened with one click or ⌥Space.',
     // the same answer on the home page, in its words (a1 is for llms.txt)
     a1Next: 'Real is a native app for macOS and Windows where you work together with your coding agents. Their sessions sit in Spaces and projects on a live Map, and the journal is yours and theirs. A shared board and Proactive, which points at unfinished work, come in the next version.',
-    a1Full: 'Real is a native app for macOS and Windows where you work together with your coding agents. Their sessions sit in Spaces and projects on a live Map, and the board and the journal are yours and theirs.',
+    a1Full: 'Real is an agentic development environment (ADE): a native app for macOS and Windows where you work together with your coding agents. Their sessions sit in Spaces and projects on a live Map, and the board and the journal are yours and theirs.',
     q2: 'Does Real replace my coding agent?',
     a2: 'No. Real runs on top of the agent you already have installed. Every chat is a regular session of that agent, so you can also continue it in a terminal. Claude Code chats open in VS Code too.',
     q3: 'Which account does it use?',
@@ -173,7 +173,7 @@ export default {
     ucManyDescription: 'Keep track of many Claude Code and Codex sessions on a Mac: one window grouped by Space and project, a live map of which session is working and which waits for you, ⌥Space to send a task to the right chat.',
     ucAccTitle: 'Separate Claude Code accounts for work and personal projects',
     ucAccDescription: 'Use two or more Claude Code and Codex accounts on one Mac, side by side: CLAUDE_CONFIG_DIR and CODEX_HOME by hand, or an account per Space in Real.',
-    cmpTitle: 'Desktop apps for Claude Code and Codex, compared (December 2026)',
+    cmpTitle: 'Orca, T3 Code, Conductor, Real: Claude Code apps compared',
     cmpDescription: 'Real, the Claude Code desktop app, the ChatGPT app with Codex, Conductor, T3 Code, Orca, Happy, Paseo, Herdr, Rex and cmux side by side: agents, platforms, phone, open source, code review, price. Dated and sourced.',
     blogTitle: 'Blog',
     blogDescription: 'How Real is built and used, with real numbers. Written by the author.',
@@ -189,11 +189,11 @@ export default {
     lang: 'ru',
     locale: 'ru_RU',
     path: 'ru/',
-    title: 'Real: общее место для вас, Claude Code, Codex и других агентов',
+    title: 'Real: Agent Spaces | Приложение для Claude Code и Codex',
     description:
       'Claude Code, Codex и другие coding-агенты в одном бесплатном приложении для Mac и Windows: на живой карте видно, кто чем занят, журнал у вас общий, а ответить можно с телефона. Код открыт.',
     descriptionFull:
-      'Claude Code, Codex и другие coding-агенты в одном бесплатном приложении: на живой карте видно, кто чем занят, на доске вы пишете вместе, журнал у вас общий, а о недоделанном Real напомнит. Код открыт.',
+      'Бесплатное приложение с открытым кодом для Mac и Windows. Ведите много сессий Claude Code и Codex сразу, смотрите, какая ждёт вас, и отвечайте с телефона.',
     inNext: 'В следующей версии',
     ogTitle: 'Real — хватит читать код. Говорите с агентами.',
     skip: 'К содержимому',
@@ -248,7 +248,7 @@ export default {
     q1: 'Что такое Real?',
     a1: 'Real — нативное приложение для macOS и Windows, которое собирает сессии ваших coding-агентов в одном окне. Сессии сгруппированы как пространство → проект → чат, показаны на живой карте и открываются одним кликом или по ⌥Space.',
     a1Next: 'Real — нативное приложение для macOS и Windows, в котором вы работаете вместе с coding-агентами. Их сессии разложены по пространствам и проектам на живой карте, а журнал у вас с ними общий. Общая доска и Proactive, который напоминает о недоделанном, появятся в следующей версии.',
-    a1Full: 'Real — нативное приложение для macOS и Windows, в котором вы работаете вместе с coding-агентами. Их сессии разложены по пространствам и проектам на живой карте, а доска и журнал у вас с ними общие.',
+    a1Full: 'Real — среда для работы с coding-агентами (ADE): нативное приложение для macOS и Windows, в котором вы работаете вместе с coding-агентами. Их сессии разложены по пространствам и проектам на живой карте, а доска и журнал у вас с ними общие.',
     q2: 'Real заменяет coding-агента?',
     a2: 'Нет. Real работает поверх уже установленного агента. Каждый чат — обычная сессия этого агента, её можно продолжить и в терминале. Чаты Claude Code открываются и в VS Code.',
     q3: 'Какой аккаунт он использует?',
