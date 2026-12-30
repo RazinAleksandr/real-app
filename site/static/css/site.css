@@ -173,6 +173,9 @@ p { margin: 0; }
 .doc-date { margin-top: 10px !important; color: var(--dim); font-size: 14.5px; }
 .doc-lede { margin-top: 26px !important; font-size: 19.5px; line-height: 1.55; }
 .doc h2 { margin-top: 52px; font-size: 25px; letter-spacing: -0.02em; scroll-margin-top: 80px; }
+.doc a.btn { color: var(--fg); }
+.doc a.btn-primary { color: var(--bg); }
+.doc a.btn:hover { text-decoration: none; }
 .doc p, .doc ul, .doc ol, .doc dl { margin: 14px 0 0; color: var(--muted); }
 .doc b, .doc dt { color: var(--fg); font-weight: 600; }
 .doc ul, .doc ol { padding-left: 1.3em; }

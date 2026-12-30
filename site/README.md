@@ -1,7 +1,8 @@
 # Real website
 
 A static website: the home page (`/` English, `/ru/` Russian) and, in both languages, Real for iPhone
-(`/iphone/`), the Privacy Policy (`/privacy/`) and Support (`/support/`). In English only: use cases (`/use-cases/`,
+(`/iphone/`), the Privacy Policy (`/privacy/`) and Support (`/support/`). In Chinese: one page about Real (`/zh/`,
+`src/pages/home-zh.zh.html`), which hreflang names as the home page's Chinese version. In English only: use cases (`/use-cases/`,
 one page per question people ask), the comparison (`/compare/`) and the blog (`/blog/`). It is plain HTML, CSS and a little JS, with no framework
 and no web fonts. Every fact is in the HTML text itself, so search engines and AI search can read it.
 
@@ -25,7 +26,7 @@ data in the pictures and the windows is made up.
 | `src/bar.html`, `foot.html`, `frame.css`, `frame.js` | Every page's bar, menu, footer and the question about analytics. |
 | `src/layout.html` | The other pages' frame. They follow the system's light or dark look; the home page is dark. |
 | `src/iphone.html` | Real for iPhone, in the app's order: Spaces → projects → chat → Map → AJournal → pairing → privacy. `{{phone <screen> <alt key>}}` is a phone with `media/iphone-<screen>-*.webp`. |
-| `src/pages/<page>.<lang>.html` | The Privacy Policy and Support, one file per language (long prose is easier to keep as HTML). The policy is written from the code it links to: change both together, and `POLICY_DATE` in `build.mjs`. The English-only pages (`use-cases`, `uc-*`, `compare`, `blog`, `blog-*`) are here too, with `langs: ['en']` in `build.mjs` `PAGES`; their titles and descriptions are in `i18n.mjs` (en). `{{href use-cases/many-sessions/}}` links to another page and fails the build if it does not exist. A page that moves keeps its old address as a redirect: add it to `REDIRECTS` in `build.mjs` (a stub with the canonical link and an immediate refresh; GitHub Pages can't send a 301). Facts on these pages come from the guide, the README and git; the comparison's from each product's own pages, linked under its table, with the date it was checked. |
+| `src/pages/<page>.<lang>.html` | The Privacy Policy and Support, one file per language (long prose is easier to keep as HTML). The policy is written from the code it links to: change both together, and `POLICY_DATE` in `build.mjs`. The English-only pages (`use-cases`, `uc-*`, `compare`, `blog`, `blog-*`) are here too, with `langs: ['en']` in `build.mjs` `PAGES`; their titles and descriptions are in `i18n.mjs` (en). A page's `updated` in `PAGES` is the date in the sitemap and in `{{updatedOn}}`: change it with the text. `{{href use-cases/many-sessions/}}` links to another page and fails the build if it does not exist. A page that moves keeps its old address as a redirect: add it to `REDIRECTS` in `build.mjs` (a stub with the canonical link and an immediate refresh; GitHub Pages can't send a 301). Facts on these pages come from the guide, the README and git; the comparison's from each product's own pages, linked under its table, with the date it was checked. |
 | `../llms.txt` | A copy of the site's `llms.txt`, written by the build, for tools that read the repository (GitMCP, an agent that cloned it). Commit it with the change that made it differ. |
 | `src/i18n.mjs` | The other visible words, in EN and RU: titles, the questions, the iPhone page, `llms.txt`. |
 | `static/live/` | The live windows: a built copy of Real's web UI with sample data, because GitHub builds the site without `web/node_modules`. Its README says which commit it is from and how to make it again after a release. |

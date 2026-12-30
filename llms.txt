@@ -1,6 +1,6 @@
 # Real: Agent Spaces
 
-> Real is a native app for macOS and Windows that gathers your coding-agent sessions in one window. Sessions are grouped as Space → project → chat, shown on a live map, and opened with one click or ⌥Space.
+> Real is a free, open-source app for macOS and Windows that runs Claude Code, Codex, Google Antigravity, Qwen Code, Kimi Code and OpenCode in one window. It groups their sessions by Space and project, puts the ones waiting for you first, and lets you answer from a phone.
 
 Real (repository: real-app) is an independent, free and open-source (MIT) app, with no account and no analytics in
 the app. It is for people who run many coding-agent sessions at once, across several projects or organisations, and
@@ -11,11 +11,11 @@ lose track of which session is waiting for them.
 - Does Real replace my coding agent? No. Real runs on top of the agent you already have installed. Every chat is a regular session of that agent, so you can also continue it in a terminal. Claude Code chats open in VS Code too.
 - Which coding agents does Real support? Six: Claude Code, Codex, Google Antigravity, Qwen Code, Kimi Code and OpenCode. Install the agent on your computer and pick it when you start a chat. Not everything works with all six: branching a chat and a separate account per Space are for Claude Code and Codex, and only Claude Code chats open in VS Code.
 - Which account does it use? Your own sign-ins in the agents. For Claude Code and Codex, each Space can have its own account, say one for work and one for research, without signing out of the other. The other agents use one sign-in for all Spaces. Claude Code can also run on another provider, such as DeepSeek, Kimi, GLM or Qwen, with its address and an API key: you choose it for a Space or for one chat.
-- Does my code leave my Mac? Real runs locally. Your sessions talk to the agent’s provider exactly as they do from your terminal. Phone access is off by default. Turned on, the phone reaches the Mac on your own network, or through Real’s relay, end-to-end encrypted: the relay passes bytes it cannot read.
+- Does my code leave my computer? Real runs locally. Your sessions talk to the agent’s provider exactly as they do from your terminal. Phone access is off by default. Turned on, the phone reaches the computer on your own network, or through Real’s relay, end-to-end encrypted: the relay passes bytes it cannot read.
 - What do I need? A Mac with Apple silicon and macOS 13.3 or later, or a PC with Windows 10 (version 1903 or later) or 11 on x64, and at least one of the agents installed on it: Claude Code, Codex 0.172.0 or later, Google Antigravity, Qwen Code, Kimi Code or OpenCode 2. Sign in to the agent as usual; OpenCode also works without that, on its free models.
 - How do I install it on a Mac? Download Real.dmg, open it and drag Real to Applications, or run `brew install --cask razinaleksandr/real/real`. Real is notarized by Apple, so macOS opens it without a warning, and it updates itself.
 - How do I install it on Windows? Get it from the Microsoft Store (https://apps.microsoft.com/detail/9nd6cbgjtv7x), which also updates it (Windows 10 version 2004 or later). Or download Real-Setup.exe and run it: it installs Real for your user, without administrator rights, and Real updates itself. It needs Windows 10 (version 1903 or later) or 11 on x64. Real-Setup.exe is not code-signed yet, so the first time Windows may show “Windows protected your PC”: choose More info, then Run anyway. Space windows, Open in VS Code and the ⌥Space palette are Mac only for now.
-- Can I use Real from my phone? Yes. Real for iPhone pairs with the Mac by a QR code, with no account, and works on any network through Real’s end-to-end encrypted relay: Spaces, chats in their terminal or as a chat, the Map and AJournal. The app is in beta on TestFlight, soon in the App Store. Other phones open Real in the browser, from the same QR code, or over Wi‑Fi or Tailscale on your own network.
+- Can I use Real from my phone? Yes. Real for iPhone pairs with your computer by a QR code, with no account, and works on other networks through Real’s end-to-end encrypted relay: Spaces, chats in their terminal or as a chat, the Map and AJournal. The app is in beta on TestFlight, soon in the App Store. Android and other phones open Real in the browser, from the same QR code, or over Wi‑Fi or Tailscale on your own network. The computer has to be on. In mainland China the default relay may not be reachable: open Real in the phone’s browser over Wi‑Fi or Tailscale.
 - Is Real free and open source? Yes. Real is free and open source under the MIT license: the Mac and Windows apps, their local server and the web UI are all on GitHub. Read the code, build it yourself, open an issue or send a pull request.
 - Is Real made by Anthropic or OpenAI? No. Real is an independent open-source app, not made by any of the companies whose agents it runs. Claude and Claude Code are trademarks of Anthropic; Codex and ChatGPT are trademarks of OpenAI; the other names belong to their owners.
 - Source code (MIT): https://github.com/RazinAleksandr/real-app
@@ -26,8 +26,11 @@ lose track of which session is waiting for them.
 
 - Someone runs many coding-agent sessions at once (Claude Code, Codex, Google Antigravity, Qwen Code, Kimi Code, OpenCode)
   and wants to see which one is working and which one waits for an answer, across all projects, in one window.
-- Someone needs separate Claude Code or Codex accounts side by side (work and personal, several clients) on one Mac.
-- Someone wants to answer their coding agents from an iPhone without an account or a VPN, end-to-end encrypted.
+- Someone needs separate Claude Code or Codex accounts side by side (work and personal, several clients) on one
+  Mac or Windows PC.
+- Someone wants to answer their coding agents from a phone: an iPhone app (beta) or any phone's browser, with no account
+  with Real, end-to-end encrypted through Real's relay.
+- Someone runs Claude Code on another provider (DeepSeek, Kimi, GLM, Qwen) next to a Claude account.
 - Someone wants to keep using the official CLIs: every chat in Real is the agent's own session, which can go on in a
   terminal without Real.
 
@@ -57,7 +60,7 @@ lose track of which session is waiting for them.
 - Type the task. Land in the right chat. From any app, ⌥Space opens Real’s palette. It picks the chat that already has the context and types your words in — verbatim, never retold.
 - Enter a Space. Your desk comes back. Each Space gets its own macOS desktop: browser tabs, editor and agent terminals, right where you left them — on that Space’s own account.
 - An account per Space: Work and research on different accounts. No signing out everywhere.
-- Your Spaces, on your iPhone. Real for iPhone shows the chats on your Mac by Space and project, the Map and AJournal. Pair it with one QR code: no account, end-to-end encrypted, on any network. More: https://real-agents.dev/iphone/
+- Your Spaces, on your iPhone. Real for iPhone shows the chats on your computer by Space and project, the Map and AJournal. Pair it with one QR code: no account, end-to-end encrypted. More: https://real-agents.dev/iphone/
 - Pings you when it matters: A notification when an agent needs input or finishes real work.
 - Works with VS Code: Open a Claude Code chat in a VS Code terminal. Spaces bring your editor windows back.
 - Board: a board next to the chat. Draw on it, add it to the chat with one click, and the agent answers on the board with a sticky note of its own.
@@ -66,16 +69,16 @@ lose track of which session is waiting for them.
 
 ## Real for iPhone
 
-The chats your coding agents run on your Mac, ordered by Space and project. The same session in its terminal, a Map of every chat, and AJournal for what you learn. Free, with no account, end-to-end encrypted. Shows the chats of every agent Real runs on your Mac · iOS 26 · Needs Real on a Mac with Apple silicon.
+The chats your coding agents run on your computer, ordered by Space and project. The same session in its terminal, a Map of every chat, and AJournal for what you learn. Free, with no account, end-to-end encrypted. Claude Code, Codex, Antigravity, Qwen Code, Kimi Code and OpenCode · iOS 26 · Needs Real on a Mac, a Windows PC or a Linux server.
 
 Beta on TestFlight: https://testflight.apple.com/join/J3vRyPaR (soon in the App Store).
 
-- What needs you first, then your Spaces. A Space is one part of your work: a company, a side project, personal things. Each keeps its own folders and its own Claude or Codex account, as on your Mac.
+- What needs you first, then your Spaces. A Space is one part of your work: a company, a side project, personal things. Each keeps its own folders and its own Claude or Codex account, as on your computer.
 - A Space opens to its projects and their chats. Pinned chats on top, then each project with its newest chats. Swipe a chat to pin or archive it.
-- The same session, as a chat or in its terminal. Chat shows the transcript, with an agent’s question as buttons you answer with one tap. Terminal shows the session running on your Mac, with Esc, arrows, Tab and Ctrl-C above the keyboard. Type / for the chat’s commands and skills.
+- The same session, as a chat or in its terminal. Chat shows the transcript, with an agent’s question as buttons you answer with one tap. Terminal shows the session running on your computer, with Esc, arrows, Tab and Ctrl-C above the keyboard. Type / for the chat’s commands and skills.
 - Your chats on the Map, by Space and project. Spaces as regions, projects as blocks, chats as chips in the colour of their status: blue is working, amber needs you, green is open. Tap to zoom in.
 - AJournal: what you learn and decide. Write a note with photos or a voice memo. Auto files it under its Space and project, and the Notes button in a chat of that project adds it to your message. A note written while the Mac is away waits on the iPhone and goes over when the Mac is back.
-- Pair with a QR code. No account. On the Mac, open Real → Remote and turn on Use from anywhere, then scan the code. The iPhone gets its own token, and Remove on the Mac cuts it off. No Mac at hand? Try the Demo shows the app with sample data.
+- Pair with a QR code. No account. On the computer, open Real → Remote and turn on Use from anywhere, then scan the code. The iPhone gets its own token, and Remove on the computer cuts it off. No computer at hand? Try the Demo shows the app with sample data.
 - What each side can see. The iPhone and the Mac talk over the Noise protocol, Noise_NK_25519_ChaChaPoly_SHA256: on Apple’s CryptoKit on the iPhone, on Node’s crypto on the Mac. The relay between them passes bytes it cannot read or change. Every line is open. iPhone keeps: Its token in the Keychain, the Mac’s public key from the QR code, and notes waiting to go. Relay sees: Encrypted bytes, their size and timing, IP addresses, and the Mac’s id (a hash). Relay keeps: Nothing. It stores no data and its logs are off.
 - App Store privacy label: Data Not Collected. No account, no analytics, no ads, no tracking.
 
@@ -87,9 +90,10 @@ Beta on TestFlight: https://testflight.apple.com/join/J3vRyPaR (soon in the App 
 
 ## Use cases
 
-- [Run many Claude Code and Codex sessions at once](https://real-agents.dev/use-cases/many-sessions/): Keep track of many Claude Code and Codex sessions on a Mac: one window grouped by Space and project, a live map of which session is working and which waits for you, ⌥Space to send a task to the right chat.
-- [Separate Claude Code accounts for work and personal projects](https://real-agents.dev/use-cases/separate-accounts/): Use two or more Claude Code and Codex accounts on one Mac, side by side: CLAUDE_CONFIG_DIR and CODEX_HOME by hand, or an account per Space in Real.
-- [Desktop apps for Claude Code and Codex, compared (December 2026)](https://real-agents.dev/compare/): Real, the Claude Code desktop app, the ChatGPT app with Codex, Conductor, T3 Code, Orca, Happy, Paseo, Herdr, Rex and cmux side by side: agents, platforms, phone, open source, code review, price. Dated and sourced.
+- [Run multiple Claude Code and Codex sessions and see which one waits](https://real-agents.dev/use-cases/many-sessions/): How to manage many Claude Code and Codex sessions at once: find the one waiting for input, get notified, and come back to work an agent left unfinished. Mac and Windows.
+- [Use multiple Claude Code accounts on one computer](https://real-agents.dev/use-cases/separate-accounts/): Keep a work and a personal Claude Code or Codex account signed in at the same time, on Mac or Windows: with CLAUDE_CONFIG_DIR and CODEX_HOME, or with an account per Space in Real.
+- [How to use Claude Code and Codex from your phone](https://real-agents.dev/use-cases/phone/): Four ways to control Claude Code, Codex and other coding agents from an iPhone or Android phone: Remote Control, the ChatGPT app, SSH and Real. What each one needs and where it stops.
+- [Claude Code apps compared: Orca, T3 Code, Conductor, Real](https://real-agents.dev/compare/): How Orca, T3 Code, Conductor, Real and other apps for Claude Code and Codex differ: what users complain about, agents, Windows and Linux, phone, accounts, code review, price. With sources.
 
 ## Blog
 
@@ -97,9 +101,10 @@ Beta on TestFlight: https://testflight.apple.com/join/J3vRyPaR (soon in the App 
 
 ## Pages
 
-- [Real (English)](https://real-agents.dev/): Claude Code, Codex and other coding agents in one free, open-source app for Mac and Windows: a live map of who is on what, a journal you both read, and answers from your phone.
-- [Real (Русский)](https://real-agents.dev/ru/): Claude Code, Codex и другие coding-агенты в одном бесплатном приложении для Mac и Windows: на живой карте видно, кто чем занят, журнал у вас общий, а ответить можно с телефона. Код открыт.
-- [Real for iPhone](https://real-agents.dev/iphone/): The free iPhone companion to Real for Mac: your coding agents’ chats by Space and project, in their terminal or as a chat, the Map of every chat, and AJournal with photos and voice memos. No account, end-to-end encrypted, open source.
-- [Privacy Policy](https://real-agents.dev/privacy/): What Real for Mac, Windows and iPhone, the Real relay and this website do with your data.
-- [Support](https://real-agents.dev/support/): Help with Real for Mac, Windows and iPhone: questions, problems and how to reach the author. Issues: https://github.com/RazinAleksandr/real-app/issues
+- [Real (English)](https://real-agents.dev/): A free, open-source agentic development environment (ADE) for Mac and Windows. Run Claude Code, Codex, Antigravity, Qwen Code, Kimi Code and OpenCode in one app, see which chat waits for you, answer from your phone.
+- [Real (Русский)](https://real-agents.dev/ru/): Бесплатная среда разработки с ИИ-агентами (ADE) для Mac и Windows. Claude Code, Codex, Antigravity, Qwen Code, Kimi Code и OpenCode в одном приложении. Видно, какой чат ждёт ответа, ответить можно с телефона. Код открыт.
+- [Real (简体中文)](https://real-agents.dev/zh/): 免费开源的 Mac 和 Windows 桌面应用，统一管理 Claude Code、Codex、Qwen Code、Kimi Code、OpenCode 和 Antigravity 的会话：看清哪个在等你回复，用手机也能回复。Claude Code 和 Codex 可多账号同时登录，Claude Code 可接入 DeepSeek、GLM。
+- [Real for iPhone](https://real-agents.dev/iphone/): A free iPhone app (beta) for the coding agents on your computer. See which Claude Code or Codex chat waits for you, get a notification, answer, or start a new chat. No account, open source.
+- [Privacy Policy](https://real-agents.dev/privacy/): What Real for Mac, Windows and iPhone, the Real relay and this website do with your data: what stays on your computer, what is sent and where.
+- [Support](https://real-agents.dev/support/): Help with Real for Mac, Windows and iPhone: what to check when the phone does not connect or a chat is missing, and how to write to the author. Issues: https://github.com/RazinAleksandr/real-app/issues
 - [The full guide](https://github.com/RazinAleksandr/real-app/blob/main/docs/guide.md): every screen, the shortcuts, the CLI
