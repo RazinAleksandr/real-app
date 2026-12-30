@@ -10,7 +10,7 @@ import {
   setJournalAt, openAgent, openNewForm, openRenameSpace, branchedFrom, projectSortMenu, openMapAt, isDue, openNote,
   mobileChatId, setChatMode, activeTabKey, openNewSpace, closeNewProject, noteOpened,
   toggleProactivePanel, proactiveMarked,
-  machineFor, machineLine,
+  machineFor, machineLine, paintBar,
 } from '../state.js';
 import { api, RELAY_MODE } from '../api.js';
 import { openAboutReal } from './AboutReal.jsx';
@@ -93,6 +93,14 @@ export default function Mobile() {
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, []);
+  // the status bar goes on with the screen under it: a chat, its terminal and the Map have grounds of their own
+  const screen = useApp((s) => s.mobile.screen);
+  const mode = useApp((s) => s.chatMode);
+  const theme = useApp((s) => s.resolvedTheme);
+  useEffect(() => {
+    const el = document.querySelector('.m-screen');
+    if (el) paintBar(getComputedStyle(el).backgroundColor);
+  }, [chat, screen, mode, theme]);
   return (
     <>
       {chat ? (
@@ -1031,7 +1039,7 @@ function MobileAgent({ id }) {
   const where = chat.loaded ? viaLabel(chat.sendVia) : null;
   const sub = agent ? [STATUS_LABEL[agent.status], agent.projectId ? projectTitle(space, agent.projectId) : space?.title, where].filter(Boolean).join(' · ') : '';
   return (
-    <div className="m-screen m-agent">
+    <div className={cx('m-screen m-agent', view === 'terminal' && 'on-term')}>
       <NavBar
         title={agent ? agent.name : id.slice(0, 8)}
         sub={sub}

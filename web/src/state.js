@@ -194,6 +194,7 @@ let state = {
   relay: null, // the Mac: GET /api/relay. The relay web app: { state, error, mac } of its connection (relay.js)
   theme: ls.get('theme', 'system'),
   resolvedTheme: 'dark',
+  look: 'computer', // or 'phone': whose colours the page has
   settings: { ...SETTING_DEFAULTS, ...ls.get('settings', {}) },
   zoom: null, // interface zoom reported by Real.app (null in a browser)
   zoomHud: null, // { level, at }: the level shown for a moment after the user zoomed
@@ -327,11 +328,21 @@ export function errorToast(e, title) {
 
 // ------------------------------------------------------------------ theme
 
+// The phone's page, the narrow window and the mobile layout have the iPhone app's colours (styles.css data-look). Set
+// before the layout is drawn: the Map reads its colours from the page.
+const LOOK_BARS = { phone: { dark: '#000000', light: '#f2f2f7' }, computer: { dark: '#181818', light: '#eee8d5' } };
+/** The colour of the phone's status bar (and of a browser's bar): the screen's own under it (Mobile.jsx). */
+export const paintBar = (colour) => document.querySelector('meta[name="theme-color"]')?.setAttribute('content', colour);
+function applyLook({ isMobile, simple }, theme = state.resolvedTheme) {
+  const look = (isMobile || simple) && !state.paletteMode ? 'phone' : 'computer';
+  document.documentElement.dataset.look = look;
+  paintBar(LOOK_BARS[look][theme]);
+  if (look !== state.look) setState({ look });
+}
 function applyTheme() {
   const resolved = state.theme === 'system' ? (darkMq.matches ? 'dark' : 'light') : state.theme;
   document.documentElement.dataset.theme = resolved;
-  const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', resolved === 'dark' ? '#181818' : '#eee8d5');
+  applyLook(state, resolved);
   if (resolved !== state.resolvedTheme) setState({ resolvedTheme: resolved });
 }
 export function setTheme(theme) {
@@ -1461,6 +1472,7 @@ function applyLayout() {
   layoutTurning = true;
   setTimeout(() => (layoutTurning = false)); // a timer runs after React has shown the new layout and its effects
   const next = layoutOf(state.settings.layout);
+  applyLook(next);
   if (next.isMobile === state.isMobile) {
     if (next.simple === state.simple && next.narrow === state.narrow && next.touch === state.touch) return;
     setState({ ...next, listOver: false }); // what is open stays on view

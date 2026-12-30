@@ -9270,6 +9270,121 @@ try {
   });
 
 
+  // The phone look: the iPhone app's colours (ios/Real/Theme.swift and iOS's own), and words that can be read.
+  const faintWords = () => {
+    const cv = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true });
+    const rgba = (c) => {
+      cv.clearRect(0, 0, 1, 1);
+      cv.fillStyle = c;
+      cv.fillRect(0, 0, 1, 1);
+      const d = cv.getImageData(0, 0, 1, 1).data;
+      return [d[0], d[1], d[2], d[3] / 255];
+    };
+    const over = (f, g) => [0, 1, 2].map((i) => f[i] * f[3] + g[i] * (1 - f[3])).concat(1);
+    const lum = (c) => [0.2126, 0.7152, 0.0722].reduce((n, k, i) => n + k * (c[i] <= 10.31 ? c[i] / 255 / 12.92 : ((c[i] / 255 + 0.055) / 1.055) ** 2.4), 0);
+    const found = [];
+    const words = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (words.nextNode()) {
+      const el = words.currentNode.parentElement;
+      const text = words.currentNode.textContent.trim();
+      if (!text || el.closest('.xterm, svg, script, style, :disabled, .off')) continue;
+      const range = document.createRange();
+      range.selectNodeContents(words.currentNode);
+      const r = range.getBoundingClientRect();
+      const [x, y] = [r.x + r.width / 2, r.y + r.height / 2];
+      const top = r.width > 1 && x > 0 && y > 0 && document.elementFromPoint(x, y);
+      if (!top || !(el.contains(top) || top.contains(el))) continue; // off the screen, or covered
+      const grounds = [];
+      let opacity = 1;
+      let picture = false;
+      for (let e = el; e; e = e.parentElement) {
+        const cs = getComputedStyle(e);
+        opacity *= Number(cs.opacity);
+        if (grounds.at(-1)?.[3] === 1) continue;
+        grounds.push(rgba(cs.backgroundColor));
+        picture ||= cs.backgroundImage !== 'none';
+      }
+      if (picture || opacity < 0.2) continue;
+      const ground = grounds.reverse().reduce((g, c) => over(c, g), [255, 255, 255, 1]);
+      const ink = rgba(getComputedStyle(el).color);
+      const [hi, lo] = [lum(over([ink[0], ink[1], ink[2], ink[3] * opacity], ground)), lum(ground)].sort((a, b) => b - a);
+      const ratio = (hi + 0.05) / (lo + 0.05);
+      if (ratio < 4.5) found.push(`${ratio.toFixed(2)} "${text.slice(0, 24)}" (${el.className || el.tagName})`);
+    }
+    return found;
+  };
+  await check('phone look: the iPhone\'s colours in both themes, words at 4.5:1 or more on every screen, the status bar goes on with the screen; a wide window keeps the computer\'s theme, the mobile layout has the phone\'s', async () => {
+    const want = {
+      light: { ground: 'rgb(242, 242, 247)', card: 'rgb(255, 255, 255)', chat: 'rgb(255, 255, 255)', bubble: 'rgb(242, 242, 247)', term: 'rgb(253, 246, 227)', bar: '#eee8d5' },
+      dark: { ground: 'rgb(0, 0, 0)', card: 'rgb(28, 28, 30)', chat: 'rgb(0, 0, 0)', bubble: 'rgb(28, 28, 30)', term: 'rgb(31, 31, 31)', bar: '#181818' },
+    };
+    for (const theme of ['light', 'dark']) {
+      const w = want[theme];
+      const ctx = await browser.newContext({ ...devices['Pixel 7'], colorScheme: theme });
+      const p = await ctx.newPage();
+      watch(p);
+      p.setDefaultTimeout(6000);
+      const ground = (sel) => p.locator(sel).first().evaluate((el) => getComputedStyle(el).backgroundColor);
+      const bar = () => p.evaluate(() => document.querySelector('meta[name="theme-color"]').content);
+      const same = async (what, got, wanted) => expect(got === wanted, `${theme} ${what}: ${got}, the iPhone has ${wanted}`);
+      const readable = async (screen) => {
+        await p.waitForTimeout(400);
+        const faint = await p.evaluate(faintWords);
+        expect(!faint.length, `${theme} ${screen}: ${faint.slice(0, 4).join(', ')}`);
+      };
+      try {
+        await p.addLocatorHandler(p.locator('.gs-close'), (x) => x.click());
+        await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+        await p.waitForSelector('.m-row');
+        await same('Spaces', await ground('.m-screen'), w.ground);
+        await same('a card', await ground('.m-card'), w.card);
+        await same('status bar', await bar(), w.ground);
+        await readable('Spaces');
+        await p.locator('.m-row:has-text("aiops-mcp-tools")').first().click();
+        await p.waitForSelector('.m-agent.on-term');
+        await same('Terminal', await ground('.m-agent .m-top'), w.term);
+        await same('status bar over the terminal', await bar(), w.term);
+        await readable('Terminal');
+        await p.click('.m-seg-btn:has-text("Chat")');
+        await p.waitForSelector('.c-bubble');
+        await same('Chat', await ground('.c-chat'), w.chat);
+        await same('your message', await ground('.c-bubble'), w.bubble);
+        await readable('Chat');
+        await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+        for (const tab of ['map', 'journal', 'search']) {
+          await p.click(`[data-tab="${tab}"]`);
+          await readable(tab);
+        }
+        await p.click('[data-tab="spaces"]');
+        await p.locator('.m-space-row').first().click();
+        await readable('a Space');
+        await p.locator('[aria-label="New chat"], [aria-label="New Chat"]').first().click();
+        await p.waitForSelector('.m-new-chat');
+        await same('a sheet', await ground('.m-switcher'), theme === 'dark' ? 'rgb(28, 28, 30)' : w.ground);
+        await readable('New chat');
+      } finally {
+        await ctx.close();
+      }
+      const wide = await browser.newContext({ viewport: { width: 1200, height: 800 }, colorScheme: theme });
+      const q = await wide.newPage();
+      watch(q);
+      try {
+        await q.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+        await q.waitForSelector('.activity-bar');
+        const look = () => q.evaluate(() => [document.documentElement.dataset.look, document.querySelector('meta[name="theme-color"]').content, getComputedStyle(document.documentElement).getPropertyValue('--bg-sidebar').trim()].join());
+        expect((await look()) === `computer,${w.bar},${w.bar}`, `${theme} wide: ${await look()}`);
+        await q.setViewportSize({ width: 430, height: 800 });
+        await q.waitForSelector('.app.narrow');
+        expect((await look()).startsWith('phone,'), `${theme} narrow: ${await look()}`);
+        await q.setViewportSize({ width: 1200, height: 800 });
+        await q.waitForSelector('.app:not(.narrow)');
+        expect((await look()) === `computer,${w.bar},${w.bar}`, `${theme} wide again: ${await look()}`);
+      } finally {
+        await wide.close();
+      }
+    }
+  });
+
   await check('AJournal: in Real.app a file in a note opens as a path in a chat does: Markdown in Real (Esc leaves the note open), a PDF in Quick Look, ⌘-click in its own app, the same menu', async () => {
     const ctx = await browser.newContext({ viewport: { width: 1370, height: 900 }, colorScheme: 'dark' });
     await ctx.addInitScript(() => {
