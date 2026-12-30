@@ -1,64 +1,110 @@
-<!-- /compare/: a dated comparison. Every cell comes from the product's own site, docs or repo (links under the table),
-     checked on 2026-12-12 (Real's own row on 2026-12-25, for Real 0.12.0); "not stated" = we found nothing on it. Update
-     the date when you change a cell. -->
-<article class="doc">
-  <h1>Desktop apps for Claude Code and Codex, compared</h1>
-  <p class="doc-date">Checked December 12, 2026, Real’s row updated December 25 · written by the author of Real</p>
-  <p class="doc-lede">Several apps put a window around coding agents like Claude Code and Codex. They solve different problems: most are built around reviewing code (worktrees, diffs, pull requests), a few around keeping many sessions moving. This page lists what each one states about itself, with links, so you can pick.</p>
+<!-- /compare/: built from what people report about apps for coding agents, not from a list of features. Each problem has
+     the same three parts: what people say (with a link, its date and how many backed it), how it is in the other apps,
+     how it is in Real, limits included. Votes, states and docs were checked on 2026-12-31 (Real: 0.13.0, against its guide and
+     code). Change the date when you check again; take a complaint out when it is solved. The page's title and
+     description are in i18n.mjs. -->
+<article class="doc cmp">
+  <h1>Claude Code apps compared: Orca, T3 Code, Conductor, Real</h1>
+  <p class="doc-date">Checked December 31, 2026, with Real 0.13.0 · written by the author of Real</p>
+  <p class="doc-lede">These apps all run Claude Code, Codex or similar agents on your computer. This comparison starts from what their users complain about and ask for, grouped into six problems. For each: what people say, what the other apps do about it now, and what Real does or does not do.</p>
 
-  <div class="doc-table">
+  <h2 id="pick">Short answer</h2>
+  <ul>
+    <li><b>You review code and merge pull requests in the app:</b> Orca, T3 Code, Conductor, Paseo, or Claude’s and ChatGPT’s own apps. Real has no code review.</li>
+    <li><b>Several agents change one repository at once:</b> the same apps. They can give each task its own copy of the repository (a Git worktree). Real does not make these copies.</li>
+    <li><b>You need an Android app or a Linux desktop app:</b> any app in the table except Real and Conductor.</li>
+    <li><b>You use only Claude or only Codex:</b> try the company’s own app first. There is nothing else to set up.</li>
+    <li><b>You keep several areas of work apart, such as a job, clients and your own projects, and rarely read the code yourself:</b> <a href="{{homeHref}}">Real</a>. Each area is a Space with its own projects, chats and Claude or Codex account.</li>
+  </ul>
+
+  <h2 id="table">Side by side</h2>
+  <div class="doc-table cmp-table">
     <table>
       <thead>
-        <tr><th scope="col">App</th><th scope="col">Open source</th><th scope="col">Agents</th><th scope="col">Desktop</th><th scope="col">Phone</th><th scope="col">Work is organized as</th><th scope="col">Diff and PR review</th><th scope="col">Price</th></tr>
+        <tr><th scope="col">App</th><th scope="col">Computer</th><th scope="col">Agents</th><th scope="col">Phone</th><th scope="col">Diffs and pull requests</th><th scope="col">Price and code</th></tr>
       </thead>
       <tbody>
-        <tr class="us"><th scope="row">Real</th><td>Yes, MIT</td><td>Claude Code, Codex, Google Antigravity, Qwen Code, Kimi Code, OpenCode</td><td>macOS (Apple silicon), Windows 10 and 11 (x64); Linux as a server, used from a browser</td><td>iPhone app (beta on TestFlight, coming soon to the App Store) with notifications; any phone's browser</td><td>Space → project → chat, by folder; an account and a desktop per Space</td><td>No, on purpose</td><td>Free</td></tr>
-        <tr><th scope="row">Claude Code desktop</th><td>No</td><td>Claude Code</td><td>macOS, Windows, Linux (beta), web</td><td>Claude app (iOS, Android)</td><td>Sessions, optional worktree per session</td><td>Yes</td><td>Claude plan or API key</td></tr>
-        <tr><th scope="row">ChatGPT app (Codex)</th><td>App: not stated; Codex CLI: Apache-2.0</td><td>Codex</td><td>macOS, Windows, Linux</td><td>ChatGPT app (Remote tab)</td><td>Projects, worktrees</td><td>Yes</td><td>Included in ChatGPT plans, Free and up</td></tr>
-        <tr><th scope="row">Conductor</th><td>Not stated</td><td>Claude Code, Codex, Cursor, OpenCode and others</td><td>macOS</td><td>iOS app, end-to-end encrypted, with a Conductor account</td><td>A workspace per task, on git worktrees, locally or in Conductor Cloud</td><td>Yes</td><td>Free</td></tr>
-        <tr><th scope="row">T3 Code</th><td>Yes, MIT</td><td>Claude Code, Codex, OpenCode and others, any ACP agent</td><td>macOS, Windows, Linux, web</td><td>iOS, Android</td><td>Threads, optional worktree per thread</td><td>Yes</td><td>Free; paid plans for more relay hosts</td></tr>
-        <tr><th scope="row">Orca</th><td>Yes, MIT</td><td>27 named agents and any CLI agent</td><td>macOS, Windows, Linux</td><td>iOS, Android</td><td>Parallel worktrees in workspaces</td><td>Yes</td><td>Free</td></tr>
-        <tr><th scope="row">Happy</th><td>Yes, MIT</td><td>Claude, Codex, Gemini, OpenCode and others</td><td>App: macOS; CLI: macOS, Windows, Linux; web</td><td>iOS, Android</td><td>Sessions shared across devices</td><td>Shows diffs; PRs not stated</td><td>Free; voice is a paid option</td></tr>
-        <tr><th scope="row">Paseo</th><td>Yes, Apache-2.0</td><td>Claude Code, Codex, OpenCode and others</td><td>macOS, Windows, Linux, web</td><td>iOS, Android</td><td>An agent per worktree, on one machine or several</td><td>Yes</td><td>Free</td></tr>
-        <tr><th scope="row">Herdr</th><td>Yes, Apache-2.0</td><td>Any terminal agent</td><td>macOS (Apple silicon), Windows, Linux</td><td>iOS, Android, over SSH or Tailscale, no account</td><td>Spaces (usually a repository) with tabs and panes; remote machines over SSH</td><td>Not stated</td><td>Free</td></tr>
-        <tr><th scope="row">Rex</th><td>Not stated</td><td>Claude Code, Codex and others</td><td>macOS 15+; Windows alpha</td><td>iPhone and iPad, over Tailscale or SSH</td><td>Agent sessions on a Rex server, by machine, in a terminal</td><td>Not stated</td><td>Free, no account</td></tr>
-        <tr><th scope="row">cmux</th><td>Yes, GPL-3.0</td><td>Any terminal agent</td><td>macOS</td><td>iOS beta with Pro</td><td>Workspaces as vertical tabs in a terminal</td><td>No (shows PR status and diffs)</td><td>Free; paid Pro</td></tr>
+        <tr class="us"><th scope="row">Real</th><td data-l="Computer">Mac (Apple silicon), Windows; Linux as a server</td><td data-l="Agents">Claude Code, Codex, Antigravity, Qwen Code, Kimi Code, OpenCode</td><td data-l="Phone">iPhone app in beta (iOS 26); any phone’s browser</td><td data-l="Diffs and PRs">No</td><td data-l="Price and code">Free, open source</td></tr>
+        <tr><th scope="row">Orca</th><td data-l="Computer">Mac, Windows, Linux</td><td data-l="Agents">Any that runs in a terminal</td><td data-l="Phone">iPhone and Android, both in beta</td><td data-l="Diffs and PRs">Yes, and a code editor</td><td data-l="Price and code">Free, open source</td></tr>
+        <tr><th scope="row">T3 Code</th><td data-l="Computer">Mac, Windows, Linux, web</td><td data-l="Agents">Claude Code, Codex, OpenCode, Antigravity and others</td><td data-l="Phone">iPhone, Android</td><td data-l="Diffs and PRs">Yes</td><td data-l="Price and code">Free, open source; linking more than 3 computers through its service is paid</td></tr>
+        <tr><th scope="row">Conductor</th><td data-l="Computer">Mac</td><td data-l="Agents">Claude Code, Codex, Cursor, OpenCode, Muse Code, Antigravity</td><td data-l="Phone">iPhone</td><td data-l="Diffs and PRs">Yes</td><td data-l="Price and code">Free for work on your Mac, closed source</td></tr>
+        <tr><th scope="row">Paseo</th><td data-l="Computer">Mac, Windows, Linux, web</td><td data-l="Agents">Claude Code, Codex, OpenCode, Cursor and others</td><td data-l="Phone">iPhone, Android</td><td data-l="Diffs and PRs">Yes</td><td data-l="Price and code">Free, open source</td></tr>
+        <tr><th scope="row">Happy</th><td data-l="Computer">Mac, Windows, Linux, web</td><td data-l="Agents">Claude, Codex, Grok, OpenCode and others</td><td data-l="Phone">iPhone, Android</td><td data-l="Diffs and PRs">Shows diffs</td><td data-l="Price and code">Free, open source; more voice time is paid</td></tr>
+        <tr><th scope="row">Claude desktop</th><td data-l="Computer">Mac, Windows, Linux (beta)</td><td data-l="Agents">Claude Code</td><td data-l="Phone">Claude app: iPhone, Android</td><td data-l="Diffs and PRs">Yes</td><td data-l="Price and code">With a Claude plan, closed source</td></tr>
+        <tr><th scope="row">ChatGPT with Codex</th><td data-l="Computer">Mac, Windows, Linux (preview)</td><td data-l="Agents">Codex</td><td data-l="Phone">ChatGPT app: iPhone, Android</td><td data-l="Diffs and PRs">Yes</td><td data-l="Price and code">With a ChatGPT plan, Free included; closed source</td></tr>
       </tbody>
     </table>
   </div>
 
-  <h2 id="accounts">Two accounts of the same agent</h2>
-  <p>A common question: how to use a work and a personal Claude account on one machine. A request for this in Claude's own apps (<a href="https://github.com/anthropics/claude-code/issues/18435" rel="noopener">anthropics/claude-code#18435</a>) is open, with about 1,190 upvotes.</p>
+  <h2 id="code">1. “I want to read and fix the code here”</h2>
+  <p class="cmp-say"><b>What people say.</b> Of the requests Orca got since July, the one with the most votes is <a href="https://github.com/stablyai/orca/issues/7754" rel="noopener">a full VS Code editor inside it</a> (61 upvotes, July, open). Another is <a href="https://github.com/stablyai/orca/issues/14872" rel="noopener">better code navigation</a> (50, August, open).</p>
   <ul>
-    <li><b>Real:</b> an account per Space, for Claude Code and for Codex, side by side (<a href="{{href use-cases/separate-accounts/}}">how it works</a>).</li>
-    <li><b>T3 Code:</b> several Claude accounts, each with its own <code>CLAUDE_CONFIG_DIR</code>.</li>
-    <li><b>Happy:</b> extra Claude and Codex accounts as separate providers.</li>
-    <li><b>Orca:</b> switching between saved accounts, one active at a time.</li>
-    <li><b>Claude Code desktop:</b> not documented. The others: not stated.</li>
+    <li><b>Orca</b> already has an editor, and you can <a href="https://github.com/stablyai/orca/blob/main/docs/site/content/docs/review/annotate-ai-diff.mdx" rel="noopener">comment on lines of a diff</a> and send the comments to the agent. <b>Claude desktop</b> <a href="https://code.claude.com/docs/en/desktop" rel="noopener">takes comments on a diff</a> too.</li>
+    <li><b>T3 Code, Conductor and Paseo</b> show diffs and take a change through to a merged pull request.</li>
+    <li><b>Real</b> does none of this. It opens files to read, and on a Mac it can open a Claude Code chat in VS Code. If you check every change, choose another app.</li>
   </ul>
 
-  <h2 id="pick">Which one fits</h2>
+  <h2 id="accounts">2. “My work and personal accounts get mixed up”</h2>
+  <p class="cmp-say"><b>What people say.</b> The request for several accounts in Claude’s own apps has <a href="https://github.com/anthropics/claude-code/issues/18435" rel="noopener">1,285 upvotes</a> since January 2026 and is still open. Orca users ask for <a href="https://github.com/stablyai/orca/issues/23227" rel="noopener">an account per project</a> (45, September, open): the author of the request has to switch by hand, and when they forget, work is billed to the wrong account.</p>
   <ul>
-    <li><b>You review every change as a diff and ship pull requests from the tool:</b> Conductor, T3 Code, Orca, Paseo, or the agents' own apps. Real has no diff view or PR flow, on purpose.</li>
-    <li><b>You work on Linux:</b> Herdr, T3 Code, Orca, Happy, Paseo, or the agents' own apps. Real has apps for macOS and Windows; on Linux it runs only as a server you use from a browser, a Mac or the phone.</li>
-    <li><b>Your agent is not among the six Real runs:</b> Orca, T3 Code, Paseo, Happy, Herdr or cmux list others.</li>
-    <li><b>You want a terminal multiplexer with agents in it:</b> Herdr, Rex or cmux.</li>
-    <li><b>You run many agent sessions across several projects or organisations, want each part of your work with its own account and desktop, and want to answer the waiting ones without reading code:</b> that is what <a href="{{homeHref}}">Real</a> is for. It runs on macOS and Windows (a desktop per Space is Mac only), and Real for iPhone is in beta. An account per Space is for Claude Code and Codex. Every chat is the agent's own session, so it can go on in a terminal without Real.</li>
+    <li><b>Orca</b> <a href="https://github.com/stablyai/orca/blob/main/docs/site/content/docs/agents/codex-hot-swap.mdx" rel="noopener">keeps several accounts</a>, with one selected for all projects. Chats move to the account you select; terminals stay on the one they started with. If you turn it on, Orca changes accounts by itself at a usage limit.</li>
+    <li><b>T3 Code</b> <a href="https://github.com/pingdotgg/t3code/blob/main/docs/user/providers-claude.md" rel="noopener">lets you choose an account for each thread</a>, after you set up a folder for each account.</li>
+    <li><b>Real</b> has an account for each Space, and new chats there start on it. You can choose another for one chat. This is for Claude Code and Codex only, and Real does not change accounts at a limit. <a href="{{href use-cases/separate-accounts/}}">How it works</a>.</li>
   </ul>
+
+  <h2 id="order">3. “I can’t find anything among my projects and chats”</h2>
+  <p class="cmp-say"><b>What people say.</b> T3 Code users asked for <a href="https://github.com/pingdotgg/t3code/discussions/11998" rel="noopener">groups of threads</a> (82 upvotes, September). In the Codex app, <a href="https://github.com/openai/codex/issues/31836" rel="noopener">sorting projects by last update does not work</a> (58, open since July). Claude desktop users want <a href="https://github.com/anthropics/claude-code/issues/93058" rel="noopener">groups inside groups</a> (41, September, open), and Paseo users a <a href="https://github.com/getpaseo/paseo/discussions/4487" rel="noopener">list that works with 50 projects</a> (31, September, open).</p>
+  <ul>
+    <li><b>T3 Code</b> added groups as an experiment (Settings → Labs). You can also <a href="https://github.com/pingdotgg/t3code/blob/main/docs/user/thread-sidebar.md" rel="noopener">move a thread to another project</a>, and search all messages.</li>
+    <li><b>Orca</b> has a <a href="https://github.com/stablyai/orca/blob/main/docs/site/content/docs/agents/session-history.mdx" rel="noopener">new sidebar with a list of threads</a>, also an experiment, and search in old sessions.</li>
+    <li><b>Real</b> has two levels: Spaces, and in each Space its projects, which are the folders inside it. A chat started in a folder is listed under that project. You can move and archive chats, and search their text. You cannot group chats inside a project.</li>
+  </ul>
+
+  <h2 id="waiting">4. “Too many alerts, and I still miss the chat that waits for me”</h2>
+  <p class="cmp-say"><b>What people say.</b> T3 Code users want <a href="https://github.com/pingdotgg/t3code/discussions/17335" rel="noopener">no alerts on the phone while they are at the computer</a> (69 upvotes, October, open). Orca users got <a href="https://github.com/stablyai/orca/issues/13600" rel="noopener">alerts when Codex did not need them</a>; Orca fixed this in September.</p>
+  <ul>
+    <li><b>T3 Code</b> can now alert the phone only when a thread needs you.</li>
+    <li><b>Orca</b> can <a href="https://github.com/stablyai/orca/blob/main/docs/site/content/docs/notifications.mdx" rel="noopener">mute a workspace or a computer</a>, and lists what you have not read.</li>
+    <li><b>Real</b> lists the chats that wait for you first, from all Spaces. It alerts you when a chat needs an answer, or when it finishes at least 20 seconds of work. If Real runs on a Mac, the phone gets alerts only after you have been away for two minutes. If it runs on Windows, the phone gets them even while you are at the PC. You cannot mute one chat or project.</li>
+  </ul>
+
+  <h2 id="phone">5. “My phone lost the connection to my computer”</h2>
+  <p class="cmp-say"><b>What people say.</b> Phone apps usually reach your computer through the maker’s server, a relay. T3 Code’s <a href="https://github.com/pingdotgg/t3code/issues/67186" rel="noopener">stopped answering on December 27</a> and was fixed the same day; Happy’s was <a href="https://github.com/slopus/happy/issues/1866" rel="noopener">down for about eight hours</a> in October. Claude desktop <a href="https://github.com/anthropics/claude-code/issues/95364" rel="noopener">restarts to update while you are away</a> and drops phone sessions (38 upvotes, September, open).</p>
+  <ul>
+    <li><b>Orca and T3 Code</b> need an account for their relay. Without one, you can connect on your own network or through Tailscale. <b>Conductor</b> needs an account too.</li>
+    <li><b>Paseo’s</b> relay needs no account and is end-to-end encrypted.</li>
+    <li><b>Real’s</b> relay is the same in both. If it is down, the phone reaches your computer only on your own network or through Tailscale, in the browser. The iPhone app is in beta, and when the connection drops it <a href="{{repo}}/issues/285" rel="noopener">does not always say why</a>.</li>
+  </ul>
+
+  <h2 id="simple">6. “I don’t want a new worktree for every task”</h2>
+  <p class="cmp-say"><b>What people say.</b> Orca users ask to <a href="https://github.com/stablyai/orca/issues/13846" rel="noopener">turn off automatic worktrees</a>, because they fill the disk (33 upvotes, August, open). Paseo users ask for <a href="https://github.com/getpaseo/paseo/discussions/3118" rel="noopener">a chat without a workspace</a> (22, August, open).</p>
+  <ul>
+    <li><b>Orca</b> is built around worktrees, but its new sidebar can start a chat without a project.</li>
+    <li><b>T3 Code, Claude desktop and ChatGPT</b> make a worktree when you ask for one. T3 Code and ChatGPT also have chats without a project.</li>
+    <li><b>Real</b> starts a chat in any folder of a Space, with Git or without. The cost: two chats in one folder can change the same files, and Real does not prevent it.</li>
+  </ul>
+
+  <h2 id="t3-code-vs-orca">T3 Code vs Orca</h2>
+  <p>Both are free and open source, and run on Mac, Windows and Linux. Orca has more in it: a code editor, bots, and support for any agent that runs in a terminal. T3 Code is closer to a chat app, with worktrees only when you want them and an account for each thread.</p>
+
+  <h2 id="conductor-for-windows">Conductor alternatives for Windows</h2>
+  <p>Conductor is <a href="https://www.conductor.build/docs/installation" rel="noopener">for Mac only</a>. On Windows, Orca, T3 Code and Paseo are the most similar. Real runs on Windows, but without worktrees and code review it is a different kind of app. Conductor’s team joined Meta in November 2026 and <a href="https://www.conductor.build/changelog/0.94.2-conductor-is-back" rel="noopener">says it still develops the app</a>.</p>
+
+  <h2 id="data">Usage data</h2>
+  <p>T3 Code users <a href="https://github.com/pingdotgg/t3code/issues/4123" rel="noopener">objected to usage data being sent by default</a> (37 upvotes, July). It is still on, at a level called Minimal, and there is now <a href="https://t3.codes/docs/telemetry" rel="noopener">a setting to turn it off</a>. <a href="https://orca.dev/docs/telemetry" rel="noopener">Orca</a> and <a href="https://github.com/slopus/happy/blob/main/PRIVACY.md" rel="noopener">Happy</a> send usage data as well, and so does <a href="https://www.conductor.build/docs/reference/privacy" rel="noopener">Conductor</a>. They say it does not include the text of chats on your computer. <a href="https://github.com/getpaseo/paseo/blob/main/packages/website/legal/privacy.md" rel="noopener">Paseo</a> and <a href="{{href privacy/}}">Real</a> send no usage data. In every app, your messages go to the company whose agent you use.</p>
 
   <h2 id="sources">Sources</h2>
-  <ul class="doc-src">
-    <li>Claude Code: <a href="https://code.claude.com/docs/en/desktop" rel="noopener">desktop</a>, <a href="https://code.claude.com/docs/en/remote-control" rel="noopener">Remote Control</a>, <a href="https://code.claude.com/docs/en/quickstart" rel="noopener">quickstart</a>, <a href="https://github.com/anthropics/claude-code" rel="noopener">repository</a></li>
-    <li>ChatGPT app with Codex: <a href="https://help.openai.com/en/articles/20001276-moving-from-the-codex-app-and-chatgpt-app-to-the-new-chatgpt-app" rel="noopener">the Codex app became the ChatGPT app</a>, <a href="https://learn.chatgpt.com/docs/app" rel="noopener">docs</a>, <a href="https://learn.chatgpt.com/docs/pricing" rel="noopener">pricing</a>, <a href="https://github.com/openai/codex" rel="noopener">Codex CLI</a></li>
-    <li>Conductor: <a href="https://www.conductor.build/docs/" rel="noopener">docs</a>, <a href="https://www.conductor.build/llms-full.txt" rel="noopener">full docs (remote control, price)</a>, <a href="https://www.conductor.build/docs/concepts/workspaces-and-branches" rel="noopener">workspaces</a>, <a href="https://www.conductor.build/changelog/0.94.2-conductor-is-back" rel="noopener">changelog: still developed after joining Meta</a></li>
-    <li>T3 Code: <a href="https://github.com/pingdotgg/t3code" rel="noopener">repository</a>, <a href="https://github.com/pingdotgg/t3code/blob/main/docs/user/remote-access.md" rel="noopener">remote access</a>, <a href="https://github.com/pingdotgg/t3code/blob/main/docs/user/providers-claude.md" rel="noopener">Claude accounts</a></li>
-    <li>Orca: <a href="https://github.com/stablyai/orca" rel="noopener">repository</a>, <a href="https://orca.dev/" rel="noopener">site</a>, <a href="https://orca.dev/docs/agents/usage-tracking" rel="noopener">accounts</a></li>
-    <li>Happy: <a href="https://github.com/slopus/happy" rel="noopener">repository</a>, <a href="https://happy.engineering/" rel="noopener">site</a>, <a href="https://github.com/slopus/slopus.github.io/blob/main/content/docs/faq.mdx" rel="noopener">FAQ</a>, <a href="https://github.com/slopus/slopus.github.io/blob/main/content/desktop/recepies/accounts-and-models.mdx" rel="noopener">accounts</a></li>
-    <li>Paseo: <a href="https://github.com/getpaseo/paseo" rel="noopener">repository</a>, <a href="https://paseo.sh/" rel="noopener">site</a></li>
-    <li>Herdr: <a href="https://herdr.dev/" rel="noopener">site</a>, <a href="https://github.com/herdrdev/herdr" rel="noopener">repository</a>, <a href="https://github.com/herdrdev/herdr-app" rel="noopener">desktop app</a></li>
-    <li>Rex: <a href="https://www.superlogical.com/rex" rel="noopener">site</a>, <a href="https://www.superlogical.com/updates/rex-available-to-everyone" rel="noopener">announcement</a></li>
-    <li>cmux: <a href="https://github.com/manaflow-ai/cmux" rel="noopener">repository</a>, <a href="https://cmux.com/" rel="noopener">site</a></li>
-    <li>Real: <a href="{{repo}}" rel="noopener">repository</a>, <a href="{{repo}}/blob/main/docs/guide.md" rel="noopener">guide</a></li>
-  </ul>
-  <p>Something here is wrong or out of date? <a href="{{repo}}/issues" rel="noopener">Open an issue</a> and it gets fixed.</p>
+  <p>The complaints come from GitHub issues and discussions from July to December 2026, Hacker News, and App Store reviews of Orca, T3 Code and Paseo. Reddit is not included, and neither are complaints about Conductor: it has no public list of issues that we could find. A popular app gets more complaints, so the numbers do not show which app is better.</p>
+  <details class="cmp-src">
+    <summary>Pages we checked</summary>
+    <ul class="doc-src">
+      <li>Orca: <a href="https://github.com/stablyai/orca" rel="noopener">repository</a>, <a href="https://github.com/stablyai/orca/blob/main/docs/site/content/docs/model/worktrees.mdx" rel="noopener">worktrees</a>, <a href="https://github.com/stablyai/orca/blob/main/docs/site/content/docs/mobile.mdx" rel="noopener">phone</a></li>
+      <li>T3 Code: <a href="https://github.com/pingdotgg/t3code" rel="noopener">repository</a>, <a href="https://github.com/pingdotgg/t3code/blob/main/docs/user/remote-access.md" rel="noopener">phone, alerts and the limit of computers</a></li>
+      <li>Conductor: <a href="https://www.conductor.build/llms-full.txt" rel="noopener">docs in one file</a>, <a href="https://www.conductor.build/announcement" rel="noopener">joining Meta</a></li>
+      <li>Paseo: <a href="https://github.com/getpaseo/paseo" rel="noopener">repository</a>. Happy: <a href="https://github.com/slopus/happy" rel="noopener">repository</a></li>
+      <li>Claude Code: <a href="https://code.claude.com/docs/en/desktop" rel="noopener">desktop</a>, <a href="https://code.claude.com/docs/en/mobile" rel="noopener">phone</a>. ChatGPT with Codex: <a href="https://learn.chatgpt.com/docs/app" rel="noopener">app</a>, <a href="https://learn.chatgpt.com/docs/projects" rel="noopener">projects</a>, <a href="https://learn.chatgpt.com/docs/pricing" rel="noopener">pricing</a></li>
+      <li>Real: <a href="{{repo}}/blob/v0.13.0/docs/guide.md" rel="noopener">guide for 0.13.0</a>, <a href="{{repo}}/issues" rel="noopener">issues</a></li>
+    </ul>
+  </details>
+  <p>Something here is wrong or out of date? <a href="{{repo}}/issues" rel="noopener">Open an issue</a> and we will fix it.</p>
 </article>

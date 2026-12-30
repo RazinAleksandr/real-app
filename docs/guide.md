@@ -818,7 +818,8 @@ Click the gauge in the left bar or choose *Open Usage* in ⌘K to see the limits
 
 ## Real for Windows
 
-Real runs on Windows 10 (version 1903 or later) and Windows 11, x64. Download **Real-Setup.exe** from the
+Real runs on Windows 10 (version 1903 or later) and Windows 11, x64. Get it from the
+[Microsoft Store](https://apps.microsoft.com/detail/9nd6cbgjtv7x) (Windows 10 version 2004 or later), or download **Real-Setup.exe** from the
 [latest release](https://github.com/RazinAleksandr/real-app/releases/latest) and run it: it installs Real for your
 user, with no administrator rights, and adds it to the Start menu. If Windows says "Windows protected your PC" (the
 installer is not code-signed yet), choose **More info**, then **Run anyway**. Real needs Claude Code for Windows
