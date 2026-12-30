@@ -347,7 +347,7 @@ await part('head', async () => {
     }));
     const n = lang || 'en/';
     t(`${n}: open to search, with its own address`, !/noindex/.test(s.robots) && s.canonical === site + lang, s);
-    t(`${n}: the other language is named`, ['en', 'ru', 'x-default'].every((l) => s.alternates.some((a) => a.startsWith(`${l} `))), s.alternates);
+    t(`${n}: the other languages are named`, ['en', 'ru', 'zh-Hans', 'x-default'].every((l) => s.alternates.some((a) => a.startsWith(`${l} `))), s.alternates);
     const flat = s.ld.flatMap((x) => x['@graph'] || [x]);
     const app = flat.find((x) => /Application/.test(x['@type']));
     const faq = flat.find((x) => x['@type'] === 'FAQPage');
@@ -368,7 +368,7 @@ await part('head', async () => {
   }
   const p = await open();
   const map = await (await p.request.get(`${base}sitemap.xml`)).text();
-  t('the sitemap has both home pages and no old address', map.includes(`<loc>${site}</loc>`) && map.includes(`<loc>${site}ru/</loc>`) && !map.includes('/lab/'));
+  t('the sitemap has the home pages and no old address', map.includes(`<loc>${site}</loc>`) && map.includes(`<loc>${site}ru/</loc>`) && map.includes(`<loc>${site}zh/</loc>`) && !map.includes('/lab/'));
   const llms = await (await p.request.get(`${base}llms.txt`)).text();
   t('llms.txt says what is in the next version', /## In the next version/.test(llms) === !!cfg.nextVersion && /Board/.test(llms));
   await p.context().close();

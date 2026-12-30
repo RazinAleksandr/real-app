@@ -1,20 +1,21 @@
-// Every visible word of the website, per language. Values may contain inline HTML (authored here, trusted).
+// Every visible word of the website, per language (zh: only what its one page, /zh/, needs around its text). Values may contain inline HTML (authored here, trusted).
 // Keep it short: one idea per block, the visuals do the rest. Facts (macOS version, how it works) must stay true.
 export default {
   en: {
     lang: 'en',
+    langShort: 'EN',
+    langName: 'English version',
     locale: 'en_US',
     path: '',
-    title: 'Real: Agent Spaces | Desktop app for Claude Code and Codex',
+    title: 'Real: ADE for Claude Code and Codex, on desktop and phone',
     // while Board and Proactive are not in the release (site.config.json nextVersion), and with them
     description:
       'Claude Code, Codex and other coding agents in one free, open-source app for Mac and Windows: a live map of who is on what, a journal you both read, and answers from your phone.',
     descriptionFull:
-      'Free, open-source app for Mac and Windows. Run many Claude Code and Codex sessions at once, see which one waits for you, and answer from your phone.',
+      'A free, open-source agentic development environment (ADE) for Mac and Windows. Run Claude Code, Codex, Antigravity, Qwen Code, Kimi Code and OpenCode in one app, see which chat waits for you, answer from your phone.',
     inNext: 'In the next version',
     ogTitle: 'Real — stop reading code. Talk to your agents.',
     skip: 'Skip to content',
-    navOtherLabel: 'Русская версия',
     watch: 'Watch the demo',
     download: 'Download for macOS',
     downloadWin: 'Download for Windows',
@@ -45,7 +46,8 @@ export default {
     m3D: 'A real coding-agent session: working, waiting for you, or asleep until you write.',
     langLabel: 'Language',
     phoneTitle: 'Your Spaces, on your iPhone.',
-    phoneText: 'Real for iPhone shows the chats on your Mac by Space and project, the Map and AJournal. Pair it with one QR code: no account, end-to-end encrypted, on any network.',
+    phoneText:
+      'Real for iPhone shows the chats on your computer by Space and project, the Map and AJournal. Pair it with one QR code: no account, end-to-end encrypted.',
     macRemoteCap: 'On the Mac',
     macRemoteAlt: 'The Remote panel on the Mac: Use from anywhere is on, with the QR code to scan',
 
@@ -56,14 +58,13 @@ export default {
     b5Title: 'Works with VS Code',
     b5Text: 'Open a Claude Code chat in a VS Code terminal. Spaces bring your editor windows back.',
 
-    cmpTitle: 'Moves you in. Never retells.',
     cmp1Them: 'An orchestrator summarizes your request and relays it.',
     cmp1Us: 'Your words go, as typed, to the chat that has the context.',
     cmp2Us: 'The agent’s own session: you can go on with it in a terminal, without Real.',
     cmp3Us: 'Spaces: each with its own desktop, windows and account.',
 
     q1: 'What is Real?',
-    a1: 'Real is a native app for macOS and Windows that gathers your coding-agent sessions in one window. Sessions are grouped as Space → project → chat, shown on a live map, and opened with one click or ⌥Space.',
+    a1: 'Real is a free, open-source app for macOS and Windows that runs Claude Code, Codex, Google Antigravity, Qwen Code, Kimi Code and OpenCode in one window. It groups their sessions by Space and project, puts the ones waiting for you first, and lets you answer from a phone.',
     // the same answer on the home page, in its words (a1 is for llms.txt)
     a1Next: 'Real is a native app for macOS and Windows where you work together with your coding agents. Their sessions sit in Spaces and projects on a live Map, and the journal is yours and theirs. A shared board and Proactive, which points at unfinished work, come in the next version.',
     a1Full: 'Real is an agentic development environment (ADE): a native app for macOS and Windows where you work together with your coding agents. Their sessions sit in Spaces and projects on a live Map, and the board and the journal are yours and theirs.',
@@ -71,8 +72,8 @@ export default {
     a2: 'No. Real runs on top of the agent you already have installed. Every chat is a regular session of that agent, so you can also continue it in a terminal. Claude Code chats open in VS Code too.',
     q3: 'Which account does it use?',
     a3: 'Your own sign-ins in the agents. For Claude Code and Codex, each Space can have its own account, say one for work and one for research, without signing out of the other. The other agents use one sign-in for all Spaces. Claude Code can also run on another provider, such as DeepSeek, Kimi, GLM or Qwen, with its address and an API key: you choose it for a Space or for one chat.',
-    q4: 'Does my code leave my Mac?',
-    a4: 'Real runs locally. Your sessions talk to the agent’s provider exactly as they do from your terminal. Phone access is off by default. Turned on, the phone reaches the Mac on your own network, or through Real’s relay, end-to-end encrypted: the relay passes bytes it cannot read.',
+    q4: 'Does my code leave my computer?',
+    a4: 'Real runs locally. Your sessions talk to the agent’s provider exactly as they do from your terminal. Phone access is off by default. Turned on, the phone reaches the computer on your own network, or through Real’s relay, end-to-end encrypted: the relay passes bytes it cannot read.',
     q5: 'What do I need?',
     a5: 'A Mac with Apple silicon and macOS 13.3 or later, or a PC with Windows 10 (version 1903 or later) or 11 on x64, and at least one of the agents installed on it: Claude Code, Codex 0.172.0 or later, Google Antigravity, Qwen Code, Kimi Code or OpenCode 2. Sign in to the agent as usual; OpenCode also works without that, on its free models.',
     qInstall: 'How do I install it on a Mac?',
@@ -82,7 +83,8 @@ export default {
     q6: 'Is Real made by Anthropic or OpenAI?',
     a6: 'No. Real is an independent open-source app, not made by any of the companies whose agents it runs. Claude and Claude Code are trademarks of Anthropic; Codex and ChatGPT are trademarks of OpenAI; the other names belong to their owners.',
     q7: 'Can I use Real from my phone?',
-    a7: 'Yes. Real for iPhone pairs with the Mac by a QR code, with no account, and works on any network through Real’s end-to-end encrypted relay: Spaces, chats in their terminal or as a chat, the Map and AJournal. The app is in beta on TestFlight, soon in the App Store. Other phones open Real in the browser, from the same QR code, or over Wi‑Fi or Tailscale on your own network.',
+    a7:
+      'Yes. Real for iPhone pairs with your computer by a QR code, with no account, and works on other networks through Real’s end-to-end encrypted relay: Spaces, chats in their terminal or as a chat, the Map and AJournal. The app is in beta on TestFlight, soon in the App Store. Android and other phones open Real in the browser, from the same QR code, or over Wi‑Fi or Tailscale on your own network. The computer has to be on. In mainland China the default relay may not be reachable: open Real in the phone’s browser over Wi‑Fi or Tailscale.',
 
     q8: 'Which coding agents does Real support?',
     a8: 'Six: Claude Code, Codex, Google Antigravity, Qwen Code, Kimi Code and OpenCode. Install the agent on your computer and pick it when you start a chat. Not everything works with all six: branching a chat and a separate account per Space are for Claude Code and Codex, and only Claude Code chats open in VS Code.',
@@ -104,18 +106,19 @@ export default {
     storeBetaLine: 'iPhone beta on TestFlight',
     storeJoin: 'Join the beta',
     storeBadgeAlt: 'Download on the App Store',
-    getMac: 'Get Real for Mac',
-    ipTitle: 'Real for iPhone — Spaces, chats, Map and AJournal from your Mac',
+    getMac: 'Get Real for your computer',
+    ipTitle: 'Real for iPhone: an app for Claude Code, Codex and other agents',
     ipDescription:
-      'The free iPhone companion to Real for Mac: your coding agents’ chats by Space and project, in their terminal or as a chat, the Map of every chat, and AJournal with photos and voice memos. No account, end-to-end encrypted, open source.',
+      'A free iPhone app (beta) for the coding agents on your computer. See which Claude Code or Codex chat waits for you, get a notification, answer, or start a new chat. No account, open source.',
     ipKicker: 'Real for iPhone',
     ipH1: 'Your Spaces, chats and AJournal, on iPhone.',
     ipLede:
-      'The chats your coding agents run on your Mac, ordered by Space and project. The same session in its terminal, a Map of every chat, and AJournal for what you learn. Free, with no account, end-to-end encrypted.',
-    ipFacts: 'Shows the chats of every agent Real runs on your Mac · iOS 26 · Needs Real on a Mac with Apple silicon',
+      'The chats your coding agents run on your computer, ordered by Space and project. The same session in its terminal, a Map of every chat, and AJournal for what you learn. Free, with no account, end-to-end encrypted.',
+    ipFacts:
+      'Claude Code, Codex, Antigravity, Qwen Code, Kimi Code and OpenCode · iOS 26 · Needs Real on a Mac, a Windows PC or a Linux server',
     ip1K: 'Spaces',
     ip1T: 'What needs you first, then your Spaces.',
-    ip1X: 'A Space is one part of your work: a company, a side project, personal things. Each keeps its own folders and its own Claude or Codex account, as on your Mac.',
+    ip1X: 'A Space is one part of your work: a company, a side project, personal things. Each keeps its own folders and its own Claude or Codex account, as on your computer.',
     ip1Alt: 'The home screen: a chat that needs an answer, then the Spaces Northwind, Research and Personal',
     ip2K: 'Projects',
     ip2T: 'A Space opens to its projects and their chats.',
@@ -123,7 +126,7 @@ export default {
     ip2Alt: 'The Northwind Space: the projects billing and atlas with their chats',
     ip3K: 'Chats',
     ip3T: 'The same session, as a chat or in its terminal.',
-    ip3X: 'Chat shows the transcript, with an agent’s question as buttons you answer with one tap. Terminal shows the session running on your Mac, with Esc, arrows, Tab and Ctrl-C above the keyboard. Type / for the chat’s commands and skills.',
+    ip3X: 'Chat shows the transcript, with an agent’s question as buttons you answer with one tap. Terminal shows the session running on your computer, with Esc, arrows, Tab and Ctrl-C above the keyboard. Type / for the chat’s commands and skills.',
     ip3Alt: 'A chat asks what to do when someone loses their only passkey, with three answers to tap',
     ip3Alt2: 'The same chat in its terminal, with the key row above the message field',
     ip4K: 'Map',
@@ -137,7 +140,7 @@ export default {
     ip5Alt2: 'AJournal entries: a list of open questions, a whiteboard photo, a voice memo',
     ip6K: 'Pairing',
     ip6T: 'Pair with a QR code. No account.',
-    ip6X: 'On the Mac, open Real → Remote and turn on Use from anywhere, then scan the code. The iPhone gets its own token, and Remove on the Mac cuts it off. No Mac at hand? Try the Demo shows the app with sample data.',
+    ip6X: 'On the computer, open Real → Remote and turn on Use from anywhere, then scan the code. The iPhone gets its own token, and Remove on the computer cuts it off. No computer at hand? Try the Demo shows the app with sample data.',
     ip6Video: 'Watch the pairing (20 seconds)',
     ip6Alt: 'The pairing screen: Scan QR Code, Paste and Try the Demo',
     ip7K: 'Privacy',
@@ -160,23 +163,33 @@ export default {
     pvLabelT: 'Data Not Collected',
     pvLabelX: 'No account, no analytics, no ads, no tracking.',
     pvMore: 'The relay runs on Cloudflare Workers, and you can run your own. Read the <a href="{privacy}">privacy policy</a>.',
-    ipEndT: 'Free, like Real for Mac.',
+    ipEndT: 'Free, like Real on the computer.',
     ipEndX: 'No subscription and no paid relay. The code is open under the MIT license.',
     privacyTitle: 'Privacy Policy',
-    privacyDescription: 'What Real for Mac, Windows and iPhone, the Real relay and this website do with your data.',
+    privacyDescription:
+      'What Real for Mac, Windows and iPhone, the Real relay and this website do with your data: what stays on your computer, what is sent and where.',
     supportTitle: 'Support',
-    supportDescription: 'Help with Real for Mac, Windows and iPhone: questions, problems and how to reach the author.',
+    supportDescription:
+      'Help with Real for Mac, Windows and iPhone: what to check when the phone does not connect or a chat is missing, and how to write to the author.',
     // the English-only pages: use cases, the comparison and the blog (build.mjs PAGES)
-    ucTitle: 'Use cases',
-    ucDescription: 'What people use Real for, step by step, with the limits stated: many coding-agent sessions at once, an account per part of your work.',
-    ucManyTitle: 'Run many Claude Code and Codex sessions at once',
-    ucManyDescription: 'Keep track of many Claude Code and Codex sessions on a Mac: one window grouped by Space and project, a live map of which session is working and which waits for you, ⌥Space to send a task to the right chat.',
-    ucAccTitle: 'Separate Claude Code accounts for work and personal projects',
-    ucAccDescription: 'Use two or more Claude Code and Codex accounts on one Mac, side by side: CLAUDE_CONFIG_DIR and CODEX_HOME by hand, or an account per Space in Real.',
-    cmpTitle: 'Orca, T3 Code, Conductor, Real: Claude Code apps compared',
-    cmpDescription: 'Real, the Claude Code desktop app, the ChatGPT app with Codex, Conductor, T3 Code, Orca, Happy, Paseo, Herdr, Rex and cmux side by side: agents, platforms, phone, open source, code review, price. Dated and sourced.',
-    blogTitle: 'Blog',
-    blogDescription: 'How Real is built and used, with real numbers. Written by the author.',
+    ucTitle: 'Use cases: many sessions, phone, separate accounts',
+    ucDescription:
+      'How to keep track of many coding-agent sessions, use Claude Code and Codex from a phone, and keep work and personal accounts apart. Step by step, with the limits.',
+    ucManyTitle: 'Run multiple Claude Code and Codex sessions and see which one waits',
+    ucManyDescription:
+      'How to manage many Claude Code and Codex sessions at once: find the one waiting for input, get notified, and come back to work an agent left unfinished. Mac and Windows.',
+    ucPhoneTitle: 'How to use Claude Code and Codex from your phone',
+    ucPhoneDescription:
+      'Four ways to control Claude Code, Codex and other coding agents from an iPhone or Android phone: Remote Control, the ChatGPT app, SSH and Real. What each one needs and where it stops.',
+    ucAccTitle: 'Use multiple Claude Code accounts on one computer',
+    ucAccDescription:
+      'Keep a work and a personal Claude Code or Codex account signed in at the same time, on Mac or Windows: with CLAUDE_CONFIG_DIR and CODEX_HOME, or with an account per Space in Real.',
+    cmpTitle: 'Claude Code apps compared: Orca, T3 Code, Conductor, Real',
+    cmpDescription:
+      'How Orca, T3 Code, Conductor, Real and other apps for Claude Code and Codex differ: what users complain about, agents, Windows and Linux, phone, accounts, code review, price. With sources.',
+    blogTitle: 'Blog: working with many coding agents',
+    blogDescription:
+      'How the author of Real works with many Claude Code and Codex chats at once: the rules, a real brief and what went wrong.',
     post1Title: "How I run ten coding agents at once without losing track of who's waiting",
     post1Description: 'Five rules for running many Claude Code and Codex chats in parallel (a lead chat, one chat and one branch per task, a staging branch), a real brief, and three failures that each became a check.',
     updated: 'Last updated',
@@ -187,17 +200,18 @@ export default {
 
   ru: {
     lang: 'ru',
+    langShort: 'RU',
+    langName: 'Русская версия',
     locale: 'ru_RU',
     path: 'ru/',
-    title: 'Real: Agent Spaces | Приложение для Claude Code и Codex',
+    title: 'Real: ADE для Claude Code и Codex на компьютере и телефоне',
     description:
       'Claude Code, Codex и другие coding-агенты в одном бесплатном приложении для Mac и Windows: на живой карте видно, кто чем занят, журнал у вас общий, а ответить можно с телефона. Код открыт.',
     descriptionFull:
-      'Бесплатное приложение с открытым кодом для Mac и Windows. Ведите много сессий Claude Code и Codex сразу, смотрите, какая ждёт вас, и отвечайте с телефона.',
+      'Бесплатная среда разработки с ИИ-агентами (ADE) для Mac и Windows. Claude Code, Codex, Antigravity, Qwen Code, Kimi Code и OpenCode в одном приложении. Видно, какой чат ждёт ответа, ответить можно с телефона. Код открыт.',
     inNext: 'В следующей версии',
     ogTitle: 'Real — хватит читать код. Говорите с агентами.',
     skip: 'К содержимому',
-    navOtherLabel: 'English version',
     watch: 'Смотреть демо',
     download: 'Скачать для macOS',
     downloadWin: 'Скачать для Windows',
@@ -228,7 +242,8 @@ export default {
     m3D: 'Настоящая сессия агента: работает, ждёт вас или спит, пока вы не напишете.',
     langLabel: 'Язык',
     phoneTitle: 'Ваши Spaces — на iPhone.',
-    phoneText: 'Real для iPhone показывает чаты с вашего Mac по Spaces и проектам, карту и AJournal. Сопряжение по одному QR-коду: без аккаунта, со сквозным шифрованием, из любой сети.',
+    phoneText:
+      'Real для iPhone показывает чаты с вашего компьютера по Spaces и проектам, карту и AJournal. Сопряжение по одному QR-коду: без аккаунта, со сквозным шифрованием.',
     macRemoteCap: 'На Mac',
     macRemoteAlt: 'Панель Remote на Mac: Use from anywhere включён, QR-код для сканирования',
 
@@ -239,7 +254,6 @@ export default {
     b5Title: 'Дружит с VS Code',
     b5Text: 'Чат Claude Code открывается в терминале VS Code, а пространства возвращают окна редактора.',
 
-    cmpTitle: 'Переносит в чат, а не пересказывает.',
     cmp1Them: 'Оркестратор пересказывает вашу просьбу и передаёт её дальше.',
     cmp1Us: 'Ваш текст дословно уходит в чат, где есть нужный контекст.',
     cmp2Us: 'Собственная сессия агента: её можно продолжить в терминале, без Real.',
@@ -253,8 +267,8 @@ export default {
     a2: 'Нет. Real работает поверх уже установленного агента. Каждый чат — обычная сессия этого агента, её можно продолжить и в терминале. Чаты Claude Code открываются и в VS Code.',
     q3: 'Какой аккаунт он использует?',
     a3: 'Ваш собственный: тот, под которым вы вошли в самом агенте. Для Claude Code и Codex у каждого пространства может быть свой аккаунт, например рабочий и личный, и выходить из другого не нужно. У остальных агентов один вход на все пространства. Claude Code может работать и через другого провайдера, например DeepSeek, Kimi, GLM или Qwen: по его адресу и API-ключу. Его можно выбрать для пространства или для одного чата.',
-    q4: 'Мой код уходит с моего Mac?',
-    a4: 'Real работает локально. Сессии общаются с провайдером агента так же, как из терминала. Доступ с телефона по умолчанию выключен. Если его включить, телефон связывается с Mac в вашей сети или через relay Real со сквозным шифрованием: relay передаёт байты, которые не может прочитать.',
+    q4: 'Мой код уходит с моего компьютера?',
+    a4: 'Real работает локально. Сессии общаются с провайдером агента так же, как из терминала. Доступ с телефона по умолчанию выключен. Если его включить, телефон связывается с компьютером в вашей сети или через relay Real со сквозным шифрованием: relay передаёт байты, которые не может прочитать.',
     q5: 'Что нужно для работы?',
     a5: 'Mac на Apple silicon с macOS 13.3 или новее либо компьютер с Windows 10 (версии 1903 или новее) или 11 на x64. На нём нужен хотя бы один из агентов: Claude Code, Codex 0.172.0 или новее, Google Antigravity, Qwen Code, Kimi Code или OpenCode 2. Войдите в агента как обычно; OpenCode работает и без входа, на своих бесплатных моделях.',
     qInstall: 'Как установить на Mac?',
@@ -264,7 +278,8 @@ export default {
     q6: 'Real сделан Anthropic или OpenAI?',
     a6: 'Нет. Real — независимое приложение с открытым кодом, его не делает ни одна из компаний, чьих агентов он запускает. Claude и Claude Code — товарные знаки Anthropic, Codex и ChatGPT — товарные знаки OpenAI, остальные названия принадлежат их владельцам.',
     q7: 'Можно пользоваться Real с телефона?',
-    a7: 'Да. Real для iPhone связывается с Mac по QR-коду, без аккаунта, и работает из любой сети через relay Real со сквозным шифрованием: Spaces, чаты в терминале или как переписка, карта и AJournal. Приложение сейчас в бете в TestFlight, скоро в App Store. На других телефонах Real открывается в браузере по тому же QR-коду или в вашей сети по Wi‑Fi или через Tailscale.',
+    a7:
+      'Да. Real для iPhone связывается с компьютером по QR-коду, без аккаунта, а из других сетей работает через relay Real со сквозным шифрованием: Spaces, чаты в терминале или как переписка, карта и AJournal. Приложение сейчас в бете в TestFlight, скоро в App Store. На Android и других телефонах Real открывается в браузере по тому же QR-коду или в вашей сети по Wi‑Fi или через Tailscale. Компьютер должен быть включён.',
 
     q8: 'С какими coding-агентами работает Real?',
     a8: 'С шестью: Claude Code, Codex, Google Antigravity, Qwen Code, Kimi Code и OpenCode. Установите агента на компьютер и выберите его, когда создаёте чат. Не всё работает со всеми: ответвить чат и завести отдельный аккаунт для пространства можно в Claude Code и Codex, а в VS Code открываются только чаты Claude Code.',
@@ -286,18 +301,19 @@ export default {
     storeBetaLine: 'Бета для iPhone в TestFlight',
     storeJoin: 'Присоединиться',
     storeBadgeAlt: 'Загрузите в App Store',
-    getMac: 'Скачать Real для Mac',
-    ipTitle: 'Real для iPhone — Spaces, чаты, карта и AJournal с вашего Mac',
+    getMac: 'Скачать Real на компьютер',
+    ipTitle: 'Real для iPhone: Claude Code, Codex и другие агенты с телефона',
     ipDescription:
-      'Бесплатный спутник Real для Mac на iPhone: чаты ваших coding-агентов по Spaces и проектам, в терминале или как переписка, карта всех чатов и AJournal с фото и голосовыми. Без аккаунта, со сквозным шифрованием, с открытым кодом.',
+      'Бесплатное приложение для iPhone (бета): чаты Claude Code, Codex и других агентов, которые работают на вашем компьютере. Когда чат ждёт ответа, придёт уведомление. Без аккаунта.',
     ipKicker: 'Real для iPhone',
     ipH1: 'Ваши Spaces, чаты и AJournal — на iPhone.',
     ipLede:
-      'Чаты, которые ваши coding-агенты ведут на Mac, по Spaces и проектам. Та же сессия в своём терминале, карта всех чатов и AJournal для того, что вы узнали. Бесплатно, без аккаунта, со сквозным шифрованием.',
-    ipFacts: 'Показывает чаты всех агентов, которых запускает Real на вашем Mac · iOS 26 · Нужен Real на Mac с Apple silicon',
+      'Чаты, которые ваши coding-агенты ведут на компьютере, по Spaces и проектам. Та же сессия в своём терминале, карта всех чатов и AJournal для того, что вы узнали. Бесплатно, без аккаунта, со сквозным шифрованием.',
+    ipFacts:
+      'Claude Code, Codex, Antigravity, Qwen Code, Kimi Code и OpenCode · iOS 26 · Нужен Real на Mac, на компьютере с Windows или на сервере с Linux',
     ip1K: 'Spaces',
     ip1T: 'Сначала то, что ждёт вас, потом ваши Spaces.',
-    ip1X: 'Space — одна часть вашей работы: компания, свой проект, личное. У каждого свои папки и свой аккаунт Claude или Codex, как на Mac.',
+    ip1X: 'Space — одна часть вашей работы: компания, свой проект, личное. У каждого свои папки и свой аккаунт Claude или Codex, как на компьютере.',
     ip1Alt: 'Главный экран: чат, который ждёт ответа, затем Spaces Northwind, Research и Personal',
     ip2K: 'Проекты',
     ip2T: 'Space открывается проектами и их чатами.',
@@ -305,7 +321,7 @@ export default {
     ip2Alt: 'Space Northwind: проекты billing и atlas с их чатами',
     ip3K: 'Чаты',
     ip3T: 'Та же сессия — как переписка или в своём терминале.',
-    ip3X: 'Chat показывает переписку, а вопрос агента — кнопками, ответ одним касанием. Terminal показывает сессию, которая идёт на Mac, а над клавиатурой Esc, стрелки, Tab и Ctrl-C. Наберите /, чтобы увидеть команды и скиллы чата.',
+    ip3X: 'Chat показывает переписку, а вопрос агента — кнопками, ответ одним касанием. Terminal показывает сессию, которая идёт на компьютере, а над клавиатурой Esc, стрелки, Tab и Ctrl-C. Наберите /, чтобы увидеть команды и скиллы чата.',
     ip3Alt: 'Чат спрашивает, что делать, если человек потерял единственный ключ доступа; три ответа на выбор',
     ip3Alt2: 'Тот же чат в терминале, над полем сообщения строка клавиш',
     ip4K: 'Карта',
@@ -319,7 +335,7 @@ export default {
     ip5Alt2: 'Записи AJournal: список открытых вопросов, фото доски, голосовая заметка',
     ip6K: 'Сопряжение',
     ip6T: 'Сопряжение по QR-коду. Без аккаунта.',
-    ip6X: 'На Mac откройте Real → Remote, включите Use from anywhere и отсканируйте код. iPhone получает свой токен, а кнопка Remove на Mac отключает его. Mac нет под рукой? Try the Demo покажет приложение на примере.',
+    ip6X: 'На компьютере откройте Real → Remote, включите Use from anywhere и отсканируйте код. iPhone получает свой токен, а кнопка Remove на компьютере отключает его. Компьютера нет под рукой? Try the Demo покажет приложение на примере.',
     ip6Video: 'Посмотреть сопряжение (20 секунд)',
     ip6Alt: 'Экран сопряжения: Scan QR Code, Paste и Try the Demo',
     ip7K: 'Приватность',
@@ -342,15 +358,40 @@ export default {
     pvLabelT: 'Data Not Collected',
     pvLabelX: 'Без аккаунта, аналитики, рекламы и отслеживания.',
     pvMore: 'Relay работает на Cloudflare Workers, и его можно запустить у себя. Подробнее — в <a href="{privacy}">политике конфиденциальности</a>.',
-    ipEndT: 'Бесплатно, как Real для Mac.',
+    ipEndT: 'Бесплатно, как и Real на компьютере.',
     ipEndX: 'Без подписки и платного relay. Код открыт по лицензии MIT.',
     privacyTitle: 'Политика конфиденциальности',
-    privacyDescription: 'Что Real для Mac, Windows и iPhone, relay Real и этот сайт делают с вашими данными.',
+    privacyDescription:
+      'Что Real для Mac, Windows и iPhone, relay Real и этот сайт делают с вашими данными: что остаётся на компьютере, что и куда отправляется.',
     supportTitle: 'Поддержка',
-    supportDescription: 'Помощь с Real для Mac, Windows и iPhone: вопросы, проблемы и как связаться с автором.',
+    supportDescription:
+      'Помощь с Real для Mac, Windows и iPhone: что проверить, если телефон не подключается или не видно чата, и как написать автору.',
     updated: 'Обновлено',
     notFoundTitle: 'Страница не найдена',
     notFoundText: 'Такой страницы нет.',
     notFoundBack: 'На главную',
+  },
+  zh: {
+    lang: 'zh-Hans',
+    langShort: '中文',
+    langName: '简体中文',
+    locale: 'zh_CN',
+    path: 'zh/',
+    title: 'Real：Claude Code、Codex 多会话管理桌面客户端，手机也能回复',
+    description:
+      '免费开源的 Mac 和 Windows 桌面应用，统一管理 Claude Code、Codex、Qwen Code、Kimi Code、OpenCode 和 Antigravity 的会话：看清哪个在等你回复，用手机也能回复。Claude Code 和 Codex 可多账号同时登录，Claude Code 可接入 DeepSeek、GLM。',
+    skip: '跳到正文',
+    langLabel: '语言',
+    toTop: '回到顶部',
+    storeSoon: '即将上架 App Store',
+    storeBeta: '加入 TestFlight 测试',
+    storeBadgeAlt: '在 App Store 下载',
+    source: '源代码',
+    pvMore: '',
+    consentLabel: '访问统计',
+    consentText: '允许使用 Google Analytics 的 cookie 来统计访问量吗？',
+    consentYes: '允许',
+    consentNo: '不允许',
+    consentSettings: '统计设置',
   },
 };

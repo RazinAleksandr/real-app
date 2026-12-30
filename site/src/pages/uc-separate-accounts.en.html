@@ -1,24 +1,25 @@
-<!-- /use-cases/separate-accounts/: the question "how do I use two Claude Code (or Codex) accounts on one Mac?".
+<!-- /use-cases/separate-accounts/: the question "how do I use two Claude Code (or Codex) accounts on one computer?".
      Facts from docs/guide.md (An account per Space) and SPEC.md (/api/spaces/:id/account). -->
 <article class="doc">
-  <h1>Separate Claude Code accounts for work and personal projects</h1>
-  <p class="doc-date">Updated December 25, 2026</p>
-  <p class="doc-lede">Claude Code keeps one login per config folder, <code>~/.claude</code> by default. If your company's account and your own are different, signing in to one signs you out of the other. Real (real-app), a free app for Mac and Windows, gives each part of your work its own account, side by side.</p>
+  <h1>Use multiple Claude Code accounts on one computer</h1>
+  <p class="doc-date">Updated {{updatedOn}}</p>
+  <p class="doc-lede">Claude Code keeps one login per config folder, <code>~/.claude</code> by default. So signing in to your work account signs you out of the personal one. You can keep both signed in with a config folder for each. This page shows how to do it by hand on a Mac or on Windows, and how Real, a free app for both, does it for you.</p>
 
-  <h2 id="diy">The idea, without Real</h2>
+  <h2 id="diy">By hand: a config folder per account</h2>
   <p>Claude Code reads its config folder from <code>CLAUDE_CONFIG_DIR</code>, and Codex from <code>CODEX_HOME</code>. A separate folder means a separate login:</p>
   <ul>
     <li><code>CLAUDE_CONFIG_DIR=~/.claude-work claude</code> runs Claude Code on the work account; plain <code>claude</code> stays on your own.</li>
-    <li><code>CODEX_HOME=~/.codex-work codex</code> does the same for Codex.</li>
+    <li><code>CODEX_HOME=~/.codex-work codex</code> does the same for Codex. The folder has to exist first.</li>
+    <li>In PowerShell on Windows: <code>$env:CLAUDE_CONFIG_DIR = "$HOME\.claude-work"; claude</code>. It holds until you close that window.</li>
   </ul>
-  <p>That works, but every terminal, editor window and background session has to get the right variable, every time, and your settings, skills and history are split between the folders.</p>
+  <p>Every terminal, editor window and background session has to get the right variable each time. Your settings, skills and history are split between the folders.</p>
 
   <h2 id="real">What Real does</h2>
   <ul>
     <li><b>An account per Space.</b> A Space is one part of your work: a company, a client, research, your own projects. Each Space can have its own Claude Code account and its own Codex account. Signing in or out in one Space doesn't touch the others.</li>
-    <li><b>Shared where it should be.</b> Login, organisation policies and background sessions belong to the account. Settings, skills, plugins, memory and chat history stay shared with your default folder.</li>
-    <li><b>Every chat on the right account.</b> New chats start on the Space's account. The New chat form can pick another account for one chat. Chats already running keep the account they started with, and Real lists every account's sessions together.</li>
-    <li><b>The editor follows.</b> The Space's VS Code window uses the same account, so new terminals and new Claude sessions there start on it.</li>
+    <li><b>What is separate and what is shared.</b> Login, organisation policies and background sessions belong to the account. Settings, skills, plugins, memory and chat history stay shared with your default folder.</li>
+    <li><b>Which account a chat uses.</b> New chats start on the Space's account. The New chat form can pick another account for one chat. Chats already running keep the account they started with, and Real lists every account's sessions together.</li>
+    <li><b>VS Code.</b> On a Mac, the Space's VS Code window uses the same account, so new terminals and new Claude sessions there start on it.</li>
     <li><b>Limits per account.</b> The usage gauge shows each account's 5-hour window and week.</li>
   </ul>
   <figure class="doc-fig">
@@ -41,6 +42,7 @@
 
   <h2 id="limits">Limits</h2>
   <ul>
+    <li>The accounts are separate, the work isn't walled off. Chat history is shared, and an agent in one Space can see the list of chats in the others and write to them. If a client's work must be isolated, use a separate computer user or machine.</li>
     <li>macOS 13.3 or later on Apple silicon, or Windows 10 (version 1903 or later) or 11 on x64. A Space's own desktop, with its windows, is Mac only.</li>
     <li>An account per Space is for Claude Code and Codex. Google Antigravity, Qwen Code, Kimi Code and OpenCode use one sign-in for all Spaces.</li>
     <li>Chats already running keep the account they started with; switching a Space's account applies to new chats.</li>
@@ -49,8 +51,8 @@
 
   <h2 id="more">More</h2>
   <ul>
-    <li><a href="{{href use-cases/many-sessions/}}">Run many Claude Code and Codex sessions at once</a></li>
-    <li><a href="{{href compare/}}">Desktop apps for Claude Code and Codex, compared</a></li>
-    <li><a href="{{repo}}/blob/main/docs/guide.md#an-account-per-space" rel="noopener">An account per Space, in the full guide</a></li>
+    <li><a href="{{href use-cases/many-sessions/}}">Run multiple Claude Code and Codex sessions and see which one waits</a></li>
+    <li><a href="{{href compare/}}">Claude Code apps compared: Orca, T3 Code, Conductor, Real</a>, with how each one handles accounts</li>
+    <li><a href="{{repo}}/blob/main/docs/guide.md#agent-accounts" rel="noopener">Agent accounts, in the full guide</a></li>
   </ul>
 </article>
