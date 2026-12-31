@@ -154,6 +154,63 @@ try {
     });
   }
 
+  await check('Codex update on Resume: cancel, failed update, then retry the same chat once', async () => {
+    const p = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    p.setDefaultTimeout(5000);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForFunction(() => !!window.__orbitFixtureUnknown && !!window.orbitApp);
+      const id = await p.evaluate(() => {
+        window.__orbitFixtureOldCodex = 'fail';
+        const id = window.__orbitFixtureUnknown('atlas-evals');
+        window.orbitApp.openAgent(id);
+        return id;
+      });
+      const calls = () => p.evaluate(() => window.__orbitFixtureRequests.filter(r => /\/(resume|update)$/.test(r.path)).map(r => r.path));
+      const resume = `/api/agents/${id}/resume`, update = '/api/codex/update';
+      const open = async () => {
+        await p.click('.agent-panel .btn.primary:has-text("Resume")');
+        await p.getByRole('alertdialog', { name: 'Update Codex?' }).waitFor();
+        const text = await p.locator('#dlg-body').innerText();
+        expect(text.includes('0.134.0') && text.includes('0.172.0'), text);
+      };
+      await open();
+      await p.click('.modal .btn:has-text("Cancel")');
+      expect((await calls()).join() === resume && !(await p.locator('.toast:has-text("Resume failed")').count()), 'Cancel updated or retried');
+      await open();
+      await p.click('.modal .btn.primary');
+      await p.locator('.toast:has-text("Codex could not update itself")').waitFor();
+      expect((await calls()).join() === [resume, resume, update].join(), 'retried after a failed update');
+      await p.evaluate(() => { window.__orbitFixtureOldCodex = true; });
+      await open();
+      await p.click('.modal .btn.primary');
+      await p.locator('.toast:has-text("Updating Codex")').waitFor();
+      await p.locator('.xterm-rows').first().waitFor();
+      expect((await calls()).join() === [resume, resume, update, resume, update, resume].join(), JSON.stringify(await calls()));
+    } finally { await p.close(); }
+  });
+
+  await check('Codex update on New Chat: keep the first message and wait for verification before retrying', async () => {
+    const p = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    p.setDefaultTimeout(5000);
+    try {
+      await p.goto(`http://127.0.0.1:${PORT}/?fixtures=1`);
+      await p.waitForSelector('.home');
+      await p.evaluate(() => { window.__orbitFixtureOldCodex = 'pending'; });
+      await p.keyboard.press('Meta+n');
+      await p.click('.nf-agent [data-agent="codex"]');
+      await p.click('.new-form .nf-prompt');
+      await p.keyboard.type('Review the latest test');
+      await p.click('.new-form .btn.primary');
+      await p.click('.modal .btn.primary:has-text("Update and Continue")');
+      await p.waitForSelector('.new-form', { state: 'detached' });
+      const calls = await p.evaluate(() => window.__orbitFixtureRequests.filter(r => ['/api/agents', '/api/codex/update'].includes(r.path)));
+      const [first, start, wait, retry] = calls;
+      expect(calls.length === 4 && first.body.prompt === 'Review the latest test' && start.body.updateId === 'fixture'
+        && wait.body.updateId === start.body.updateId && JSON.stringify(retry) === JSON.stringify(first), JSON.stringify(calls));
+    } finally { await p.close(); }
+  });
+
   await check('A Codex terminal switch follows the fork once and keeps its source on the Map', async () => {
     const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     p.setDefaultTimeout(5000);

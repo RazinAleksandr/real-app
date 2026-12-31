@@ -22,11 +22,10 @@ struct ChatView: View {
   /// "Resume" was tapped: show the terminal, which wakes the chat on the Mac.
   @State private var resumed = false
   @State private var resuming = false
-  /// Sending or resuming was refused: the agent hasn't trusted the chat's folder yet. Trust and Start trusts it
-  /// (`trusting`, on the send button), then does `afterTrust` once more.
-  @State private var untrusted: APIError?
-  @State private var afterTrust: AfterTrust?
-  @State private var trusting = false
+  /// Keep the original action while the user decides whether to update Codex or trust a folder.
+  @State private var launchQuestion: APIError?
+  @State private var retryAction: RetryAction?
+  @State private var preparing = false
   @State private var commands: [SlashCommand]?
   /// "+" → Skills over a message already written: the whole list; a pick goes in front of the text.
   @State private var browsing = false
@@ -63,9 +62,10 @@ struct ChatView: View {
 
   private var agent: Agent? { model.agent(agentId) }
 
-  private enum AfterTrust {
+  private enum RetryAction {
     case send(String, [ChatAttachment])
     case resume
+    case branch
   }
 
   /// live: the Mac can show its terminal now · asleep: not running (Resume wakes it) · elsewhere: an interactive
@@ -124,7 +124,7 @@ struct ChatView: View {
     .navigationBarTitleDisplayMode(.inline)
     .toolbarTitleDisplayMode(.inline)
     .toolbar { toolbar }
-    .trustDialog($untrusted, agentKind: agent?.agentKind) { e in Task { await trustAndRetry(e) } }
+    .launchDialog($launchQuestion, agentKind: agent?.agentKind) { e in Task { await prepareAndRetry(e) } }
     .alert("Branch Chat", isPresented: $branching) {
       TextField("Name (optional)", text: $branchName)
         .textInputAutocapitalization(.never)
@@ -247,10 +247,10 @@ struct ChatView: View {
               HStack(spacing: 12) {
                 Text(code == 1000 ? "The session detached" : "Disconnected")
                   .font(.footnote.weight(.medium))
-                // 4409: the Mac could not start it (a folder to trust, …): Resume says why
-                Button("Reconnect") { if code == 4409 { Task { await resume() } } else { term.reconnect(chatAPI) } }
+                // Ask through Resume when the terminal needs folder trust (4409) or a Codex update (4400).
+                Button("Reconnect") { if code == 4409 || code == 4400 { Task { await resume() } } else { term.reconnect(chatAPI) } }
                   .font(.footnote.weight(.semibold))
-                  .disabled(!machineReady || resuming || trusting)
+                  .disabled(!machineReady || resuming || preparing)
               }
               .padding(.horizontal, 16)
               .padding(.vertical, 10)
@@ -272,10 +272,10 @@ struct ChatView: View {
         Button {
           Task { await resume() }
         } label: {
-          if resuming || trusting { ProgressView() } else { Text("Resume") }
+          if resuming || preparing { ProgressView() } else { Text("Resume") }
         }
         .buttonStyle(.glassProminent)
-        .disabled(!machineReady || resuming || trusting)
+        .disabled(!machineReady || resuming || preparing)
       }
     case .elsewhere:
       ContentUnavailableView {
@@ -485,7 +485,7 @@ struct ChatView: View {
       }
       if !attached.isEmpty { ChatAttachmentStrip(items: $attached) }
       Composer(
-        text: $draft, focused: $focused, enabled: termOpen || chat.canSend, busy: trusting,
+        text: $draft, focused: $focused, enabled: termOpen || chat.canSend, busy: preparing,
         attached: attached.count, attachedReady: attached.allSatisfy { $0.path != nil },
         // a photo or file goes to the Mac as it is picked, so this asks before the picker
         pickPhotos: { model.sending { pickingPhotos = true } }, pickFiles: { model.sending { pickingFiles = true } }, pickSkill: pickSkill,
@@ -542,20 +542,20 @@ struct ChatView: View {
   }
 
   /// Through the Mac's /send (which wakes a chat that isn't running). Refused: the message goes back in the composer,
-  /// and a folder to trust is asked first.
-  private func deliver(_ text: String, _ files: [ChatAttachment], trusted: Bool = false) async {
-    if await chat.send(text, files: files, codex: agent?.typesPaths == true, trusted: trusted, api: chatAPI) { return }
+  /// and any launch question is shown before retrying.
+  private func deliver(_ text: String, _ files: [ChatAttachment], after: String? = nil) async {
+    if await chat.send(text, files: files, codex: agent?.typesPaths == true, after: after, api: chatAPI) { return }
     draft = text
     attached = files
-    if let e = chat.untrusted {
-      chat.untrusted = nil
+    if let e = chat.launchQuestion {
+      chat.launchQuestion = nil
       ask(e, then: .send(text, files))
     }
   }
 
   /// Resume: the Mac starts the chat (`POST /resume`, as the Mac's own Resume), then its terminal shows. In the demo
   /// the terminal shows at once.
-  private func resume(trusted: Bool = false) async {
+  private func resume(after: String? = nil) async {
     guard !model.isDemo, let api = chatAPI else {
       resumed = true
       return
@@ -564,7 +564,7 @@ struct ChatView: View {
     defer { resuming = false }
     do {
       try await api.resume(agentId)
-    } catch let e as APIError where e.isUntrusted && !trusted {
+    } catch let e as APIError where e.canAskToLaunch(after: after) {
       ask(e, then: .resume)
       return
     } catch {
@@ -575,20 +575,19 @@ struct ChatView: View {
     term.reconnect(chatAPI)
   }
 
-  private func ask(_ refusal: APIError, then: AfterTrust) {
-    afterTrust = then
-    untrusted = refusal
+  private func ask(_ refusal: APIError, then: RetryAction) {
+    retryAction = then
+    launchQuestion = refusal
   }
 
-  /// Trust and Start: the folder trusted for the chat's agent and account, on its machine; then the send or the
-  /// resume once more. A failure shows the Mac's message.
-  private func trustAndRetry(_ refusal: APIError) async {
-    let then = afterTrust
-    afterTrust = nil
-    trusting = true
-    defer { trusting = false }
+  /// Prepare the chat on its computer before repeating the original action.
+  private func prepareAndRetry(_ refusal: APIError) async {
+    let then = retryAction
+    retryAction = nil
+    preparing = true
+    defer { preparing = false }
     do {
-      try await model.trustFolder(refusal, agentKind: agent?.agentKind ?? "claude", account: agent?.account, for: agentId)
+      try await model.prepareLaunch(refusal, agentKind: agent?.agentKind ?? "claude", account: agent?.account, for: agentId)
     } catch {
       chat.error = ChatModel.describe(error)
       return
@@ -597,9 +596,11 @@ struct ChatView: View {
     case .send(let text, let files):
       draft = ""
       withAnimation(.snappy) { attached = [] }
-      await deliver(text, files, trusted: true)
+      await deliver(text, files, after: refusal.code)
     case .resume:
-      await resume(trusted: true)
+      await resume(after: refusal.code)
+    case .branch:
+      await branch(after: refusal.code)
     case nil:
       break
     }
@@ -752,10 +753,12 @@ struct ChatView: View {
     }
   }
 
-  private func branch() async {
+  private func branch(after: String? = nil) async {
     if !branchName.trimmingCharacters(in: .whitespaces).isEmpty, !(await model.maySend()) { return branching = true }
     do {
       openChat(try await model.branchChat(agentId, name: branchName))
+    } catch let e as APIError where e.canAskToLaunch(after: after) {
+      ask(e, then: .branch)
     } catch {
       branchError = error.localizedDescription
     }
@@ -856,7 +859,7 @@ private struct Composer: View {
   @Binding var focused: Bool
   @FocusState private var field: Bool
   let enabled: Bool
-  /// Trust and Start is under way: the send button spins.
+  /// The chat is starting: the send button spins.
   let busy: Bool
   /// Photos and files above the field, and whether each is on the Mac yet (Send waits for them).
   let attached: Int

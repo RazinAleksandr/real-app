@@ -95,7 +95,7 @@ async function start(name) {
     ...baseEnv, HOME: h.dir, ORBIT_HOME: h.orbit, ORBIT_CONTEXTS_FILE: h.ctx, ORBIT_PORT: String(port), ORBIT_NO_AUTOSAVE: '1', ORBIT_NO_OSNOTIFY: '1',
     ORBIT_RELAY_URL: relay.url, ORBIT_CLAUDE_BIN: '/usr/bin/false', ORBIT_CTX_BIN: '/usr/bin/true', ORBIT_SSH_BIN: FAKE_SSH,
     ORBIT_CLAUDE_ACCOUNTS_DIR: path.join(h.dir, 'claude-accounts'), ORBIT_CODEX_ACCOUNTS_DIR: path.join(h.dir, 'codex-accounts'),
-    ...(isB ? { ORBIT_HEADLESS: '1', ORBIT_HOST: '127.0.0.1', ORBIT_CODEX_BIN: FAKE_CODEX, FAKE_CODEX_TURN_MS: '600' } : { ORBIT_CODEX_BIN: path.join(TMP, 'no-codex') }),
+    ...(isB ? { ORBIT_HEADLESS: '1', ORBIT_HOST: '127.0.0.1', ORBIT_CODEX_BIN: FAKE_CODEX, FAKE_CODEX_TURN_MS: '600', FAKE_CODEX_VERSION_FILE: path.join(h.dir, 'version') } : { ORBIT_CODEX_BIN: path.join(TMP, 'no-codex') }),
   };
   const log = fs.openSync(path.join(TMP, `${name}.log`), 'a');
   servers[name] = spawn(process.execPath, [path.join(SERVER_DIR, 'index.js')], { env, stdio: ['ignore', log, log] });
@@ -229,10 +229,18 @@ async function main() {
     w.on('error', () => {});
   });
   check('… its terminal closes at once (4503)', offTerm === 4503, offTerm);
+  fs.writeFileSync(path.join(HB.dir, 'version'), '0.134.0');
   await start('b');
   const back = await waitFor(async () => (await machine()).status === 'online', 30000, 300);
   check('B back → online again, no pairing', !!back, (await machine()).status);
   check('… and its chat answers again', (await A('GET', `/api/agents/${encodeURIComponent(id)}`)).status === 200);
+  const resume = () => A('POST', `/api/agents/${encodeURIComponent(id)}/resume`, {});
+  const old = await resume();
+  check('B needs a Codex update before resume', old.data.error === 'codex_update_required' && old.data.updateId?.endsWith(`~${m}`), JSON.stringify(old.data));
+  const update = await A('POST', '/api/codex/update', { updateId: old.data.updateId });
+  const retried = await resume();
+  check('A updates Codex on B and resumes the same chat', update.data.ok && retried.data.id === id && retried.data.attachable, JSON.stringify(update.data));
+  await A('POST', `/api/agents/${encodeURIComponent(id)}/stop`);
 
   check('rename', (await A('PATCH', `/api/machines/${encodeURIComponent((await machine()).id)}`, { name: 'Lab box' })).data.name === 'Lab box');
   await stop('a');

@@ -14,8 +14,7 @@ struct NewChatSheet: View {
   @State private var projectId: String?
   @State private var busy = false
   @State private var error: String?
-  /// Start was refused: the agent hasn't trusted the folder yet (asked as Trust and Start).
-  @State private var untrusted: APIError?
+  @State private var launchQuestion: APIError?
   @FocusState private var promptFocused: Bool
   /// The last choices, as the Mac remembers them per Space: where a project's chat runs, and the agent.
   @AppStorage("newChatRunIn") private var runIn = "root"
@@ -148,6 +147,7 @@ struct NewChatSheet: View {
           Section { Text(error).foregroundStyle(Theme.failed) }
         }
       }
+      .disabled(busy)
       .navigationTitle("New chat")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
@@ -160,7 +160,7 @@ struct NewChatSheet: View {
               .buttonStyle(.glassProminent)
               .disabled(!canStart)
               // from Start, as the system's own confirmations come from the button that asked
-              .trustDialog($untrusted, agentKind: kind) { e in Task { await trustAndStart(e) } }
+              .launchDialog($launchQuestion, agentKind: kind) { e in Task { await prepareAndStart(e) } }
           }
         }
       }
@@ -194,9 +194,8 @@ struct NewChatSheet: View {
     .interactiveDismissDisabled(busy || !prompt.isEmpty)
   }
 
-  /// `trusted`: again after Trust and Start, so a second refusal shows as it is.
-  private func create(trusted: Bool = false) async {
-    guard trusted || canStart, let spaceId else { return }
+  private func create(after: String? = nil) async {
+    guard after != nil || canStart, let spaceId else { return }
     busy = true
     error = nil
     // an empty chat sends nothing; a message, a note or a name does
@@ -224,26 +223,25 @@ struct NewChatSheet: View {
       dismiss()
       model.opening = id
       return
-    } catch let e as APIError where e.isUntrusted && !trusted {
-      untrusted = e
+    } catch let e as APIError where e.canAskToLaunch(after: after) {
+      launchQuestion = e
     } catch {
       self.error = error.localizedDescription
     }
     busy = false
   }
 
-  /// Trust and Start: the folder trusted on the machine of this Space, then Start once more.
-  private func trustAndStart(_ refusal: APIError) async {
+  private func prepareAndStart(_ refusal: APIError) async {
     busy = true
     error = nil
     do {
-      try await model.trustFolder(refusal, agentKind: kind, for: spaceId)
+      try await model.prepareLaunch(refusal, agentKind: kind, for: spaceId)
     } catch {
       self.error = error.localizedDescription
       busy = false
       return
     }
-    await create(trusted: true)
+    await create(after: refusal.code)
   }
 }
 

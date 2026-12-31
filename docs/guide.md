@@ -927,7 +927,13 @@ instead of the choice, and New Chat does not show it for that agent:
 
 ### Codex activity
 
-Codex 0.172.0 or later is required. Real keeps the native Codex terminal and shares one backend per account.
+Real needs Codex 0.172.0 or later. If an older version blocks a chat, choose **Update and Continue**.
+Real runs `codex update` on the computer that hosts the chat, checks the new version and opens the chat
+automatically. Other Codex sessions may be interrupted during the update. **Cancel** leaves the chat and
+your draft as they are. If the update fails, update Codex on that computer and check `codex --version`
+before trying again.
+
+Real keeps the native Codex terminal and shares one backend per account.
 New chats have a stable ID before the first message. Long responses and tool calls stay Working until Codex
 finishes that answer. Waiting for your approval or answer shows Needs input. Cancelled or failed answers do not
 show Finished. Activity unknown means the connection was lost or Real only has imported history from another

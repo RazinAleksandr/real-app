@@ -24,6 +24,7 @@ import {
   AGENT_KINDS, SHARED_KINDS, accountEvents, agentChoices, accountForSpace, cancelLogin, claudeAccountsNow, claudeStateFile, getLogin, keepLoginChange, listAccounts, loginChanges, markCodexExpired, refreshStatus, saveProviderAccount, sendLoginCode, setSpaceAccount, startLogin, stopAllLogins,
 } from './lib/accounts.js';
 import { codexRuntime } from './lib/codex.js';
+import { updateCodex } from './lib/codex-protocol.js';
 import { antigravityRuntime } from './lib/antigravity.js';
 import { qwenHasHistory, qwenRuntime } from './lib/qwen.js';
 import { kimiRuntime } from './lib/kimi.js';
@@ -344,6 +345,11 @@ async function api(req, res, url, auth = {}) {
   if (m === 'POST' && p === '/api/uploads') return saveUpload(req, q.get('name'));
   // Report a Problem: this computer's system and installed agents, with their versions
   if (m === 'GET' && p === '/api/about') return about();
+  if (m === 'POST' && p === '/api/codex/update') {
+    const { updateId } = await readBody(req);
+    const r = machines.route(updateId);
+    return r ? r.machine.call(m, p, { updateId: r.id }) : updateCodex(updateId);
+  }
   // "Star Real on GitHub" through the user's own gh: GET → { starred: true|false|null }, POST → { ok }
   if (m === 'GET' && p === '/api/star') return starStatus();
   if (m === 'POST' && p === '/api/star') return starRepo();

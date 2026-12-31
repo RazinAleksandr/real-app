@@ -263,6 +263,7 @@ export const api = {
   agents: (all) => request('GET', '/api/agents' + (all ? '?all=1' : '')),
   graph: (spaceId) => request('GET', '/api/graph' + (spaceId ? `?space=${encodeURIComponent(spaceId)}` : '')),
   createAgent: (body) => request('POST', '/api/agents', body),
+  updateCodex: (updateId) => request('POST', '/api/codex/update', { updateId }),
   // free: the user confirmed that the job holding its id (after /branch in it) may be restarted (409 job_taken)
   branch: (id, name) => request('POST', `/api/agents/${encodeURIComponent(id)}/branch`, name ? { name } : {}),
   resume: (id, free) => request('POST', `/api/agents/${encodeURIComponent(id)}/resume`, free ? { free: true } : undefined),
