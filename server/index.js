@@ -49,6 +49,9 @@ import { sshHosts, fetchInvite } from './lib/ssh.js';
 import { Brain } from './lib/brain.js';
 import { initPermissions, permissionsPayload, setDefaultMode } from './lib/permissions.js';
 import { acceptTerminal } from './lib/accept.js';
+import { ClosedSpaces } from './lib/closed-spaces.js';
+import { Caller } from './lib/caller.js';
+import { Gate } from './lib/routes.js';
 import { judge as brainJudge, makeContext as brainContext } from './lib/brain-io.js';
 
 const config = loadConfig();
@@ -68,6 +71,10 @@ const journal = new Journal({ registry, config }).load();
 const journalWork = new JournalWork(journal);
 const journalVoice = new JournalVoice(journal);
 const boards = new Boards().load();
+// Spaces closed to agents of other Spaces: who asks, and what each route touches.
+const closedSpaces = new ClosedSpaces({ remote: () => machines.spaces(), movedTo: (id) => state.agents[id]?.spaceSet });
+const callers = new Caller({ registry });
+const gate = new Gate({ registry, journal, boards, machines });
 // Limits and usage per account (the Usage page). A chat counts for the account that runs it, else its Space's.
 const usage = new Usage({
   claudeAccounts: () => claudeAccountsNow(),
@@ -167,6 +174,16 @@ function originOk(req) {
   }
 }
 
+// What an agent may reach (lib/closed-spaces.js): null for a person, also for one on a phone or another computer, whose
+// Real asked its own agents already. `always`: say so even while no Space is closed.
+async function agentView(req, auth, always = false) {
+  if (auth.relay || !isLoopback(req.socket.remoteAddress) || !(always || closedSpaces.any())) return null;
+  await ready;
+  const caller = await callers.of(req);
+  req.byAgent = !!caller;
+  return closedSpaces.view(caller);
+}
+
 // ---- helpers --------------------------------------------------------------------------------
 
 function sendJson(res, status, body, extraHeaders = {}) {
@@ -187,7 +204,13 @@ function readBody(req, max = 1024 * 1024) {
     req.on('end', () => {
       const raw = Buffer.concat(chunks).toString('utf8').trim();
       if (!raw) return resolve({});
-      try { resolve(JSON.parse(raw)); } catch { reject(new HttpError(400, 'invalid JSON body')); }
+      let body;
+      try { body = JSON.parse(raw); } catch { return reject(new HttpError(400, 'invalid JSON body')); }
+      try {
+        if (req.byAgent && 'closed' in Object(body)) throw new HttpError(403, { error: 'person_only', message: 'Only the person using Real opens or closes a Space.' });
+        if (req.view) gate.body(req.view, body);
+      } catch (e) { return reject(e); }
+      resolve(body);
     });
     req.on('error', reject);
   });
@@ -214,7 +237,7 @@ function spacesPayload(windows) {
     }
     const sorted = [...projects.values()].sort((x, y) => (y.lastActive || 0) - (x.lastActive || 0) || x.title.localeCompare(y.title));
     return {
-      id: s.id, title: s.title, root: s.root, chromeProfile: s.chromeProfile, folders: s.folders, projects: sorted,
+      id: s.id, title: s.title, closed: closedSpaces.isClosed(s.id), root: s.root, chromeProfile: s.chromeProfile, folders: s.folders, projects: sorted,
       windows: windows?.get(s.id) || null,
       savedAt: windows?.get(s.id)?.savedAt || null,
       autosave: { everySec: config.autosaveSeconds || 0 },
@@ -226,12 +249,13 @@ function spacesPayload(windows) {
   return out;
 }
 
-function graphPayload(spaceFilter) {
+function graphPayload(spaceFilter, view = null) {
   const nodes = [];
   const edges = [];
   let list = registry.list(spaceFilter ? { space: spaceFilter } : {}).filter((a) => !a.archived);
   if (!spaceFilter) list = list.filter((a) => a.spaceId !== OTHER_SPACE);
-  const spaces = loadSpaces().filter((s) => !spaceFilter || s.id === spaceFilter);
+  if (view) list = list.filter(view.thing);
+  const spaces = loadSpaces().filter((s) => (!spaceFilter || s.id === spaceFilter) && (!view || view.space(s.id)));
   if (spaceFilter === OTHER_SPACE) spaces.push({ id: OTHER_SPACE, title: 'Other' });
   const ids = new Set(list.map((a) => a.id));
   for (const s of spaces) {
@@ -335,6 +359,8 @@ async function api(req, res, url, auth = {}) {
   const m = req.method;
   const p = url.pathname.replace(/\/+$/, '');
   const q = url.searchParams;
+  const { view = null } = req; // an agent's: what it does not see is left out of the lists
+  const shown = (list) => (view ? list.filter(view.thing).map((a) => view.chat(a, (id) => gate.chat(id))) : list);
   let mm;
 
   if (m === 'GET' && p === '/api/health') return { ok: true, version: VERSION, scanMs: registry.lastScanMs, capabilities: capabilities() };
@@ -349,7 +375,7 @@ async function api(req, res, url, auth = {}) {
   if (m === 'POST' && p === '/api/star') return starRepo();
   // Limits (5 hours, week) and usage per account; ?refresh=1 asks the agents again now
   if (m === 'GET' && p === '/api/usage') return usage.report({ refresh: q.get('refresh') === '1' });
-  if (m === 'GET' && p === '/api/spaces') return [...spacesPayload(await getWindows().catch(() => null)), ...machines.spaces()];
+  if (m === 'GET' && p === '/api/spaces') return [...spacesPayload(await getWindows().catch(() => null)), ...machines.spaces()].filter((s) => !view || view.space(s.id));
   // Other machines (lib/machines.js): the list for every page; adding, renaming and removing for the owner only.
   if (p === '/api/machines' || p.startsWith('/api/machines/')) return machinesApi(req, m, p, auth);
   // A chat or Space of another machine: to that machine, its ids rewritten both ways.
@@ -378,7 +404,13 @@ async function api(req, res, url, auth = {}) {
     return { space: spacesPayload(await getWindows().catch(() => null)).find((s) => s.id === id), created };
   }
   if (m === 'PATCH' && (mm = p.match(/^\/api\/spaces\/([^/]+)$/))) {
-    const { id } = renameSpace(decodeURIComponent(mm[1]), (await readBody(req)).title);
+    const id = decodeURIComponent(mm[1]);
+    const b = await readBody(req);
+    if (typeof b.title === 'string' || !('closed' in b)) renameSpace(id, b.title);
+    if ('closed' in b) {
+      closedSpaces.set(id, !!b.closed);
+      for (const ws of wss.clients) if (ws.byAgent) ws.close(4403, 'space_closed'); // it connects again as what it may see now
+    }
     await registry.refresh(true).catch(() => {});
     broadcast({ type: 'spaces' });
     return { space: spacesPayload(await getWindows().catch(() => null)).find((s) => s.id === id) };
@@ -396,19 +428,24 @@ async function api(req, res, url, auth = {}) {
     broadcast({ type: 'spaces' });
     return { project };
   }
-  if (m === 'POST' && p === '/api/agents/search') return searchChats(registry, await readBody(req));
+  if (m === 'POST' && p === '/api/agents/search') {
+    const b = await readBody(req);
+    if (!view) return searchChats(registry, b);
+    const found = await searchChats(registry, b, { ids: registry.list({ all: true }).filter(view.thing).map((a) => a.id) });
+    return { ...found, results: found.results.map((r) => ({ ...r, agent: shown([r.agent])[0] })) };
+  }
   if (m === 'GET' && p === '/api/agents') {
     const all = q.get('all') === '1' || q.get('all') === 'true';
     const r = machines.route(q.get('space'));
-    if (r) return r.machine.call('GET', `/api/agents?space=${encodeURIComponent(r.id)}${all ? '&all=1' : ''}`);
-    const own = registry.list({ space: q.get('space') || undefined, all });
+    if (r) return shown(await r.machine.call('GET', `/api/agents?space=${encodeURIComponent(r.id)}${all ? '&all=1' : ''}`));
+    const own = shown(registry.list({ space: q.get('space') || undefined, all }));
     if (q.get('space')) return own;
-    if (!all) return [...own, ...machines.agents()];
+    if (!all) return [...own, ...shown(machines.agents())];
     const online = machines.list.filter((mc) => mc.status === 'online');
     const theirs = await Promise.all(online.map((mc) => mc.call('GET', '/api/agents?all=1').catch(() => mc.agents)));
-    return [...own, ...theirs.flat()];
+    return [...own, ...shown(theirs.flat())];
   }
-  if (m === 'GET' && p === '/api/graph') return graphPayload(q.get('space') || undefined);
+  if (m === 'GET' && p === '/api/graph') return graphPayload(q.get('space') || undefined, view);
   if (m === 'POST' && p === '/api/agents') {
     const b = await readBody(req);
     const r = machines.route(b.spaceId);
@@ -420,8 +457,12 @@ async function api(req, res, url, auth = {}) {
   }
   if ((mm = p.match(/^\/api\/agents\/([^/]+)$/))) {
     const id = decodeURIComponent(mm[1]);
-    if (m === 'GET') return agents.require(id);
-    if (m === 'PATCH') return agents.patch(id, await readBody(req));
+    if (m === 'GET') return shown([agents.require(id)])[0];
+    if (m === 'PATCH') {
+      const b = await readBody(req);
+      if (view && 'spaceId' in b) gate.move(view, agents.require(id), b.spaceId);
+      return agents.patch(id, b);
+    }
   }
   if (m === 'GET' && (mm = p.match(/^\/api\/agents\/([^/]+)\/commands$/))) {
     return listCommands(agents.require(decodeURIComponent(mm[1])));
@@ -462,11 +503,11 @@ async function api(req, res, url, auth = {}) {
   if (p === '/api/notes') {
     if (m === 'GET') {
       return journal.list({ spaceId: q.get('space') || undefined, projectId: q.get('project') ?? undefined, agentId: q.get('chat') || undefined,
-        cwd: q.get('cwd') || undefined, q: q.get('q') || undefined, limit: q.get('limit') || undefined });
+        cwd: q.get('cwd') || undefined, q: q.get('q') || undefined, limit: q.get('limit') || undefined, sees: view?.thing });
     }
     if (m === 'POST') {
       const b = await readBody(req);
-      return journal.create({ id: b.id, source: b.source, title: b.title, text: b.text, spaceId: b.spaceId, projectId: b.projectId, agentId: b.agentId, within: b.within, context: b.context, createdAt: b.createdAt, remindAt: b.remindAt, writing: b.writing === true });
+      return journal.create({ id: b.id, source: b.source, title: b.title, text: b.text, spaceId: b.spaceId, projectId: b.projectId, agentId: b.agentId, within: b.within, context: view ? { ...b.context, sees: view.thing } : b.context, createdAt: b.createdAt, remindAt: b.remindAt, writing: b.writing === true });
     }
   }
   if ((mm = p.match(/^\/api\/notes\/([^/]+)\/work$/))) {
@@ -535,7 +576,10 @@ async function api(req, res, url, auth = {}) {
   if (m === 'POST' && (mm = p.match(/^\/api\/notes\/([^/]+)\/file-requests\/([^/]+)$/))) {
     return journalVoice.answerRequest(decodeURIComponent(mm[1]), decodeURIComponent(mm[2]), await readBody(req));
   }
-  if (m === 'POST' && (mm = p.match(/^\/api\/notes\/([^/]+)\/place$/))) return journal.reclassify(decodeURIComponent(mm[1]), (await readBody(req)).context);
+  if (m === 'POST' && (mm = p.match(/^\/api\/notes\/([^/]+)\/place$/))) {
+    const { context } = await readBody(req);
+    return journal.reclassify(decodeURIComponent(mm[1]), view ? { ...context, sees: view.thing } : context);
+  }
   if (m === 'POST' && (mm = p.match(/^\/api\/notes\/([^/]+)\/files$/))) return journal.addFile(decodeURIComponent(mm[1]), req, q.get('name'), q.get('key'));
   // Files dropped from Finder on Real.app's window come as paths: copied, from this Mac only.
   if (m === 'POST' && (mm = p.match(/^\/api\/notes\/([^/]+)\/files\/import$/))) {
@@ -546,7 +590,7 @@ async function api(req, res, url, auth = {}) {
   if (m === 'DELETE' && (mm = p.match(/^\/api\/notes\/([^/]+)\/files\/([^/]+)$/))) return journal.removeFile(decodeURIComponent(mm[1]), decodeURIComponent(mm[2]));
   // Boards (lib/boards.js): whiteboards placed in Space → project, read by agents with `orbit boards`
   if (p === '/api/boards') {
-    if (m === 'GET') return boards.list({ spaceId: q.get('space') || undefined, projectId: q.get('project') ?? undefined, cwd: q.get('cwd') || undefined });
+    if (m === 'GET') return boards.list({ spaceId: q.get('space') || undefined, projectId: q.get('project') ?? undefined, cwd: q.get('cwd') || undefined, sees: view?.thing });
     if (m === 'POST') {
       const b = await readBody(req, MAX_SCENE);
       return boards.create({ title: b.title, spaceId: b.spaceId, projectId: b.projectId, scene: b.scene });
@@ -554,7 +598,7 @@ async function api(req, res, url, auth = {}) {
   }
   if ((mm = p.match(/^\/api\/boards\/([^/]+)$/))) {
     const id = decodeURIComponent(mm[1]);
-    if (m === 'GET') return boards.view(boards.find(id), true);
+    if (m === 'GET') return boards.view(boards.find(id, view?.thing), true);
     if (m === 'PATCH') return boards.update(id, await readBody(req, MAX_SCENE));
     if (m === 'DELETE') return boards.remove(id);
   }
@@ -565,7 +609,7 @@ async function api(req, res, url, auth = {}) {
   }
   if (m === 'POST' && (mm = p.match(/^\/api\/boards\/([^/]+)\/notes$/))) {
     const b = await readBody(req);
-    return boards.add(boards.find(decodeURIComponent(mm[1])).id, { texts: b.texts ?? b.text, to: b.to, color: b.color });
+    return boards.add(boards.find(decodeURIComponent(mm[1]), view?.thing).id, { texts: b.texts ?? b.text, to: b.to, color: b.color });
   }
   if (m === 'POST' && p === '/api/route') return router.route(await readBody(req));
   if (m === 'POST' && p === '/api/route/feedback') return router.feedback(await readBody(req));
@@ -723,6 +767,14 @@ async function handle(req, res) {
   if (!auth.ok && url.pathname !== '/api/health') return sendJson(res, auth.status, { error: auth.error }, cors);
   const headers = { ...cors };
   if (auth.viaQuery) headers['set-cookie'] = tokenCookie(req);
+  if (auth.ok) {
+    try {
+      req.view = await agentView(req, auth, req.method === 'PATCH' && url.pathname.startsWith('/api/spaces/'));
+      if (req.view) gate.request(req.view, req.method, url);
+    } catch (e) {
+      return sendJson(res, e instanceof HttpError ? e.status : 500, e instanceof HttpError ? e.body : { error: 'internal', message: e.message }, headers);
+    }
+  }
   // A note's attachment, as a file (images and audio in the page load it by URL, with ?token= off this Mac).
   const fm = (req.method === 'GET' || req.method === 'HEAD') && url.pathname.match(/^\/api\/notes\/([^/]+)\/files\/([^/]+)$/);
   if (fm) {
@@ -805,14 +857,23 @@ const wss = new WebSocketServer({ noServer: true, perMessageDeflate: false });
 const eventClients = new Set();
 const termPtys = new Set();
 
-function onUpgrade(req, socket, head) {
+async function onUpgrade(req, socket, head) {
   const url = new URL(req.url, 'http://orbit.local');
   const auth = authorize(req, url);
   const deny = (code, text) => { socket.write(`HTTP/1.1 ${code} ${text}\r\nConnection: close\r\n\r\n`); socket.destroy(); };
   if (!originOk(req)) return deny(403, 'Forbidden');
   if (!auth.ok) return deny(auth.status, auth.status === 401 ? 'Unauthorized' : 'Forbidden');
   if (url.pathname !== '/ws/term' && url.pathname !== '/ws/events') return deny(404, 'Not Found');
+  socket.on('error', () => {}); // it may go while the caller is looked up
+  try {
+    const view = await agentView(req, auth);
+    if (view) gate.request(view, 'GET', url);
+  } catch {
+    return deny(403, 'Forbidden');
+  }
+  if (socket.destroyed) return;
   wss.handleUpgrade(req, socket, head, (ws) => {
+    ws.byAgent = !!req.byAgent;
     ws.isExternal = !isLoopback(req.socket.remoteAddress) || !!auth.relay;
     if (url.pathname === '/ws/events' && url.searchParams.get('client') === 'vscode' && !ws.isExternal) addTerminalClient(ws);
     else if (url.pathname === '/ws/events') eventsSocket(ws);

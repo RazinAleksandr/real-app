@@ -416,10 +416,11 @@ export class Registry extends EventEmitter {
     return hits.length === 1 ? hits[0] : null;
   }
 
-  // Name/id resolution used by the CLI-facing endpoints: exact name, id prefix, case-insensitive substring.
-  resolve(q) {
+  // Name/id resolution used by the CLI-facing endpoints: exact name, id prefix, case-insensitive substring. sees: only
+  // among the chats it lets through (lib/closed-spaces.js).
+  resolve(q, sees = () => true) {
     if (!q) return { agent: null, matches: [] };
-    const all = [...this.agents.values()];
+    const all = [...this.agents.values()].filter(sees);
     const pick = (arr) => (arr.length === 1 ? { agent: arr[0], matches: arr } : arr.length > 1 ? { agent: null, matches: arr } : null);
     return (
       pick(all.filter((a) => a.name === q)) ||
